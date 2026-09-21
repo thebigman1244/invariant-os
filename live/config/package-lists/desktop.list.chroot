@@ -1,0 +1,56 @@
+# Core live system; no installer and no SSH server.
+linux-image-amd64
+live-boot
+live-config
+live-config-systemd
+systemd-sysv
+sudo
+ca-certificates
+locales
+dbus-user-session
+
+# KDE desktop; explicit entries also cover packages that are only recommends.
+kde-plasma-desktop
+kwin-x11
+kwin-wayland
+sddm
+sddm-theme-breeze
+xserver-xorg
+xserver-xorg-input-libinput
+xserver-xorg-video-all
+breeze
+breeze-icon-theme
+plasma-nm
+network-manager
+polkit-kde-agent-1
+powerdevil
+kscreen
+plasma-pa
+pipewire-audio
+wireplumber
+xdg-desktop-portal-kde
+qt6-wayland
+
+# Programs used by Invariant Center.
+konsole
+dolphin
+systemsettings
+plasma-discover
+packagekit
+plasma-systemmonitor
+firefox-esr
+kate
+htop
+python3
+python3-pyside6.qtwidgets
+
+# Basic developer tools and diagnostics. No cloud credentials are bundled.
+git
+openssh-client
+curl
+wget
+nano
+pciutils
+usbutils
+mesa-utils
+fonts-noto-core

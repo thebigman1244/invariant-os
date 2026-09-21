@@ -1,0 +1,36 @@
+PASS: 8 Python source files compile
+PASS: 5 shell scripts pass syntax checks
+SKIP: shellcheck is not installed
+SKIP: desktop-file-validate is not installed
+PASS: workflow YAML and event/permission checks
+test_action_arguments (test_core.CoreTests.test_action_arguments) ... ok
+test_bad_uptime (test_core.CoreTests.test_bad_uptime) ... ok
+test_byte_formatting (test_core.CoreTests.test_byte_formatting) ... ok
+test_empty_search (test_core.CoreTests.test_empty_search) ... ok
+test_live_detection_exact_token (test_core.CoreTests.test_live_detection_exact_token) ... ok
+test_memory (test_core.CoreTests.test_memory) ... ok
+test_memory_bounds (test_core.CoreTests.test_memory_bounds) ... ok
+test_memory_free_fallback (test_core.CoreTests.test_memory_free_fallback) ... ok
+test_memory_unavailable (test_core.CoreTests.test_memory_unavailable) ... ok
+test_missing_application (test_core.CoreTests.test_missing_application) ... ok
+test_os_release_malformed_value (test_core.CoreTests.test_os_release_malformed_value) ... ok
+test_os_release_never_executes (test_core.CoreTests.test_os_release_never_executes) ... ok
+test_os_release_quotes (test_core.CoreTests.test_os_release_quotes) ... ok
+test_reject_unknown_action (test_core.CoreTests.test_reject_unknown_action) ... ok
+test_release_metadata (test_core.CoreTests.test_release_metadata) ... ok
+test_search_case_and_whitespace (test_core.CoreTests.test_search_case_and_whitespace) ... ok
+test_search_no_results (test_core.CoreTests.test_search_no_results) ... ok
+test_system_info_serializable (test_core.CoreTests.test_system_info_serializable) ... ok
+test_unique_catalog (test_core.CoreTests.test_unique_catalog) ... ok
+test_uptime (test_core.CoreTests.test_uptime) ... ok
+test_desktop_entries (test_project.ProjectTests.test_desktop_entries) ... ok
+test_installer_disabled (test_project.ProjectTests.test_installer_disabled) ... ok
+test_no_base_identity_replacement (test_project.ProjectTests.test_no_base_identity_replacement) ... ok
+test_no_partition_commands_in_build_scripts (test_project.ProjectTests.test_no_partition_commands_in_build_scripts) ... ok
+test_no_ssh_server_or_installer_in_package_list (test_project.ProjectTests.test_no_ssh_server_or_installer_in_package_list) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 0.003s
+
+OK
+Source checks completed. GUI, image build and boot checks are separate.

@@ -1,0 +1,101 @@
+name: Build Invariant OS ISO
+
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: invariant-live-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Download repository source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check project layout
+        run: |
+          set -Eeuo pipefail
+          for item in Dockerfile release.json scripts/build-iso.sh scripts/check.py scripts/make-deb.py live/auto/config app packaging tests docs/LIVE-TESTING.md; do
+            if [[ ! -e "$item" ]]; then
+              echo "::error::Missing $item. Upload the extracted starter contents to the repository root, not the ZIP or an extra outer folder."
+              exit 1
+            fi
+          done
+
+      - name: Prepare space on the GitHub build machine
+        run: |
+          set -Eeuo pipefail
+          # These are unused SDKs on the disposable GitHub-hosted runner.
+          # Do not copy this cleanup step onto a personal/self-hosted machine.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h .
+          available=$(df -Pk . | awk 'NR==2 {print $4}')
+          if (( available < 25000000 )); then
+            echo "::error::This builder requires at least 25 GB of free space."
+            exit 1
+          fi
+
+      - name: Build Debian 13 builder container
+        run: docker build --pull --progress=plain -t invariant-builder .
+
+      - name: Build Invariant OS live ISO
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p out
+          docker run --rm --privileged \
+            --env SOURCE_COMMIT \
+            --mount "type=bind,source=${PWD}/out,target=/out" \
+            invariant-builder
+
+      - name: Verify image and checksums
+        run: |
+          set -Eeuo pipefail
+          shopt -s nullglob
+          images=(out/*.iso)
+          if (( ${#images[@]} != 1 )); then
+            echo "::error::Expected exactly one ISO; found ${#images[@]}."
+            exit 1
+          fi
+          test -s "${images[0]}"
+          cd out
+          sha256sum --check SHA256SUMS
+          ls -lh ./*.iso
+
+      - name: Upload ISO and supporting files
+        uses: actions/upload-artifact@v7
+        with:
+          name: invariant-os-iso-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            out/*.iso
+            out/*.deb
+            out/SHA256SUMS
+            out/packages.tsv
+            out/release.json
+            out/build-info.json
+            out/LIVE-TESTING.md
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Upload build log even if the build fails
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: invariant-build-log-${{ github.run_number }}-${{ github.run_attempt }}
+          path: out/build.log
+          retention-days: 3
+          if-no-files-found: ignore

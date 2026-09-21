@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+**/.env
+**/.env.*
+**/__pycache__
+**/*.pyc
+out
+*.iso
+*.deb
+*.zip
+*.tar.gz
+.venv

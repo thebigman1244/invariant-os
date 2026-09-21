@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Invariant Welcome
+Comment=Invariant OS first-run center
+Exec=invariant-center --first-run
+TryExec=invariant-center
+Icon=preferences-system
+Terminal=false
+OnlyShowIn=KDE;
+StartupNotify=false

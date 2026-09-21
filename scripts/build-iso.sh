@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Only use this in the supplied disposable container. No host block devices,
+# Windows partitions or host bootloaders are targets of any operation here.
+if [[ "${INVARIANT_BUILD_CONTAINER:-}" != "1" || "${EUID}" -ne 0 ]]; then
+    echo "Use the supplied Docker build on a disposable Linux builder." >&2
+    exit 2
+fi
+if [[ "$(dpkg --print-architecture)" != "amd64" ]]; then
+    echo "This prototype requires an amd64 build machine." >&2
+    exit 2
+fi
+if ! grep -q '^VERSION_CODENAME=trixie$' /etc/os-release; then
+    echo "The builder must be Debian 13 (trixie)." >&2
+    exit 2
+fi
+if [[ -e /build/invariant-started ]]; then
+    echo "This build directory was already used; create a fresh container." >&2
+    exit 2
+fi
+mkdir -p /out /build/live /build/package
+if [[ -n "$(find /out -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+    echo "The output directory must be empty. Move earlier results first." >&2
+    exit 2
+fi
+touch /build/invariant-started
+exec > >(tee /out/build.log) 2>&1
+
+cd /src
+python3 scripts/check.py --strict-tools
+python3 scripts/make-deb.py --output /build/package
+cp -a /src/live/. /build/live/
+mkdir -p /build/live/config/packages.chroot
+cp /build/package/*.deb /build/live/config/packages.chroot/
+chmod +x /build/live/auto/config
+find /build/live/config/hooks -type f -name '*.hook.*' -exec chmod +x '{}' +
+
+cd /build/live
+lb config
+lb build
+
+mapfile -t images < <(find /build/live -maxdepth 1 -type f -name '*.iso')
+if [[ "${#images[@]}" -ne 1 ]]; then
+    echo "Expected one completed ISO, found ${#images[@]}." >&2
+    exit 1
+fi
+version=$(python3 -c 'import json; print(json.load(open("/src/release.json"))["version"])')
+cp "${images[0]}" "/out/invariant-os-${version}-amd64.iso"
+cp /build/package/*.deb /out/
+cp /src/release.json /out/
+chroot /build/live/chroot dpkg-query -W -f='${binary:Package}\t${Version}\n' > /out/packages.tsv
+cp /src/docs/LIVE-TESTING.md /out/LIVE-TESTING.md
+python3 /src/scripts/build-info.py /out/build-info.json
+cd /out
+sha256sum ./*.iso ./*.deb > SHA256SUMS
+printf '\nBuild files created. A successful build is NOT a passed VM boot test.\n'

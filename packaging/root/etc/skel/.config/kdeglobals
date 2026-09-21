@@ -1,0 +1,8 @@
+[KDE]
+LookAndFeelPackage=org.kde.breezedark.desktop
+
+[General]
+ColorScheme=BreezeDark
+
+[Icons]
+Theme=breeze-dark

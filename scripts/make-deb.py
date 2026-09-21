@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Build our small desktop package in a temporary directory, never install it."""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def build(output: Path) -> Path:
+    metadata = json.loads((ROOT / "release.json").read_text(encoding="utf-8"))
+    version = metadata["version"]
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?", version):
+        raise ValueError("Unsafe or unsupported version in release.json")
+    debian_version = version.replace("-", "~", 1)
+    if shutil.which("dpkg-deb") is None:
+        raise RuntimeError("dpkg-deb is required; use Debian 13 or the supplied build container.")
+    output = output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    destination = output / f"invariant-desktop_{debian_version}_all.deb"
+    if destination.exists():
+        raise FileExistsError(f"Refusing to overwrite {destination}")
+    with tempfile.TemporaryDirectory(prefix="invariant-package-") as temporary:
+        package = Path(temporary) / "package"
+        shutil.copytree(ROOT / "packaging/root", package)
+        library = package / "usr/lib/invariant"
+        library.mkdir(parents=True)
+        for name in ("core.py", "cli.py", "center.py", "style.qss"):
+            shutil.copyfile(ROOT / "app" / name, library / name)
+        shutil.copyfile(ROOT / "release.json", library / "release.json")
+        documentation = package / "usr/share/doc/invariant-desktop"
+        documentation.mkdir(parents=True)
+        shutil.copyfile(ROOT / "LICENSE", documentation / "copyright")
+        shutil.copyfile(ROOT / "docs/LIVE-TESTING.md", documentation / "LIVE-TESTING.md")
+        changelog = (
+            f"invariant-desktop ({debian_version}) unstable; urgency=low\n\n"
+            "  * Initial live-only desktop prototype.\n\n"
+            " -- Invariant OS contributors <maintainers@invariant.invalid>  Mon, 21 Sep 2026 12:00:00 +0000\n"
+        )
+        (documentation / "changelog.gz").write_bytes(gzip.compress(changelog.encode(), mtime=0))
+        (package / "etc/invariant-release").write_text(
+            f'NAME="Invariant OS"\nVERSION="{version}"\nBASE="Debian 13"\nCHANNEL="live-only prototype"\n',
+            encoding="utf-8",
+        )
+        control = package / "DEBIAN"
+        control.mkdir()
+        size_kib = sum(path.stat().st_size for path in package.rglob("*") if path.is_file()) // 1024 + 1
+        (control / "control").write_text(
+            "Package: invariant-desktop\n"
+            f"Version: {debian_version}\n"
+            "Section: x11\nPriority: optional\nArchitecture: all\n"
+            "Maintainer: Invariant OS contributors <maintainers@invariant.invalid>\n"
+            f"Installed-Size: {size_kib}\n"
+            "Depends: python3 (>= 3.11), python3-pyside6.qtwidgets\n"
+            "Recommends: konsole, dolphin, systemsettings, plasma-discover, plasma-systemmonitor, firefox-esr, kate, htop\n"
+            "Description: Invariant OS desktop prototype\n"
+            " Native welcome center, read-only diagnostics, fixed desktop launchers\n"
+            " and initial KDE defaults. This package does not install a bootloader\n"
+            " or partition disks.\n",
+            encoding="utf-8",
+        )
+        configs = sorted("/" + str(path.relative_to(package)) for path in (package / "etc").rglob("*") if path.is_file())
+        (control / "conffiles").write_text("\n".join(configs) + "\n", encoding="utf-8")
+        # GitHub browser uploads and Windows ZIP extraction can lose execute bits.
+        for path in package.rglob("*"):
+            path.chmod(0o755 if path.is_dir() else 0o644)
+        package.chmod(0o755)
+        for name in ("invariant", "invariant-center"):
+            (package / "usr/bin" / name).chmod(0o755)
+        subprocess.run(["dpkg-deb", "--root-owner-group", "--build", str(package), str(destination)], check=True)
+    return destination
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    print(build(args.output))
+
+
+if __name__ == "__main__":
+    main()
