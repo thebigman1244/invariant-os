@@ -1,0 +1,4 @@
+# Invariant 0.2.1 VM preset. Only disables effects in the X11 session.
+# It does not disable compositing in Wayland or remove the window manager.
+[Compositing]
+Enabled=false

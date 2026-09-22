@@ -1,0 +1,77 @@
+"""Source regression tests for a VM-first preset, not VM runtime tests."""
+import configparser
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "app"))
+import core
+
+
+class VMCompatibilityTests(unittest.TestCase):
+    def test_version(self):
+        self.assertEqual(json.loads((ROOT / "release.json").read_text())["version"], "0.2.1-alpha1")
+
+    def test_browser_policy_only_changes_acceleration(self):
+        policy = json.loads((ROOT / "packaging/root/etc/firefox/policies/policies.json").read_text())
+        self.assertEqual(policy, {"policies": {"HardwareAcceleration": False}})
+
+    def test_x11_compositing_default(self):
+        config = configparser.ConfigParser()
+        config.read(ROOT / "packaging/root/etc/skel/.config/kwinrc")
+        self.assertFalse(config.getboolean("Compositing", "Enabled"))
+
+    def test_required_packages_explicit(self):
+        package_names = set()
+        for source in (ROOT / "live/config/package-lists").glob("*.list.chroot"):
+            for line in source.read_text().splitlines():
+                value = line.partition("#")[0].strip()
+                if value:
+                    package_names.add(value)
+        for name in ("user-setup", "firefox-esr", "libgl1-mesa-dri", "ark", "unzip"):
+            self.assertIn(name, package_names)
+
+    def test_x11_live_autologin_retained(self):
+        source = (ROOT / "live/config/hooks/live/010-invariant.hook.chroot").read_text()
+        self.assertIn("User=live", source)
+        self.assertIn("Session=plasmax11.desktop", source)
+
+    def test_guide_packaged(self):
+        self.assertTrue((ROOT / "docs/VM-COMPATIBILITY-0.2.1.md").is_file())
+        self.assertIn('documentation / "VM-COMPATIBILITY-0.2.1.md"', (ROOT / "scripts/make-deb.py").read_text())
+
+    def test_recovery_does_not_erase_profile(self):
+        action = next(a for a in core.ACTIONS if a.key == "browser-recovery")
+        self.assertEqual(action.command, ("firefox-esr", "-safe-mode"))
+
+    @patch("core.shutil.which", return_value="/usr/bin/firefox-esr")
+    def test_recovery_argument_array(self, _which):
+        self.assertEqual(core.resolve_action("browser-recovery"), ["/usr/bin/firefox-esr", "-safe-mode"])
+
+    def test_guide_opens_without_a_browser(self):
+        action = next(a for a in core.ACTIONS if a.key == "vm-guide")
+        self.assertEqual(action.command, ("kate", "/usr/share/doc/invariant-desktop/VM-COMPATIBILITY-0.2.1.md"))
+
+    def test_archives_action(self):
+        action = next(a for a in core.ACTIONS if a.key == "archives")
+        self.assertEqual(action.command, ("ark",))
+
+    def test_image_hook_checks_packages(self):
+        source = (ROOT / "live/config/hooks/live/020-vm-compatibility.hook.chroot").read_text()
+        self.assertIn("dpkg-query", source)
+        self.assertIn("install ok installed", source)
+        self.assertIn("plasmax11.desktop", source)
+
+    def test_no_sandbox_bypass(self):
+        runtime_paths = [ROOT / "app/core.py", ROOT / "live/config/hooks/live/020-vm-compatibility.hook.chroot"]
+        for source in runtime_paths:
+            content = source.read_text()
+            for forbidden in ("MOZ_DISABLE_CONTENT_SANDBOX", "--no-sandbox", "security.sandbox.content.level", "MOZ_DISABLE_RDD_SANDBOX"):
+                self.assertNotIn(forbidden, content)
+
+
+if __name__ == "__main__":
+    unittest.main()

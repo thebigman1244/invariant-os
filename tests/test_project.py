@@ -34,6 +34,17 @@ class ProjectTests(unittest.TestCase):
             for fragment in forbidden:
                 self.assertNotIn(fragment, text)
 
+    def test_live_account_dependency_explicit(self):
+        packages = set()
+        for source in (ROOT / "live/config/package-lists").glob("*.list.chroot"):
+            packages.update(line.partition("#")[0].strip() for line in source.read_text().splitlines())
+        self.assertIn("user-setup", packages)
+
+    def test_new_app_modules_packaged(self):
+        content = (ROOT / "scripts/make-deb.py").read_text()
+        for name in ("storage.py", "workspaces.py", "style-light.qss"):
+            self.assertIn(name, content)
+
     def test_no_ssh_server_or_installer_in_package_list(self):
         content = (ROOT / "live/config/package-lists/desktop.list.chroot").read_text()
         packages = [line.strip() for line in content.splitlines() if line.strip() and not line.startswith("#")]

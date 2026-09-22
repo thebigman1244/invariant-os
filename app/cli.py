@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import sys
 
+from storage import scan_folder
 from core import ACTIONS, application_status, release_info, system_info
 
 
@@ -18,7 +19,24 @@ def main() -> int:
     info.add_argument("--json", action="store_true", help="Emit machine-readable information")
     sub.add_parser("doctor", help="Check that the desktop launch targets are installed")
     sub.add_parser("center", help="Open Invariant Center")
+    storage = sub.add_parser("storage", help="Read-only scan of one data folder")
+    storage.add_argument("folder", nargs="?", type=Path, default=Path.home())
+    storage.add_argument("--include-hidden", action="store_true")
+    storage.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.command == "storage":
+        report = scan_folder(args.folder, include_hidden=args.include_hidden)
+        if args.json:
+            print(json.dumps(report.to_dict(), indent=2))
+        else:
+            from core import format_bytes
+            print(f"{report.path}: {format_bytes(report.total_bytes)} apparent size")
+            for name, size in report.groups[:25]:
+                print(f"{format_bytes(size):>12}  {name}")
+            print(f"{report.files} files; {report.skipped} skipped; {report.errors} errors.")
+            print(report.reason or "Traversal completed within limits.")
+            print("Hidden files excluded unless requested. No files were changed.")
+        return 2 if report.partial or report.errors else 0
     if args.command == "info":
         data = {"release": release_info(), "system": system_info()}
         if args.json:

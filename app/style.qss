@@ -27,3 +27,11 @@ QStatusBar { background: #101216; color: #a9afb9; border-top: 1px solid #2b2e35;
 QScrollBar:vertical { width: 10px; background: #15171b; }
 QScrollBar::handle:vertical { background: #414955; min-height: 28px; border-radius: 5px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QComboBox { background: #1e2127; border: 1px solid #47566b; border-radius: 7px; padding: 10px; min-height: 22px; }
+QComboBox QAbstractItemView { background: #1e2127; color: #e9eaf0; selection-background-color: #303b4b; }
+QTableWidget { background: #16191e; alternate-background-color: #1e2127; gridline-color: #30343e; border: 1px solid #30343e; border-radius: 6px; selection-background-color: #303b4b; }
+QTableWidget::item { padding: 6px; }
+QHeaderView::section { background: #242b34; color: #c9d7ea; padding: 9px; border: 0; border-right: 1px solid #30343e; text-align: left; }
+QPushButton:disabled { background: #20242a; color: #707987; border-color: #30343e; }
+QLabel[role="warning"] { color: #e9b971; }
+QCheckBox::indicator { width: 18px; height: 18px; }

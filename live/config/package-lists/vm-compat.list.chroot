@@ -1,0 +1,9 @@
+# Explicit dependencies while --apt-recommends is false.
+# A dependency may also occur in another live-build list; APT installs it once.
+# Include the live-account fix even for an original, uncorrected starter.
+user-setup
+
+# Mesa rendering components and local archive support.
+libgl1-mesa-dri
+ark
+unzip

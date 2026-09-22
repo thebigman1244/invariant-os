@@ -31,8 +31,21 @@ ACTIONS: tuple[Action, ...] = (
     Action("software", "Software", "Manage packages with KDE Discover.", "System", ("plasma-discover",), "system-software-install"),
     Action("monitor", "System monitor", "Inspect resource use and running processes.", "System", ("plasma-systemmonitor",), "utilities-system-monitor"),
     Action("browser", "Browser", "Open Firefox ESR.", "Desktop", ("firefox-esr",), "web-browser"),
+    Action("browser-recovery", "Browser recovery", "Open Firefox Troubleshoot Mode. Close other Firefox windows first; this does not erase your profile.", "System", ("firefox-esr", "-safe-mode"), "tools-report-bug"),
+    Action("archives", "Archives", "Open and extract ZIP files locally with Ark.", "Desktop", ("ark",), "utilities-file-archiver"),
+    Action("vm-guide", "VM compatibility guide", "Offline Invariant build notes, limits and graphics settings in Kate.", "System", ("kate", "/usr/share/doc/invariant-desktop/VM-COMPATIBILITY-0.2.1.md"), "help-contents"),
     Action("editor", "Code editor", "Edit text and code in Kate.", "Develop", ("kate",), "accessories-text-editor"),
     Action("htop", "Terminal monitor", "Open htop in its own terminal.", "Develop", ("konsole", "-e", "htop"), "utilities-system-monitor"),
+    Action("display", "Displays", "Resolution, scaling, refresh rate and monitor arrangement.", "Settings", ("systemsettings", "kcm_kscreen"), "preferences-desktop-display"),
+    Action("audio", "Sound", "Speakers, microphone, input, output and volume.", "Settings", ("systemsettings", "kcm_pulseaudio"), "audio-volume-high"),
+    Action("network", "Network", "Wi-Fi, wireless and Ethernet connections.", "Settings", ("systemsettings", "kcm_networkmanagement"), "network-wireless"),
+    Action("startup", "Startup apps", "Choose which programs start when you log in.", "Settings", ("systemsettings", "kcm_autostart"), "system-run"),
+    Action("notifications", "Notifications", "Control interruptions and per-app notifications.", "Settings", ("systemsettings", "kcm_notifications"), "preferences-desktop-notification"),
+    Action("appearance", "Desktop appearance", "Choose a global desktop theme and visual style.", "Settings", ("systemsettings", "kcm_lookandfeel"), "preferences-desktop-theme"),
+    Action("colors", "Desktop colors", "Light and dark color schemes for KDE applications.", "Settings", ("systemsettings", "kcm_colors"), "preferences-desktop-color"),
+    Action("wallpaper", "Wallpaper", "Change your desktop background.", "Settings", ("systemsettings", "kcm_wallpaper"), "preferences-desktop-wallpaper"),
+    Action("feedback", "Plasma feedback", "Review KDE Plasma's user-feedback setting. Other apps have their own policies.", "Settings", ("systemsettings", "kcm_feedback"), "preferences-system-privacy"),
+
 )
 
 

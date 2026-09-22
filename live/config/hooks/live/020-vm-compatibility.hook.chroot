@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+# Validate the image's configuration before publishing it. Not a browser boot test.
+python3 - <<'PYCODE'
+import configparser
+import json
+from pathlib import Path
+import subprocess
+
+policies = json.loads(Path("/etc/firefox/policies/policies.json").read_text())
+assert policies == {"policies": {"HardwareAcceleration": False}}, "Unexpected browser policy"
+config = configparser.ConfigParser()
+config.read("/etc/skel/.config/kwinrc")
+assert config.getboolean("Compositing", "Enabled") is False
+assert Path("/usr/share/xsessions/plasmax11.desktop").is_file(), "Missing X11 session"
+assert Path("/usr/share/doc/invariant-desktop/VM-COMPATIBILITY-0.2.1.md").is_file()
+for package in ("user-setup", "firefox-esr", "libgl1-mesa-dri", "ark", "unzip"):
+    state = subprocess.check_output(
+        ["dpkg-query", "-W", "-f=${Status}", package], text=True
+    ).strip()
+    if state != "install ok installed":
+        raise RuntimeError(f"Required package is not configured: {package}: {state}")
+print("PASS: VM compatibility files and packages. Browser runtime is not tested here.")
+PYCODE

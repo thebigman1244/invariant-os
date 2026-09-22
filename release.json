@@ -1,9 +1,9 @@
 {
   "name": "Invariant OS",
-  "version": "0.1.0-alpha1",
+  "version": "0.2.1-alpha1",
   "base": "Debian 13 (trixie)",
   "suite": "trixie",
   "architecture": "amd64",
   "desktop": "KDE Plasma",
-  "channel": "live-only prototype"
+  "channel": "live-only VM compatibility prototype"
 }

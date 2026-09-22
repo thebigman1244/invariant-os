@@ -32,21 +32,22 @@ def build(output: Path) -> Path:
         shutil.copytree(ROOT / "packaging/root", package)
         library = package / "usr/lib/invariant"
         library.mkdir(parents=True)
-        for name in ("core.py", "cli.py", "center.py", "style.qss"):
+        for name in ("core.py", "cli.py", "center.py", "storage.py", "workspaces.py", "style.qss", "style-light.qss"):
             shutil.copyfile(ROOT / "app" / name, library / name)
         shutil.copyfile(ROOT / "release.json", library / "release.json")
         documentation = package / "usr/share/doc/invariant-desktop"
         documentation.mkdir(parents=True)
         shutil.copyfile(ROOT / "LICENSE", documentation / "copyright")
         shutil.copyfile(ROOT / "docs/LIVE-TESTING.md", documentation / "LIVE-TESTING.md")
+        shutil.copyfile(ROOT / "docs/VM-COMPATIBILITY-0.2.1.md", documentation / "VM-COMPATIBILITY-0.2.1.md")
         changelog = (
             f"invariant-desktop ({debian_version}) unstable; urgency=low\n\n"
-            "  * Initial live-only desktop prototype.\n\n"
+            "  * Add VM graphics defaults, offline help and archive tools to Workbench.\n\n"
             " -- Invariant OS contributors <maintainers@invariant.invalid>  Mon, 21 Sep 2026 12:00:00 +0000\n"
         )
         (documentation / "changelog.gz").write_bytes(gzip.compress(changelog.encode(), mtime=0))
         (package / "etc/invariant-release").write_text(
-            f'NAME="Invariant OS"\nVERSION="{version}"\nBASE="Debian 13"\nCHANNEL="live-only prototype"\n',
+            f'NAME="Invariant OS"\nVERSION="{version}"\nBASE="Debian 13"\nCHANNEL="live-only VM compatibility prototype"\n',
             encoding="utf-8",
         )
         control = package / "DEBIAN"
