@@ -1,0 +1,11 @@
+# Explicit packages: this image does not rely on APT recommends.
+python3-apt
+plasma-discover
+plasma-discover-backend-flatpak
+kde-config-flatpak
+flatpak
+packagekit
+appstream
+xdg-desktop-portal
+xdg-desktop-portal-kde
+# No default third-party Flatpak remote; review and add sources in Discover.

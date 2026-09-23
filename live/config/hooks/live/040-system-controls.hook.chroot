@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+# Local structural checks only: no package refresh, install or remote addition.
+test -f /usr/share/doc/invariant-desktop/CONTROLS-0.4.md
+python3 - <<'PYCODE'
+import json
+from pathlib import Path
+import subprocess
+import sys
+sys.path.insert(0, "/usr/lib/invariant")
+from package_probe import updates
+for package in ("python3-apt", "plasma-discover", "plasma-discover-backend-flatpak",
+                "kde-config-flatpak", "flatpak", "packagekit", "appstream",
+                "xdg-desktop-portal", "xdg-desktop-portal-kde", "user-setup"):
+    state = subprocess.check_output(["dpkg-query", "-W", "-f=${Status}", package], text=True)
+    assert state.strip() == "install ok installed", package
+assert json.loads(Path("/usr/lib/invariant/release.json").read_text())["version"] == "0.4.0-alpha1"
+metadata = updates()
+assert metadata["status"] == "ok" and metadata["online_checked"] is False
+print("PASS: 0.4 packages and read-only local APT metadata; not an online or boot check.")
+PYCODE

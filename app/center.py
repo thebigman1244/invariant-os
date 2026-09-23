@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Invariant Center 0.3: local-first desktop tools, not a replacement shell."""
+"""Invariant Center 0.4: local-first software and system controls."""
 from __future__ import annotations
 import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -25,6 +26,8 @@ except ImportError:
 from core import (ACTIONS, application_status, filter_actions, format_bytes,
                   release_info, resolve_action, system_info)
 from storage import ScanResult, scan_folder
+from controlspane import SoftwarePane, StartupPane, UpdatesPane, ActivityPane, PermissionsPane
+from startup import StartupManager
 from sessionpane import SessionPane
 from sessionkit import atomic_write
 from quicklaunch import QuickLauncher
@@ -32,6 +35,8 @@ from workspaces import (DEFAULT_WORKSPACES, WORKSPACE_KEYS, decode_workspaces,
                         encode_workspaces, validate_name)
 
 HERE = Path(__file__).resolve().parent
+PAGE_KEYS = ("overview", "software", "apps", "workspaces", "startup", "updates", "activity", "storage", "system", "permissions", "appearance", "notes", "about")
+PAGE_INDEX = {key: i for i, key in enumerate(PAGE_KEYS)}
 
 
 def label(text: str, role: str = "") -> QLabel:
@@ -104,11 +109,12 @@ class ScanWorker(QThread):
 
 
 class Center(QMainWindow):
-    def __init__(self, settings: QSettings, preview: bool = False) -> None:
+    def __init__(self, settings: QSettings, preview: bool = False, smoke_test: bool = False) -> None:
         super().__init__()
         self.preferences = settings
         self.request_file = Path(settings.fileName() + ".activate-request")
         self.preview = preview
+        self.smoke_test = smoke_test
         self.release = release_info()
         self.worker: ScanWorker | None = None
         self.close_after_scan = False
@@ -136,9 +142,9 @@ class Center(QMainWindow):
         side.setContentsMargins(18, 30, 18, 18)
         side.setSpacing(15)
         side.addWidget(label("INVARIANT", "brand"))
-        side.addWidget(label("DESKTOP / 0.3", "eyebrow"))
+        side.addWidget(label("CONTROLS / 0.4", "eyebrow"))
         self.navigation = QListWidget()
-        self.navigation.addItems(["Overview", "Apps & settings", "Workspaces", "Storage", "System", "Appearance", "Notes & backup", "About"])
+        self.navigation.addItems(["Overview", "Software", "Apps & settings", "Workspaces", "Startup", "Updates", "Activity", "Storage", "System", "App permissions", "Appearance", "Notes & backup", "About"])
         side.addWidget(self.navigation, 1)
         search_button = QPushButton("Search    Ctrl+K")
         search_button.clicked.connect(self.focus_search)
@@ -153,8 +159,18 @@ class Center(QMainWindow):
 
         self.pages = QStackedWidget()
         layout.addWidget(self.pages, 1)
-        for widget in (self.overview_page(), self.launch_page(), self.workspace_page(),
-                       self.storage_page(), self.system_page(), self.appearance_page(),
+        self.software_pane = SoftwarePane(self.launch)
+        manager = StartupManager(Path(settings.fileName()).parent / "test-config", []) if smoke_test else None
+        self.startup_pane = StartupPane(self.launch, manager=manager,
+                                       read_only=preview or (os.geteuid() == 0 and not smoke_test))
+        self.updates_pane = UpdatesPane(self.launch, self.release["version"])
+        self.activity_pane = ActivityPane(self.launch)
+        self.permissions_pane = PermissionsPane(self.launch)
+        self.control_panes = (self.software_pane, self.startup_pane, self.updates_pane,
+                              self.activity_pane, self.permissions_pane)
+        for widget in (self.overview_page(), self.software_pane, self.launch_page(), self.workspace_page(),
+                       self.startup_pane, self.updates_pane, self.activity_pane,
+                       self.storage_page(), self.system_page(), self.permissions_pane, self.appearance_page(),
                        self.session_page(), self.about_page()):
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
@@ -181,16 +197,16 @@ class Center(QMainWindow):
         button.clicked.connect(lambda _checked=False, target=key: self.launch(target))
         return button
 
-    def jump(self, index: int) -> None:
-        self.navigation.setCurrentRow(index)
+    def jump(self, index: int | str) -> None:
+        self.navigation.setCurrentRow(PAGE_INDEX[index] if isinstance(index, str) else index)
 
     def focus_search(self) -> None:
-        self.jump(1)
+        self.jump("apps")
         self.search.setFocus()
         self.search.selectAll()
 
     def overview_page(self) -> QWidget:
-        widget, layout = page("Your workspace", "Desktop 0.3 · App groups, quick search and a portable Center setup.")
+        widget, layout = page("Your workspace", "Controls 0.4 · Software, startup preferences, update status and live resource samples.")
         note, note_layout = card()
         note_layout.addWidget(label("LIVE SESSION / NOT A DISK INSTALLATION", "eyebrow"))
         note_layout.addWidget(label("Files and settings may disappear at shutdown. Keep important work outside this VM's live session.", "muted"))
@@ -210,7 +226,7 @@ class Center(QMainWindow):
         layout.addLayout(grid)
         layout.addWidget(label("Pick up where you work", "heading"))
         row = QHBoxLayout()
-        for title, target in (("Open a workspace", 2), ("Inspect storage", 3), ("Notes & backup", 6)):
+        for title, target in (("Software", "software"), ("Activity", "activity"), ("Notes & backup", "notes")):
             button = QPushButton(title)
             button.clicked.connect(lambda _checked=False, index=target: self.jump(index))
             row.addWidget(button)
@@ -524,9 +540,9 @@ class Center(QMainWindow):
         return widget
 
     def about_page(self) -> QWidget:
-        widget, layout = page("Invariant OS", f"{self.release['version']} · Desktop & session kit")
+        widget, layout = page("Invariant OS", f"{self.release['version']} · Software & system controls")
         for heading, body in (
-            ("Built here", "Invariant Center, Quick Launcher, session-kit format, scratchpad, workspace catalog, storage scanner, desktop artwork, initial panel preset, CLI and ISO recipe."),
+            ("Built here", "Invariant Center, software inventory, per-user startup overrides, local update-cache viewer, resource sampling, Quick Launcher, session-kit format, scratchpad, workspace catalog, storage scanner, desktop artwork, initial panel preset, CLI and ISO recipe."),
             ("Built on", "Debian 13, Linux and KDE Plasma. Invariant is an independent derivative, not an official release of those projects. Original credits and package licenses remain available under /usr/share/doc."),
             ("Not shipped in this build", "A new desktop shell, full session restoration, installer, system rollback, signed Invariant update service and hardware-specific performance guarantees."),
             ("No hidden promises", "No account is needed by this app. Diagnostics remain local unless you copy and share them. This is not a claim that all bundled applications have identical privacy behavior."),
@@ -553,9 +569,9 @@ class Center(QMainWindow):
                 with self.request_file.open("r", encoding="utf-8") as request:
                     token = request.read(32).strip()
                 self.request_file.unlink()
-                if token in ("focus", "notes"):
-                    if token == "notes":
-                        self.jump(6)
+                if token == "focus" or token in PAGE_INDEX:
+                    if token in PAGE_INDEX:
+                        self.jump(token)
                     if self.isMinimized():
                         self.showNormal()
                     self.show()
@@ -633,6 +649,8 @@ class Center(QMainWindow):
             QMessageBox.warning(self, "Notes are not saved", "Export or shorten the notes, or correct the save error before closing Center.")
             event.ignore()
             return
+        for pane in self.control_panes:
+            pane.shutdown()
         self.timer.stop()
         self.session_pane.save_timer.stop()
         super().closeEvent(event)
@@ -641,6 +659,7 @@ class Center(QMainWindow):
 def main() -> int:
     parser = argparse.ArgumentParser(description="Invariant Center")
     parser.add_argument("--first-run", action="store_true")
+    parser.add_argument("--page", choices=PAGE_KEYS, help="Open a specific Center page")
     parser.add_argument("--notes", action="store_true", help="Open the notes and session-kit page")
     parser.add_argument("--preview", action="store_true", help="Keep preview preferences separate from the installed Center")
     parser.add_argument("--smoke-test", action="store_true", help="Construct widgets without launching apps or changing desktop settings")
@@ -654,7 +673,7 @@ def main() -> int:
     if temporary is not None:
         settings = QSettings(str(Path(temporary.name) / "test.ini"), QSettings.Format.IniFormat)
     else:
-        settings = QSettings("Invariant OS", "CenterPreview03" if args.preview else "Center")
+        settings = QSettings("Invariant OS", "CenterPreview04" if args.preview else "Center")
     if args.first_run and not settings.value("showOnLogin", True, type=bool):
         return 0
     instance_lock = None
@@ -663,18 +682,21 @@ def main() -> int:
         instance_lock = QLockFile(settings.fileName() + ".center-instance.lock")
         if not instance_lock.tryLock(0):
             try:
-                atomic_write(Path(settings.fileName() + ".activate-request"), b"notes" if args.notes else b"focus")
+                atomic_write(Path(settings.fileName() + ".activate-request"), ("notes" if args.notes else args.page or "focus").encode("ascii"))
                 print("Requested the existing Center window. Activation can take a few seconds.")
             except (OSError, ValueError):
                 QMessageBox.information(None, "Invariant Center", "Center is already open, or its settings folder is not writable. Use the existing taskbar window.")
             return 0
-    window = Center(settings, preview=args.preview)
-    if args.notes:
-        window.jump(6)
+    window = Center(settings, preview=args.preview, smoke_test=args.smoke_test)
+    if args.notes or args.page:
+        window.jump("notes" if args.notes else args.page)
     window.show()
     if args.smoke_test:
         app.processEvents()
-        assert window.pages.count() == 8
+        assert window.pages.count() == len(PAGE_KEYS)
+        assert len(window.control_panes) == 5
+        from gui_checks04 import exercise_controls
+        exercise_controls(window, Path(temporary.name))
         assert len(window.action_cards) == len(ACTIONS)
         window.search.setText("zzzz_no_matching_app")
         assert all(w.isHidden() for w in window.action_cards.values())
@@ -698,7 +720,7 @@ def main() -> int:
         window.apply_center_theme("dark", persist=False)
         if args.screenshots:
             args.screenshots.mkdir(parents=True, exist_ok=True)
-            for index, name in enumerate(("overview", "apps", "workspaces", "storage", "system", "appearance", "notes", "about")):
+            for index, name in enumerate(PAGE_KEYS):
                 window.jump(index)
                 app.processEvents()
                 if not window.grab().save(str(args.screenshots / f"{name}.png")):

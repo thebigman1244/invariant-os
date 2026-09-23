@@ -32,7 +32,7 @@ def build(output: Path) -> Path:
         shutil.copytree(ROOT / "packaging/root", package)
         library = package / "usr/lib/invariant"
         library.mkdir(parents=True)
-        for name in ("core.py", "cli.py", "center.py", "storage.py", "workspaces.py", "style.qss", "style-light.qss", "sessionkit.py", "sessionpane.py", "launchercatalog.py", "quicklaunch.py", "desktop_init.py"):
+        for name in ("core.py", "cli.py", "center.py", "storage.py", "workspaces.py", "style.qss", "style-light.qss", "sessionkit.py", "sessionpane.py", "launchercatalog.py", "quicklaunch.py", "desktop_init.py", "desktop_entries.py", "startup.py", "activity.py", "package_probe.py", "controlspane.py", "gui_checks04.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
         shutil.copyfile(ROOT / "release.json", library / "release.json")
         documentation = package / "usr/share/doc/invariant-desktop"
@@ -41,14 +41,15 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT / "docs/LIVE-TESTING.md", documentation / "LIVE-TESTING.md")
         shutil.copyfile(ROOT / "docs/VM-COMPATIBILITY-0.2.1.md", documentation / "VM-COMPATIBILITY-0.2.1.md")
         shutil.copyfile(ROOT / "docs/DESKTOP-0.3.md", documentation / "DESKTOP-0.3.md")
+        shutil.copyfile(ROOT / "docs/CONTROLS-0.4.md", documentation / "CONTROLS-0.4.md")
         changelog = (
             f"invariant-desktop ({debian_version}) unstable; urgency=low\n\n"
-            "  * Add desktop branding, quick launcher, notes and portable Center settings.\n\n"
+            "  * Add software inventory, startup undo, cached-update status and resource controls.\n\n"
             " -- Invariant OS contributors <maintainers@invariant.invalid>  Wed, 23 Sep 2026 12:00:00 +0000\n"
         )
         (documentation / "changelog.gz").write_bytes(gzip.compress(changelog.encode(), mtime=0))
         (package / "etc/invariant-release").write_text(
-            f'NAME="Invariant OS"\nVERSION="{version}"\nBASE="Debian 13"\nCHANNEL="live-only desktop and session-kit prototype"\n',
+            f'NAME="Invariant OS"\nVERSION="{version}"\nBASE="Debian 13"\nCHANNEL="live-only software and system-controls prototype"\n',
             encoding="utf-8",
         )
         control = package / "DEBIAN"
@@ -60,7 +61,7 @@ def build(output: Path) -> Path:
             "Section: x11\nPriority: optional\nArchitecture: all\n"
             "Maintainer: Invariant OS contributors <maintainers@invariant.invalid>\n"
             f"Installed-Size: {size_kib}\n"
-            "Depends: python3 (>= 3.11), python3-pyside6.qtwidgets\n"
+            "Depends: python3 (>= 3.11), python3-pyside6.qtwidgets, python3-apt\n"
             "Recommends: konsole, dolphin, systemsettings, plasma-discover, plasma-systemmonitor, firefox-esr, kate, htop\n"
             "Description: Invariant OS desktop prototype\n"
             " Native welcome center, read-only diagnostics, fixed desktop launchers\n"

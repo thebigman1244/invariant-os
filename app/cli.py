@@ -21,6 +21,8 @@ def main() -> int:
     sub.add_parser("center", help="Open Invariant Center")
     sub.add_parser("notes", help="Open Center notes and session-kit export/import")
     sub.add_parser("launch", help="Open Invariant Quick Launcher")
+    for name in ("software", "startup", "updates", "activity", "permissions"):
+        sub.add_parser(name, help="Open Center " + name + " controls")
     storage = sub.add_parser("storage", help="Read-only scan of one data folder")
     storage.add_argument("folder", nargs="?", type=Path, default=Path.home())
     storage.add_argument("--include-hidden", action="store_true")
@@ -57,6 +59,8 @@ def main() -> int:
         return 0 if all(status.values()) else 1
     target = Path(__file__).resolve().with_name("quicklaunch.py" if args.command == "launch" else "center.py")
     extra = ["--notes"] if args.command == "notes" else []
+    if args.command in ("software", "startup", "updates", "activity", "permissions"):
+        extra = ["--page", args.command]
     os.execv(sys.executable, [sys.executable, str(target), *extra])
     return 0
 
