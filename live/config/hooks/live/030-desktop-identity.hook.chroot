@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+# Structural and offscreen-widget checks inside the image, not a boot test.
+test -x /usr/bin/invariant-launcher
+test -x /usr/bin/invariant-desktop-init
+test -f /usr/share/wallpapers/InvariantField/contents/images/3840x2160.png
+test -f /usr/share/color-schemes/InvariantDark.colors
+test -f /usr/share/doc/invariant-desktop/DESKTOP-0.3.md
+python3 - <<'PYCODE'
+import json
+from pathlib import Path
+import subprocess
+import sys
+sys.path.insert(0, "/usr/lib/invariant")
+from sessionkit import encode_kit, decode_kit
+assert json.loads(Path("/usr/lib/invariant/release.json").read_text())["version"] == "0.3.0-alpha1"
+assert subprocess.check_output(["dpkg-query", "-W", "-f=${Status}", "qdbus-qt6"], text=True).strip() == "install ok installed"
+settings = {"theme": "dark", "show_on_login": True, "workspaces": {"Test": ["browser"]}, "notes": "Image check"}
+assert decode_kit(encode_kit(settings, "0.3.0-alpha1"))["settings"] == settings
+print("PASS: desktop identity files and session-kit round trip.")
+PYCODE
+QT_QPA_PLATFORM=offscreen /usr/bin/invariant-launcher --smoke-test

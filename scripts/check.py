@@ -71,6 +71,10 @@ def main() -> int:
         print("PASS: workflow YAML and event/permission checks", flush=True)
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=ROOT, env=env, check=True)
+    if shutil.which("node"):
+        subprocess.run(["node", str(ROOT / "tests/test_desktop_preset.cjs")], check=True)
+    else:
+        print("SKIP: Node is unavailable; Plasma script mock checks were not run.")
     print("Source checks completed. GUI, image build and boot checks are separate.")
     return 0
 

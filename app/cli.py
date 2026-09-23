@@ -19,6 +19,8 @@ def main() -> int:
     info.add_argument("--json", action="store_true", help="Emit machine-readable information")
     sub.add_parser("doctor", help="Check that the desktop launch targets are installed")
     sub.add_parser("center", help="Open Invariant Center")
+    sub.add_parser("notes", help="Open Center notes and session-kit export/import")
+    sub.add_parser("launch", help="Open Invariant Quick Launcher")
     storage = sub.add_parser("storage", help="Read-only scan of one data folder")
     storage.add_argument("folder", nargs="?", type=Path, default=Path.home())
     storage.add_argument("--include-hidden", action="store_true")
@@ -53,8 +55,9 @@ def main() -> int:
             print(f"{'OK     ' if status[action.key] else 'MISSING'}  {action.title}: {' '.join(action.command)}")
         print("This checks installed commands, not bootability or driver compatibility.")
         return 0 if all(status.values()) else 1
-    target = Path(__file__).resolve().with_name("center.py")
-    os.execv(sys.executable, [sys.executable, str(target)])
+    target = Path(__file__).resolve().with_name("quicklaunch.py" if args.command == "launch" else "center.py")
+    extra = ["--notes"] if args.command == "notes" else []
+    os.execv(sys.executable, [sys.executable, str(target), *extra])
     return 0
 
 

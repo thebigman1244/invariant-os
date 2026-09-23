@@ -1,0 +1,13 @@
+{
+  "KPlugin": {
+    "Id": "InvariantField",
+    "Name": "Invariant Field",
+    "Description": "Original Invariant OS desktop wallpaper",
+    "License": "MIT",
+    "Authors": [
+      {
+        "Name": "Invariant OS contributors"
+      }
+    ]
+  }
+}

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from core import ACTIONS
 
-WORKSPACE_KEYS = tuple(a.key for a in ACTIONS if a.category != "Settings")
+WORKSPACE_KEYS = tuple(a.key for a in ACTIONS if a.category not in ("Settings", "Invariant"))
 DEFAULT_WORKSPACES = {
     "Develop": ["terminal", "editor", "browser"],
     "Everyday": ["browser", "files"],

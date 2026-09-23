@@ -35,3 +35,5 @@ QHeaderView::section { background: #e4ecf5; color: #354c66; padding: 9px; border
 QPushButton:disabled { background: #e8edf4; color: #7e8d9e; border-color: #d1d9e4; }
 QLabel[role="warning"] { color: #825315; }
 QCheckBox::indicator { width: 18px; height: 18px; }
+
+QListWidget#launcherResults::item { padding: 14px 12px; margin-bottom: 4px; }

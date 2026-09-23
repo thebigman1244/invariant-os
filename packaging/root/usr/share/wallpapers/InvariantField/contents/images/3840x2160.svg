@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0c1119"/><stop offset="1" stop-color="#1c303d"/></linearGradient><linearGradient id="line"><stop stop-color="#486672" stop-opacity="0"/><stop offset=".5" stop-color="#88b6b0" stop-opacity=".45"/><stop offset="1" stop-color="#b5dcca" stop-opacity=".1"/></linearGradient><pattern id="grid" width="120" height="120" patternUnits="userSpaceOnUse"><path d="M120 0H0V120" fill="none" stroke="#9bbbbb" stroke-opacity=".028" stroke-width="1"/></pattern></defs>
+<rect width="3840" height="2160" fill="url(#bg)"/><rect width="3840" height="2160" fill="url(#grid)"/>
+<g fill="none" stroke="url(#line)" stroke-width="3">
+<path d="M -800 2370 Q 1400 200 4400 -500"/>
+<path d="M -738 2370 Q 1412 182 4420 -432"/>
+<path d="M -676 2370 Q 1424 164 4440 -364"/>
+<path d="M -614 2370 Q 1436 146 4460 -296"/>
+<path d="M -552 2370 Q 1448 128 4480 -228"/>
+<path d="M -490 2370 Q 1460 110 4500 -160"/>
+<path d="M -428 2370 Q 1472 92 4520 -92"/>
+<path d="M -366 2370 Q 1484 74 4540 -24"/>
+<path d="M -304 2370 Q 1496 56 4560 44"/>
+<path d="M -242 2370 Q 1508 38 4580 112"/>
+<path d="M -180 2370 Q 1520 20 4600 180"/>
+<path d="M -118 2370 Q 1532 2 4620 248"/>
+<path d="M -56 2370 Q 1544 -16 4640 316"/>
+<path d="M 6 2370 Q 1556 -34 4660 384"/>
+<path d="M 68 2370 Q 1568 -52 4680 452"/>
+<path d="M 130 2370 Q 1580 -70 4700 520"/>
+<path d="M 192 2370 Q 1592 -88 4720 588"/>
+<path d="M 254 2370 Q 1604 -106 4740 656"/>
+<path d="M 316 2370 Q 1616 -124 4760 724"/>
+<path d="M 378 2370 Q 1628 -142 4780 792"/>
+<path d="M 440 2370 Q 1640 -160 4800 860"/>
+<path d="M 502 2370 Q 1652 -178 4820 928"/>
+
+</g><g transform="translate(2720 780)" fill="none" stroke="#b5dcca" stroke-opacity=".82" stroke-linecap="round"><path d="M0 0H260M0 120H260M0 240H260" stroke-width="16"/><path d="M68 0V240M192 0V240" stroke-width="10"/></g>
+<text x="2720" y="1110" font-family="sans-serif" font-size="34" letter-spacing="9" fill="#c0d4d5">INVARIANT</text>
+<text x="180" y="1980" font-family="sans-serif" font-size="22" letter-spacing="5" fill="#67818d">DESKTOP / 0.3</text>
+</svg>

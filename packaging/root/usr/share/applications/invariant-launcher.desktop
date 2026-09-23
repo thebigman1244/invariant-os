@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Invariant Quick Launcher
+Comment=Search apps, settings and saved workspaces
+Exec=invariant-launcher
+Icon=invariant-center
+Terminal=false
+Categories=Utility;
+Keywords=Invariant;Search;Launcher;Workspace;
+StartupNotify=true

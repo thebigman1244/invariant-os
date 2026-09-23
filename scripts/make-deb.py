@@ -32,7 +32,7 @@ def build(output: Path) -> Path:
         shutil.copytree(ROOT / "packaging/root", package)
         library = package / "usr/lib/invariant"
         library.mkdir(parents=True)
-        for name in ("core.py", "cli.py", "center.py", "storage.py", "workspaces.py", "style.qss", "style-light.qss"):
+        for name in ("core.py", "cli.py", "center.py", "storage.py", "workspaces.py", "style.qss", "style-light.qss", "sessionkit.py", "sessionpane.py", "launchercatalog.py", "quicklaunch.py", "desktop_init.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
         shutil.copyfile(ROOT / "release.json", library / "release.json")
         documentation = package / "usr/share/doc/invariant-desktop"
@@ -40,14 +40,15 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT / "LICENSE", documentation / "copyright")
         shutil.copyfile(ROOT / "docs/LIVE-TESTING.md", documentation / "LIVE-TESTING.md")
         shutil.copyfile(ROOT / "docs/VM-COMPATIBILITY-0.2.1.md", documentation / "VM-COMPATIBILITY-0.2.1.md")
+        shutil.copyfile(ROOT / "docs/DESKTOP-0.3.md", documentation / "DESKTOP-0.3.md")
         changelog = (
             f"invariant-desktop ({debian_version}) unstable; urgency=low\n\n"
-            "  * Add VM graphics defaults, offline help and archive tools to Workbench.\n\n"
-            " -- Invariant OS contributors <maintainers@invariant.invalid>  Mon, 21 Sep 2026 12:00:00 +0000\n"
+            "  * Add desktop branding, quick launcher, notes and portable Center settings.\n\n"
+            " -- Invariant OS contributors <maintainers@invariant.invalid>  Wed, 23 Sep 2026 12:00:00 +0000\n"
         )
         (documentation / "changelog.gz").write_bytes(gzip.compress(changelog.encode(), mtime=0))
         (package / "etc/invariant-release").write_text(
-            f'NAME="Invariant OS"\nVERSION="{version}"\nBASE="Debian 13"\nCHANNEL="live-only VM compatibility prototype"\n',
+            f'NAME="Invariant OS"\nVERSION="{version}"\nBASE="Debian 13"\nCHANNEL="live-only desktop and session-kit prototype"\n',
             encoding="utf-8",
         )
         control = package / "DEBIAN"
@@ -73,7 +74,7 @@ def build(output: Path) -> Path:
         for path in package.rglob("*"):
             path.chmod(0o755 if path.is_dir() else 0o644)
         package.chmod(0o755)
-        for name in ("invariant", "invariant-center"):
+        for name in ("invariant", "invariant-center", "invariant-launcher", "invariant-desktop-init"):
             (package / "usr/bin" / name).chmod(0o755)
         subprocess.run(["dpkg-deb", "--root-owner-group", "--build", str(package), str(destination)], check=True)
     return destination

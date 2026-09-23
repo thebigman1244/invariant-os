@@ -25,6 +25,8 @@ class Action:
 
 
 ACTIONS: tuple[Action, ...] = (
+    Action("center", "Invariant Center", "System controls, diagnostics and saved workspaces.", "Invariant", ("invariant-center",), "invariant-center"),
+    Action("notes", "Notes & session kit", "Open the scratchpad, export notes or carry Center preferences to another live image.", "Invariant", ("invariant-center", "--notes"), "accessories-text-editor"),
     Action("terminal", "Terminal", "A real shell in KDE Konsole.", "Develop", ("konsole",), "utilities-terminal"),
     Action("files", "Files", "Browse the live session's files.", "Desktop", ("dolphin",), "system-file-manager"),
     Action("settings", "Settings", "Displays, sound, networking and appearance.", "System", ("systemsettings",), "preferences-system"),

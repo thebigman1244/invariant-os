@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Invariant desktop preset
+Comment=Apply desktop branding once to a fresh live profile
+Exec=invariant-desktop-init
+Icon=invariant-center
+Terminal=false
+OnlyShowIn=KDE;
+NoDisplay=true
+X-KDE-autostart-phase=2
