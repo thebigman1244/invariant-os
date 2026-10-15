@@ -14,7 +14,7 @@ for package in ("python3-apt", "plasma-discover", "plasma-discover-backend-flatp
                 "xdg-desktop-portal", "xdg-desktop-portal-kde", "user-setup"):
     state = subprocess.check_output(["dpkg-query", "-W", "-f=${Status}", package], text=True)
     assert state.strip() == "install ok installed", package
-assert json.loads(Path("/usr/lib/invariant/release.json").read_text())["version"] == "0.4.0-alpha1"
+assert json.loads(Path("/usr/lib/invariant/release.json").read_text())["version"] == "0.5.0-alpha1"
 metadata = updates()
 assert metadata["status"] == "ok" and metadata["online_checked"] is False
 print("PASS: 0.4 packages and read-only local APT metadata; not an online or boot check.")

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+test -x /usr/bin/ivc
+test -x /usr/bin/invariant-terminal
+test -f /usr/share/doc/invariant-desktop/LANGUAGES.md
+ivc --version
+ivc run /usr/share/invariant/examples/hello.iv
+ivc run /usr/share/invariant/examples/hello.ivl
+QT_QPA_PLATFORM=offscreen invariant-terminal --smoke-test
+systemctl enable invariant-live-check.service

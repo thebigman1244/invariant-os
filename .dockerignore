@@ -11,3 +11,4 @@ out
 *.zip
 *.tar.gz
 .venv
+.work

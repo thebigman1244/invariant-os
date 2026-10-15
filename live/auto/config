@@ -15,14 +15,15 @@ lb config noauto \
   --security true \
   --updates true \
   --firmware-chroot true \
-  --debian-installer none \
+  --debian-installer live \
+  --debian-installer-gui true \
   --memtest none \
   --linux-flavours amd64 \
   --image-name invariant-os \
-  --iso-application "Invariant OS live prototype" \
+  --iso-application "Invariant OS development alpha" \
   --iso-publisher "Invariant OS project - unofficial Debian derivative" \
   --iso-volume "INVARIANT_LIVE" \
   --checksums sha256 \
   --chroot-squashfs-compression-type xz \
-  --bootappend-live "boot=live components username=live hostname=invariant locales=en_US.UTF-8 keyboard-layouts=us noswap" \
+  --bootappend-live "boot=live components username=live hostname=invariant locales=en_US.UTF-8 keyboard-layouts=us noswap console=tty0 console=ttyS0,115200n8" \
   "${@}"

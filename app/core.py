@@ -27,7 +27,9 @@ class Action:
 ACTIONS: tuple[Action, ...] = (
     Action("center", "Invariant Center", "System controls, diagnostics and saved workspaces.", "Invariant", ("invariant-center",), "invariant-center"),
     Action("notes", "Notes & session kit", "Open the scratchpad, export notes or carry Center preferences to another live image.", "Invariant", ("invariant-center", "--notes"), "accessories-text-editor"),
-    Action("terminal", "Terminal", "A real shell in KDE Konsole.", "Develop", ("konsole",), "utilities-terminal"),
+    Action("terminal", "Invariant Terminal", "Tabbed Invariant terminal with a Linux PTY and Bash shell.", "Develop", ("invariant-terminal",), "utilities-terminal"),
+    Action("konsole", "Konsole", "KDE terminal for advanced terminal features.", "Develop", ("konsole",), "utilities-terminal"),
+    Action("language-guide", "Invariant languages", "Offline language and native compiler guide, including runnable examples.", "Develop", ("kate", "/usr/share/doc/invariant-desktop/LANGUAGES.md"), "help-contents"),
     Action("files", "Files", "Browse the live session's files.", "Desktop", ("dolphin",), "system-file-manager"),
     Action("settings", "Settings", "Displays, sound, networking and appearance.", "System", ("systemsettings",), "preferences-system"),
     Action("software", "Software", "Manage packages with KDE Discover.", "System", ("plasma-discover",), "system-software-install"),

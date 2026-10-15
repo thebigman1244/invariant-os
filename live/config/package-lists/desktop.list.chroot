@@ -1,4 +1,4 @@
-# Core live system; no installer and no SSH server.
+# Core live system; installer is a separate boot-menu entry. No SSH server.
 linux-image-amd64
 live-boot
 live-config

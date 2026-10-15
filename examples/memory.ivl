@@ -1,0 +1,10 @@
+# Writable storage and direct 64-bit memory access.
+slot answer
+addr answer
+push 42
+write64
+addr answer
+read64
+print
+push 0
+exit

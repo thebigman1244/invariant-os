@@ -1,0 +1,68 @@
+# Development alpha 0.5
+
+Built on `feature/system-0.4` (dc36aa8), retaining its Center, workspaces,
+launcher, session kits, software inventory, activity and startup controls.
+The source branch `main` was still at the original 0.1 prototype.
+
+## Original Invariant components
+
+- Invariant and Invariant Low languages, native `ivc` compiler, ELF writer and
+  small syscall-based runtime. See [LANGUAGES.md](LANGUAGES.md).
+- Invariant Terminal's Qt UI, tabs, cell rendering, keyboard, selection,
+  scrollback controls, clipboard handling and Linux PTY/process lifecycle.
+- The existing Center, launcher, desktop preset and system control modules.
+- Diskless BIOS/UEFI ISO boot harness and guest readiness reporting.
+
+## Upstream components
+
+Debian 13 supplies Linux, firmware, package management, GNU userspace and the
+interactive Debian Installer. KDE supplies Plasma, KWin, SDDM, Kate and Konsole.
+Qt/PySide6 supplies GUI widgets. pyte supplies VT escape-sequence parsing and the
+terminal screen model. Bash provides shell syntax, pipelines, job control and
+completion. The compiler implementation runs in Python, but its output does not.
+Upstream packages retain their own licenses, including pyte's LGPL license.
+
+## Terminal alpha
+
+Launch `invariant-terminal` or `invariant terminal`, or choose it in Center.
+`--directory PATH` sets the initial working directory. Keyboard shortcuts:
+
+- Ctrl+Shift+T/W: new/close tab; Ctrl+Shift+C/V: copy/paste.
+- Drag to select terminal text; Shift+PageUp/PageDown pages through scrollback.
+- Ctrl+C is delivered to the terminal foreground process as an interrupt.
+- Multiline/control-character paste asks before sending executable input.
+
+The terminal uses real Linux PTYs. It supports color, cursor movement, UTF-8,
+resizing and up to 2000 lines of scrollback. It is an early terminal, with
+incomplete advanced xterm behavior: no terminal mouse protocol, complete IME,
+alternate-screen fidelity, hyperlinks, graphics protocol, or exhaustive Unicode
+shaping. Konsole remains available. Closing a tab closes its PTY and hangs up
+its shell; the direct shell child is reaped, including a stuck child.
+
+## Development packages
+
+The image includes GCC/G++, Clang, GDB, Make, CMake, Ninja, pkg-config, Python
+venv/pip, Rust/Cargo, Node/npm, Git, ripgrep, ShellCheck and strace. Versions
+come from Debian trixie. There are no project-specific dependency caches or
+downloaded npm/PyPI/Cargo dependencies bundled in the image.
+
+## ISO checks
+
+The image workflow first runs source checks and all unit/integration tests,
+builds the Debian package and constructs the native GUIs inside Debian 13.
+The image hooks execute sample programs in both languages and the terminal
+Qt/PTY smoke test before image creation.
+
+`scripts/test-boot.py image.iso --output out/boot-tests` boots the actual CD
+image through SeaBIOS and OVMF, using QEMU with no hard disks and no network.
+The guest readiness service runs only in virtualized live boots. It requires
+both packaged native language examples to produce exact expected output as
+the temporary live user, and a running `plasmashell` owned by that user.
+Results, serial output, emulator logs and desktop PPM screenshots are uploaded
+as evidence. This does not test Secure Boot, installation, hardware drivers,
+or interactive application use. Build success and boot success are separate.
+
+Live auto-login is generated only under `/run` by a service conditional on
+`boot=live`. Installed boots never generate that file. Debian's installer has
+its own user and bootloader configuration stages; installation still needs
+the separate acceptance matrix in [INSTALLATION.md](INSTALLATION.md).

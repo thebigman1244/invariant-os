@@ -1,0 +1,85 @@
+"""PTY integration: real child processes, signals, resize, output and cleanup."""
+import os
+from pathlib import Path
+import platform
+import select
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'app'))
+if platform.system() == 'Linux':
+    from terminal_pty import PtySession
+
+
+@unittest.skipUnless(platform.system() == 'Linux', 'Linux PTY required')
+class PtyTests(unittest.TestCase):
+    def collect(self, session, timeout=3):
+        output = bytearray()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            select.select([session.fd], [], [], 0.05)
+            data = session.read()
+            if data == b'':
+                break
+            if data:
+                output.extend(data)
+        return bytes(output)
+
+    def test_output_exit_and_utf8(self):
+        session = PtySession(['/bin/sh', '-c', 'printf "café\\n"; exit 7'])
+        try:
+            self.assertIn('café'.encode(), self.collect(session))
+        finally:
+            session.close()
+        self.assertEqual(session.status, 7)
+
+    def test_input_and_terminal_detection(self):
+        session = PtySession(['/bin/sh', '-c', 'test -t 0 && test -t 1; read answer; printf "answer=%s\\n" "$answer"'])
+        try:
+            session.write(b'hello\n')
+            self.assertIn(b'answer=hello', self.collect(session))
+        finally:
+            session.close()
+
+    def test_resize_and_cwd(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            session = PtySession(['/bin/sh', '-c', 'read ready; stty size; pwd'], Path(temporary), 91, 33)
+            try:
+                session.resize(120, 40)
+                session.write(b'go\n')
+                output = self.collect(session)
+                self.assertIn(b'40 120', output)
+                self.assertIn(str(Path(temporary)).encode(), output)
+            finally:
+                session.close()
+
+    def test_control_c_interrupts_foreground_program(self):
+        session = PtySession(['/bin/bash', '--noprofile', '--norc', '-i'])
+        try:
+            session.write(b'sleep 30\n')
+            time.sleep(0.1)
+            session.write(b'\x03')
+            session.write(b'printf "INTERRUPTED\\n"\nexit\n')
+            self.assertIn(b'INTERRUPTED', self.collect(session))
+        finally:
+            session.close()
+
+    def test_missing_command_and_repeat_close(self):
+        session = PtySession(['/no/such/program'])
+        self.assertIn(b'invariant-terminal:', self.collect(session))
+        session.close()
+        session.close()
+        self.assertEqual(session.status, 127)
+        with self.assertRaises(ChildProcessError):
+            os.waitpid(session.pid, os.WNOHANG)
+
+    def test_close_reaps_even_a_stubborn_child(self):
+        session = PtySession(['/bin/sh', '-c', 'trap "" HUP; exec sleep 30'])
+        time.sleep(0.05)
+        session.close()
+        self.assertIsNotNone(session.status)
+        with self.assertRaises(ChildProcessError):
+            os.waitpid(session.pid, os.WNOHANG)

@@ -1,46 +1,32 @@
-# Validation record — initial starter
+# Validation record — 0.5.0-alpha1
 
-Date: 2026-09-21
+Date: 2026-10-15. Development starts from `feature/system-0.4`, dc36aa8.
+Earlier GitHub ISO builds of that branch succeeded; those are not evidence
+for the new 0.5 candidate or physical installation.
 
-## Completed in the authoring environment
+## Completed locally
 
-- Python syntax compilation: 8 source files passed.
-- Shell syntax validation: 5 shell scripts passed (`bash -n` / `sh -n`).
-- Workflow YAML parsing, required sections, event and global permission checks: passed.
-- Unit tests: 25 passed. These cover information parsing, error cases, action
-  filtering/resolution, metadata and selected project constraints.
-- `invariant info --json` backend: ran successfully and emitted JSON.
-- Desktop package: built successfully using `dpkg-deb --root-owner-group`.
-- Package payload inspection: 16 files; expected app/metadata paths present,
-  root ownership and executable wrapper modes verified.
-- Package does not replace Debian's os-release, bundle font files, or include
-  maintainer scripts that execute on package installation.
-- No package was installed into the authoring host, and no partitions were changed.
+- Source syntax and workflow structure checks.
+- 234 Python tests on Linux x86-64, including execution of the new compiler's
+  ELF output for both languages, arithmetic edges, control flow, memory and
+  Linux syscalls; invalid-source diagnostics and run timeout.
+- Real PTY tests: child output/exit, UTF-8, input, terminal sizing, working
+  directory, Ctrl+C and child-process cleanup.
+- Tests use RAM-backed POSIX temporary storage at an E: workspace mount point;
+  repository, dependency environment and saved artifacts are on E:.
 
-See `source-checks.txt` for the source-check output. Local host diagnostics were
-not included in the source repository.
+## Release evidence
 
-## Blocked or not run
+The exact candidate build must separately record Debian 13 Qt smoke tests,
+package creation, live-build completion, checksums and BIOS/UEFI boot results.
+The build workflow uploads ISO/package/provenance and separate boot evidence.
+Do not treat this document as a substitute for a particular run's result.
 
-- ShellCheck: unavailable in this environment. Shell syntax checks did run.
-- desktop-file-validate: unavailable here. Desktop entry structure was checked
-  using Python's INI parser, not the full Freedesktop validator.
-- Native GUI smoke test: attempted, but exited before constructing the window
-  because the PySide6/Qt dependency is not installed here. GUI behavior and
-  appearance have not been runtime-validated.
-- Docker image construction and Debian live-build: not executed here. Docker and
-  live-build are not installed, and a package-server download attempt failed.
-- No bootable ISO was produced in this environment.
-- No BIOS, UEFI, Secure Boot, virtual-machine or physical-hardware boot was tested.
-- No GitHub workflow was run and no repository was created or uploaded.
+## Still outside these checks
 
-The supplied container installs the source validators, and the live-build hook
-runs the GUI smoke test inside the target filesystem after dependencies are
-installed. Those are checks the future build must pass, not results already
-obtained. They still do not replace a real boot test.
+Physical boot, Secure Boot, hardware/driver certification, installer execution,
+installed-system reboot, Windows/EFI preservation, encryption compatibility,
+update/recovery and long-term daily use. See [INSTALLATION.md](INSTALLATION.md).
 
-## Interpretation
-
-This is a source-validated starter and a successfully packaged custom app layer.
-It is not a verified bootable operating-system release, a driver certification,
-a daily-driver recommendation or a tested dual-boot installer.
+No physical disk partitions, Windows boot entries or firmware settings have
+been changed. The automated live boot harness attaches no hard disks.

@@ -1,5 +1,6 @@
 out/
 .venv/
+.work/
 __pycache__/
 *.pyc
 *.iso

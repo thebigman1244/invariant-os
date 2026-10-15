@@ -91,6 +91,23 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+      - name: Install diskless boot test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf
+
+      - name: Boot the ISO through BIOS and UEFI
+        run: python3 scripts/test-boot.py out/*.iso --output out/boot-tests
+
+      - name: Upload boot evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: invariant-boot-evidence-${{ github.run_number }}-${{ github.run_attempt }}
+          path: out/boot-tests/
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Upload build log even if the build fails
         if: always()
         uses: actions/upload-artifact@v7

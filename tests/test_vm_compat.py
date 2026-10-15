@@ -13,7 +13,7 @@ import core
 
 class VMCompatibilityTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(json.loads((ROOT / "release.json").read_text())["version"], "0.4.0-alpha1")
+        self.assertEqual(json.loads((ROOT / "release.json").read_text())["version"], "0.5.0-alpha1")
 
     def test_browser_policy_only_changes_acceleration(self):
         policy = json.loads((ROOT / "packaging/root/etc/firefox/policies/policies.json").read_text())
@@ -35,9 +35,14 @@ class VMCompatibilityTests(unittest.TestCase):
             self.assertIn(name, package_names)
 
     def test_x11_live_autologin_retained(self):
-        source = (ROOT / "live/config/hooks/live/010-invariant.hook.chroot").read_text()
+        source = (ROOT / "packaging/root/usr/lib/invariant/live-session.sh").read_text()
         self.assertIn("User=live", source)
         self.assertIn("Session=plasmax11.desktop", source)
+        service = (ROOT / "packaging/root/usr/lib/systemd/system/invariant-live-session.service").read_text()
+        self.assertIn("ConditionKernelCommandLine=boot=live", service)
+        self.assertIn("Before=display-manager.service", service)
+        hook = (ROOT / "live/config/hooks/live/010-invariant.hook.chroot").read_text()
+        self.assertIn("ln -s /run/invariant/sddm-live.conf", hook)
 
     def test_guide_packaged(self):
         self.assertTrue((ROOT / "docs/VM-COMPATIBILITY-0.2.1.md").is_file())

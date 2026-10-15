@@ -544,7 +544,7 @@ class Center(QMainWindow):
         for heading, body in (
             ("Built here", "Invariant Center, software inventory, per-user startup overrides, local update-cache viewer, resource sampling, Quick Launcher, session-kit format, scratchpad, workspace catalog, storage scanner, desktop artwork, initial panel preset, CLI and ISO recipe."),
             ("Built on", "Debian 13, Linux and KDE Plasma. Invariant is an independent derivative, not an official release of those projects. Original credits and package licenses remain available under /usr/share/doc."),
-            ("Not shipped in this build", "A new desktop shell, full session restoration, installer, system rollback, signed Invariant update service and hardware-specific performance guarantees."),
+            ("Development alpha", "Native Invariant languages, compiler and terminal; experimental Debian Installer in the ISO boot menu. Installation and hardware validation remain incomplete. No system rollback or signed Invariant update service."),
             ("No hidden promises", "No account is needed by this app. Diagnostics remain local unless you copy and share them. This is not a claim that all bundled applications have identical privacy behavior."),
             ("Branding without broken compatibility", "The normal experience can become distinctly Invariant. This update keeps Debian's system identifiers, repositories, security infrastructure and credits intact, while packaging Invariant artwork and desktop defaults."),
         ):

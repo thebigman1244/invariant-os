@@ -6,9 +6,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ProjectTests(unittest.TestCase):
-    def test_installer_disabled(self):
+    def test_interactive_live_installer(self):
         content = (ROOT / "live/auto/config").read_text()
-        self.assertIn("--debian-installer none", content)
+        self.assertIn("--debian-installer live", content)
+        self.assertIn("--debian-installer-gui true", content)
         self.assertIn("--apt-secure true", content)
 
     def test_no_base_identity_replacement(self):
@@ -18,7 +19,7 @@ class ProjectTests(unittest.TestCase):
 
     def test_desktop_entries(self):
         entries = list((ROOT / "packaging/root").rglob("*.desktop"))
-        self.assertEqual(len(entries), 4)
+        self.assertEqual(len(entries), 5)
         for path in entries:
             config = configparser.ConfigParser(interpolation=None)
             config.read(path)

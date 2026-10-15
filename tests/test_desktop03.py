@@ -109,4 +109,4 @@ class Desktop03Tests(unittest.TestCase):
         self.assertEqual(policy, {"policies": {"HardwareAcceleration": False}})
         content = (ROOT / "live/auto/config").read_text()
         self.assertIn("--apt-secure true", content)
-        self.assertIn("--debian-installer none", content)
+        self.assertIn("--debian-installer live", content)

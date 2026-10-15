@@ -31,9 +31,12 @@ def build(output: Path) -> Path:
         package = Path(temporary) / "package"
         shutil.copytree(ROOT / "packaging/root", package)
         library = package / "usr/lib/invariant"
-        library.mkdir(parents=True)
+        library.mkdir(parents=True, exist_ok=True)
         for name in ("core.py", "cli.py", "center.py", "storage.py", "workspaces.py", "style.qss", "style-light.qss", "sessionkit.py", "sessionpane.py", "launchercatalog.py", "quicklaunch.py", "desktop_init.py", "desktop_entries.py", "startup.py", "activity.py", "package_probe.py", "controlspane.py", "gui_checks04.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
+        for name in ("ivsyntax.py", "ivnative.py", "ivcompiler.py", "terminal_pty.py", "terminal.py", "live_check.py"):
+            shutil.copyfile(ROOT / "app" / name, library / name)
+        shutil.copytree(ROOT / "examples", package / "usr/share/invariant/examples")
         shutil.copyfile(ROOT / "release.json", library / "release.json")
         documentation = package / "usr/share/doc/invariant-desktop"
         documentation.mkdir(parents=True)
@@ -42,14 +45,16 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT / "docs/VM-COMPATIBILITY-0.2.1.md", documentation / "VM-COMPATIBILITY-0.2.1.md")
         shutil.copyfile(ROOT / "docs/DESKTOP-0.3.md", documentation / "DESKTOP-0.3.md")
         shutil.copyfile(ROOT / "docs/CONTROLS-0.4.md", documentation / "CONTROLS-0.4.md")
+        for name in ("LANGUAGES.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md"):
+            shutil.copyfile(ROOT / "docs" / name, documentation / name)
         changelog = (
             f"invariant-desktop ({debian_version}) unstable; urgency=low\n\n"
-            "  * Add software inventory, startup undo, cached-update status and resource controls.\n\n"
-            " -- Invariant OS contributors <maintainers@invariant.invalid>  Wed, 23 Sep 2026 12:00:00 +0000\n"
+            "  * Add native languages, ELF compiler, PTY terminal and interactive live installer.\n\n"
+            " -- Invariant OS contributors <maintainers@invariant.invalid>  Thu, 15 Oct 2026 12:00:00 +0000\n"
         )
         (documentation / "changelog.gz").write_bytes(gzip.compress(changelog.encode(), mtime=0))
         (package / "etc/invariant-release").write_text(
-            f'NAME="Invariant OS"\nVERSION="{version}"\nBASE="Debian 13"\nCHANNEL="live-only software and system-controls prototype"\n',
+            f'NAME="Invariant OS"\nVERSION="{version}"\nBASE="Debian 13"\nCHANNEL="developer alpha; experimental interactive installer"\n',
             encoding="utf-8",
         )
         control = package / "DEBIAN"
@@ -61,7 +66,7 @@ def build(output: Path) -> Path:
             "Section: x11\nPriority: optional\nArchitecture: all\n"
             "Maintainer: Invariant OS contributors <maintainers@invariant.invalid>\n"
             f"Installed-Size: {size_kib}\n"
-            "Depends: python3 (>= 3.11), python3-pyside6.qtwidgets, python3-apt\n"
+            "Depends: python3 (>= 3.11), python3-pyside6.qtwidgets, python3-apt, python3-pyte, bash\n"
             "Recommends: konsole, dolphin, systemsettings, plasma-discover, plasma-systemmonitor, firefox-esr, kate, htop\n"
             "Description: Invariant OS desktop prototype\n"
             " Native welcome center, read-only diagnostics, fixed desktop launchers\n"
@@ -76,6 +81,8 @@ def build(output: Path) -> Path:
             path.chmod(0o755 if path.is_dir() else 0o644)
         package.chmod(0o755)
         for name in ("invariant", "invariant-center", "invariant-launcher", "invariant-desktop-init"):
+            (package / "usr/bin" / name).chmod(0o755)
+        for name in ("ivc", "invariant-terminal"):
             (package / "usr/bin" / name).chmod(0o755)
         subprocess.run(["dpkg-deb", "--root-owner-group", "--build", str(package), str(destination)], check=True)
     return destination

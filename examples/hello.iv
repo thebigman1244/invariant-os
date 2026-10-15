@@ -1,0 +1,4 @@
+// Invariant: high-level native Linux x86-64 program.
+print("Hello from Invariant OS");
+let answer: i64 = 6 * 7;
+print(answer);

@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Boot the actual ISO in diskless BIOS/UEFI QEMU guests and collect evidence."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+
+
+def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
+    serial = output / f'{firmware}-serial.log'
+    emulator_log = output / f'{firmware}-qemu.log'
+    with tempfile.TemporaryDirectory(prefix='invariant-qemu-') as temporary:
+        scratch = Path(temporary)
+        monitor = scratch / 'monitor.sock'
+        accelerated = os.access('/dev/kvm', os.R_OK | os.W_OK)
+        command = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm' if accelerated else 'tcg',
+                   '-cpu', 'host' if accelerated else 'max', '-m', '4096', '-smp', '2',
+                   '-cdrom', str(iso), '-boot', 'order=d', '-display', 'none', '-vga', 'std',
+                   '-serial', f'file:{serial}', '-monitor', f'unix:{monitor},server=on,wait=off',
+                   '-nic', 'none', '-no-reboot']
+        if firmware == 'uefi':
+            code = Path('/usr/share/OVMF/OVMF_CODE_4M.fd')
+            variables = Path('/usr/share/OVMF/OVMF_VARS_4M.fd')
+            if not code.is_file() or not variables.is_file():
+                raise RuntimeError('Install ovmf with OVMF_CODE_4M.fd and OVMF_VARS_4M.fd')
+            shutil.copyfile(variables, scratch / 'vars.fd')
+            command += ['-drive', f'if=pflash,format=raw,readonly=on,file={code}',
+                        '-drive', f'if=pflash,format=raw,file={scratch / "vars.fd"}']
+        result = {'firmware': firmware, 'acceleration': 'kvm' if accelerated else 'tcg',
+                  'passed': False, 'physical_disks_attached': False, 'secure_boot_tested': False}
+        start = time.monotonic()
+        with emulator_log.open('wb') as log:
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            connection = None
+            try:
+                next_key = start + 20
+                while time.monotonic() - start < timeout:
+                    if connection is None and monitor.exists():
+                        connection = socket.socket(socket.AF_UNIX)
+                        connection.settimeout(1)
+                        connection.connect(str(monitor))
+                    if connection and time.monotonic() >= next_key and time.monotonic() - start < 80:
+                        # Select the default live entry if the boot menu is waiting.
+                        connection.sendall(b'sendkey ret\n')
+                        next_key += 20
+                    contents = serial.read_text(errors='replace') if serial.exists() else ''
+                    records = [line for line in contents.splitlines() if line.startswith('INVARIANT_LIVE_CHECK_')]
+                    if records:
+                        marker = records[-1]
+                        result['guest'] = json.loads(marker.split(' ', 1)[1])
+                        result['passed'] = marker.startswith('INVARIANT_LIVE_CHECK_PASS ') and result['guest']['passed']
+                        break
+                    if process.poll() is not None:
+                        result['error'] = f'QEMU exited early: {process.returncode}'
+                        break
+                    time.sleep(1)
+                else:
+                    result['error'] = f'No readiness marker within {timeout} seconds'
+                if connection and process.poll() is None:
+                    connection.sendall(f'screendump {output / (firmware + "-desktop.ppm")}\n'.encode())
+                    time.sleep(0.3)
+            finally:
+                if connection:
+                    connection.close()
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+        result['seconds'] = round(time.monotonic() - start, 1)
+        (output / f'{firmware}-result.json').write_text(json.dumps(result, indent=2) + '\n')
+        print(json.dumps(result), flush=True)
+        return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('iso', type=Path)
+    parser.add_argument('--firmware', choices=('bios', 'uefi', 'all'), default='all')
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--timeout', type=int, default=900)
+    args = parser.parse_args()
+    if not args.iso.is_file() or shutil.which('qemu-system-x86_64') is None:
+        parser.error('an existing ISO and qemu-system-x86_64 are required')
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    firmwares = ('bios', 'uefi') if args.firmware == 'all' else (args.firmware,)
+    results = [boot(args.iso.resolve(), firmware, output, args.timeout) for firmware in firmwares]
+    (output / 'boot-results.json').write_text(json.dumps(results, indent=2) + '\n')
+    return 0 if all(result['passed'] for result in results) else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

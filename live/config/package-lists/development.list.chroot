@@ -1,0 +1,18 @@
+# Native Invariant Terminal and standard development toolchains.
+python3-pyte
+python3-venv
+python3-pip
+build-essential
+clang
+gdb
+cmake
+ninja-build
+pkg-config
+rustc
+cargo
+nodejs
+npm
+ripgrep
+shellcheck
+strace
+procps

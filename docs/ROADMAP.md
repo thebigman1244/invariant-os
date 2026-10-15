@@ -1,40 +1,55 @@
-# Roadmap with exit criteria
+# Roadmap and exit criteria
 
-## 0.1 — live prototype (current source)
+## Current: 0.5 development alpha
 
-First exit criteria: a recorded successful ISO build, UEFI and BIOS VM boots,
-working desktop login, all eight shortcuts, Center settings and clean shutdown.
-Source checks alone do not satisfy this milestone.
+Debian 13/KDE base, existing Center and controls, original native compiler for
+Invariant and Invariant Low, original terminal frontend with a Linux PTY, common
+development toolchains and an interactive Debian live installer recipe.
 
-## 0.2 — desktop identity
+Exit criteria: all source and Qt checks pass; package and ISO build; actual ISO
+boots through both BIOS and UEFI; packaged language examples run as the live
+user; desktop login and terminal are usable. Record source commit, checksums,
+logs and boot evidence. Passing source tests alone does not satisfy this stage.
 
-Choose the final layout and palette. Build a maintained Plasma look-and-feel
-package, wallpaper, panel defaults and launcher customization. Add tests for
-new-user defaults and upgrades that preserve an existing user's choices.
+## Installation milestone
 
-## 0.3 — hardware validation
+Complete the [installation matrix](INSTALLATION.md) on disposable virtual disks:
+blank UEFI and BIOS installs, chosen-disk isolation, installed user login without
+live auto-login, EFI/Windows preservation, cancel/recovery behavior and updates.
+Then inspect the actual PC and test its graphics, networking, audio, displays,
+suspend and Secure Boot requirements before an approved physical install.
 
-Test the actual AMD desktop, RTX 3070, networking, sound, both displays and
-high-refresh operation. Choose the NVIDIA driver path from current Debian/NVIDIA
-documentation. Separately validate Secure Boot, suspend/resume and updates.
-Do not claim higher game performance without matched measurements.
+## Language/toolchain milestone
 
-## 0.4 — useful custom features
+Define and version both language specifications. Add function calls, structs,
+arrays/slices, explicit low-level allocation, a small standard library and
+modules. Add source locations to the IR and usable debug information. Expand
+native differential/fuzz testing and specify ABI interoperability. Add tools
+for projects, formatting, diagnostics and editor integration. Self-host the
+compiler only after the language can express and validate it.
 
-Prioritize an actual need: a project launcher, development environment profiles,
-or a game launcher integration. Build one end-to-end feature at a time. Adding
-links to existing tools is useful, but is not the same as implementing those tools.
+## Terminal and programming workflow milestone
 
-## 0.5 — controlled installation
+Add robust alternate-screen behavior, application cursor modes, terminal mouse,
+complete Unicode/IME handling, persistent preferences and better scrollback.
+Validate interactive editors, SSH, debuggers and build tools. Add a project
+workspace UI that connects the terminal, editor and native compiler.
 
-Add and test an installer in disposable VMs first. Cover a blank drive, a second
-drive, EFI reuse, encrypted Windows detection, interrupted installation and
-recovery. No unattended destructive defaults. Test backup/recovery procedures.
-Inspect the real PC's layout before advising any partition changes.
+## Desktop and reliability milestone
 
-## Before a public supported release
+Improve the maintained Plasma integration, accessibility and multi-monitor
+behavior, preserve user settings on upgrades, and test a signed update channel
+with rollback/recovery. Measure resource use and performance with repeatable
+workloads before making performance claims.
 
-Pin and audit the release toolchain, preserve source/license compliance, add
-signed updates and image verification, test upgrades and recovery, publish
-known limitations, and establish a maintenance process. Name/domain/trademark
-clearance remains separate from a search for identically named distributions.
+## Longer-term original systems work
+
+Keep the practical Debian/Linux development desktop usable while replacing
+components one at a time behind documented interfaces. A research kernel or
+bare-metal language target is a separate track requiring its own drivers,
+memory/process model and compatibility design. It does not replace the Linux
+kernel in the current Debian-based image.
+
+Before a supported public release: pin/audit the build chain, preserve source
+and license obligations, test upgrades and recovery, publish known limitations
+and establish maintenance. Name/domain/trademark clearance is separate work.

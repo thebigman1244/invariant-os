@@ -19,7 +19,7 @@ class LauncherCatalogTests(unittest.TestCase):
         self.assertIn("audio", [e.key for e in search(catalog({}), "MICROPHONE")])
 
     def test_exact_title_ranks_first(self):
-        self.assertEqual(search(catalog({}), "Terminal")[0].key, "terminal")
+        self.assertEqual(search(catalog({}), "Invariant Terminal")[0].key, "terminal")
 
     def test_no_match(self):
         self.assertEqual(search(catalog({}), "does-not-exist-98877"), [])

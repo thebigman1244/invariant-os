@@ -10,16 +10,13 @@ QT_QPA_PLATFORM=offscreen /usr/bin/invariant-center --smoke-test
 # Explicit desktop service and X11 initial session for the VM baseline.
 # live-config is responsible for creating/configuring the temporary live user.
 mkdir -p /etc/sddm.conf.d
-cat > /etc/sddm.conf.d/20-invariant-live.conf <<'EOF'
+cat > /etc/sddm.conf.d/10-invariant-theme.conf <<'EOF'
 [Theme]
 Current=breeze
-
-[Autologin]
-User=live
-Session=plasmax11.desktop
-Relogin=false
 EOF
+ln -s /run/invariant/sddm-live.conf /etc/sddm.conf.d/20-invariant-live.conf
+systemctl enable invariant-live-session.service
 printf '%s\n' /usr/bin/sddm > /etc/X11/default-display-manager
 systemctl enable sddm.service
 systemctl set-default graphical.target
-# First image is live-only; leave Debian identity intact for package compatibility.
+# Leave Debian identity intact for package compatibility.
