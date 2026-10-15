@@ -46,6 +46,25 @@ jobs:
             fi
           done
 
+      - name: Check draft-release delivery access before building
+        id: delivery
+        if: inputs.candidate_tag == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          version=$(python3 -c 'import json; print(json.load(open("release.json"))["version"])')
+          tag="candidate-${version}-${GITHUB_SHA:0:7}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --draft --prerelease \
+              --title "Invariant OS ${version} candidate ${GITHUB_RUN_ID}" \
+              --notes "Build in progress. No boot or installation result is claimed."
+          fi
+          printf '{"source_commit":"%s","run_id":"%s"}\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > delivery-preflight.json
+          gh release upload "$tag" delivery-preflight.json --repo "$GITHUB_REPOSITORY" --clobber
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+
       - name: Prepare space on the GitHub build machine
         if: inputs.candidate_tag == ''
         run: |
@@ -123,6 +142,19 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+      - name: Retain the verified ISO before running boot tests
+        id: candidate
+        if: steps.verify.outcome == 'success' && inputs.candidate_tag == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ steps.delivery.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/package-candidate.py --input out --output candidate
+          gh release upload "$CANDIDATE_TAG" candidate/* --repo "$GITHUB_REPOSITORY" --clobber
+          printf 'release-tag=%s\n' "$CANDIDATE_TAG" >> "$GITHUB_OUTPUT"
+          printf 'Verified ISO saved in draft: `%s`\n\nBoot tests are still pending.\n' "$CANDIDATE_TAG" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Install diskless boot test tools
         run: |
           sudo apt-get update
@@ -142,42 +174,11 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      - name: Save ISO parts and evidence in a private draft release
-        id: candidate
-        if: always() && steps.verify.outcome == 'success' && inputs.candidate_tag == ''
+      - name: Save boot-test evidence on the candidate draft
+        if: always() && steps.verify.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -Eeuo pipefail
-          python3 scripts/package-candidate.py --input out --output candidate
-          version=$(python3 -c 'import json; print(json.load(open("release.json"))["version"])')
-          tag="candidate-${version}-${GITHUB_SHA:0:7}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          cat > candidate-notes.md <<EOF
-          Development candidate for source ${GITHUB_SHA}.
-
-          This is a private draft, not a supported release. Download every asset
-          into one folder and run python assemble-iso.py to verify the parts and
-          reconstruct the ISO. Each asset is below GitHub's 2 GiB limit.
-
-          Boot-test outcome: ${{ steps.boot.outcome }}. Inspect boot-evidence.zip
-          for actual BIOS/UEFI results, serial logs and desktop captures.
-          Physical installation, Windows preservation and Secure Boot remain untested.
-          EOF
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --draft --prerelease \
-              --title "Invariant OS ${version} candidate ${GITHUB_RUN_ID}" \
-              --notes-file candidate-notes.md
-          fi
-          gh release upload "$tag" candidate/* --repo "$GITHUB_REPOSITORY" --clobber
-          printf 'release-tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
-          printf 'Draft release: `%s`\n\nBoot-test outcome: %s\n' "$tag" '${{ steps.boot.outcome }}' >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Save repeated boot-test evidence on the existing draft
-        if: always() && steps.verify.outcome == 'success' && inputs.candidate_tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag || steps.delivery.outputs.tag }}
         run: |
           set -Eeuo pipefail
           mkdir -p out/boot-tests
@@ -186,11 +187,14 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile, ZIP_DEFLATED
           root = Path('out/boot-tests')
+          parts = Path('out/iso-parts.json')
+          if not parts.exists():
+              parts = Path('candidate/iso-parts.json')
           provenance = {
               'candidate_tag': os.environ['CANDIDATE_TAG'],
               'harness_commit': os.environ['GITHUB_SHA'],
               'image_build': json.loads(Path('out/build-info.json').read_text()),
-              'image_parts': json.loads(Path('out/iso-parts.json').read_text()),
+              'image_parts': json.loads(parts.read_text()),
           }
           (root/'validation-provenance.json').write_text(json.dumps(provenance, indent=2)+'\n')
           with ZipFile('validation-boot-evidence.zip', 'w', ZIP_DEFLATED) as archive:
