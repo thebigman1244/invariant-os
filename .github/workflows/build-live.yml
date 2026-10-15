@@ -2,6 +2,11 @@ name: Build Invariant OS ISO
 
 'on':
   workflow_dispatch:
+    inputs:
+      actions_artifacts:
+        description: Also upload optional Actions artifacts (requires available storage quota)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,6 +17,9 @@ concurrency:
 
 jobs:
   build:
+    # Only this manually dispatched job can save private draft release assets.
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     defaults:
@@ -51,6 +59,7 @@ jobs:
         run: docker build --pull --progress=plain -t invariant-builder .
 
       - name: Build Invariant OS live ISO
+        id: image
         env:
           SOURCE_COMMIT: ${{ github.sha }}
         run: |
@@ -62,6 +71,7 @@ jobs:
             invariant-builder
 
       - name: Verify image and checksums
+        id: verify
         run: |
           set -Eeuo pipefail
           shopt -s nullglob
@@ -76,6 +86,8 @@ jobs:
           ls -lh ./*.iso
 
       - name: Upload ISO and supporting files
+        if: inputs.actions_artifacts
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: invariant-os-iso-${{ github.run_number }}-${{ github.run_attempt }}
@@ -97,10 +109,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf
 
       - name: Boot the ISO through BIOS and UEFI
+        id: boot
         run: python3 scripts/test-boot.py out/*.iso --output out/boot-tests
 
       - name: Upload boot evidence
-        if: always()
+        if: always() && inputs.actions_artifacts
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: invariant-boot-evidence-${{ github.run_number }}-${{ github.run_attempt }}
@@ -108,8 +122,40 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      - name: Save ISO parts and evidence in a private draft release
+        id: candidate
+        if: always() && steps.verify.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/package-candidate.py --input out --output candidate
+          version=$(python3 -c 'import json; print(json.load(open("release.json"))["version"])')
+          tag="candidate-${version}-${GITHUB_SHA:0:7}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          cat > candidate-notes.md <<EOF
+          Development candidate for source ${GITHUB_SHA}.
+
+          This is a private draft, not a supported release. Download every asset
+          into one folder and run python assemble-iso.py to verify the parts and
+          reconstruct the ISO. Each asset is below GitHub's 2 GiB limit.
+
+          Boot-test outcome: ${{ steps.boot.outcome }}. Inspect boot-evidence.zip
+          for actual BIOS/UEFI results, serial logs and desktop captures.
+          Physical installation, Windows preservation and Secure Boot remain untested.
+          EOF
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --draft --prerelease \
+              --title "Invariant OS ${version} candidate ${GITHUB_RUN_ID}" \
+              --notes-file candidate-notes.md
+          fi
+          gh release upload "$tag" candidate/* --repo "$GITHUB_REPOSITORY" --clobber
+          printf 'release-tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          printf 'Draft release: `%s`\n\nBoot-test outcome: %s\n' "$tag" '${{ steps.boot.outcome }}' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload build log even if the build fails
-        if: always()
+        if: always() && inputs.actions_artifacts
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: invariant-build-log-${{ github.run_number }}-${{ github.run_attempt }}

@@ -58,8 +58,12 @@ image through SeaBIOS and OVMF, using QEMU with no hard disks and no network.
 The guest readiness service runs only in virtualized live boots. It requires
 both packaged native language examples to produce exact expected output as
 the temporary live user, and a running `plasmashell` owned by that user.
-Results, serial output, emulator logs and desktop PPM screenshots are uploaded
-as evidence. This does not test Secure Boot, installation, hardware drivers,
+Results, serial output, emulator logs and desktop PPM screenshots are saved
+as evidence in a private draft release alongside the split ISO assets. The
+reassembly helper verifies part and image hashes. Actions artifact uploads are
+optional, so account storage quota cannot prevent boot checks or delivery.
+SquashFS uses zstd to reduce iteration and live decompression overhead.
+This does not test Secure Boot, installation, hardware drivers,
 or interactive application use. Build success and boot success are separate.
 
 Live auto-login is generated only under `/run` by a service conditional on

@@ -24,6 +24,6 @@ lb config noauto \
   --iso-publisher "Invariant OS project - unofficial Debian derivative" \
   --iso-volume "INVARIANT_LIVE" \
   --checksums sha256 \
-  --chroot-squashfs-compression-type xz \
+  --chroot-squashfs-compression-type zstd \
   --bootappend-live "boot=live components username=live hostname=invariant locales=en_US.UTF-8 keyboard-layouts=us noswap console=tty0 console=ttyS0,115200n8" \
   "${@}"

@@ -46,11 +46,15 @@ do not provide the POSIX FIFO/permission semantics used by several tests.
 ## Build the ISO
 
 Run **Build Invariant OS ISO** manually in GitHub Actions on the desired branch.
-The workflow builds the package and ISO, uploads checksums/provenance/package
-versions, then boots the actual image through BIOS and UEFI in diskless QEMU
-VMs. Download both the ISO artifact and separate boot evidence. Failed boot
-checks leave the candidate ISO available for diagnosis; an upload alone is not
-a successful release. Artifacts expire, so retain wanted downloads locally.
+The workflow builds the package and ISO, then boots the actual image through
+BIOS and UEFI in diskless QEMU VMs. It saves ISO parts, checksums, provenance,
+package versions, a compressed build log and boot evidence in a **private draft
+release**. Download its assets into one folder and run `python assemble-iso.py`.
+The helper verifies every part and the complete reconstructed image. Splitting
+keeps each asset below [GitHub's 2 GiB release-asset limit](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas). Optional Actions
+artifact uploads are off by default because this account reached its storage
+quota; upload failures do not skip boot tests. Failed boot checks still retain
+the candidate for diagnosis. A saved image alone is not a successful release.
 
 Alternatively, use a disposable amd64 Linux Docker builder with at least 40 GB
 free. The privileged container needs chroot/mount access. Start with empty `out`:

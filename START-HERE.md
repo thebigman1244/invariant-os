@@ -5,9 +5,9 @@ rather than the original main-branch starter. It adds a native language/compiler
 prototype, a custom terminal and an experimental interactive live installer.
 
 1. Read [validation](docs/VALIDATION.md) for actual results.
-2. Get the ISO from its specific GitHub Actions build artifact. Verify
-   `SHA256SUMS` from that same artifact.
-3. Read the separate BIOS/UEFI boot evidence. A successful image build alone
+2. Get every asset from the specific build's private draft release into one
+   folder. Run `python assemble-iso.py` to reconstruct and verify the ISO.
+3. Read `boot-evidence.zip` for BIOS/UEFI results. A successful image build alone
    does not show that it reaches the desktop.
 4. Test the live image in a fresh VM with 4 GB RAM and no attached personal
    disks. The default entry starts the temporary live desktop.
