@@ -1,4 +1,6 @@
 out/
+candidate/
+*.iso.part-*
 .venv/
 .work/
 __pycache__/

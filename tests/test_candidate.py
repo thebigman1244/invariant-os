@@ -21,6 +21,21 @@ assembly = module('assemble-iso')
 
 
 class CandidateTests(unittest.TestCase):
+    def test_debian_asset_names_match_delivery_checksums(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source, output = Path(temporary)/'out', Path(temporary)/'candidate'
+            source.mkdir()
+            (source/'test.iso').write_bytes(b'ISO test')
+            original = source/'invariant-desktop_0.5.0~alpha1_all.deb'
+            original.write_bytes(b'package test')
+            with contextlib.redirect_stdout(io.StringIO()):
+                packaging.bundle(source, output, 300)
+            delivered = output/'invariant-desktop_0.5.0.alpha1_all.deb'
+            self.assertEqual(delivered.read_bytes(), original.read_bytes())
+            sums = (output/'SHA256SUMS').read_text()
+            self.assertIn('invariant-desktop_0.5.0.alpha1_all.deb', sums)
+            self.assertNotIn('~', sums)
+
     def setup_bundle(self, directory):
         source, output = Path(directory)/'out', Path(directory)/'candidate'
         source.mkdir()

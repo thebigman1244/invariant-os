@@ -54,8 +54,16 @@ def bundle(source: Path, output: Path, part_size: int = PART_SIZE) -> dict:
     shutil.copyfile(ROOT / 'scripts/assemble-iso.py', output / 'assemble-iso.py')
     for path in source.iterdir():
         if path.is_file() and (path.suffix == '.deb' or path.name in
-                              {'SHA256SUMS', 'release.json', 'build-info.json', 'packages.tsv', 'LIVE-TESTING.md'}):
-            shutil.copyfile(path, output / path.name)
+                              {'release.json', 'build-info.json', 'packages.tsv', 'LIVE-TESTING.md'}):
+            # GitHub normalizes '~' in asset names to '.'. Normalize before
+            # generating the delivery checksums so downloaded names match them.
+            shutil.copyfile(path, output / path.name.replace('~', '.'))
+    checksums = [f'{metadata["sha256"]}  ./{image.name}']
+    for package in sorted(output.glob('*.deb')):
+        with package.open('rb') as stream:
+            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        checksums.append(f'{digest}  ./{package.name}')
+    (output / 'SHA256SUMS').write_text('\n'.join(checksums)+'\n', encoding='utf-8')
     if (source / 'build.log').exists():
         with (source / 'build.log').open('rb') as log, (output / 'build.log.gz').open('wb') as raw:
             with gzip.GzipFile(fileobj=raw, mode='wb', mtime=0) as compressed:

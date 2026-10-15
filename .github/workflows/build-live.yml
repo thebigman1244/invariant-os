@@ -11,12 +11,21 @@ name: Build Invariant OS ISO
         description: Existing draft candidate to boot-test again; leave empty to build a new ISO
         type: string
         default: ''
+      boot_firmware:
+        description: Firmware path to test
+        type: choice
+        options: [all, bios, uefi]
+        default: all
+      boot_timeout_seconds:
+        description: Maximum seconds per firmware boot
+        type: number
+        default: 600
 
 permissions:
   contents: read
 
 concurrency:
-  group: invariant-live-${{ github.ref }}
+  group: invariant-live-${{ github.ref }}-${{ inputs.candidate_tag || 'new' }}-${{ inputs.boot_firmware || 'all' }}
   cancel-in-progress: false
 
 jobs:
@@ -162,7 +171,10 @@ jobs:
 
       - name: Boot the ISO through BIOS and UEFI
         id: boot
-        run: python3 scripts/test-boot.py out/*.iso --output out/boot-tests
+        env:
+          BOOT_FIRMWARE: ${{ inputs.boot_firmware || 'all' }}
+          BOOT_TIMEOUT: ${{ inputs.boot_timeout_seconds || 600 }}
+        run: python3 scripts/test-boot.py out/*.iso --firmware "$BOOT_FIRMWARE" --timeout "$BOOT_TIMEOUT" --output out/boot-tests
 
       - name: Upload boot evidence
         if: always() && inputs.actions_artifacts
