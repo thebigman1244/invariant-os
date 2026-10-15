@@ -8,6 +8,7 @@ import sys
 import time
 
 import pyte
+from wcwidth import wcswidth
 from PySide6.QtCore import QSocketNotifier, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetricsF, QKeySequence, QPainter
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QTabWidget, QWidget
@@ -111,13 +112,16 @@ class TerminalView(QWidget):
             row = self.screen.buffer[y]
             for x in range(self.screen.columns):
                 cell = row[x]
+                if not cell.data:
+                    continue  # Continuation cell of a wide glyph drawn at x-1.
                 foreground, background = self.color(cell.fg), self.color(cell.bg, True)
                 if cell.reverse:
                     foreground, background = background, foreground
                 if selected and selected[0] <= (y, x) <= selected[1]:
                     background = QColor('#345578')
                 left, top = 8 + x*self.cell_width, 4 + y*self.cell_height
-                painter.fillRect(int(left), int(top), int(self.cell_width + 1), int(self.cell_height + 1), background)
+                width = self.cell_width * max(1, wcswidth(cell.data))
+                painter.fillRect(int(left), int(top), int(width + 1), int(self.cell_height + 1), background)
                 painter.setPen(foreground)
                 font = self.font()
                 font.setBold(cell.bold)

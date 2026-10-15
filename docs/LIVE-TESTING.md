@@ -1,6 +1,7 @@
 # Live-image testing
 
-**This prototype has no disk installer. Do not partition your PC for it.**
+**0.5 is a development alpha with an experimental interactive installer.**
+Complete the installation matrix in `INSTALLATION.md` before a physical install.
 
 A successful build does not prove the image will boot. Check the actual results
 and record failures rather than assuming these checks pass.
@@ -26,6 +27,8 @@ opens. Test every Launch shortcut. Open Terminal and run:
 ```bash
 invariant info
 invariant doctor
+ivc run /usr/share/invariant/examples/hello.iv
+ivc run /usr/share/invariant/examples/hello.ivl
 ```
 
 Open a web page, play a test sound, resize the VM display, and test restart and
@@ -41,7 +44,7 @@ Use the ISO row from `SHA256SUMS`, not the checksum of the download ZIP. On
 Windows, PowerShell can calculate the hash without modifying the image:
 
 ```powershell
-Get-FileHash .\invariant-os-0.1.0-alpha1-amd64.iso -Algorithm SHA256
+Get-FileHash .\invariant-os-0.5.0-alpha1-amd64.iso -Algorithm SHA256
 ```
 
 Compare the complete hash with `SHA256SUMS`. This checks file integrity, not
@@ -49,8 +52,8 @@ whether you should trust the builder or whether the operating system is safe.
 
 ## Physical PC testing comes later
 
-A live system can still access attached disks when explicitly instructed. Having
-no installer is not a guarantee that every action you take is harmless.
+A live system can access attached disks when explicitly instructed. The
+separate installer boot entry can modify disks after interactive confirmation.
 
 Do not install, format, resize, mount Windows read-write, change firmware
 security settings, or choose a target disk based on this document. Before a
@@ -63,6 +66,12 @@ setup. A VM test cannot certify those features. Windows remains untouched by
 the GitHub build and by a VM with no physical-disk passthrough.
 
 ## Failure information
+
+The GitHub image workflow includes actual ISO boots through BIOS and UEFI,
+attaching no hard disks. Download its separate boot-evidence artifact for the
+JSON results, serial output and desktop captures. Readiness requires both
+native language examples to succeed as `live` and `plasmashell` to be running
+as that user. These checks do not exercise an installed system.
 
 For build failures, use the first actual error in `build.log`, not only the final
 exit-code line. For desktop failures, capture the relevant message or a screenshot.

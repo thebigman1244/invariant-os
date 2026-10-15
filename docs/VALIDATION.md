@@ -12,10 +12,16 @@ for the new 0.5 candidate or physical installation.
   Linux syscalls; invalid-source diagnostics and run timeout.
 - Real PTY tests: child output/exit, UTF-8, input, terminal sizing, working
   directory, Ctrl+C and child-process cleanup.
+- Debian package built and its payload/ownership/executable modes inspected.
+- Terminal Qt/PTY smoke test passed locally and its rendered window inspected.
 - Tests use RAM-backed POSIX temporary storage at an E: workspace mount point;
   repository, dependency environment and saved artifacts are on E:.
 
 ## Release evidence
+
+The [source and Debian 13 GUI run for 4a0a416](https://github.com/thebigman1244/invariant-os/actions/runs/38818734345)
+passed strict source checks, package creation, the Plasma preset mock checks,
+and real Qt smoke tests for Center, launcher and terminal inside Debian 13.
 
 The exact candidate build must separately record Debian 13 Qt smoke tests,
 package creation, live-build completion, checksums and BIOS/UEFI boot results.

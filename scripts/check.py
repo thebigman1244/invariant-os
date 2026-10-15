@@ -33,6 +33,7 @@ def main() -> int:
     shell_files = [ROOT / "scripts/build-iso.sh", ROOT / "live/auto/config"]
     shell_files.extend((ROOT / "live/config/hooks/live").glob("*.hook.*"))
     shell_files.extend((ROOT / "packaging/root/usr/bin").iterdir())
+    shell_files.extend((ROOT / "packaging/root/usr/lib/invariant").glob("*.sh"))
     for path in shell_files:
         contents = path.read_bytes()
         if b"\r" in contents:
