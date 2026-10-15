@@ -27,6 +27,24 @@ def readiness_record(contents: str) -> tuple[bool, dict] | None:
     return None
 
 
+def framebuffer_ready(path: Path) -> bool:
+    """Reject black/cursor-only captures; manual desktop review is still needed."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return False
+    header = re.match(rb'P6\s+(\d+)\s+(\d+)\s+255(?:\r\n|[ \t\n])', raw)
+    if header is None:
+        return False
+    pixels = int(header[1]) * int(header[2])
+    data = raw[header.end():]
+    if not pixels or len(data) != pixels * 3:
+        return False
+    visible = sum(1 for i in range(0, len(data), 3)
+                  if data[i] > 12 or data[i+1] > 12 or data[i+2] > 12)
+    return visible >= max(1, pixels // 200)
+
+
 def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
     serial = output / f'{firmware}-serial.log'
     emulator_log = output / f'{firmware}-qemu.log'
@@ -75,9 +93,24 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
                     time.sleep(1)
                 else:
                     result['error'] = f'No readiness marker within {timeout} seconds'
+                if result['passed']:
+                    # plasmashell starts before its QML desktop has painted.
+                    # Let the guest readiness service exit and the session settle.
+                    settle_end = min(time.monotonic() + 45, start + timeout)
+                    while time.monotonic() < settle_end and process.poll() is None:
+                        time.sleep(1)
+                    if process.poll() is not None:
+                        result['passed'] = False
+                        result['error'] = 'QEMU exited during desktop settling'
                 if connection and process.poll() is None:
-                    connection.sendall(f'screendump {output / (firmware + "-desktop.ppm")}\n'.encode())
+                    capture = output / (firmware + '-desktop.ppm')
+                    connection.sendall(f'screendump {capture}\n'.encode())
                     time.sleep(0.3)
+                    if result['passed']:
+                        result['framebuffer_nonblank'] = framebuffer_ready(capture)
+                        if not result['framebuffer_nonblank']:
+                            result['passed'] = False
+                            result['error'] = 'Live-user checks passed but the framebuffer is still blank'
             finally:
                 if connection:
                     connection.close()

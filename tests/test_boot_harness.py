@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,6 +10,26 @@ spec.loader.exec_module(harness)
 
 
 class ReadinessTests(unittest.TestCase):
+    def test_black_and_cursor_only_frames_are_not_ready(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)/'screen.ppm'
+            for data in (b'\0'*30000, b'\xff\xff\xff'+b'\0'*29997):
+                path.write_bytes(b'P6\n100 100\n255\n'+data)
+                self.assertFalse(harness.framebuffer_ready(path))
+
+    def test_visible_frame_is_ready(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)/'screen.ppm'
+            path.write_bytes(b'P6\n100 100\n255\n'+b'\x20\x40\x60'*10000)
+            self.assertTrue(harness.framebuffer_ready(path))
+
+    def test_incomplete_frame_is_not_ready(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)/'screen.ppm'
+            self.assertFalse(harness.framebuffer_ready(path))
+            path.write_bytes(b'P6\n100 100\n255\n'+b'\xff'*40)
+            self.assertFalse(harness.framebuffer_ready(path))
+
     def test_serial_prompt_can_share_marker_line(self):
         result = harness.readiness_record('invariant login: INVARIANT_LIVE_CHECK_PASS {"passed": true}\r\n')
         self.assertEqual(result, (True, {'passed': True}))
