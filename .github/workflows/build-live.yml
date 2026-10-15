@@ -7,6 +7,10 @@ name: Build Invariant OS ISO
         description: Also upload optional Actions artifacts (requires available storage quota)
         type: boolean
         default: false
+      candidate_tag:
+        description: Existing draft candidate to boot-test again; leave empty to build a new ISO
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -43,6 +47,7 @@ jobs:
           done
 
       - name: Prepare space on the GitHub build machine
+        if: inputs.candidate_tag == ''
         run: |
           set -Eeuo pipefail
           # These are unused SDKs on the disposable GitHub-hosted runner.
@@ -56,10 +61,12 @@ jobs:
           fi
 
       - name: Build Debian 13 builder container
+        if: inputs.candidate_tag == ''
         run: docker build --pull --progress=plain -t invariant-builder .
 
       - name: Build Invariant OS live ISO
         id: image
+        if: inputs.candidate_tag == ''
         env:
           SOURCE_COMMIT: ${{ github.sha }}
         run: |
@@ -69,6 +76,19 @@ jobs:
             --env SOURCE_COMMIT \
             --mount "type=bind,source=${PWD}/out,target=/out" \
             invariant-builder
+
+      - name: Restore an existing private draft candidate
+        if: inputs.candidate_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$CANDIDATE_TAG" =~ ^candidate-[A-Za-z0-9.-]+$ ]]
+          test "$(gh release view "$CANDIDATE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          mkdir -p out
+          gh release download "$CANDIDATE_TAG" --repo "$GITHUB_REPOSITORY" --dir out
+          python3 scripts/assemble-iso.py out/iso-parts.json
 
       - name: Verify image and checksums
         id: verify
@@ -124,7 +144,7 @@ jobs:
 
       - name: Save ISO parts and evidence in a private draft release
         id: candidate
-        if: always() && steps.verify.outcome == 'success'
+        if: always() && steps.verify.outcome == 'success' && inputs.candidate_tag == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -152,6 +172,36 @@ jobs:
           gh release upload "$tag" candidate/* --repo "$GITHUB_REPOSITORY" --clobber
           printf 'release-tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
           printf 'Draft release: `%s`\n\nBoot-test outcome: %s\n' "$tag" '${{ steps.boot.outcome }}' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save repeated boot-test evidence on the existing draft
+        if: always() && steps.verify.outcome == 'success' && inputs.candidate_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p out/boot-tests
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('out/boot-tests')
+          provenance = {
+              'candidate_tag': os.environ['CANDIDATE_TAG'],
+              'harness_commit': os.environ['GITHUB_SHA'],
+              'image_build': json.loads(Path('out/build-info.json').read_text()),
+              'image_parts': json.loads(Path('out/iso-parts.json').read_text()),
+          }
+          (root/'validation-provenance.json').write_text(json.dumps(provenance, indent=2)+'\n')
+          with ZipFile('validation-boot-evidence.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(root))
+          PY
+          evidence="boot-evidence-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.zip"
+          mv validation-boot-evidence.zip "$evidence"
+          gh release upload "$CANDIDATE_TAG" "$evidence" --repo "$GITHUB_REPOSITORY" --clobber
+          printf 'Candidate: `%s`\n\nEvidence: `%s`\n\nBoot-test outcome: %s\n' "$CANDIDATE_TAG" "$evidence" '${{ steps.boot.outcome }}' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload build log even if the build fails
         if: always() && inputs.actions_artifacts

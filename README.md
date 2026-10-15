@@ -56,6 +56,10 @@ artifact uploads are off by default because this account reached its storage
 quota; upload failures do not skip boot tests. Failed boot checks still retain
 the candidate for diagnosis. A saved image alone is not a successful release.
 
+To retest a saved draft ISO without rebuilding it, dispatch the same workflow
+with its `candidate_tag` input. New boot evidence is attached to that draft and
+records both the image's build commit and the boot harness's commit.
+
 Alternatively, use a disposable amd64 Linux Docker builder with at least 40 GB
 free. The privileged container needs chroot/mount access. Start with empty `out`:
 

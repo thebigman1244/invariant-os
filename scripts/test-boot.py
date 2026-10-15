@@ -6,11 +6,25 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
 import tempfile
 import time
+
+
+def readiness_record(contents: str) -> tuple[bool, dict] | None:
+    # A serial login prompt may precede the marker without a newline. Readiness
+    # can also be observed while the final serial write is still incomplete.
+    matches = list(re.finditer(r'INVARIANT_LIVE_CHECK_(PASS|FAIL) (\{[^\r\n]*\})', contents))
+    for match in reversed(matches):
+        try:
+            report = json.loads(match[2])
+        except json.JSONDecodeError:
+            continue
+        return match[1] == 'PASS' and report.get('passed') is True, report
+    return None
 
 
 def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
@@ -51,11 +65,9 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
                         connection.sendall(b'sendkey ret\n')
                         next_key += 20
                     contents = serial.read_text(errors='replace') if serial.exists() else ''
-                    records = [line for line in contents.splitlines() if line.startswith('INVARIANT_LIVE_CHECK_')]
-                    if records:
-                        marker = records[-1]
-                        result['guest'] = json.loads(marker.split(' ', 1)[1])
-                        result['passed'] = marker.startswith('INVARIANT_LIVE_CHECK_PASS ') and result['guest']['passed']
+                    record = readiness_record(contents)
+                    if record is not None:
+                        result['passed'], result['guest'] = record
                         break
                     if process.poll() is not None:
                         result['error'] = f'QEMU exited early: {process.returncode}'
