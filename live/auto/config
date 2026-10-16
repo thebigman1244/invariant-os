@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 # Executed in a clean build directory by live-build. Keep all options together.
+# Invariant's runtime service owns SDDM autologin. live-config 11's SDDM
+# component maps startplasma-x11 to plasma.desktop (now Wayland) and writes
+# /etc/sddm.conf with higher precedence. Skip it and the alternate xinit path;
+# keep user creation, sudo, locale and the other live components enabled.
 lb config noauto \
   --mode debian \
   --distribution trixie \
@@ -26,5 +30,5 @@ lb config noauto \
   --checksums sha256 \
   --chroot-squashfs-compression-type zstd \
   --chroot-squashfs-compression-level 6 \
-  --bootappend-live "boot=live components username=live hostname=invariant locales=en_US.UTF-8 keyboard-layouts=us noswap console=tty0 console=ttyS0,115200n8" \
+  --bootappend-live "boot=live live-config.nocomponents=sddm,xinit username=live hostname=invariant locales=en_US.UTF-8 keyboard-layouts=us noswap console=tty0 console=ttyS0,115200n8" \
   "${@}"

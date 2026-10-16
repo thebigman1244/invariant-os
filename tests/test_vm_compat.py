@@ -44,6 +44,15 @@ class VMCompatibilityTests(unittest.TestCase):
         hook = (ROOT / "live/config/hooks/live/010-invariant.hook.chroot").read_text()
         self.assertIn("ln -s /run/invariant/sddm-live.conf", hook)
 
+    def test_live_config_cannot_replace_runtime_session(self):
+        # live-config 11 maps startplasma-x11 to plasma.desktop, which is now
+        # Wayland. It writes /etc/sddm.conf, overriding all drop-in settings.
+        config = (ROOT / "live/auto/config").read_text()
+        self.assertIn("live-config.nocomponents=sddm,xinit", config)
+        self.assertNotIn("boot=live components ", config)
+        overlay = ROOT / "packaging/root"
+        self.assertFalse((overlay / "etc/sddm.conf").exists())
+
     def test_guide_packaged(self):
         self.assertTrue((ROOT / "docs/VM-COMPATIBILITY-0.2.1.md").is_file())
         self.assertIn('documentation / "VM-COMPATIBILITY-0.2.1.md"', (ROOT / "scripts/make-deb.py").read_text())

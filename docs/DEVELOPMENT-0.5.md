@@ -58,6 +58,12 @@ image through SeaBIOS and OVMF, using QEMU with no hard disks and no network.
 The guest readiness service runs only in virtualized live boots. It requires
 both packaged native language examples to produce exact expected output as
 the temporary live user, and a running `plasmashell` owned by that user.
+The host first checks painting after 45 seconds, retries for up to three minutes
+within the boot timeout, and rejects black/cursor-only
+framebuffers. A nonblank frame still needs visual review: process startup
+alone does not prove a usable desktop. After measuring the screen, the harness
+can log into the disposable live account over its local serial socket to save
+session and display-manager logs. This does not expose a network login service.
 Results, serial output, emulator logs and desktop PPM screenshots are saved
 as evidence in a private draft release alongside the split ISO assets. The
 reassembly helper verifies part and image hashes. Actions artifact uploads are
@@ -70,3 +76,9 @@ Live auto-login is generated only under `/run` by a service conditional on
 `boot=live`. Installed boots never generate that file. Debian's installer has
 its own user and bootloader configuration stages; installation still needs
 the separate acceptance matrix in [INSTALLATION.md](INSTALLATION.md).
+The boot command disables only live-config's `sddm` and alternate `xinit`
+components, leaving account setup and other live configuration enabled.
+live-config 11 maps the X11 session to `plasma.desktop`, now a Wayland entry,
+and writes the higher-priority `/etc/sddm.conf`. Invariant instead selects
+`plasmax11.desktop` in its runtime file. The guest check also requires the
+live user's `kwin_x11` process.

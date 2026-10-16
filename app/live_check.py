@@ -10,7 +10,7 @@ import time
 
 
 def main():
-    report = {'native_high': False, 'native_low': False, 'plasma_login': False}
+    report = {'native_high': False, 'native_low': False, 'plasma_login': False, 'x11_session': False}
     errors = []
     examples = Path('/usr/share/invariant/examples')
     for name, key, expected in [('hello.iv', 'native_high', 'Hello from Invariant OS\n42\n'),
@@ -28,10 +28,13 @@ def main():
         result = subprocess.run(['pgrep', '-u', 'live', '-x', 'plasmashell'], capture_output=True, timeout=5)
         if result.returncode == 0:
             report['plasma_login'] = True
+        window_manager = subprocess.run(['pgrep', '-u', 'live', '-x', 'kwin_x11'], capture_output=True, timeout=5)
+        report['x11_session'] = window_manager.returncode == 0
+        if report['plasma_login'] and report['x11_session']:
             break
         time.sleep(2)
     report['errors'] = errors
-    report['passed'] = all(report[key] for key in ('native_high', 'native_low', 'plasma_login'))
+    report['passed'] = all(report[key] for key in ('native_high', 'native_low', 'plasma_login', 'x11_session'))
     destination = Path('/run/invariant/live-check.json')
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(report, indent=2) + '\n')

@@ -81,6 +81,7 @@ def guest_diagnostics(channel: socket.socket, destination: Path) -> None:
             "loginctl list-sessions; ps -u live -o pid,stat,comm; "
             "sudo -n journalctl -b --no-pager _UID=$(id -u) -n 400; "
             "sudo -n journalctl -b --no-pager -u sddm -n 80; "
+            "cat /etc/sddm.conf /etc/sddm.conf.d/*.conf 2>/dev/null; "
             "tail -n 160 /home/live/.xsession-errors "
             "/home/live/.local/share/sddm/xorg-session.log 2>/dev/null; "
             "dpkg-query -W 'qml6-module-*'; "
@@ -154,10 +155,18 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
                 if result['passed']:
                     # plasmashell starts before its QML desktop has painted.
                     # Let the guest readiness service exit and the session settle.
-                    settle_end = min(time.monotonic() + 45, start + timeout)
+                    settle_end = min(time.monotonic() + 180, start + timeout)
+                    next_capture = time.monotonic() + 45
                     while time.monotonic() < settle_end and process.poll() is None:
                         if channel and select.select([channel], [], [], 0)[0]:
                             channel.recv(65536)
+                        if connection and time.monotonic() >= next_capture:
+                            capture = output / (firmware + '-desktop.ppm')
+                            connection.sendall(f'screendump {capture}\n'.encode())
+                            time.sleep(0.3)
+                            if framebuffer_ready(capture):
+                                break
+                            next_capture = time.monotonic() + 10
                         time.sleep(1)
                     if process.poll() is not None:
                         result['passed'] = False
