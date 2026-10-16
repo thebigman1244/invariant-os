@@ -100,6 +100,15 @@ requested in origin mode without explicit scrolling margins. The terminal now
 reports the correct full-screen-relative position; a real regression also
 checks explicit margins. All ten parser cases passed locally after this fix.
 
+The [updated-terminal installed guest](https://github.com/thebigman1244/invariant-os/actions/runs/38970486455)
+at `3d4f737` also **passed overall**: all 16 installed checks, all 45 runtime
+cases without skips, all 15 native Wayland desktop checks and clean shutdown.
+Both isolated language examples were visible in the actual Terminal capture,
+which was reviewed. The source manifest is
+`cd65ea00eee536017c2fbe8d0b11de192b20bef4ef870deb97e6999f6f347936`.
+This again tests read-only source on the exact retained alpha4 image; later
+native-guard packaging and origin-mode changes have their separate checks.
+
 The [busy-host regression run](https://github.com/thebigman1244/invariant-os/actions/runs/38957524104)
 at source `eb5a6c3` passed 23 console cases plus six native entry-guard cases,
 with no skips, all 16 installed checks and clean shutdown. It uses the saved
