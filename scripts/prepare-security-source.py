@@ -15,15 +15,28 @@ def prepare(output: Path) -> None:
     output.mkdir(parents=True, exist_ok=False)
     (output/'app').mkdir()
     (output/'tests').mkdir()
-    for source in sorted((ROOT/'app').glob('*.py')):
-        if source.is_symlink():
+    (output/'scripts').mkdir()
+    (output/'native').mkdir()
+
+    def copy(relative: str) -> None:
+        source = ROOT/relative
+        if (source.is_symlink() or not source.resolve(strict=True).is_relative_to(ROOT.resolve())
+                or any(parent.is_symlink() for parent in source.parents if parent.is_relative_to(ROOT))):
             raise ValueError('Security payload does not follow source symlinks')
-        shutil.copyfile(source, output/'app'/source.name)
-    shutil.copyfile(ROOT/'tests/test_sandbox.py', output/'tests/test_sandbox.py')
-    shutil.copyfile(ROOT/'scripts/guest-security-check.py', output/'guest-security-check.py')
-    shutil.copyfile(ROOT/'scripts/guest-desktop-check.py', output/'guest-desktop-check.py')
+        shutil.copyfile(source, output/relative)
+
+    for source in sorted((ROOT/'app').glob('*.py')):
+        copy('app/'+source.name)
+    for relative in ('tests/test_sandbox.py', 'tests/test_launch_guard.py',
+                     'scripts/build-launch-guard.py', 'native/launch-guard.c'):
+        copy(relative)
+    for name in ('guest-security-check.py', 'guest-desktop-check.py'):
+        source = ROOT/'scripts'/name
+        if source.is_symlink() or not source.resolve(strict=True).is_relative_to(ROOT.resolve()):
+            raise ValueError('Security payload does not follow source symlinks')
+        shutil.copyfile(source, output/name)
     hashes = {path.relative_to(output).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-              for path in sorted(output.rglob('*.py'))}
+              for path in sorted(output.rglob('*')) if path.is_file()}
     (output/'source-hashes.json').write_text(json.dumps({'commit': os.environ.get('GITHUB_SHA'), 'files': hashes}, indent=2)+'\n')
     for path in output.rglob('*'):
         path.chmod(0o755 if path.is_dir() else 0o644)

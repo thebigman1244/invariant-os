@@ -162,12 +162,14 @@ def main() -> dict:
         info = (runtime/display).lstat()
         report['checks']['wayland_socket'] = stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid()
         sessions = subprocess.check_output(['/usr/bin/loginctl', 'list-sessions', '--no-legend'], text=True, timeout=5)
+        report['login_sessions'] = []
         report['checks']['login_wayland'] = False
         for line in sessions.splitlines():
             identity = line.split()[0]
             detail = subprocess.check_output(['/usr/bin/loginctl', 'show-session', identity,
-                '--property=User,Type'], text=True, timeout=5)
+                '--property=User', '--property=Type', '--property=Class', '--property=Service'], text=True, timeout=5)
             properties = dict(item.split('=', 1) for item in detail.splitlines() if '=' in item)
+            report['login_sessions'].append(dict(properties, id=identity))
             if properties.get('User') == str(os.getuid()) and properties.get('Type') == 'wayland':
                 report['session_id'] = identity
                 report['session_type'] = 'wayland'

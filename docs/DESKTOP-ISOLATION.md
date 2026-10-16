@@ -38,6 +38,15 @@ permissions of any installed app.
 
 ## Remaining desktop acceptance
 
+A native entry-guard prototype is in `native/launch-guard.c`. It uses Linux
+system calls directly and has no library loader, interpreter, constructors,
+executable stack or writable executable segments. Actual tests check that app
+code and app-supplied loader code remain stopped until authorization, denial
+fails closed, the control socket closes before exec, and an unresponsive
+controller cannot leave the guard waiting indefinitely. It is not installed or
+connected to desktop launching yet. The host-side attestation and GUI runtime/
+permission integration are still required; this helper alone is not a sandbox.
+
 Native Wayland readiness is a prerequisite. Next gates must exercise isolated
 editor/browser/archive/document use, explicit file selection and revocation,
 separate instance data, blocked host/session-service access, cross-instance

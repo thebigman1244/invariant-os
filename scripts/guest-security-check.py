@@ -28,7 +28,7 @@ def main() -> dict:
     if not report['checks']['source_hashes']:
         return report
     setup = subprocess.run(['sudo', '-S', '-p', '', 'apt-get', '-o', 'DPkg::Lock::Timeout=120', 'install', '-y', '--no-install-recommends',
-                            'bubblewrap', 'libseccomp2', 'systemd', 'dbus-user-session',
+                            'bubblewrap', 'libseccomp2', 'systemd', 'dbus-user-session', 'gcc', 'binutils', 'libc6-dev',
                             'apparmor', 'apparmor-utils', 'apparmor-profiles'],
                            input='invariant-vm\n', text=True, capture_output=True, timeout=600,
                            env=dict(os.environ, DEBIAN_FRONTEND='noninteractive'))
@@ -49,6 +49,7 @@ def main() -> dict:
     os.environ['INVARIANT_REQUIRE_SANDBOX_TESTS'] = '1'
     stream = io.StringIO()
     suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_sandbox.py')
+    suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_launch_guard.py'))
     result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
     report['tests_run'] = result.testsRun
     report['tests_skipped'] = result.skipped

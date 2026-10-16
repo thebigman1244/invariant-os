@@ -16,11 +16,13 @@ jobs:
       - name: Install validation tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-yaml shellcheck desktop-file-utils
+          sudo apt-get install -y python3-yaml shellcheck desktop-file-utils gcc binutils
       - name: Validate source and run unit tests
         run: python3 scripts/check.py --strict-tools
       - name: Build desktop package only
         run: python3 scripts/make-deb.py --output /tmp/invariant-package-check
+      - name: Build and inspect the native app entry guard
+        run: python3 scripts/build-launch-guard.py --output /tmp/invariant-guard-check/launch-guard
   gui:
     name: Debian 13 GUI smoke test
     needs: check
