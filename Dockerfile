@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     isolinux syslinux-common syslinux-utils \
     grub-pc-bin grub-efi-amd64-bin mtools dosfstools \
     ca-certificates gnupg cpio file \
-    python3 python3-yaml shellcheck desktop-file-utils \
+    python3 python3-yaml python3-pyte shellcheck desktop-file-utils gcc binutils libc6-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . /src

@@ -73,6 +73,17 @@ and the temporary per-test-app OOM policy is not evidence of a shipped global
 policy. Independently trusted guard packaging, full launch authorization and
 default desktop integration remain required.
 
+New package builds include the independent static guard at
+`/opt/invariant/libexec/launch-guard`, its root-owned integrity/layout manifest,
+and the peer/scope modules. The desktop package is now correctly marked
+`amd64`, because it contains native x86-64 code. The guard has ordinary 0755
+permissions and no setuid bit or file capabilities. Archive inspection checks
+root ownership, modes, integrity and ELF protections; a separate disposable
+Debian install check verifies the actual installed paths. This is a trust
+foundation, not app authorization: the parent must pin and attest that exact
+helper, verify the whole sandbox profile and refuse unsafe launch paths. The
+retained alpha4 ISO predates this package change.
+
 These mechanisms share the host kernel. They are not a virtual machine, do not
 remove kernel vulnerabilities, and do not protect an already compromised
 launcher/system. Terminal control-sequence handling and deliberately shared

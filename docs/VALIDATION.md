@@ -78,6 +78,15 @@ on E: and its root-owned terminal module and scope-policy payload inspected.
 The console OOM regression now also uses a unique private parent slice's actual
 kernel event counter and empty-group check instead of assuming one signal code.
 
+At source `3d4f737`, [strict source/package/GUI CI](https://github.com/thebigman1244/invariant-os/actions/runs/38970476533)
+passed, including the nine terminal parser and nine Qt workflow cases. A later
+native-guard packaging change passed 367 local cases with one unavailable
+Flatpak suite skipped. Its real Debian archive test verifies `amd64` metadata,
+root-owned modes, all packaged helper/module files, the exact guard SHA-256
+and ELF protections. The OS-owned guard and manifest are independent of app
+deployments. An actual installed-path check is added to the disposable Debian
+GUI job; full parent attestation and default app integration remain open.
+
 The [busy-host regression run](https://github.com/thebigman1244/invariant-os/actions/runs/38957524104)
 at source `eb5a6c3` passed 23 console cases plus six native entry-guard cases,
 with no skips, all 16 installed checks and clean shutdown. It uses the saved

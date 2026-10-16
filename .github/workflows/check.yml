@@ -43,7 +43,7 @@ jobs:
             --env DEBIAN_FRONTEND=noninteractive \
             debian:trixie-slim bash -eu <<'DEBIAN_CHECK'
               apt-get update
-              apt-get install -y --no-install-recommends python3 python3-apt python3-pyside6.qtwidgets
+              apt-get install -y --no-install-recommends python3 python3-apt python3-pyside6.qtwidgets gcc binutils libc6-dev
               cd /src
               python3 app/center.py --smoke-test
               python3 app/quicklaunch.py --smoke-test
@@ -55,6 +55,7 @@ jobs:
               # Slim containers normally discard package docs; image hooks
               # check our offline guides, so preserve this package's docs.
               dpkg --path-include=/usr/share/doc/invariant-desktop --path-include="/usr/share/doc/invariant-desktop/*" -i /tmp/invariant-package/*.deb
+              python3 scripts/check-installed-guard.py
               apt-get install -y --no-install-recommends qdbus-qt6 plasma-discover plasma-discover-backend-flatpak kde-config-flatpak packagekit appstream xdg-desktop-portal xdg-desktop-portal-kde user-setup
               sh -x live/config/hooks/live/030-desktop-identity.hook.chroot
               sh -x live/config/hooks/live/040-system-controls.hook.chroot
