@@ -33,13 +33,13 @@ This is a proposed layout, not an installation that has been performed.
 
 | Scenario | Required result | Status |
 | --- | --- | --- |
-| Blank virtual disk, UEFI/GPT | Install, create user, reboot without ISO, login, native compiler and terminal work | Pending |
+| Blank virtual disk, UEFI/GPT | Install, create user, reboot without ISO, login, native compiler and terminal work | Disk boot/development checks passed on Pi-hosted VM; APT required repair; graphical login separate |
 | Blank virtual disk, BIOS | Install and boot from disk | Pending |
 | Two virtual disks | Install onto the chosen disk; other disk unchanged | Pending |
 | Existing Windows/EFI | Preserve Windows, EFI files and bootability; both systems boot | Pending |
 | Existing BitLocker/device encryption | Document recovery-key handling and Windows access | Pending |
 | Cancel before write confirmation | Disks unchanged | Pending |
-| Installed login | No temporary live auto-login; new user and sudo work | Pending |
+| Installed login | No temporary live auto-login; new user and sudo work | Passed serial login, sudo and live-account removal |
 | Recovery | Existing OS and EFI recover after interrupted installation | Pending |
 | Actual PC | Graphics, network, audio, displays, suspend and updates pass | Pending |
 | Secure Boot | Boot and installed driver signing verified separately | Pending |
@@ -49,6 +49,13 @@ installer is experimental until those outcomes are recorded. Physical dual
 boot requires inspecting the actual partition/EFI/encryption layout and
 preparing backups and recovery media before approving any disk changes.
 No physical partitions or boot settings are changed by this source work.
+
+The saved `36add91` candidate needs an installed APT source repair. Its
+live-build data excluded the installer mirror component, so the installed
+system had only disabled CD-ROM entries. The Pi VM has been repaired and can
+fetch signed Debian indexes. The source now includes the missing component;
+that automatic fix awaits a rebuilt ISO and fresh installation. See the
+[validation record](VALIDATION.md#installed-vm-on-the-pi-5).
 
 ## Repeatable VM installation test
 
@@ -75,8 +82,10 @@ attached and no guest network port is forwarded to the host.
 The VM-only login is `invariant` with password `invariant-vm`; it is not a
 personal credential. Checks cover a normal user and password-based sudo, an
 ext4 disk root, GPT/UEFI, removal of the live account and live auto-login,
-native examples in both languages, C compilation, Python venv creation,
-development tools and an authenticated APT index refresh. The test powers off
+native examples in both languages, an offscreen Qt terminal smoke test,
+C compilation, Python venv creation, development tools and an authenticated
+APT index refresh with enabled main, security and updates binary repositories.
+The test powers off
 afterward. Keep `result.json`, logs and the greeter capture for review. These
 checks do not authenticate a graphical desktop session.
 
@@ -85,3 +94,35 @@ manual image workflow exposes `test_install=true` for the same installation
 test, retains per-run progress and evidence on the private draft candidate,
 and splits the compressed VDI into checked download parts. Use
 `scripts/restore-vm.py` to verify those parts and restore a new VDI file.
+
+## Operating the provisioned Pi test VM
+
+The current Pi test workspace is `~/invariant-os-vm`. Its local control helper
+uses the verified disk-only QEMU command and keeps the same QCOW2 disk and UEFI
+variables across starts. It refuses to start before the installation checks
+pass or when another Invariant instance is already running.
+
+From the Pi's Raspberry Pi Connect remote shell:
+
+```sh
+cd ~/invariant-os-vm
+python3 vm-control.py status
+python3 vm-control.py start
+python3 vm-control.py console
+```
+
+Log into the guest as `invariant` with the VM-only password `invariant-vm`.
+Press Ctrl+] to detach from the guest console and return to the Pi shell.
+To request a normal guest shutdown, run `python3 vm-control.py stop` from the
+Pi shell and wait for `status` to report that it has stopped.
+
+This Pi has Connect Lite, which provides a remote shell. The guest's serial
+console is available there; a shared graphical desktop is not configured.
+The amd64 guest runs under TCG software emulation on the ARM64 Pi. It is a
+functional test environment, with substantially slower execution than a
+matching x86-64 host with hardware virtualization.
+
+The previous `browser-vault-vm.service` was stopped to free RAM, retaining its
+disk and configuration. After the Invariant VM has fully stopped, restore it
+with `sudo systemctl start browser-vault-vm.service`. The two VM memory
+allocations do not fit together on this 8 GiB Pi.

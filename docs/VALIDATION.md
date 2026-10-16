@@ -3,6 +3,7 @@
 Date: 2026-10-15. Development starts from `feature/system-0.4`, dc36aa8.
 The candidate image is built from `36add91e9befc1cdff06d82e411f4484b8347df3`.
 The extended visible-terminal harness is `e15b5521b90bfb405b256d0d358ca74752b29886`.
+The strengthened installed-disk verifier is `1a1da1a95741d49e1a9a67d088de5f22bccae8d6`.
 
 ## Current candidate
 
@@ -16,7 +17,7 @@ SHA256 1547c9b67107ee0b7071d7083b21d36c4e1eb4155cd139a40258861d14bceb8f
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Source validation and 253 Python tests | Passed | [Source CI](https://github.com/thebigman1244/invariant-os/actions/runs/38834004164) |
+| Source validation and 270 Python tests | Passed | [Source CI](https://github.com/thebigman1244/invariant-os/actions/runs/38861780929) |
 | Debian 13 package and Center/launcher/terminal Qt smoke tests | Passed | Same source CI run |
 | ISO build, checksums and private draft delivery | Passed | [Image run](https://github.com/thebigman1244/invariant-os/actions/runs/38831496234) |
 | BIOS live boot, X11, native examples and framebuffer | Passed | Image run |
@@ -40,6 +41,46 @@ caught Center during its first paint, and one later extended-session frame is
 dim. Those frames are retained rather than treated as complete UI validation.
 Interactive paint/idle behavior and daily-use reliability need further testing.
 
+## Installed VM on the Pi 5
+
+On 2026-10-16 UTC, the unchanged candidate completed the Debian live installer
+on an ARM64 Pi 5 with 8 GiB RAM, using QEMU 7.2 x86-64 TCG emulation. The guest
+has 3 GiB RAM, two virtual CPUs and one new 32 GiB QCOW2 disk, with OVMF UEFI,
+GPT and an ext4 root. It subsequently booted without an ISO or direct kernel.
+No physical disk was attached to QEMU.
+
+The ordinary `invariant` account, password-based sudo, removal of the temporary
+live account/auto-login, native examples in both languages, C compilation,
+Python venv creation and the offscreen terminal Qt/PTY check passed. The
+installer and first installed-disk boot shut down cleanly. The persistent VM
+can be started and its serial console attached/detached through Pi Connect.
+See [operating instructions](INSTALLATION.md#operating-the-provisioned-pi-test-vm).
+
+Further inspection caught a false positive in the initial APT check:
+`apt-get update` returned success with no enabled sources. The installed VM
+was repaired with signed Debian main, security and updates sources and fetched
+33.6 MB of indexes. A recheck with verifier `1a1da1a` passed all 16 checks,
+including enabled network suites and binary indexes, with the VM left running.
+The original `result.json` is retained as evidence of the
+earlier 15-check run; its APT result alone does not establish working updates.
+
+The cause is live-build's [default exclusion of apt-mirror-setup](https://sources.debian.org/src/live-build/1:20250505%2Bdeb13u1/data/debian-cd/trixie/udeb_exclude/).
+The build now includes that component, adds it to anna's load list and checks
+the generated installer payload. The verifier also requires all three network
+suites and binary package indexes. The saved candidate ISO predates this fix;
+a fresh build and installation still need to validate the automatic setup.
+
+An early installed greeter frame was black with a pointer. A later awakened
+capture showed Breeze, the VM user and the desktop-session selector: the
+30-second capture was too early under emulation. Graphical authentication is
+tracked separately from serial login and the offscreen Qt test.
+
+Raw evidence is retained on the Pi in `~/invariant-os-vm/install-20261016-055345`
+and `~/invariant-os-vm/runtime-20261016-072020`, including commands, serial logs,
+firmware variables, JSON reports and captures. The image and verifier hashes
+are recorded separately. The initial report SHA-256 is
+`c2e35519a4b3ada57a67211f8f4e74030e1c168892791db5c9e40b5889652a72`.
+
 ## What the software checks cover
 
 - Native ELF execution for both languages, arithmetic edges, control flow,
@@ -54,6 +95,8 @@ Interactive paint/idle behavior and daily-use reliability need further testing.
 - Multipart reconstruction, damaged/missing parts, conflicting output
   preservation, filename normalization and manifest path validation.
 - Serial login-prompt/control-sequence parsing and blank-frame rejection.
+- VM installer disk guards, complete serial JSON record framing, explicit sudo
+  authentication, x86 acceleration selection on ARM, and checked VDI restoration.
 - Tests used RAM-backed POSIX temporary storage at an E: workspace mount point;
   source, dependencies and saved artifacts are on E:.
 
@@ -81,9 +124,10 @@ verified instead, with ISO retention before boot tests.
 
 ## Still outside these checks
 
-Installer execution, installed-system reboot/login, Windows/EFI preservation,
-cancel/recovery behavior, encryption compatibility, Secure Boot, actual PC
-drivers/displays/audio/networking/suspend, updates and long-term daily use.
+Fresh installation of the mirror-component fix, graphical-login acceptance,
+Windows/EFI preservation, cancel/recovery behavior, encryption compatibility,
+Secure Boot, actual PC drivers/displays/audio/networking/suspend, system
+upgrades and long-term daily use.
 Failsafe parameters were inspected, but that alternate entry has not been boot-tested.
 Complete the [installation matrix](INSTALLATION.md) before a physical install.
 The languages and terminal remain early implementations with documented limits.

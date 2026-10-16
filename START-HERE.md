@@ -29,6 +29,9 @@ without functions, imports or a general standard library yet.
 The separate installer boot-menu entry uses Debian Installer in live mode to
 copy Invariant's filesystem. It is experimental: the required installation and
 Windows dual-boot tests are listed in [INSTALLATION.md](docs/INSTALLATION.md).
+The saved `36add91` ISO needs an installed APT source repair; the current Pi VM
+is repaired and has passed the stronger installed-system checks. The installer
+mirror fix in source still needs a rebuilt image and fresh-install validation.
 Inspect the real PC's disk/EFI/encryption layout and complete those VM tests
 before attempting physical installation. No host partitions are changed by
 building the project or running its diskless boot checks.

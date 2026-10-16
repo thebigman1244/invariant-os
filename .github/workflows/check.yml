@@ -45,6 +45,9 @@ jobs:
               cd /src
               python3 app/center.py --smoke-test
               python3 app/quicklaunch.py --smoke-test
-              apt-get install -y --no-install-recommends python3-pyte
+              apt-get install -y --no-install-recommends python3-pyte live-build
               python3 app/terminal.py --smoke-test
+              python3 scripts/prepare-installer.py /usr/share/live/build/data/debian-cd/trixie
+              ! grep -qxF apt-mirror-setup /usr/share/live/build/data/debian-cd/trixie/udeb_exclude
+              grep -qxF apt-mirror-setup /usr/share/live/build/data/debian-cd/trixie/amd64_netinst_udeb_include
             '

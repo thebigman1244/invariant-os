@@ -11,6 +11,9 @@ Windows, with an increasingly original toolchain and desktop.
 Start with [START-HERE.md](START-HERE.md). See [validation](docs/VALIDATION.md)
 for completed checks and [installation status](docs/INSTALLATION.md) before
 considering an install. The installer and new developer features are alpha.
+The current Pi VM has passed installed-disk development checks after an APT
+source repair. The saved ISO needs that repair; the source includes an installer
+mirror fix that still needs a fresh image/install test. See the validation record.
 
 ## Development features
 

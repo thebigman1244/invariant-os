@@ -236,6 +236,11 @@ def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int
                     raise ValueError('No complete installed-system result')
                 result['installed'] = report
                 result['passed'] = report.get('passed') is True and bool(report['checks']) and all(value is True for value in report['checks'].values())
+                # Cold SDDM startup can lag behind the serial login. Retain the
+                # early frame, plus another after the development checks finish.
+                monitor_command(hmp, 'sendkey shift')
+                time.sleep(2)
+                monitor_command(hmp, f'screendump {output/"installed-greeter-ready.ppm"}')
                 # sudo -k intentionally prevents relying on an earlier timestamp.
                 channel.sendall(f"printf '%s\\n' '{PASSWORD}' | sudo -S -p '' poweroff\n".encode())
                 process.wait(timeout=180)
