@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -46,7 +47,7 @@ def framebuffer_ready(path: Path) -> bool:
     return visible >= max(1, pixels // 200)
 
 
-def guest_diagnostics(channel: socket.socket, destination: Path) -> None:
+def guest_diagnostics(channel: socket.socket, destination: Path) -> bool:
     """Read logs from the disposable live account after measuring the desktop."""
     transcript = bytearray()
 
@@ -68,14 +69,14 @@ def guest_diagnostics(channel: socket.socket, destination: Path) -> None:
     try:
         channel.sendall(b'\n')
         if not receive_until(rb'login: *$', 15):
-            return
+            return False
         channel.sendall(b'live\n')
         if not receive_until(rb'Password: *$', 15):
-            return
+            return False
         # Debian live's public default password, in a fresh diskless test VM.
         channel.sendall(b'live\n')
         if not receive_until(rb'[$#] *$', 20):
-            return
+            return False
         command = (
             "printf '\\nINVARIANT_DIAGNOSTICS_BEGIN\\n'; id; "
             "loginctl list-sessions; ps -u live -o pid,stat,comm; "
@@ -88,11 +89,68 @@ def guest_diagnostics(channel: socket.socket, destination: Path) -> None:
             "printf '\\nINVARIANT_DIAGNOSTICS_END\\n'\n"
         )
         channel.sendall(command.encode())
-        receive_until(rb'\r?\nINVARIANT_DIAGNOSTICS_END\r?\n', 90)
+        return receive_until(rb'\r?\nINVARIANT_DIAGNOSTICS_END\r?\n', 90)
     except (OSError, TimeoutError) as error:
         transcript.extend(f'\nDiagnostic console error: {error}\n'.encode())
+        return False
     finally:
         destination.write_bytes(transcript)
+
+
+def guest_terminal_check(channel: socket.socket, destination: Path) -> bool:
+    """Run both native examples inside the actual terminal on the live display."""
+    script = '''
+import os, subprocess, sys, time
+pid = subprocess.check_output(['pgrep', '-u', 'live', '-x', 'plasmashell'], text=True).split()[0]
+for entry in open('/proc/'+pid+'/environ', 'rb').read().split(b'\\0'):
+    key, separator, value = entry.partition(b'=')
+    if separator and key.decode() in ('DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_CURRENT_DESKTOP'):
+        os.environ[key.decode()] = value.decode()
+sys.path.insert(0, '/usr/lib/invariant')
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication
+from terminal import Terminal
+app = QApplication([])
+command = 'ivc run /usr/share/invariant/examples/hello.iv && ivc run /usr/share/invariant/examples/hello.ivl; sleep 60'
+window = Terminal(command=['/bin/sh', '-c', command])
+window.show()
+deadline = time.monotonic()+60
+timer = QTimer()
+def check():
+    text = '\\n'.join(window.tabs.currentWidget().screen.display)
+    if 'Hello from Invariant OS' in text and '42' in text and 'Hello from Invariant Low' in text:
+        timer.stop()
+        print('INVARIANT_TERMINAL_NATIVE_PASS', flush=True)
+        QTimer.singleShot(25000, window.close)
+    elif time.monotonic() > deadline:
+        timer.stop()
+        print('INVARIANT_TERMINAL_NATIVE_FAIL', flush=True)
+        window.close()
+timer.timeout.connect(check)
+timer.start(200)
+app.exec()
+'''
+    payload = base64.b64encode(script.encode()).decode()
+    command = f"python3 -u -c \"import base64; exec(base64.b64decode('{payload}'))\"\n"
+    transcript = bytearray()
+    try:
+        channel.sendall(command.encode())
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            if not select.select([channel], [], [], 1)[0]:
+                continue
+            data = channel.recv(65536)
+            if not data:
+                break
+            transcript.extend(data)
+            match = re.search(rb'\r?\nINVARIANT_TERMINAL_NATIVE_(PASS|FAIL)\r?\n', transcript)
+            if match:
+                return match[1] == b'PASS'
+    except OSError as error:
+        transcript.extend(f'\nTerminal console error: {error}\n'.encode())
+    finally:
+        destination.write_bytes(transcript)
+    return False
 
 
 def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
@@ -181,7 +239,19 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
                             result['passed'] = False
                             result['error'] = 'Live-user checks passed but the framebuffer is still blank'
                 if channel and process.poll() is None and 'guest' in result:
-                    guest_diagnostics(channel, output / f'{firmware}-guest-diagnostics.log')
+                    logged_in = guest_diagnostics(channel, output / f'{firmware}-guest-diagnostics.log')
+                    if result['passed']:
+                        result['terminal_native_examples'] = logged_in and guest_terminal_check(
+                            channel, output / f'{firmware}-terminal.log')
+                        if connection and result['terminal_native_examples']:
+                            time.sleep(3)  # Let the final PTY output paint before capture.
+                            capture = output / f'{firmware}-terminal.ppm'
+                            connection.sendall(f'screendump {capture}\n'.encode())
+                            time.sleep(0.3)
+                            result['terminal_framebuffer_nonblank'] = framebuffer_ready(capture)
+                        if not result['terminal_native_examples'] or not result.get('terminal_framebuffer_nonblank'):
+                            result['passed'] = False
+                            result['error'] = 'Live desktop passed but the terminal/native-example exercise failed'
             finally:
                 if channel:
                     channel.close()
