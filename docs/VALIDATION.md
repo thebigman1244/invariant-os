@@ -12,9 +12,11 @@ resource limits, closed descriptors and timeout descendant cleanup. Enforcement
 failure does not fall back to an ordinary host process. This is console-program
 isolation; desktop-wide confinement remains open. The new aggregate cgroup
 implementation verifies memory/task/CPU limits in the kernel before execution.
-Local Linux checks pass 315 cases (six Qt cases skipped there and separately
-passed with real Qt). The 20 mandatory boundary cases include combined child
-memory exhaustion, task exhaustion and synchronous descendant cleanup.
+Local Linux checks pass 317 cases (six Qt cases skipped there and separately
+passed with real Qt). The 22 mandatory boundary cases include combined child
+memory exhaustion, task exhaustion, refusal of unbudgeted scopes, preserved app
+exit codes and synchronous descendant cleanup. Two additional boundary tests
+bring the current source suite to 319 cases; CI will check that revision.
 
 Center Home now prioritizes Terminal, Code editor and Files with compact system
 information. New profiles show the welcome once by default; explicit saved

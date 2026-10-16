@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+import uuid
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,6 +98,25 @@ class SandboxRuntimeTests(unittest.TestCase):
                                       timeout, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
         return json.loads(result.stdout)
+
+    def test_a_scope_name_without_enforced_budgets_cannot_start_the_app(self):
+        unit = 'invariant-app-' + uuid.uuid4().hex + '.scope'
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / 'must-not-exist'
+            result = subprocess.run(['/usr/bin/systemd-run', '--user', '--scope', '--quiet',
+                '--collect', '--unit=' + unit, '/usr/bin/python3', '-I', isolation_scope.__file__,
+                unit, '67108864', '16', '100', '1', '/usr/bin/touch', str(target)],
+                env=isolation_scope.manager_environment(), capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 125, result.stderr)
+            self.assertIn(b'limit was not enforced', result.stderr)
+            self.assertFalse(target.exists())
+
+    def test_application_exit_codes_are_not_misreported_as_deadlines(self):
+        for code in (124, 130):
+            result = sandbox.run_isolated(Path('/usr/bin/python3'), ['-c', f'raise SystemExit({code})'],
+                                          capture_output=True)
+            self.assertEqual(result.returncode, code)
+            self.assertNotIn(b'timed out', result.stderr)
 
     def test_host_files_credentials_environment_and_desktop_sockets_are_absent(self):
         with tempfile.TemporaryDirectory() as temporary:

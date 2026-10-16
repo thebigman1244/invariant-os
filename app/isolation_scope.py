@@ -187,18 +187,21 @@ def run_scoped(command: list[str], descriptors: tuple[int, ...], timeout: float,
         finally:
             # Kill the launcher first so a startup race cannot create a scope
             # after cleanup. Child sessions are handled by the scope itself.
-            if process.poll() is None:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.wait(timeout=3)
+            relative = None
             try:
-                record = os.read(read_fd, 4097)
-            except BlockingIOError:
-                record = b''
-            relative = json.loads(record)['group'] if record else None
-            finish_scope(unit, environment, relative)
+                if process.poll() is None:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait(timeout=3)
+                try:
+                    record = os.read(read_fd, 4097)
+                except BlockingIOError:
+                    record = b''
+                relative = json.loads(record)['group'] if record else None
+            finally:
+                finish_scope(unit, environment, relative)
         if interrupted:
             output, error = process.communicate(timeout=3)
             message = b'invariant: isolated execution timed out or was interrupted\n'
