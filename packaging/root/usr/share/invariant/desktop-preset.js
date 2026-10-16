@@ -20,7 +20,7 @@
         var w = widgets[j];
         if (w.type === "org.kde.plasma.kickoff" || w.type === "org.kde.plasma.kicker") {
             w.currentConfigGroup = ["General"];
-            w.writeConfig("icon", "invariant-center");
+            w.writeConfig("icon", "file:///usr/share/icons/hicolor/scalable/apps/invariant-center.svg");
         }
         if (w.type === "org.kde.plasma.icontasks" || w.type === "org.kde.plasma.taskmanager") {
             w.currentConfigGroup = ["General"];

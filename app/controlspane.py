@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFrame, QGridLayout
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from activity import Sampler
-from core import format_bytes
+from core import format_bytes, in_live_session
 from startup import StartupManager
 
 HERE = Path(__file__).resolve().parent
@@ -175,7 +175,10 @@ class ControlsPage(QWidget):
 class SoftwarePane(ControlsPage):
     def __init__(self, launch):
         super().__init__("Software, without terminal guesswork", "Find desktop applications here. Install, remove and search available software in KDE Discover.", launch)
-        self.notice("LIVE SESSION", "Installed apps are temporary in this live image unless persistence is separately configured. Large installs can fill the writable overlay; inspect Activity first.")
+        if in_live_session():
+            self.notice("LIVE SESSION", "Installed apps are temporary in this live image unless persistence is separately configured. Large installs can fill the writable overlay; inspect Activity first.")
+        else:
+            self.notice("SOFTWARE CHANGES", "Applications installed through Discover use this system's configured repositories and storage.")
         self.actions([("Browse / install apps", "software"), ("Manage installed apps", "software-installed")])
         self.layout_box.addWidget(text("Discover handles authorization, progress, failures and dependency changes in its own window. Nothing is installed just by opening this page."))
         self.filter = QLineEdit()
@@ -273,7 +276,8 @@ class StartupPane(ControlsPage):
         self.manager = manager or StartupManager()
         self.read_only = read_only
         self.rows: list[dict] = []
-        self.notice("NEXT LOGIN, NOT RIGHT NOW", "Disabling an entry does not stop a running app or uninstall it. This list does not control restored windows, systemd services, shell startup scripts or every background process. Backups are local and temporary in this live session.")
+        backup_note = "Backups are local and temporary in this live session." if in_live_session() else "Backups are local; save important ones on another disk."
+        self.notice("NEXT LOGIN, NOT RIGHT NOW", "Disabling an entry does not stop a running app or uninstall it. This list does not control restored windows, systemd services, shell startup scripts or every background process. " + backup_note)
         self.actions([("Open KDE startup settings", "startup")])
         row = QHBoxLayout()
         self.refresh_button = QPushButton("Read startup applications")

@@ -13,7 +13,7 @@ const sandbox={desktops:()=>[desktop],panels:()=>[panel],print:x=>logs.push(x)};
 vm.runInNewContext(code,sandbox,{timeout:1000});
 assert.equal(panel.location,'bottom');
 assert.equal(panel.height,48);
-assert.equal(kickoff.config.icon,'invariant-center');
+assert.equal(kickoff.config.icon,'file:///usr/share/icons/hicolor/scalable/apps/invariant-center.svg');
 assert(tasks.config.launchers.includes('applications:invariant-launcher.desktop'));
 assert(desktop.config.Image.endsWith('3840x2160.png'));
 assert.equal(desktop.wallpaperPlugin,'org.kde.image');

@@ -30,7 +30,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("terminal", "Invariant Terminal", "Tabbed Invariant terminal with a Linux PTY and Bash shell.", "Develop", ("invariant-terminal",), "utilities-terminal"),
     Action("konsole", "Konsole", "KDE terminal for advanced terminal features.", "Develop", ("konsole",), "utilities-terminal"),
     Action("language-guide", "Invariant languages", "Offline language and native compiler guide, including runnable examples.", "Develop", ("kate", "/usr/share/doc/invariant-desktop/LANGUAGES.md"), "help-contents"),
-    Action("files", "Files", "Browse the live session's files.", "Desktop", ("dolphin",), "system-file-manager"),
+    Action("files", "Files", "Browse files and folders.", "Desktop", ("dolphin",), "system-file-manager"),
     Action("settings", "Settings", "Displays, sound, networking and appearance.", "System", ("systemsettings",), "preferences-system"),
     Action("software", "Software", "Manage packages with KDE Discover.", "System", ("plasma-discover",), "system-software-install"),
     Action("software-installed", "Installed software", "Manage installed applications in KDE Discover.", "System", ("plasma-discover", "--mode", "installed"), "system-software-install"),
@@ -139,6 +139,10 @@ def is_live(cmdline: str) -> bool:
     return "boot=live" in cmdline.split()
 
 
+def in_live_session() -> bool:
+    return is_live(read_text(Path("/proc/cmdline")))
+
+
 def filter_actions(query: str) -> tuple[Action, ...]:
     words = query.casefold().split()
     return tuple(action for action in ACTIONS if all(
@@ -189,5 +193,5 @@ def system_info() -> dict[str, Any]:
         "memory_used_bytes": memory[1] if memory else None,
         "uptime_seconds": uptime_seconds(read_text(Path("/proc/uptime"))),
         "session_type": os.environ.get("XDG_SESSION_TYPE", "unknown"),
-        "live_session": is_live(read_text(Path("/proc/cmdline"))),
+        "live_session": in_live_session(),
     }

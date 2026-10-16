@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Invariant Center 0.4: local-first software and system controls."""
+"""Invariant Center: programming tools, workspaces and system controls."""
 from __future__ import annotations
 import argparse
 import json
@@ -24,7 +24,7 @@ except ImportError:
     raise SystemExit(1)
 
 from core import (ACTIONS, application_status, filter_actions, format_bytes,
-                  release_info, resolve_action, system_info)
+                  in_live_session, release_info, resolve_action, system_info)
 from storage import ScanResult, scan_folder
 from controlspane import SoftwarePane, StartupPane, UpdatesPane, ActivityPane, PermissionsPane
 from startup import StartupManager
@@ -142,7 +142,7 @@ class Center(QMainWindow):
         side.setContentsMargins(18, 30, 18, 18)
         side.setSpacing(15)
         side.addWidget(label("INVARIANT", "brand"))
-        side.addWidget(label("CONTROLS / 0.4", "eyebrow"))
+        side.addWidget(label("DEVELOPER TOOLS", "eyebrow"))
         self.navigation = QListWidget()
         self.navigation.addItems(["Overview", "Software", "Apps & settings", "Workspaces", "Startup", "Updates", "Activity", "Storage", "System", "App permissions", "Appearance", "Notes & backup", "About"])
         side.addWidget(self.navigation, 1)
@@ -154,7 +154,7 @@ class Center(QMainWindow):
         quick_button.clicked.connect(self.open_quick_launcher)
         side.addWidget(quick_button)
         side.addWidget(label(self.release["version"], "muted"))
-        side.addWidget(label("PREVIEW" if preview else "LIVE PROTOTYPE", "eyebrow"))
+        side.addWidget(label("PREVIEW" if preview else "DEVELOPER ALPHA", "eyebrow"))
         layout.addWidget(sidebar)
 
         self.pages = QStackedWidget()
@@ -206,10 +206,13 @@ class Center(QMainWindow):
         self.search.selectAll()
 
     def overview_page(self) -> QWidget:
-        widget, layout = page("Your workspace", "Controls 0.4 · Software, startup preferences, update status and live resource samples.")
+        widget, layout = page("Your workspace", f"{self.release['version']} · Programming tools, workspaces and system controls.")
         note, note_layout = card()
-        note_layout.addWidget(label("LIVE SESSION / NOT A DISK INSTALLATION", "eyebrow"))
-        note_layout.addWidget(label("Files and settings may disappear at shutdown. Keep important work outside this VM's live session.", "muted"))
+        live = in_live_session()
+        note_layout.addWidget(label("TEMPORARY LIVE SESSION" if live else "SYSTEM STORAGE", "eyebrow"))
+        note_layout.addWidget(label(
+            "Files and settings may disappear at shutdown. Save important work outside the live session."
+            if live else "Files and settings are saved on this system. Keep backups of important projects.", "muted"))
         note_layout.addWidget(label("VM COMPATIBILITY PRESET: this image defaults Firefox hardware acceleration and X11 desktop effects to off. These are graphics workarounds, not a guarantee against every freeze.", "muted"))
         if self.preview:
             note_layout.addWidget(label("This runs the new Center from the download. It does not upgrade your OS or replace the installed app.", "muted"))
@@ -511,7 +514,7 @@ class Center(QMainWindow):
         launcher.exec()
 
     def appearance_page(self) -> QWidget:
-        widget, layout = page("Make it yours", "Invariant Field wallpaper, Invariant Dark colors and a branded bottom panel for fresh live profiles. KDE Plasma remains the shell.")
+        widget, layout = page("Make it yours", "Invariant Field wallpaper, Invariant Dark colors and a branded bottom panel for new desktop profiles. KDE Plasma remains the shell.")
         box, inner = card()
         inner.addWidget(label("Center appearance", "heading"))
         self.theme = QComboBox()
@@ -587,7 +590,7 @@ class Center(QMainWindow):
             self.metrics["home"].setText(format_bytes(free))
         except OSError:
             self.metrics["home"].setText("Unavailable")
-        self.metrics["session"].setText("Live / temporary" if data["live_session"] else "Development host")
+        self.metrics["session"].setText("Live / temporary" if data["live_session"] else "System storage")
         uptime = data["uptime_seconds"]
         self.metrics["uptime"].setText(f"{uptime // 3600}h {(uptime // 60) % 60}m" if uptime is not None else "Unavailable")
         percent = round(100 * used / total) if total and used is not None else 0
