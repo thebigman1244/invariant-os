@@ -2,7 +2,66 @@
 
 Updated: 2026-10-16. Development starts from `feature/system-0.4`, dc36aa8.
 
-## Source milestone: 0.5.0-alpha5 in progress
+## Latest alpha5 image and installed gate
+
+The private alpha5 image is source `d03ad844e85aa1a348b2bb25533419c9f77f3e54`,
+2,779,578,368 bytes, SHA-256
+`1e4617e9699bbf501081a76855fc40ff4fb08c7b56cd1829e236f2d97af7e3a2`.
+The multipart files and complete image were verified on E:. Its actual
+[default Wayland BIOS/UEFI](https://github.com/thebigman1244/invariant-os/actions/runs/38973658578)
+and [explicit X11 BIOS/UEFI](https://github.com/thebigman1244/invariant-os/actions/runs/38976338790)
+gates passed, including checksum-verified readiness and native terminal examples.
+The Wayland UEFI frame was reviewed. Firmware tests use KVM and VirtIO, with
+no physical disks or Secure Boot; their total harness times are not hardware
+boot-performance measurements.
+
+The [installed run at controller 10728eb](https://github.com/thebigman1244/invariant-os/actions/runs/38980592672)
+passed all 16 disk checks, all **56 runtime cases without skips**, all 15 native
+Wayland desktop checks and clean shutdown in 296 seconds overall. The stored
+source manifest SHA-256 is
+`763b193a9744160e9a603a9d3c30f7acf478433a234abb8f5c62e21b04a55a01`.
+The desktop frame was reviewed. Guarded Flatpak release and refusal both passed
+with the installed OS guard/global OOM policy. Actual limits before approval
+were memory 128 MiB, swap zero, 32 tasks, CPU 100% and group OOM kill enabled.
+All four unsafe profile requests were refused. The app inherited no control
+channel, could not reconnect to the closed listener and left an empty scope.
+
+The third retained [failed 56-case run at 31717ea](https://github.com/thebigman1244/invariant-os/actions/runs/38979668856)
+again passed 54 runtime cases and all installation/desktop/shutdown checks.
+It established that Flatpak's empty X11 directory uses a dedicated private tmpfs,
+rather than the surrounding private `/tmp` filesystem. The revised verifier
+requires an exact tmpfs mount with a device absent from every host mount,
+plus no host inode sharing, symlinks or directory contents. This passed the
+subsequent 56-case gate above. All earlier failed reports remain retained.
+
+## Managed programming runtime source — acceptance pending
+
+Source `8648cee` adds root-managed signed-APT Debian runtime generations,
+atomic registration, stale package/tool invalidation, a restricted Flatpak
+search and environment, fresh preparatory home, and a guarded native Wayland
+Terminal path. The VM gate now installs a separately hashed current source
+package, builds the runtime and requires three additional managed cases plus
+native Wayland programming execution. [That gate](https://github.com/thebigman1244/invariant-os/actions/runs/38981814612)
+is pending. These changes are not retroactively part of the alpha5 ISO.
+
+Eleven root-owned registration fixtures passed locally, including failed
+refresh preservation and invalid builder output. The ordinary-user whitelist
+test passed, as did the actual Qt/PTY private programming check for both
+languages, C and Git. The full local source run passed 397 cases with 24
+environment-dependent skips; root cases ran separately. Strict source/package
+and Debian GUI CI remain separate requirements.
+
+This broader local pass also exposed short reads of long `/proc` mount tables:
+a single read could omit late host mounts. The source now reads bounded records
+through EOF and checks against the actual complete kernel table. The actual
+copied-host-table regression caught the issue on WSL's longer mount list; the
+new managed VM gate includes the corrected reader. No default desktop-wide
+confinement or publication readiness is claimed.
+
+## Earlier alpha5 guard/profile stages
+
+The pending references in this historical section describe those source stages;
+the completed 56-case result and newer pending managed gate above supersede them.
 
 Alpha5 introduces the production fixed-path guard identity API and shares its
 ELF validator with the native helper builder. Fifteen real local cases passed:

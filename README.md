@@ -21,11 +21,12 @@ considering an install. The installer and new developer features are alpha.
 Development continues on E: with Windows/WSL and x86-64 CI. The Pi's PC
 emulation proved too slow for regular interactive work; its disk and backup
 remain available. Current source includes `ivc new`, manifest-based builds,
-terminal project actions and isolated execution. The saved alpha4 ISO passed
-BIOS/UEFI default Wayland and explicit X11 boots, a fresh installed native
-Wayland desktop and 45 runtime security cases. Alpha5 source adds an independent
-OS-owned native guard with pinned executable/manifest verification; its new
-image still needs separate boot and installed-system gates.
+terminal project actions and isolated execution. The saved alpha5 ISO passed
+BIOS/UEFI default Wayland and explicit X11 boots. Its fresh installed guest,
+with the subsequent read-only guard/profile controller, passed 56 runtime cases
+without skips, native Wayland GUI checks and clean shutdown. Current source
+adds an experimental [managed Debian programming runtime](docs/MANAGED-RUNTIME.md)
+and guarded Terminal launch; its separate APT/runtime/GUI gate is pending.
 
 The existing Pi VM passed installed-disk development checks after an APT
 source repair, and supports private graphical access from Windows through Pi
