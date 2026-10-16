@@ -13,10 +13,12 @@ import subprocess
 import sys
 sys.path.insert(0, "/usr/lib/invariant")
 from sessionkit import encode_kit, decode_kit
-assert json.loads(Path("/usr/lib/invariant/release.json").read_text())["version"] == "0.5.0-alpha1"
+version = json.loads(Path("/usr/lib/invariant/release.json").read_text())["version"]
+installed = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "invariant-desktop"], text=True).strip()
+assert installed == version.replace("-", "~", 1), "Installed package and desktop release metadata disagree"
 assert subprocess.check_output(["dpkg-query", "-W", "-f=${Status}", "qdbus-qt6"], text=True).strip() == "install ok installed"
 settings = {"theme": "dark", "show_on_login": True, "workspaces": {"Test": ["browser"]}, "notes": "Image check"}
-assert decode_kit(encode_kit(settings, "0.4.0-alpha1"))["settings"] == settings
+assert decode_kit(encode_kit(settings, version))["settings"] == settings
 print("PASS: desktop identity files and session-kit round trip.")
 PYCODE
 QT_QPA_PLATFORM=offscreen /usr/bin/invariant-launcher --smoke-test

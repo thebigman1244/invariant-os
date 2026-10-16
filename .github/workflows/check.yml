@@ -50,6 +50,9 @@ jobs:
               python3 -m unittest discover -s tests -p test_terminal_gui.py -v
               python3 scripts/make-deb.py --output /tmp/invariant-package
               dpkg -i /tmp/invariant-package/*.deb
+              apt-get install -y --no-install-recommends qdbus-qt6 plasma-discover plasma-discover-backend-flatpak kde-config-flatpak packagekit appstream xdg-desktop-portal xdg-desktop-portal-kde user-setup
+              sh live/config/hooks/live/030-desktop-identity.hook.chroot
+              sh live/config/hooks/live/040-system-controls.hook.chroot
               ivc new /tmp/packaged-high
               ivc check /tmp/packaged-high
               ivc run /tmp/packaged-high
