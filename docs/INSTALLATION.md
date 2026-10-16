@@ -16,7 +16,26 @@ Primary implementation references:
 - [Debian Live: installer integration](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-installer.en.html)
 - [trixie live-build options](https://manpages.debian.org/trixie/live-build/lb_config.1.en.html)
 
-## Proposed target for the current Windows PC
+## Current target: Pi-hosted VM
+
+Continue development and everyday testing in the Pi-hosted VM. Keep its working
+disk and settings when validating a new ISO on a separate disposable disk.
+Before replacing a working installation or testing upgrades, shut it down and
+save a copy of its QCOW2 disk and matching UEFI variables. A live disk copy is
+not a consistent backup.
+
+The next acceptance gate is a fresh installation that configures main, security
+and updates repositories automatically and passes all installed-system checks
+without a repair. Then test a complete programming session: create/edit source,
+compile and run both languages, use the terminal and standard development tools,
+save projects, reboot, and confirm that projects and settings persist.
+
+Graphical access is a separate usability requirement: the current Connect Lite
+connection exposes a serial console. Agree on and validate a private desktop
+access method before treating it as the user's everyday graphical workstation.
+Dual boot and publication wait until the user decides this testing stage is ready.
+
+## Eventual target for the current Windows PC
 
 Keep development source and image artifacts on E:. The preferred eventual OS
 target is an additional dedicated SSD with GPT, its own EFI System Partition

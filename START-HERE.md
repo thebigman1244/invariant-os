@@ -4,6 +4,11 @@ The current development line is **0.5.0-alpha1**, based on the newer 0.4 branch
 rather than the original main-branch starter. It adds a native language/compiler
 prototype, a custom terminal and an experimental interactive live installer.
 
+Ongoing development and testing use the Pi-hosted VM. Keep image candidates
+private and preserve its working disk while testing replacements. The user
+decides when it is ready to move toward physical dual boot and publication;
+see the [development order](docs/ROADMAP.md#development-order).
+
 1. Read [validation](docs/VALIDATION.md) for actual results.
 2. Get every asset from the specific build's private draft release into one
    folder. Run `python assemble-iso.py` to reconstruct and verify the ISO.
