@@ -11,7 +11,6 @@ import secrets
 import select
 import shutil
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
@@ -20,6 +19,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'app'))
 from security_baseline import flatpak_fix_report
+from launch_peer import receive_peer
 
 
 class FlatpakRuntimeTests(unittest.TestCase):
@@ -218,17 +218,8 @@ class FlatpakRuntimeTests(unittest.TestCase):
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
                 with listener.accept()[0] as connection:
                     connection.settimeout(3)
-                    self.assertEqual(connection.recv(71), ('IVG1 '+token+'\n').encode())
-                    pid, uid, _ = struct.unpack('3i', connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-                    self.assertEqual(uid, os.getuid())
-                    self.assertGreater(pid, 0)
-                    # Linux 6.12 UAPI: SO_PEERPIDFD=77. Obtain the kernel's
-                    # reference to this exact socket peer, avoiding PID reuse.
-                    peer_fd = struct.unpack('i', connection.getsockopt(socket.SOL_SOCKET, 77, 4))[0]
-                    try:
-                        os.set_inheritable(peer_fd, False)
-                        self.assertFalse(select.select([peer_fd], [], [], 0)[0])
-                        proc = Path('/proc')/str(pid)
+                    with receive_peer(connection, token) as peer:
+                        proc = peer.proc
                         self.assertEqual(hashlib.sha256((proc/'exe').read_bytes()).digest(),
                                          hashlib.sha256(self.guard.read_bytes()).digest())
                         info = (proc/'root/.flatpak-info').read_text()
@@ -237,7 +228,7 @@ class FlatpakRuntimeTests(unittest.TestCase):
                         self.assertEqual(metadata['Application']['name'], self.identity)
                         cgroup = (proc/'cgroup').read_text()
                         self.assertIn('app-flatpak-', cgroup)
-                        evidence = {'peer_pid': pid, 'peer_uid': uid, 'peer_pidfd_alive': True,
+                        evidence = {'peer_pid': peer.pid, 'peer_uid': os.getuid(), 'peer_pidfd_alive': True,
                                     'cgroup': cgroup, 'flatpak_info': info,
                                     'status': (proc/'status').read_text(),
                                     'namespaces': {name: os.readlink(proc/'ns'/name)
@@ -252,10 +243,8 @@ class FlatpakRuntimeTests(unittest.TestCase):
                             output.mkdir(parents=True, exist_ok=True)
                             (output/'guard-peer.json').write_text(json.dumps(evidence, indent=2))
                         self.assertFalse(select.select([process.stdout], [], [], .1)[0])
-                        self.assertFalse(select.select([peer_fd], [], [], 0)[0])
+                        peer.assert_alive()
                         connection.send(b'D')
-                    finally:
-                        os.close(peer_fd)
                 output, error = process.communicate(timeout=15)
                 self.assertEqual(process.returncode, 125, error)
                 self.assertEqual(output, b'')

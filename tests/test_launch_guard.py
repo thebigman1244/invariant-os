@@ -15,6 +15,8 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'app'))
+from launch_peer import LaunchPeerError, receive_peer
 spec = importlib.util.spec_from_file_location('guard_builder', ROOT/'scripts/build-launch-guard.py')
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
@@ -55,7 +57,7 @@ class LaunchGuardTests(unittest.TestCase):
         self.listener.close()
         self.scratch.cleanup()
 
-    def start(self, command=None, env=None, ignored_alarm=False):
+    def start(self, command=None, env=None, ignored_alarm=False, consume_request=True):
         command = command or ['/usr/bin/true']
         arguments = [str(self.binary), str(self.endpoint), self.token, *command]
         if ignored_alarm:
@@ -66,11 +68,57 @@ class LaunchGuardTests(unittest.TestCase):
         self.process = subprocess.Popen(arguments, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         connection, _ = self.listener.accept()
         connection.settimeout(2)
-        self.assertEqual(connection.recv(100), ('IVG1 ' + self.token + '\n').encode())
+        if consume_request:
+            self.assertEqual(connection.recv(100), ('IVG1 ' + self.token + '\n').encode())
         pid, uid, _ = struct.unpack('3i', connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
         self.assertEqual(pid, self.process.pid)
         self.assertEqual(uid, os.getuid())
         return connection
+
+    def test_authenticated_channel_pins_the_exact_blocked_process_until_exit(self):
+        with self.start(consume_request=False) as connection:
+            with receive_peer(connection, self.token) as peer:
+                self.assertEqual(peer.pid, self.process.pid)
+                self.assertFalse(os.get_inheritable(peer.descriptor))
+                self.assertEqual((peer.proc/'exe').read_bytes(), self.binary.read_bytes())
+                connection.send(b'D')
+                self.process.communicate(timeout=3)
+                with self.assertRaises(LaunchPeerError):
+                    peer.assert_alive()
+            self.assertEqual(peer.descriptor, -1)
+
+    def test_wrong_launch_token_cannot_authenticate_or_release_the_app(self):
+        marker = self.directory/'wrong-peer-app'
+        with self.start(['/usr/bin/touch', str(marker)], consume_request=False) as connection:
+            with self.assertRaises(LaunchPeerError):
+                receive_peer(connection, secrets.token_hex(32))
+            connection.send(b'D')
+            self.process.communicate(timeout=3)
+        self.assertFalse(marker.exists())
+
+    def test_truncated_packets_and_unexpected_descriptors_are_rejected_without_leaks(self):
+        code = '''import array,os,socket,sys
+s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET)
+s.connect(sys.argv[1])
+message=('IVG1 '+sys.argv[2]+'\\n').encode()
+if sys.argv[3]=='rights':
+    fd=os.open('/dev/null',os.O_RDONLY)
+    s.sendmsg([message],[(socket.SOL_SOCKET,socket.SCM_RIGHTS,array.array('i',[fd]))])
+    os.close(fd)
+else: s.send(message+b'extra')
+s.recv(1)
+'''
+        for fault in ('rights', 'oversize'):
+            with self.subTest(fault=fault):
+                self.process = subprocess.Popen([sys.executable, '-I', '-c', code,
+                    str(self.endpoint), self.token, fault], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                with self.listener.accept()[0] as connection:
+                    before = set(os.listdir('/proc/self/fd'))
+                    with self.assertRaises(LaunchPeerError):
+                        receive_peer(connection, self.token)
+                    self.assertEqual(set(os.listdir('/proc/self/fd')), before)
+                self.process.communicate(timeout=3)
+                self.assertEqual(self.process.returncode, 0)
 
     def test_binary_has_no_loader_no_rwx_and_no_executable_stack(self):
         self.assertTrue(self.layout['pie'])
