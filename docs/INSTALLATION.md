@@ -49,3 +49,39 @@ installer is experimental until those outcomes are recorded. Physical dual
 boot requires inspecting the actual partition/EFI/encryption layout and
 preparing backups and recovery media before approving any disk changes.
 No physical partitions or boot settings are changed by this source work.
+
+## Repeatable VM installation test
+
+`scripts/test-install.py` runs the actual Debian live installer from the
+unchanged ISO, creates one new 32 GiB QCOW2 disk and boots that disk in a second
+QEMU process with no ISO, direct kernel or initrd attached. The output directory
+must not exist; existing disks are refused. Generated test-only preseed answers
+check the virtual disk's serial number, capacity and single-disk identity before
+allowing partitioning. These answers are never included in the distributed ISO.
+
+On a 64-bit Linux host, install `qemu-system-x86`, `qemu-utils`, `ovmf` and
+`xorriso`, then run the harness as an ordinary user with Python 3.11 or newer:
+
+```sh
+python3 scripts/test-install.py /path/to/invariant-os-0.5.0-alpha1-amd64.iso \
+  --output /path/to/a-new-test-directory --timeout 7200 --no-export
+```
+
+The harness uses OVMF UEFI, 3 GiB RAM, two virtual CPUs and a NAT network adapter.
+An ARM64 host such as a Pi 5 uses x86 software emulation even if its own
+`/dev/kvm` is available. Matching x86-64 hosts can use KVM. No physical disk is
+attached and no guest network port is forwarded to the host.
+
+The VM-only login is `invariant` with password `invariant-vm`; it is not a
+personal credential. Checks cover a normal user and password-based sudo, an
+ext4 disk root, GPT/UEFI, removal of the live account and live auto-login,
+native examples in both languages, C compilation, Python venv creation,
+development tools and an authenticated APT index refresh. The test powers off
+afterward. Keep `result.json`, logs and the greeter capture for review. These
+checks do not authenticate a graphical desktop session.
+
+Without `--no-export`, a successful test also creates a VirtualBox VDI. The
+manual image workflow exposes `test_install=true` for the same installation
+test, retains per-run progress and evidence on the private draft candidate,
+and splits the compressed VDI into checked download parts. Use
+`scripts/restore-vm.py` to verify those parts and restore a new VDI file.
