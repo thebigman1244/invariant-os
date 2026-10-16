@@ -40,6 +40,7 @@ This is a proposed layout, not an installation that has been performed.
 | Existing BitLocker/device encryption | Document recovery-key handling and Windows access | Pending |
 | Cancel before write confirmation | Disks unchanged | Pending |
 | Installed login | No temporary live auto-login; new user and sudo work | Passed serial/X11 password login, sudo and live-account removal |
+| Installed graphical terminal | Qt/PTY input/output and both native examples on the installed X11 session | Passed on Pi VM after disabling compositing |
 | Recovery | Existing OS and EFI recover after interrupted installation | Pending |
 | Actual PC | Graphics, network, audio, displays, suspend and updates pass | Pending |
 | Secure Boot | Boot and installed driver signing verified separately | Pending |
@@ -126,3 +127,9 @@ The previous `browser-vault-vm.service` was stopped to free RAM, retaining its
 disk and configuration. After the Invariant VM has fully stopped, restore it
 with `sudo systemctl start browser-vault-vm.service`. The two VM memory
 allocations do not fit together on this 8 GiB Pi.
+
+The VM uses the remembered Plasma X11 session with KWin compositing disabled
+for reliable display under TCG. Its user shortcut service has a 120-second
+startup limit in `~/.config/systemd/user/plasma-kglobalaccel.service.d/50-invariant-vm.conf`;
+the upstream 5-second limit was too short under emulation. These are VM user
+settings, not changes to the ISO's general graphics defaults.

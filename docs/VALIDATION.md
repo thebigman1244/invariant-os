@@ -62,7 +62,7 @@ Further inspection caught a false positive in the initial APT check:
 was repaired with signed Debian main, security and updates sources and fetched
 33.6 MB of indexes. A recheck with verifier `1a1da1a` passed all 16 checks,
 including enabled network suites and binary indexes, with the VM left running.
-The original `result.json` is retained as evidence of the
+The original `result-initial-abce9a8.json` is retained as evidence of the
 earlier 15-check run; its APT result alone does not establish working updates.
 
 The cause is live-build's [default exclusion of apt-mirror-setup](https://sources.debian.org/src/live-build/1:20250505%2Bdeb13u1/data/debian-cd/trixie/udeb_exclude/).
@@ -76,14 +76,28 @@ capture showed Breeze, the VM user and the desktop-session selector: the
 30-second capture was too early under emulation. The VM's remembered session
 was set to `plasmax11.desktop`, then normal password authentication succeeded
 through SDDM. Session 6 is the ordinary user on seat0/tty2; the user environment
-reports KDE, `XDG_SESSION_TYPE=x11` and `DISPLAY=:0`. Desktop painting and
-interactive application checks are separate from authentication.
+reports KDE, `XDG_SESSION_TYPE=x11` and `DISPLAY=:0`.
+
+The installed terminal also passed its Qt/PTY smoke test on that real X11
+display. Both native examples were then executed inside an exposed terminal;
+the captured framebuffer contains `Hello from Invariant OS`, `42` and
+`Hello from Invariant Low`. A color terminal preview and OCR of the actual
+1280x800 capture were reviewed through the Pi shell.
+
+This software-emulated VM needed two per-user adjustments. Disabling KWin
+compositing removed a black desktop frame, and its `kwinrc` now has
+`Compositing/Enabled=false`. KDE's shortcut service repeatedly exceeded its
+5-second startup limit; a 120-second start-time override allowed it to become
+active. These adjustments apply to the current VM; the ISO's hardware defaults
+were not changed. Daily-use performance and 3D graphics are not certified.
 
 Raw evidence is retained on the Pi in `~/invariant-os-vm/install-20261016-055345`
 and `~/invariant-os-vm/runtime-20261016-072020`, including commands, serial logs,
 firmware variables, JSON reports and captures. The image and verifier hashes
 are recorded separately. The initial report SHA-256 is
 `c2e35519a4b3ada57a67211f8f4e74030e1c168892791db5c9e40b5889652a72`.
+The combined final `result.json` records the successful stronger recheck and
+the repository repair explicitly, while retaining the initial report separately.
 
 ## What the software checks cover
 
