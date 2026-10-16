@@ -121,6 +121,19 @@ def wait_wayland() -> tuple[dict, int]:
     raise TimeoutError('Plasma did not establish a native Wayland session')
 
 
+def wait_splash() -> float:
+    started = time.monotonic()
+    while time.monotonic() - started < 180:
+        splash = subprocess.run(['/usr/bin/pgrep', '-u', USER, '-x', 'ksplashqml'],
+                                capture_output=True, timeout=5)
+        if splash.returncode == 1:
+            return round(time.monotonic() - started, 3)
+        if splash.returncode != 0:
+            raise RuntimeError('Could not inspect the Plasma startup splash')
+        time.sleep(.5)
+    raise TimeoutError('The Plasma startup splash still covers the desktop')
+
+
 def main() -> dict:
     root = Path(__file__).resolve().parent
     report = {'passed': False, 'checks': {}, 'session_requested': 'wayland'}
@@ -155,6 +168,9 @@ def main() -> dict:
             return report
         session, pid = wait_wayland()
         report['plasma_pid'] = pid
+        report['checks']['splash_finished'] = False
+        report['splash_wait_seconds'] = wait_splash()
+        report['checks']['splash_finished'] = True
         runtime = Path(session['XDG_RUNTIME_DIR'])
         display = session['WAYLAND_DISPLAY']
         if '/' in display or runtime != Path('/run/user')/str(os.getuid()):

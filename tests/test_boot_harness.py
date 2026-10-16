@@ -31,6 +31,12 @@ class ReadinessTests(unittest.TestCase):
                 path.write_bytes(b'P6\n100 100\n255\n'+data)
                 self.assertFalse(harness.framebuffer_ready(path))
 
+    def test_a_small_startup_logo_on_black_is_not_a_usable_desktop(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)/'splash.ppm'
+            path.write_bytes(b'P6\n100 100\n255\n'+b'\xff\xff\xff'*500+b'\0\0\0'*9500)
+            self.assertFalse(harness.framebuffer_ready(path))
+
     def test_visible_frame_is_ready(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary)/'screen.ppm'

@@ -31,7 +31,7 @@ def readiness_record(contents: str) -> tuple[bool, dict] | None:
 
 
 def framebuffer_ready(path: Path) -> bool:
-    """Reject black/cursor-only captures; manual desktop review is still needed."""
+    """Reject black, cursor-only and small-logo startup frames; review still needed."""
     try:
         raw = path.read_bytes()
     except OSError:
@@ -45,7 +45,9 @@ def framebuffer_ready(path: Path) -> bool:
         return False
     visible = sum(1 for i in range(0, len(data), 3)
                   if data[i] > 12 or data[i+1] > 12 or data[i+2] > 12)
-    return visible >= max(1, pixels // 200)
+    # A usable desktop/application window covers substantially more than a
+    # startup logo. The old 0.5% threshold incorrectly accepted KDE's splash.
+    return visible * 100 >= pixels * 15
 
 
 def terminal_record(contents: bytes) -> bool | None:
