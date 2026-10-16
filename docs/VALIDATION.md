@@ -41,8 +41,30 @@ atomic registration, stale package/tool invalidation, a restricted Flatpak
 search and environment, fresh preparatory home, and a guarded native Wayland
 Terminal path. The VM gate now installs a separately hashed current source
 package, builds the runtime and requires three additional managed cases plus
-native Wayland programming execution. [That gate](https://github.com/thebigman1244/invariant-os/actions/runs/38981814612)
-is pending. These changes are not retroactively part of the alpha5 ISO.
+native Wayland programming execution. These changes are not retroactively part
+of the alpha5 ISO.
+
+The [first expanded gate](https://github.com/thebigman1244/invariant-os/actions/runs/38981814612)
+**failed overall**, with 58 of 59 runtime cases passing and no skips. All 16
+installation checks and clean shutdown passed. The actual clean signed-APT
+runtime built successfully (1,293,677,207 content bytes exported; mmdebstrap
+reported 104.1688 seconds). The guarded managed Terminal completed both native
+language project workflows, C compilation/execution and Git initialization
+through its real offscreen Qt/PTY window, with verified kernel budgets and an
+empty scope afterward. Its provenance test failed because it expected
+`qt6-wayland` without Debian's `:amd64` suffix; the package was present.
+
+The native Wayland stage refused execution: it expected the general compositor
+socket's inode, but Flatpak creates a private per-instance security-context
+listener. Source `67aedeb` now requires that listener's actual read-only mount,
+private host path, kernel creator credentials and live pidfd to match the owned
+Flatpak process, with the expected namespace alias. It does not fall back to
+the general display. Seven real Unix-listener tests passed, including transfer
+to another process, wrong/dead creators, permissions/symlinks and descriptor
+cleanup. The full local pass ran 404 cases with 24 environment skips.
+[The new 59-case/native Wayland gate](https://github.com/thebigman1244/invariant-os/actions/runs/38983787923)
+is pending; it also retains complete runtime provenance and a checksummed PNG
+from private app storage without a host-write grant.
 
 Eleven root-owned registration fixtures passed locally, including failed
 refresh preservation and invalid builder output. The ordinary-user whitelist
@@ -50,6 +72,13 @@ test passed, as did the actual Qt/PTY private programming check for both
 languages, C and Git. The full local source run passed 397 cases with 24
 environment-dependent skips; root cases ran separately. Strict source/package
 and Debian GUI CI remain separate requirements.
+
+All 13 Center pages were reviewed at 760×480 with no outer horizontal overflow.
+Source `39ddf78` gives System a readable device summary and an optional diagnostic
+report, and shortens clipped table headings while retaining explanatory tooltips.
+Actual report show/hide, refresh and copy actions passed; copying preserves the
+displayed snapshot while background readings continue. Strict source/package/
+Debian GUI checks at `8648cee`, `0b7a227` and `39ddf78` passed.
 
 This broader local pass also exposed short reads of long `/proc` mount tables:
 a single read could omit late host mounts. The source now reads bounded records

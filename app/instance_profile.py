@@ -266,7 +266,7 @@ class OfflineInstance:
         return {'application': expected.application, 'instance_id': instance_id,
                 'namespaces': namespaces, 'private_directories': True,
                 'read_only_deployments': True, 'launch_bindings': True,
-                'host_services_absent': True, 'privileges_dropped': True,
+                'host_bus_and_device_paths_absent': True, 'privileges_dropped': True,
                 'native_wayland': self.wayland is not None,
                 'wayland_binding': wayland_binding,
                 'private_empty_paths': private_empty_paths}

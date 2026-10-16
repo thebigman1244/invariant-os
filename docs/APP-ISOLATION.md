@@ -12,7 +12,7 @@ The current source has these components:
 3. `instance_profile` pins the expected app/runtime directories and checks the
    first offline profile: deployment IDs/paths/commits, private namespaces,
    dropped privileges, OOM eligibility, read-only mounts, launch-only bindings,
-   private writable directories and absent host service/device paths.
+   private writable directories and the checked host bus/device paths.
 4. `flatpak_scope` applies and reads the actual kernel resource limits while the
    guard is blocked, then confirms the scope is empty during cleanup.
 
@@ -46,3 +46,13 @@ host/LAN services, explicit development-service access and the VPN/leak gates.
 Every ordinary launch route must use its reviewed profile; privileged system
 tools need an explicit role. These are still open in the
 [full release ledger](RELEASE-READINESS.md).
+
+Flatpak also adds integration mounts outside the explicit permission metadata.
+Its reviewed 1.16.6 socket setup binds the host journal sockets when they exist,
+including in sandbox mode. A read-only socket mount still permits socket
+messages. Font/icon and limited system-configuration mounts also need review.
+The current profile result therefore names its checked bus/device paths rather
+than claiming that every host service is absent. Default confinement remains
+blocked on restricting or explicitly approving these implicit paths, with
+actual cross-instance/host-service attack tests. See the
+[upstream socket setup](https://github.com/flatpak/flatpak/blob/1.16.6/common/flatpak-run-sockets.c#L209).
