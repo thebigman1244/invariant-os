@@ -1,12 +1,16 @@
 """Real local-bundle probes; this does not yet confine shipped desktop apps."""
 import configparser
+import hashlib
+import importlib.util
 import io
 import json
 import os
 from pathlib import Path
 import platform
 import secrets
+import select
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -36,6 +40,14 @@ class FlatpakRuntimeTests(unittest.TestCase):
             secret.write(b'dummy host secret')
         cls.addClassCleanup(cls.host_secret.unlink)
         cls.identity = 'org.invariant.Test' + secrets.token_hex(6)
+        app_data = Path.home()/'.var/app'/cls.identity
+        if app_data.exists() or app_data.is_symlink():
+            raise RuntimeError('Disposable app identity already has data')
+        def remove_app_data():
+            import shutil
+            if app_data.exists() and not app_data.is_symlink() and app_data.parent == Path.home()/'.var/app':
+                shutil.rmtree(app_data)
+        cls.addClassCleanup(remove_app_data)
         cls.runtime = 'org.invariant.TestRuntime'
         cls.environment = dict(os.environ, FLATPAK_USER_DIR=str(cls.root/'installation'),
                                LC_ALL='C.UTF-8', FLATPAK_TTY_PROGRESS='0')
@@ -58,6 +70,12 @@ class FlatpakRuntimeTests(unittest.TestCase):
             capture_output=True, text=True, timeout=60)
         if result.returncode:
             raise RuntimeError('Probe build failed: '+result.stderr)
+        cls.probe_binary = app/'files/bin/probe'
+        spec = importlib.util.spec_from_file_location('fixture_guard_builder', ROOT/'scripts/build-launch-guard.py')
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        cls.guard = app/'files/bin/launch-guard'
+        builder.build(cls.guard)
         cls.repo = cls.root/'repo'
         cls.invoke('build-export', '--runtime', str(cls.repo), str(runtime), 'test')
         cls.invoke('build-export', str(cls.repo), str(app), 'test')
@@ -81,6 +99,19 @@ class FlatpakRuntimeTests(unittest.TestCase):
             listener.listen(1)
             local.bind(str(endpoint))
             local.listen(1)
+            listener.settimeout(3)
+            local.settimeout(3)
+            # Positive controls prove that the same native probe can read the
+            # dummy home file and connect to both real host listeners.
+            control = subprocess.run([str(self.probe_binary), str(self.host_secret),
+                str(listener.getsockname()[1]), secrets.token_hex(16), 'read', str(endpoint)],
+                capture_output=True, text=True, timeout=10, check=True)
+            control_report = json.loads(control.stdout)
+            if not all(control_report[key] for key in ('host_file_visible', 'loopback_reachable', 'host_socket_reachable')):
+                raise RuntimeError('The host positive control did not reach every test resource')
+            for server in (listener, local):
+                connection, _ = server.accept()
+                connection.close()
             result = self.invoke('run', '--user', '--sandbox', '--command=/app/bin/probe',
                 self.identity, str(self.host_secret), str(listener.getsockname()[1]), tag or secrets.token_hex(16),
                 'write' if write else 'read', str(endpoint))
@@ -126,3 +157,78 @@ class FlatpakRuntimeTests(unittest.TestCase):
         metadata.read_file(io.StringIO(report['flatpak_info']))
         self.assertEqual(metadata['Application']['name'], self.identity)
         self.assertTrue(metadata['Instance']['instance-id'])
+
+    def test_host_can_authenticate_and_inspect_the_blocked_native_guard(self):
+        endpoint = Path('/run/user')/str(os.getuid())/('invariant-gate-'+secrets.token_hex(8))
+        self.addCleanup(endpoint.unlink, missing_ok=True)
+        token = secrets.token_hex(32)
+        process = None
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
+            listener.bind(str(endpoint))
+            listener.listen(1)
+            listener.settimeout(8)
+            try:
+                process = subprocess.Popen(['/usr/bin/flatpak', 'run', '--user', '--sandbox',
+                    '--filesystem=xdg-run/'+endpoint.name+':ro', '--command=/app/bin/launch-guard',
+                    self.identity, str(endpoint), token, '/app/bin/probe', str(self.host_secret),
+                    '1', secrets.token_hex(16), 'read', str(endpoint)], env=self.environment,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+                with listener.accept()[0] as connection:
+                    connection.settimeout(3)
+                    self.assertEqual(connection.recv(71), ('IVG1 '+token+'\n').encode())
+                    pid, uid, _ = struct.unpack('3i', connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                    self.assertEqual(uid, os.getuid())
+                    self.assertGreater(pid, 0)
+                    # Linux 6.12 UAPI: SO_PEERPIDFD=77. Obtain the kernel's
+                    # reference to this exact socket peer, avoiding PID reuse.
+                    peer_fd = struct.unpack('i', connection.getsockopt(socket.SOL_SOCKET, 77, 4))[0]
+                    try:
+                        os.set_inheritable(peer_fd, False)
+                        self.assertFalse(select.select([peer_fd], [], [], 0)[0])
+                        proc = Path('/proc')/str(pid)
+                        self.assertEqual(hashlib.sha256((proc/'exe').read_bytes()).digest(),
+                                         hashlib.sha256(self.guard.read_bytes()).digest())
+                        info = (proc/'root/.flatpak-info').read_text()
+                        metadata = configparser.ConfigParser(interpolation=None)
+                        metadata.read_string(info)
+                        self.assertEqual(metadata['Application']['name'], self.identity)
+                        cgroup = (proc/'cgroup').read_text()
+                        self.assertIn('app-flatpak-', cgroup)
+                        evidence = {'peer_pid': pid, 'peer_uid': uid, 'peer_pidfd_alive': True,
+                                    'cgroup': cgroup, 'flatpak_info': info,
+                                    'status': (proc/'status').read_text(),
+                                    'namespaces': {name: os.readlink(proc/'ns'/name)
+                                        for name in ('user', 'pid', 'mnt', 'net', 'ipc')}}
+                        relative = next(line[3:] for line in cgroup.splitlines() if line.startswith('0::'))
+                        group = Path('/sys/fs/cgroup')/relative.lstrip('/')
+                        evidence['kernel_limits_before_broker'] = {
+                            name: (group/name).read_text().strip() for name in
+                            ('memory.max', 'memory.swap.max', 'pids.max', 'cpu.max', 'memory.oom.group')}
+                        if directory := os.environ.get('INVARIANT_FLATPAK_EVIDENCE'):
+                            output = Path(directory)
+                            output.mkdir(parents=True, exist_ok=True)
+                            (output/'guard-peer.json').write_text(json.dumps(evidence, indent=2))
+                        self.assertFalse(select.select([process.stdout], [], [], .1)[0])
+                        self.assertFalse(select.select([peer_fd], [], [], 0)[0])
+                        connection.send(b'D')
+                    finally:
+                        os.close(peer_fd)
+                output, error = process.communicate(timeout=15)
+                self.assertEqual(process.returncode, 125, error)
+                self.assertEqual(output, b'')
+            except Exception as error:
+                if process is not None:
+                    # Closing the accepted socket makes the guard refuse exec;
+                    # its native deadline also bounds an incomplete handshake.
+                    try:
+                        output, detail = process.communicate(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        output, detail = process.communicate(timeout=3)
+                    raise RuntimeError('Blocked-guard inspection failed: '+str(error)
+                        +'\nFlatpak output: '+repr(output)+'\nFlatpak errors: '+repr(detail)) from error
+                raise
+            finally:
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.communicate(timeout=15)
