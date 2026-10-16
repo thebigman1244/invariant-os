@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
 import platform
 import re
 import select
+import secrets
 import shutil
 import socket
 import subprocess
@@ -17,7 +19,7 @@ import tempfile
 import time
 
 
-def readiness_record(contents: str) -> tuple[bool, dict] | None:
+def raw_readiness_record(contents: str) -> tuple[bool, dict] | None:
     # A serial login prompt may precede the marker without a newline. Readiness
     # can also be observed while the final serial write is still incomplete.
     matches = list(re.finditer(r'INVARIANT_LIVE_CHECK_(PASS|FAIL) (\{[^\r\n]*\})', contents))
@@ -26,7 +28,86 @@ def readiness_record(contents: str) -> tuple[bool, dict] | None:
             report = json.loads(match[2])
         except json.JSONDecodeError:
             continue
-        return match[1] == 'PASS' and report.get('passed') is True, report
+        return match[1] == 'PASS', report
+    return None
+
+
+def readiness_record(contents: str) -> tuple[bool, dict] | None:
+    record = raw_readiness_record(contents)
+    return (record[0] and record[1].get('passed') is True, record[1]) if record else None
+
+
+def file_readiness_record(contents: bytes, nonce: str) -> dict | None:
+    pattern = rb'(?:^|[\r\n])INVARIANT_READINESS_CHUNK ' + nonce.encode() + rb' ([0-9]{1,3}) ([0-9]{1,3}) ([0-9a-f]{64}) ([A-Za-z0-9+/=]+)[\r\n]'
+    groups = {}
+    for match in re.finditer(pattern, contents):
+        try:
+            index, count = int(match[1]), int(match[2])
+            data = base64.b64decode(match[4], validate=True)
+            if not 0 <= index < count <= 683 or not 1 <= len(data) <= 48:
+                continue
+            pieces = groups.setdefault((count, match[3]), {})
+            pieces[index] = data
+            if len(pieces) == count:
+                combined = b''.join(pieces[i] for i in range(count))
+                if len(combined) > 32768 or hashlib.sha256(combined).hexdigest().encode() != match[3]:
+                    continue
+                report = json.loads(combined)
+                if isinstance(report, dict):
+                    return report
+        except (ValueError, UnicodeError):
+            continue
+    return None
+
+
+def ready_report(report: dict, session: str) -> bool:
+    desktop = report.get('desktop_checks', {})
+    return (report.get('passed') is True and report.get('native_high') is True
+            and report.get('native_low') is True and report.get('session_requested') == session
+            and report.get('errors') == [] and isinstance(desktop, dict)
+            and all(desktop.get(key) is True for key in ('plasma_login', 'compositor',
+                'splash_finished', 'session_environment', 'display_socket', 'login_session')))
+
+
+def guest_readiness_file(channel: socket.socket, destination: Path) -> dict | None:
+    """Read the actual root-owned report; checksum framing rejects serial damage."""
+    nonce = secrets.token_hex(16)
+    script = '''import base64,hashlib,os,stat,time
+fd=os.open('/run/invariant/live-check.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+try:
+    info=os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or info.st_mode&0o022 or info.st_size>32768:
+        raise RuntimeError('The live readiness file is not trusted')
+    data=os.read(fd,32769)
+finally: os.close(fd)
+chunks=[data[i:i+48] for i in range(0,len(data),48)]
+for index,chunk in enumerate(chunks):
+    message='\\nINVARIANT_READINESS_CHUNK __NONCE__ '+str(index)+' '+str(len(chunks))+' '+hashlib.sha256(data).hexdigest()+' '+base64.b64encode(chunk).decode()+'\\n'
+    wire=message.encode()
+    while wire: wire=wire[os.write(1,wire):]
+    time.sleep(.05)
+'''.replace('__NONCE__', nonce)
+    payload = base64.b64encode(script.encode()).decode()
+    command = f"python3 -u -c \"import base64;exec(base64.b64decode('{payload}'))\"\n".encode()
+    transcript = bytearray()
+    try:
+        for _ in range(3):
+            channel.sendall(command)
+            deadline = time.monotonic()+10
+            while time.monotonic() < deadline:
+                if not select.select([channel], [], [], 1)[0]:
+                    continue
+                data = channel.recv(65536)
+                if not data:
+                    return None
+                transcript.extend(data)
+                report = file_readiness_record(bytes(transcript), nonce)
+                if report is not None:
+                    return report
+    except OSError as error:
+        transcript.extend(f'\nReadiness transfer failed: {error}\n'.encode())
+    finally:
+        destination.write_bytes(transcript)
     return None
 
 
@@ -225,6 +306,7 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'w
             process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
             connection = None
             channel = None
+            logged_in = False
             try:
                 next_key = start + 20
                 entry_selected = False
@@ -248,14 +330,10 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'w
                         entry_selected = True
                         next_key += 20
                     contents = serial.read_text(errors='replace') if serial.exists() else ''
-                    record = readiness_record(contents)
+                    record = raw_readiness_record(contents)
                     if record is not None:
-                        result['passed'], result['guest'] = record
-                        # Refuse a pass from a different session or older image
-                        # whose report cannot establish the requested policy.
-                        if result['guest'].get('session_requested') != session:
-                            result['passed'] = False
-                            result['error'] = 'The live image did not verify the requested session'
+                        result['serial_marker_passed'], result['serial_guest'] = record
+                        result['guest'] = record[1]
                         break
                     if process.poll() is not None:
                         result['error'] = f'QEMU exited early: {process.returncode}'
@@ -263,6 +341,16 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'w
                     time.sleep(1)
                 else:
                     result['error'] = f'No readiness marker within {timeout} seconds'
+                if channel and process.poll() is None and 'guest' in result:
+                    logged_in = guest_diagnostics(channel, output / f'{firmware}-guest-diagnostics.log')
+                    stored = guest_readiness_file(channel, output / f'{firmware}-readiness-file.log') if logged_in else None
+                    result['readiness_file_verified'] = stored is not None
+                    if stored is not None:
+                        result['guest'] = stored
+                    result['passed'] = (result.get('serial_marker_passed') is True
+                                        and stored is not None and ready_report(stored, session))
+                    if not result['passed']:
+                        result['error'] = 'The stored live readiness result did not verify the requested session'
                 if result['passed']:
                     # plasmashell starts before its QML desktop has painted.
                     # Let the guest readiness service exit and the session settle.
@@ -292,7 +380,6 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'w
                             result['passed'] = False
                             result['error'] = 'Live-user checks passed but the framebuffer is still blank'
                 if channel and process.poll() is None and 'guest' in result:
-                    logged_in = guest_diagnostics(channel, output / f'{firmware}-guest-diagnostics.log')
                     if result['passed']:
                         result['terminal_native_examples'] = logged_in and guest_terminal_check(
                             channel, output / f'{firmware}-terminal.log', session)

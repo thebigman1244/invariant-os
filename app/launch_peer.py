@@ -1,7 +1,8 @@
 """Authenticate a blocked launch channel, without authorizing app execution.
 
 The caller must still verify the peer executable, instance metadata, actual
-namespaces, permissions and resource controls before sending any approval.
+namespaces, permissions and resource controls, then recheck the pinned process
+is alive immediately before sending any approval. One worker owns each peer.
 """
 from __future__ import annotations
 
@@ -35,9 +36,9 @@ class LaunchPeer:
         return Path('/proc')/str(self.pid)
 
     def close(self) -> None:
-        if self.descriptor >= 0:
-            os.close(self.descriptor)
-            self.descriptor = -1
+        descriptor, self.descriptor = self.descriptor, -1
+        if descriptor >= 0:
+            os.close(descriptor)
 
     def __enter__(self):
         self.assert_alive()

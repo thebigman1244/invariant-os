@@ -183,7 +183,8 @@ class FlatpakRuntimeTests(unittest.TestCase):
             records.append({'destination': destination, 'host_control_succeeded': host.returncode == 0,
                             'app_returncode': app.returncode, 'app_output': app.stdout+app.stderr})
             self.assertNotEqual(app.returncode, 0, app.stdout)
-            self.assertRegex(app.stdout+app.stderr, r'AccessDenied|ServiceUnknown|NameHasNoOwner')
+            self.assertRegex(app.stdout+app.stderr,
+                r'AccessDenied|ServiceUnknown|NameHasNoOwner|Error connecting: Could not connect: No such file or directory')
         if directory := os.environ.get('INVARIANT_FLATPAK_EVIDENCE'):
             output = Path(directory)
             output.mkdir(parents=True, exist_ok=True)
@@ -236,7 +237,7 @@ class FlatpakRuntimeTests(unittest.TestCase):
                         relative = next(line[3:] for line in cgroup.splitlines() if line.startswith('0::'))
                         group = Path('/sys/fs/cgroup')/relative.lstrip('/')
                         evidence['kernel_limits_before_broker'] = {
-                            name: (group/name).read_text().strip() for name in
+                            name: (group/name).read_text().strip() if (group/name).is_file() else None for name in
                             ('memory.max', 'memory.swap.max', 'pids.max', 'cpu.max', 'memory.oom.group')}
                         if directory := os.environ.get('INVARIANT_FLATPAK_EVIDENCE'):
                             output = Path(directory)

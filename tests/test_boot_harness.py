@@ -1,4 +1,7 @@
 import importlib.util
+import base64
+import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -10,6 +13,40 @@ spec.loader.exec_module(harness)
 
 
 class ReadinessTests(unittest.TestCase):
+    def test_stored_report_requires_exact_nonce_checksum_and_output_line(self):
+        nonce = 'a'*32
+        data = json.dumps({'passed': True}).encode()
+        frame = b'INVARIANT_READINESS_CHUNK '+nonce.encode()+b' 0 1 '+hashlib.sha256(data).hexdigest().encode()+b' '+base64.b64encode(data)+b'\r\n'
+        self.assertEqual(harness.file_readiness_record(frame, nonce), {'passed': True})
+        self.assertIsNone(harness.file_readiness_record(frame, 'b'*32))
+        self.assertIsNone(harness.file_readiness_record(frame.replace(hashlib.sha256(data).hexdigest().encode(), b'0'*64), nonce))
+        self.assertIsNone(harness.file_readiness_record(b'echo '+frame, nonce))
+        self.assertIsNone(harness.file_readiness_record(frame[:-2], nonce))
+
+    def test_missing_or_damaged_chunks_never_form_a_verified_report(self):
+        nonce = 'a'*32
+        data = json.dumps({'passed': True, 'message': 'x'*150}).encode()
+        pieces = [data[i:i+48] for i in range(0, len(data), 48)]
+        frames = [b'\nINVARIANT_READINESS_CHUNK '+nonce.encode()+b' '+str(i).encode()+b' '
+            +str(len(pieces)).encode()+b' '+hashlib.sha256(data).hexdigest().encode()+b' '
+            +base64.b64encode(piece)+b'\n' for i, piece in enumerate(pieces)]
+        self.assertTrue(all(len(frame)<256 for frame in frames))
+        self.assertEqual(harness.file_readiness_record(b''.join(frames), nonce), json.loads(data))
+        self.assertIsNone(harness.file_readiness_record(b''.join(frames[1:]), nonce))
+        damaged = frames[0].replace(base64.b64encode(pieces[0]), base64.b64encode(b'z'*len(pieces[0])))
+        self.assertIsNone(harness.file_readiness_record(damaged+b''.join(frames[1:]), nonce))
+
+    def test_all_actual_desktop_checks_are_required_from_the_stored_report(self):
+        report = {'passed': True, 'native_high': True, 'native_low': True,
+            'session_requested': 'wayland', 'errors': [], 'desktop_checks': dict.fromkeys(
+                ('plasma_login', 'compositor', 'splash_finished', 'session_environment', 'display_socket', 'login_session'), True)}
+        self.assertTrue(harness.ready_report(report, 'wayland'))
+        self.assertFalse(harness.ready_report(report, 'x11'))
+        report['desktop_checks']['display_socket'] = False
+        self.assertFalse(harness.ready_report(report, 'wayland'))
+        # Never rename or infer the damaged plain-serial field.
+        self.assertFalse(harness.readiness_record('INVARIANT_LIVE_CHECK_PASS {"ppassed": true}')[0])
+
     def test_terminal_probe_requires_the_selected_native_backend(self):
         for session in ('wayland', 'x11'):
             probe = harness.terminal_probe(session)
