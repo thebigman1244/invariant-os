@@ -185,7 +185,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf acl
           # This permission applies only to this disposable hosted runner user.
           if [[ "$(uname -m)" == x86_64 && -c /dev/kvm ]]; then
-            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+            # udev can recreate the node between the installer and disk boot.
+            printf 'KERNEL=="kvm", OWNER:="%s", MODE:="0600", OPTIONS+="static_node=kvm"\n' "$(id -un)" | sudo tee /etc/udev/rules.d/99-invariant-kvm.rules > /dev/null
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle
+            sudo chown "$(id -un)" /dev/kvm
+            sudo chmod 0600 /dev/kvm
             echo 'KVM device available to the test user.'
           else
             echo 'No x86 KVM device; using software emulation and its longer timeout.'

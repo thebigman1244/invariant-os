@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 import zlib
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('install_harness', ROOT/'scripts/test-install.py')
@@ -55,6 +55,26 @@ class InstallHarnessTests(unittest.TestCase):
         self.assertEqual(command[command.index('-accel')+1], 'tcg')
         self.assertNotIn('-cdrom', command)
         self.assertNotIn('-kernel', command)
+
+    def test_disk_boot_rechecks_revoked_kvm_access_and_preserves_disk_profile(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            with patch.object(harness.platform, 'machine', return_value='x86_64'), patch.object(harness.os, 'access', side_effect=[True, False]):
+                common = harness.qemu_base(output)
+                process = MagicMock()
+                process.poll.return_value = 1
+                process.returncode = 1
+                result = {}
+                with patch.object(harness.subprocess, 'Popen', return_value=process) as start:
+                    with self.assertRaisesRegex(RuntimeError, 'QEMU exited'):
+                        harness.verify_disk(common, output, result)
+            command = start.call_args.args[0]
+            self.assertEqual(command[command.index('-accel')+1], 'tcg')
+            self.assertEqual(command[command.index('-cpu')+1], 'Nehalem')
+            self.assertEqual(common[common.index('-accel')+1], 'kvm')
+            self.assertEqual(result['disk_acceleration'], 'tcg')
+            self.assertIn(f'if=none,id=target,format=qcow2,file={output/"installed.qcow2"}', command)
+            self.assertNotIn('-cdrom', command)
 
     def test_existing_output_is_refused_before_any_virtual_disk_command(self):
         with tempfile.TemporaryDirectory() as temporary:

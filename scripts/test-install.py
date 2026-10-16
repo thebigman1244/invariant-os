@@ -192,11 +192,16 @@ def guest_check_command() -> str:
     return f'python3 -u -c "import base64,zlib; exec(zlib.decompress(base64.b64decode(\'{payload}\')))"\n'
 
 
-def qemu_base(output: Path) -> list[str]:
+def qemu_acceleration() -> tuple[str, str]:
     # ARM hosts can expose /dev/kvm, but cannot use it for an x86-64 guest.
     accelerated = platform.machine().lower() in ('x86_64', 'amd64') and os.access('/dev/kvm', os.R_OK | os.W_OK)
-    return ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm' if accelerated else 'tcg',
-            '-cpu', 'host' if accelerated else 'Nehalem', '-m', '3072', '-smp', '2',
+    return ('kvm', 'host') if accelerated else ('tcg', 'Nehalem')
+
+
+def qemu_base(output: Path) -> list[str]:
+    acceleration, cpu = qemu_acceleration()
+    return ['qemu-system-x86_64', '-machine', 'q35', '-accel', acceleration,
+            '-cpu', cpu, '-m', '3072', '-smp', '2',
             '-display', 'none', '-vga', 'std', '-no-reboot',
             '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd',
             '-drive', f'if=pflash,format=raw,file={output/"vars.fd"}',
@@ -207,6 +212,13 @@ def qemu_base(output: Path) -> list[str]:
 
 def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int = 1800) -> bool:
     """Verify an already installed test disk; never attach installation media."""
+    # A hosted runner's device permissions can change after the first VM exits.
+    # Select both acceleration and CPU again; '-cpu host' cannot run with TCG.
+    acceleration, cpu = qemu_acceleration()
+    common = common.copy()
+    common[common.index('-accel')+1] = acceleration
+    common[common.index('-cpu')+1] = cpu
+    result['disk_acceleration'] = acceleration
     (output/'progress.json').write_text(json.dumps({'stage': 'booting_installed_disk'})+'\n')
     console, monitor = output/'console.sock', output/'monitor.sock'
     command = common + ['-boot', 'order=c', '-chardev',
