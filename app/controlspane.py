@@ -119,16 +119,29 @@ class ProbeJob(QObject):
 
 
 class ControlsPage(QWidget):
-    def __init__(self, title: str, subtitle: str, launch):
+    def __init__(self, title: str, subtitle: str, launch, *, auto_read: bool = False):
         super().__init__()
         self.launch = launch
         self.job: ProbeJob | None = None
+        self.auto_read = auto_read
+        self.initial_read = False
+        self.shutting_down = False
         self.layout_box = QVBoxLayout(self)
         self.layout_box.setContentsMargins(30, 26, 30, 26)
         self.layout_box.setSpacing(14)
         self.layout_box.addWidget(text(title, "title"))
         self.layout_box.addWidget(text(subtitle))
         self.status = text("Ready. Nothing has been changed.")
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self.auto_read and not self.initial_read:
+            QTimer.singleShot(0, self.read_when_visible)
+
+    def read_when_visible(self) -> None:
+        if self.isVisible() and not self.shutting_down and not self.initial_read:
+            self.initial_read = True
+            self.refresh()
 
     def actions(self, items: list[tuple[str, str]]) -> None:
         row = QHBoxLayout()
@@ -168,30 +181,31 @@ class ControlsPage(QWidget):
         self.job.start()
 
     def shutdown(self) -> None:
+        self.shutting_down = True
         if self.job is not None:
             self.job.close()
 
 
 class SoftwarePane(ControlsPage):
     def __init__(self, launch):
-        super().__init__("Software", "Browse installed apps and manage packages in Discover.", launch)
+        super().__init__("Software", "Browse installed apps and manage packages in Discover.", launch, auto_read=True)
         if in_live_session():
             self.notice("Live session", "Installed apps are temporary unless persistence is configured. Check free space before installing large apps.")
         else:
             self.notice("Installed software", "Discover installs apps from your configured software sources.")
         self.actions([("Browse / install apps", "software"), ("Manage installed apps", "software-installed")])
-        self.layout_box.addWidget(text("Discover handles authorization, progress, failures and dependency changes in its own window. Nothing is installed just by opening this page."))
+        self.layout_box.addWidget(text("Discover shows installation progress and asks for authorization when needed."))
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText("Filter installed desktop launchers by name or description…")
+        self.filter.setPlaceholderText("Filter apps by name or description…")
         self.filter.textChanged.connect(self.render)
         self.layout_box.addWidget(self.filter)
-        self.refresh_button = QPushButton("Read installed desktop launchers")
+        self.refresh_button = QPushButton("Refresh app list")
         self.refresh_button.clicked.connect(self.refresh)
         self.layout_box.addWidget(self.refresh_button)
-        self.table = grid_table(["Application", "Launcher type", "Description"])
+        self.table = grid_table(["Application", "Type", "Description"])
         self.layout_box.addWidget(self.table)
         self.layout_box.addWidget(self.status)
-        self.layout_box.addWidget(text("This inventory reads visible .desktop launchers. It is not a list of every package, a provenance check, or a guarantee that each launcher still works. No Exec field is run."))
+        self.layout_box.addWidget(text("Lists apps with a visible desktop launcher. Manage other installed packages in Discover."))
         self.rows: list[dict] = []
 
     def refresh(self) -> None:
@@ -212,11 +226,11 @@ class SoftwarePane(ControlsPage):
 
 class UpdatesPane(ControlsPage):
     def __init__(self, launch, version: str):
-        super().__init__("Updates", "Check online with Discover or review cached package information.", launch)
+        super().__init__("Updates", "Check online with Discover or review cached package information.", launch, auto_read=True)
         self.notice(f"Invariant {version}", "Use Discover for Debian and app updates. Invariant development images are separate downloads.")
         self.actions([("Check / install in Discover", "software-updates"), ("Open software sources", "software-sources")])
         self.layout_box.addWidget(text("Manage Debian and Flatpak sources in Discover Settings. Review installation and update results in Discover."))
-        self.refresh_button = QPushButton("Read cached Debian updates")
+        self.refresh_button = QPushButton("Refresh cached Debian updates")
         self.refresh_button.clicked.connect(self.refresh)
         self.layout_box.addWidget(self.refresh_button)
         self.table = grid_table(["Package", "Installed", "Cached candidate", "Source label"])
@@ -245,15 +259,15 @@ class UpdatesPane(ControlsPage):
 
 class PermissionsPane(ControlsPage):
     def __init__(self, launch):
-        super().__init__("App permissions", "Review access for installed Flatpak apps.", launch)
+        super().__init__("App permissions", "Review access for installed Flatpak apps.", launch, auto_read=True)
         self.notice("Flatpak access", "These settings apply to Flatpak apps. Debian apps and browser site permissions are managed separately. Review broad file and device access before granting it.")
         self.actions([("Open Flatpak permissions", "flatpak-permissions"), ("Manage software sources", "software-sources")])
-        self.refresh_button = QPushButton("Read Flatpak apps and configured remotes")
+        self.refresh_button = QPushButton("Refresh Flatpak apps")
         self.refresh_button.clicked.connect(self.refresh)
         self.layout_box.addWidget(self.refresh_button)
-        self.table = grid_table(["Application ID", "Name", "Version", "Remote / scope"])
+        self.table = grid_table(["Application ID", "Name", "Version", "Source / installation"])
         self.layout_box.addWidget(self.table)
-        self.remotes = text("Remotes have not been inspected. No source has been added by Center.")
+        self.remotes = text("Software sources have not been read.")
         self.layout_box.addWidget(self.remotes)
         self.layout_box.addWidget(self.status)
         self.layout_box.addWidget(text("Add trusted software sources in Discover. Restart apps after changing their permissions."))
@@ -266,13 +280,13 @@ class PermissionsPane(ControlsPage):
     def loaded(self, data: dict) -> None:
         fill(self.table, [(r['id'], r['name'], r['version'], r['origin'] + ' / ' + r['scope']) for r in data['rows']])
         remote_text = "; ".join(r['name'] + ' (' + r['scope'] + (', ' + r['options'] if r['options'] else '') + ')' for r in data['remotes'])
-        self.remotes.setText("Configured remotes: " + (remote_text or ("none in successfully read scopes" if data['errors'] else "none")))
+        self.remotes.setText("Configured sources: " + (remote_text or ("none in successfully read installations" if data['errors'] else "none")))
         self.status.setText(f"Read {len(data['rows'])} installed Flatpak app(s). " + data['scope_note'] + (' Partial result: ' + '; '.join(data['errors']) if data['errors'] else ' Nothing changed.'))
 
 
 class StartupPane(ControlsPage):
     def __init__(self, launch, manager: StartupManager | None = None, read_only: bool = False):
-        super().__init__("Startup", "Choose which apps open when you sign in.", launch)
+        super().__init__("Startup", "Choose which apps open when you sign in.", launch, auto_read=True)
         self.manager = manager or StartupManager()
         self.read_only = read_only
         self.rows: list[dict] = []
@@ -280,7 +294,7 @@ class StartupPane(ControlsPage):
         self.notice("At next sign-in", "Changes apply at your next sign-in. Running apps keep running. Session restore and background services are managed separately. " + backup_note)
         self.actions([("Open KDE startup settings", "startup")])
         row = QHBoxLayout()
-        self.refresh_button = QPushButton("Read startup applications")
+        self.refresh_button = QPushButton("Refresh startup apps")
         self.refresh_button.clicked.connect(self.refresh)
         self.undo_button = QPushButton("Undo latest Center change")
         self.undo_button.clicked.connect(self.undo)

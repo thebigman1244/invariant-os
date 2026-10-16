@@ -38,9 +38,9 @@ that its cgroup has no live processes before returning.
 
 The expanded Debian guest gate caught an asynchronous descendant cleanup bug
 in the previous process-group implementation. The new scope implementation
-passed all 20 cases in a fresh installed Debian 13 guest at `2007e80`, including
-combined memory/task exhaustion and synchronous cleanup. Two additional
-refusal/exit-code cases pass locally and are in the latest target rerun. This
+passed all 22 cases in a fresh installed Debian 13 guest at `fd968bc`, including
+combined memory/task exhaustion, synchronous cleanup, refusal of an unbudgeted
+scope and preserved application exit codes. This
 evidence applies to the console profile, with current source mounted read-only
 into the baseline image; a complete current ISO remains untested.
 

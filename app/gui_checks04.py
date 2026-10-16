@@ -39,6 +39,14 @@ def exercise_controls(window, temporary: Path) -> None:
         window.jump(name)
         QApplication.processEvents()
     assert not window.activity_pane.clock.isActive()
+    # First entry reads local inventories; revisits keep the result.
+    panes = (software, updates, permissions)
+    initial_jobs = [pane.job for pane in panes]
+    assert all(job is not None for job in initial_jobs)
+    for name in ('software', 'updates', 'permissions', 'overview'):
+        window.jump(name)
+        QApplication.processEvents()
+    assert [pane.job for pane in panes] == initial_jobs
     # Real QProcess round trips against local metadata, not just pure/mocked calls.
     # These do not install anything, contact repositories, or launch desktop apps.
     for name in ('apps','updates'):

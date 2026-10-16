@@ -12,7 +12,7 @@ resource limits, closed descriptors and timeout descendant cleanup. Enforcement
 failure does not fall back to an ordinary host process. This is console-program
 isolation; desktop-wide confinement remains open. The new aggregate cgroup
 implementation verifies memory/task/CPU limits in the kernel before execution.
-Source/package/GUI CI at `fd968bc` passed 319 cases (six Qt cases skipped in the
+Source/package/GUI CI at `e62364f` passed 320 cases (six Qt cases skipped in the
 source pass and separately passed with real Qt). The 22 boundary cases include combined child
 memory exhaustion, task exhaustion, refusal of unbudgeted scopes, preserved app
 exit codes and synchronous descendant cleanup. A later terminal regression
@@ -50,12 +50,22 @@ at `2007e80` then passed with no skips, all 16 installed-system checks and clean
 shutdown. It verified combined memory/task exhaustion and synchronous cleanup.
 The source manifest SHA-256 was `7137103e9a7c9c709ec0240ea77f61aa8aca0a270c5183cf2f49e5b0fe1daa3c`.
 The [22-case rerun](https://github.com/thebigman1244/invariant-os/actions/runs/38947847587)
-at `fd968bc` includes the additional refusal and exit-code cases and is pending.
+at `fd968bc` passed all 22 without skips, all 16 installed checks and clean
+shutdown. It includes the additional refusal and exit-code cases. Its source
+manifest SHA-256 was `00add1349d56f8704ea089fbbbefc5b31dfdcb06d7247e21b2f5e0730c51f384`.
 
 The 20-case guest's 25 warm `/usr/bin/true` samples measured 104.2 ms isolated
 median / 121.5 ms p95, versus 1.0 ms plain median. The bootstrap was on the
 read-only source mount; this is not a packaged desktop-app benchmark. Performance
 acceptance remains open.
+
+The latest 22-case run measured 106.9 ms isolated warm median / 121.6 ms p95,
+versus 1.0 ms plain median, under the same console-only conditions.
+
+Center now reads local Software, cached Updates, Flatpak and Startup lists on
+first entry, without a repository refresh or installation. Subsequent visits
+keep the result until refreshed. Real Qt checks verify the first read and
+avoid starting duplicate metadata jobs on revisit.
 
 A 25-run WSL warm-start sample for `/usr/bin/true` with aggregate scopes measured
 118.1 ms median and 133.7 ms p95, versus 0.7 ms median without isolation. This
