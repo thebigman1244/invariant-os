@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import selectors
 import signal
 import stat
 import subprocess
@@ -24,10 +25,63 @@ SYSTEMCTL = Path('/usr/bin/systemctl')
 CGROUP_ROOT = Path('/sys/fs/cgroup')
 UNIT_PATTERN = re.compile(r'invariant-app-[0-9a-f]{32}\.scope\Z')
 APP_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
+CAPTURE_BYTES = 4 * 1024 * 1024
 
 
 class ScopeError(ValueError):
     pass
+
+
+class _OutputLimit(Exception):
+    pass
+
+
+class _CapturedPipes:
+    """Bound the trusted parent's buffers, independently of child memory limits."""
+    def __init__(self, process: subprocess.Popen):
+        self.process = process
+        self.selector = selectors.DefaultSelector()
+        self.buffers = [bytearray(), bytearray()]
+        self.total = 0
+        try:
+            for index, stream in enumerate((process.stdout, process.stderr)):
+                os.set_blocking(stream.fileno(), False)
+                self.selector.register(stream, selectors.EVENT_READ, index)
+        except BaseException:
+            self.close()
+            raise
+
+    def pump(self, timeout: float, enforce_limit: bool = True) -> None:
+        deadline = time.monotonic()+timeout
+        while self.selector.get_map():
+            remaining = deadline-time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(self.process.args, timeout)
+            for key, _ in self.selector.select(min(remaining, .1)):
+                try:
+                    data = os.read(key.fd, 65536)
+                except BlockingIOError:
+                    continue
+                if not data:
+                    self.selector.unregister(key.fileobj)
+                    key.fileobj.close()
+                    continue
+                room = CAPTURE_BYTES-self.total
+                piece = data[:room]
+                self.buffers[key.data].extend(piece)
+                self.total += len(piece)
+                if enforce_limit and len(data) > room:
+                    raise _OutputLimit()
+        self.process.wait(timeout=max(.001, deadline-time.monotonic()))
+
+    def output(self) -> tuple[bytes, bytes]:
+        return bytes(self.buffers[0]), bytes(self.buffers[1])
+
+    def close(self) -> None:
+        self.selector.close()
+        for stream in (self.process.stdout, self.process.stderr):
+            if stream is not None:
+                stream.close()
 
 
 @dataclass(frozen=True)
@@ -176,6 +230,8 @@ def run_scoped(command: list[str], descriptors: tuple[int, ...], timeout: float,
     output = error = None
     code = 1
     interrupted = False
+    captured = None
+    interruption_message = b'invariant: isolated execution timed out or was interrupted\n'
     try:
         process = subprocess.Popen(launcher, pass_fds=(*descriptors, write_fd),
                                    start_new_session=True, env=environment,
@@ -184,11 +240,19 @@ def run_scoped(command: list[str], descriptors: tuple[int, ...], timeout: float,
         os.close(write_fd)
         write_fd = None
         try:
-            output, error = process.communicate(timeout=timeout)
+            if capture_output:
+                captured = _CapturedPipes(process)
+                captured.pump(timeout)
+            else:
+                process.communicate(timeout=timeout)
             code = process.returncode if process.returncode >= 0 else 128 - process.returncode
-        except (subprocess.TimeoutExpired, KeyboardInterrupt) as interruption:
+        except (subprocess.TimeoutExpired, KeyboardInterrupt, _OutputLimit) as interruption:
             interrupted = True
-            code = 124 if isinstance(interruption, subprocess.TimeoutExpired) else 130
+            if isinstance(interruption, _OutputLimit):
+                code = 125
+                interruption_message = b'invariant: isolated output exceeded the 4 MiB capture limit\n'
+            else:
+                code = 124 if isinstance(interruption, subprocess.TimeoutExpired) else 130
         finally:
             # Kill the launcher first so a startup race cannot create a scope
             # after cleanup. Child sessions are handled by the scope itself.
@@ -207,17 +271,24 @@ def run_scoped(command: list[str], descriptors: tuple[int, ...], timeout: float,
                 relative = json.loads(record)['group'] if record else None
             finally:
                 finish_scope(unit, environment, relative)
+        if captured is not None:
+            # The verified-empty scope has no writers left. Drain without ever
+            # extending the buffers past the same combined limit.
+            captured.pump(3, enforce_limit=False)
+            output, error = captured.output()
         if interrupted:
-            output, error = process.communicate(timeout=3)
-            message = b'invariant: isolated execution timed out or was interrupted\n'
+            if not capture_output:
+                process.communicate(timeout=3)
             if capture_output:
-                error = (error or b'') + message
+                error = (error or b'') + interruption_message
             else:
-                sys.stderr.write(message.decode())
+                sys.stderr.write(interruption_message.decode())
         elif not record:
             raise ScopeError('instance limits were not verified; the program was not started')
         return subprocess.CompletedProcess(command, code, output, error)
     finally:
+        if captured is not None:
+            captured.close()
         os.close(read_fd)
         if write_fd is not None:
             os.close(write_fd)

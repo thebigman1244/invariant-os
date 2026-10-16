@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import platform
 import secrets
-import signal
 import select
 import shutil
 import socket
@@ -44,6 +43,8 @@ class FlatpakScopeTests(unittest.TestCase):
         cls.binary = cls.root/'launch-guard'
         builder.build(cls.binary)
         cls.application = 'org.invariant.ScopeTest'+secrets.token_hex(8)
+        cls.slice = 'app-invarianttest'+secrets.token_hex(8)+'.slice'
+        cls.addClassCleanup(lambda: control(cls.environment, 'stop', cls.slice))
         cls.dropin = Path('/run/user')/str(os.getuid())/'systemd/user'/('app-flatpak-'+cls.application+'-.scope.d')
         cls.dropin.mkdir(parents=True, exist_ok=False)
         def remove_policy():
@@ -80,7 +81,8 @@ class FlatpakScopeTests(unittest.TestCase):
 
     def start(self, command):
         self.process = subprocess.Popen(['/usr/bin/systemd-run', '--user', '--scope', '--quiet',
-            '--collect', '--unit='+self.unit, str(self.binary), str(self.endpoint), self.token, *command],
+            '--collect', '--slice='+self.slice, '--unit='+self.unit,
+            str(self.binary), str(self.endpoint), self.token, *command],
             env=self.environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         return self.listener.accept()[0]
 
@@ -186,9 +188,15 @@ time.sleep(10)
 '''
         with self.start(['/usr/bin/python3', '-I', '-c', code]) as connection, receive_peer(connection, self.token) as peer:
             self.scope = apply_budget(peer, self.application, self.instance, ScopeBudget(memory=64*1024*1024))
+            # This private parent slice survives collection of its empty child
+            # scope. Hierarchical kernel counters preserve the actual OOM event.
+            events = self.scope.group.parent/'memory.events'
+            before = dict(line.split() for line in events.read_text().splitlines())
             connection.send(b'G')
         output, error = self.process.communicate(timeout=5)
-        self.assertEqual(self.process.returncode, -signal.SIGKILL, error)
+        after = dict(line.split() for line in events.read_text().splitlines())
+        self.assertGreater(int(after['oom_group_kill']), int(before['oom_group_kill']))
+        self.assertNotEqual(self.process.returncode, 0, error)
         self.assertIn(b'memory-test-started', output)
         self.scope.finish()
         self.assertFalse(populated(self.scope.group))

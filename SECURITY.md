@@ -36,6 +36,13 @@ hard per-process address-space, CPU, file-size, descriptor and
 core-dump limits apply. A wall-clock deadline kills the whole scope and verifies
 that its cgroup has no live processes before returning.
 
+Programmatic output capture has a combined 4 MiB stdout/stderr limit in the
+trusted launcher. Exceeding it terminates the whole instance, confirms cleanup
+and returns status 125 with a bounded diagnostic. This also bounds output from
+concurrent writers; a child memory limit alone would not bound the launcher's
+buffers. Streaming terminal/CLI output uses its separate path and still needs
+the terminal compatibility and untrusted-stream review in the release ledger.
+
 Task counts are limited per instance, not with a small per-user `RLIMIT_NPROC`:
 that older limit could prevent an instance from starting when unrelated host
 apps already had many threads. A real 300-thread host-load regression checks

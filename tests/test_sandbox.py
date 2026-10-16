@@ -293,6 +293,31 @@ print(json.dumps(denied))
                     pass
         self.assertEqual(survivors, [])
 
+    def test_captured_output_flood_is_bounded_and_reaps_the_instance(self):
+        code = '''import os,threading,time
+print(os.readlink('/proc/self/ns/pid'),flush=True)
+ready=threading.Barrier(3)
+def flood(fd,letter):
+    ready.wait()
+    while True: os.write(fd,letter*65536)
+for fd,letter in ((1,b'x'),(2,b'y')):
+    threading.Thread(target=flood,args=(fd,letter),daemon=True).start()
+ready.wait()
+time.sleep(30)
+'''
+        result = sandbox.run_isolated(Path('/usr/bin/python3'), ['-c', code], 5, capture_output=True)
+        self.assertEqual(result.returncode, 125, result.stderr[-512:])
+        self.assertLessEqual(len(result.stdout)+len(result.stderr), isolation_scope.CAPTURE_BYTES+128)
+        self.assertIn(b'output exceeded the 4 MiB capture limit', result.stderr[-128:])
+        namespace = result.stdout.split(b'\n', 1)[0].decode()
+        self.assertTrue(namespace.startswith('pid:['), result.stdout[:128])
+        for process in Path('/proc').iterdir():
+            if process.name.isdigit():
+                try: current = os.readlink(process/'ns/pid')
+                except OSError: continue
+                self.assertNotEqual(current, namespace, 'output-flooding instance survived cleanup')
+        self.assertEqual(sandbox.run_isolated(Path('/usr/bin/true'), capture_output=True).returncode, 0)
+
     def test_task_budget_applies_to_all_children_together(self):
         code = '''import errno,json,os,signal,time
 children=[]
