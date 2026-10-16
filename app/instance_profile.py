@@ -161,7 +161,7 @@ class OfflineInstance:
     def __exit__(self, *_):
         self.close()
 
-    def verify(self, peer: LaunchPeer, guard: SystemGuard) -> dict:
+    def verify(self, peer: LaunchPeer, guard: SystemGuard, *, launcher_pid: int | None = None) -> dict:
         if len(self._directories) != 2:
             raise InstanceProfileError('the pinned instance profile is closed')
         guard.assert_peer(peer)
@@ -231,12 +231,11 @@ class OfflineInstance:
                 or _identity(root/guard.path.relative_to('/')) != _identity(guard.path)
                 or not os.statvfs(root/guard.path.parent.relative_to('/')).f_flag & os.ST_RDONLY):
             raise InstanceProfileError('the launch-only OS helper/socket bindings are not the expected read-only mounts')
+        wayland_binding = None
         if self.wayland is not None:
-            display = root/self.wayland.relative_to('/')
-            if (_identity(self.wayland) != self._wayland_identity
-                    or _identity(display) != self._wayland_identity
-                    or not os.statvfs(display).f_flag & os.ST_RDONLY):
-                raise InstanceProfileError('the native Wayland binding is not the approved read-only display')
+            from wayland_binding import verify_binding
+            wayland_binding = verify_binding(proc, self.wayland, self._wayland_identity,
+                launcher_pid, _read(proc/'mountinfo', 512*1024))
         import pwd
         home = self.private_home or Path(pwd.getpwuid(os.getuid()).pw_dir)
         runtime = self.endpoint.parent
@@ -269,4 +268,5 @@ class OfflineInstance:
                 'read_only_deployments': True, 'launch_bindings': True,
                 'host_services_absent': True, 'privileges_dropped': True,
                 'native_wayland': self.wayland is not None,
+                'wayland_binding': wayland_binding,
                 'private_empty_paths': private_empty_paths}

@@ -6,10 +6,13 @@ GPU devices, network and host services are not granted by this entry point.
 from __future__ import annotations
 
 import argparse
+import base64
 from dataclasses import dataclass
+import hashlib
 import os
 from pathlib import Path
 import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -32,12 +35,51 @@ class ManagedRun:
     evidence: dict
 
 
+def _capture_smoke_frame(peer) -> dict:
+    """Export only the known private test frame; grant no host write access."""
+    deadline = time.monotonic()+25
+    while time.monotonic() < deadline:
+        directory = image_fd = -1
+        try:
+            root = os.open(peer.proc/'root', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+            try:
+                directory = os.open('tmp', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=root)
+            finally:
+                os.close(root)
+            image_fd = os.open('invariant-terminal-proof.png',
+                os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=directory)
+            info = os.fstat(image_fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 2*1024*1024:
+                raise ManagedRuntimeError('the private Terminal test frame is invalid')
+            data = bytearray()
+            while piece := os.read(image_fd, min(65536, 2*1024*1024+1-len(data))):
+                data.extend(piece)
+                if len(data) > 2*1024*1024:
+                    raise ManagedRuntimeError('the private Terminal test frame is too large')
+            # QImage writes directly. Wait until the complete PNG trailer is
+            # visible, rather than exporting a partially written screenshot.
+            if data.startswith(b'\x89PNG\r\n\x1a\n') and data.endswith(b'\x00\x00\x00\x00IEND\xaeB`\x82'):
+                return {'sha256': hashlib.sha256(data).hexdigest(),
+                        'png_base64': base64.b64encode(data).decode('ascii')}
+        except FileNotFoundError:
+            pass
+        finally:
+            if image_fd >= 0:
+                os.close(image_fd)
+            if directory >= 0:
+                os.close(directory)
+        time.sleep(.02)
+    raise ManagedRuntimeError('the private Terminal test frame was not produced')
+
+
 def run_terminal(*, smoke: bool = False, wayland: str | None = None,
-                 hold_seconds: float = 0, on_started=None) -> ManagedRun:
+                 hold_seconds: float = 0, smoke_capture: bool = False, on_started=None) -> ManagedRun:
     if sys.platform != 'linux' or os.getuid() == 0 or (wayland is None and not smoke):
         raise ManagedRuntimeError('use an ordinary native Wayland desktop session')
     if not 0 <= hold_seconds <= 10 or (hold_seconds and not smoke):
         raise ManagedRuntimeError('invalid development capture duration')
+    if smoke_capture and not smoke:
+        raise ManagedRuntimeError('a private frame capture requires the development check')
     registration = open_registered_runtime()
     if not flatpak_fix_report()['passed']:
         raise ManagedRuntimeError('the reviewed Flatpak security fixes are required')
@@ -69,22 +111,27 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                     str(endpoint), token, '/usr/bin/python3', '/app/lib/invariant/terminal.py']
                 if smoke:
                     arguments += ['--smoke-test', '--programming-test', '--hold-seconds', str(hold_seconds)]
+                    if smoke_capture:
+                        arguments += ['--screenshot', '/tmp/invariant-terminal-proof.png']
                 process = subprocess.Popen(arguments, env=environment, stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True, start_new_session=True)
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True, start_new_session=True,
+                    umask=0o077)
                 with listener.accept()[0] as connection:
                     connection.settimeout(3)
                     with receive_peer(connection, token) as peer:
-                        verified = profile.verify(peer, guard)
+                        verified = profile.verify(peer, guard, launcher_pid=process.pid)
                         scope = apply_budget(peer, registration.expected.application, verified['instance_id'])
                         listener.close()
                         registration.assert_current()
-                        evidence['profile'] = profile.verify(peer, guard)
+                        evidence['profile'] = profile.verify(peer, guard, launcher_pid=process.pid)
                         scope.verify(peer)
                         evidence['kernel_limits'] = {name: (scope.group/name).read_text().strip() for name in
                             ('memory.max', 'memory.swap.max', 'pids.max', 'cpu.max', 'memory.oom.group')}
                         evidence['guard_sha256'] = guard.sha256
                         connection.send(b'G')
                         evidence['released'] = True
+                        if smoke_capture:
+                            evidence['frame'] = _capture_smoke_frame(peer)
                         if on_started is not None:
                             on_started(peer, process)
                 captured = _CapturedPipes(process)

@@ -57,6 +57,11 @@ def main() -> dict:
     report['checks']['managed_runtime_built'] = refresh.returncode == 0
     if refresh.returncode:
         return report
+    sys.path.insert(0, str(root/'app'))
+    from managed_runtime import open_registered_runtime
+    registered = open_registered_runtime()
+    provenance = registered.expected.runtime_files/'share/invariant/runtime-provenance.json'
+    report['managed_runtime_provenance'] = json.loads(provenance.read_text())
     report['apparmor_kernel'] = Path('/sys/module/apparmor/parameters/enabled').read_text().strip()
     report['checks']['apparmor_kernel_enabled'] = report['apparmor_kernel'] == 'Y'
     status = subprocess.run(['sudo', '-S', '-p', '', 'aa-status', '--json'], input='invariant-vm\n',

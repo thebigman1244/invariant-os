@@ -32,8 +32,9 @@ class ManagedLaunchTests(unittest.TestCase):
         record = json.loads(provenance.read_text())
         self.assertEqual(record['suite'], 'trixie')
         self.assertEqual(len(record['signed_release_sha256']), 3)
+        packages = {line.split('\t', 1)[0].split(':', 1)[0] for line in record['packages_tsv'].splitlines()}
         for package in ('python3-pyside6.qtwidgets', 'qt6-wayland', 'kate', 'gcc', 'git'):
-            self.assertIn(package+'\t', record['packages_tsv'])
+            self.assertIn(package, packages)
         self.assertFalse((self.registered.expected.runtime_files/'local').exists())
 
     def test_real_terminal_runs_with_no_host_environment_and_verified_kernel_budget(self):

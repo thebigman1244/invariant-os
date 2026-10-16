@@ -41,9 +41,14 @@ Old generations remain available to existing processes; pruning, update
 notifications and the policy for already-running apps are still maintenance
 work. The current refresh is a manual administrator operation.
 
-`invariant-run terminal` requires an ordinary native Wayland session. It allows
-only the verified Wayland socket and the launch-only read-only helper/channel
-bindings. It checks private namespaces and writable storage, dropped privileges,
+`invariant-run terminal` requires an ordinary native Wayland session supporting
+per-app compositor security contexts. Flatpak creates a private listener and
+transfers it to the compositor. The parent requires its read-only mounted inode,
+private host path and kernel creator credentials/pidfd to match the owned trusted
+Flatpak child; the runtime-directory alias must point at that exact mount. It
+does not fall back to the general desktop socket. The launch-only read-only
+helper/channel bindings are the other explicit grants. It checks private
+namespaces and writable storage, dropped privileges,
 exact deployment/permission metadata, read-only mounts and actual kernel
 resource limits before releasing the native guard. The acceptor closes first;
 the guard closes its accepted channel before executing the app. The parent
@@ -66,6 +71,20 @@ stale inputs, replacement, unsafe permissions, traversal/duplicate records,
 search injection and preservation of the previous registration after failure.
 Fixture passes alone do not establish the actual APT/runtime/GUI gate.
 
+The first expanded VM run built the actual 1.3 GB runtime from signed APT inputs
+and ran the managed offscreen programming check successfully. Its overall gate
+failed a package-name assertion that omitted Debian's architecture suffix, and
+refused the native display because the original check expected the general
+desktop socket rather than the private context listener. Both are being tested
+with the explicit context binding above. Actual PNG evidence now comes from
+the app's private temporary directory via a bounded parent read, without a host
+filesystem grant, and includes a checksum. Full runtime package/release
+provenance is retained in the VM result.
+
 References: [Debian mmdebstrap](https://manpages.debian.org/trixie/mmdebstrap/mmdebstrap.1.en.html),
 [Flatpak command reference](https://docs.flatpak.org/en/latest/flatpak-command-reference.html),
 [reviewed runtime selection/startup source](https://github.com/flatpak/flatpak/blob/1.16.6/common/flatpak-run.c).
+The context listener implementation is in
+[Flatpak's Wayland setup](https://github.com/flatpak/flatpak/blob/1.16.6/common/flatpak-run-wayland.c);
+[Linux Unix socket credentials](https://man7.org/linux/man-pages/man7/unix.7.html)
+describe why its creator identity survives descriptor transfer.

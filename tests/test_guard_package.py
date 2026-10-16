@@ -42,7 +42,7 @@ class GuardPackageTests(unittest.TestCase):
                 for member in archive.getmembers():
                     self.assertFalse(member.mode & 0o6022, member.name)
                 for name in ('launch_peer.py', 'guard_identity.py', 'flatpak_scope.py', 'instance_profile.py',
-                             'managed_runtime.py', 'managed_launch.py', 'terminal_stream.py'):
+                             'managed_runtime.py', 'managed_launch.py', 'wayland_binding.py', 'terminal_stream.py'):
                     member = archive.getmember('./usr/lib/invariant/'+name)
                     self.assertEqual((member.uid, member.gid, member.mode), (0, 0, 0o644))
             output = Path(temporary)/'guard-inspection'
