@@ -82,6 +82,14 @@ Private draft image access stays in this manually dispatched write-token job;
 automatic PR workflows have read-only tokens. Runtime cases may be skipped by
 source-only tests on unsupported hosts; a skip is not security evidence.
 
+`tests/test_flatpak_runtime.py` separately exercises a disposable local app
+bundle with deliberately broad defaults. The first actual guest proved fresh
+writable storage and blocked host file/socket/network access, but the overall
+gate failed an incorrect empty-bus-variable assertion. Stronger checks exercise
+the filtered bus's actual host-control permissions and the blocked guard's
+kernel identity. These are prerequisites, not a claim that ordinary desktop
+apps use this profile. No test runtime is shipped as a supported app runtime.
+
 Implementation references: [Bubblewrap security](https://github.com/containers/bubblewrap#sandbox-security),
 [Debian bwrap manual](https://manpages.debian.org/trixie/bubblewrap/bwrap.1.en.html),
 [libseccomp policy export](https://manpages.debian.org/trixie/libseccomp-dev/seccomp_export_bpf.3.en.html),

@@ -26,6 +26,30 @@ retroactively present in the alpha3 package. Warm console starts measured
 
 ## Retained image: 0.5.0-alpha3
 
+### Real Flatpak launch prerequisites
+
+The [first local-bundle guest run](https://github.com/thebigman1244/invariant-os/actions/runs/38960026620)
+at `e4ea7bc` ran 32 cases without skips and shut down cleanly. All 29 existing
+console/entry-guard cases passed. The disposable Flatpak fixture proved fresh
+writable home/tmp across launches, dropped capabilities, NoNewPrivs and seccomp.
+Its actual reports showed denial of the dummy host-home file, host runtime
+socket and loopback listener, despite deliberately broad bundle defaults.
+
+The overall gate **failed** one incorrect assertion that the bus-address
+environment variable must be absent. The actual instance has a filtered bus
+proxy; an address alone cannot establish its permissions. The strengthened
+gate adds real host positive controls and direct attempts to reach host systemd
+and Flatpak host-command services through that proxy. It also tests the native
+guard inside Flatpak: authenticate its kernel peer/pidfd, inspect its exact
+executable, metadata/namespaces/cgroup, and deny execution afterward. These
+stronger cases are pending and do not establish a shipped desktop policy.
+
+This fixture builds only a small static probe plus a test bus client and its
+Debian libraries, installs into a temporary private Flatpak installation, and
+uses no external app repository. It is not the maintained GUI runtime still
+required by the product. The guard controller and default desktop launch
+integration remain unfinished.
+
 The first security boundary adds `invariant sandbox`, `ivc run --isolated` and
 Terminal's Run isolated action. Local native tests exercise actual namespaces,
 host-file/network denial, dropped capabilities, NoNewPrivs, seccomp and alternate
