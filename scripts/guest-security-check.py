@@ -6,8 +6,10 @@ import json
 import os
 from pathlib import Path
 import platform
+import statistics
 import subprocess
 import sys
+import time
 import unittest
 
 
@@ -26,7 +28,8 @@ def main() -> dict:
     if not report['checks']['source_hashes']:
         return report
     setup = subprocess.run(['sudo', '-S', '-p', '', 'apt-get', '-o', 'DPkg::Lock::Timeout=120', 'install', '-y', '--no-install-recommends',
-                            'bubblewrap', 'libseccomp2', 'apparmor', 'apparmor-utils', 'apparmor-profiles'],
+                            'bubblewrap', 'libseccomp2', 'systemd', 'dbus-user-session',
+                            'apparmor', 'apparmor-utils', 'apparmor-profiles'],
                            input='invariant-vm\n', text=True, capture_output=True, timeout=600,
                            env=dict(os.environ, DEBIAN_FRONTEND='noninteractive'))
     report['checks']['package_setup'] = setup.returncode == 0
@@ -41,6 +44,8 @@ def main() -> dict:
     report['checks']['apparmor_profiles_loaded'] = status.returncode == 0 and bool(
         json.loads(status.stdout).get('profiles', {}))
     report['bubblewrap_version'] = subprocess.check_output(['/usr/bin/bwrap', '--version'], text=True).strip()
+    report['systemd_version'] = subprocess.check_output(['/usr/bin/systemd-run', '--version'], text=True).splitlines()[0]
+    report['cgroup_controllers'] = Path('/sys/fs/cgroup/cgroup.controllers').read_text().split()
     os.environ['INVARIANT_REQUIRE_SANDBOX_TESTS'] = '1'
     stream = io.StringIO()
     suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_sandbox.py')
@@ -49,6 +54,23 @@ def main() -> dict:
     report['tests_skipped'] = result.skipped
     report['test_log'] = stream.getvalue()
     report['checks']['runtime_tests'] = result.wasSuccessful() and result.testsRun > 0 and not result.skipped
+    if report['checks']['runtime_tests']:
+        from sandbox import run_isolated
+        measurements = {}
+        for label, run in (
+                ('plain', lambda: subprocess.run(['/usr/bin/true'], capture_output=True)),
+                ('isolated', lambda: run_isolated(Path('/usr/bin/true'), capture_output=True))):
+            samples = []
+            for _ in range(26):
+                started = time.perf_counter()
+                sample = run()
+                if sample.returncode != 0:
+                    raise RuntimeError(f'{label} startup measurement failed: {sample.stderr!r}')
+                samples.append((time.perf_counter() - started) * 1000)
+            warm = sorted(samples[1:])
+            measurements[label] = {'first_ms': round(samples[0], 3), 'warm_samples': len(warm),
+                'median_ms': round(statistics.median(warm), 3), 'p95_ms': round(warm[23], 3)}
+        report['console_startup_only'] = measurements
     report['passed'] = all(value is True for value in report['checks'].values())
     return report
 

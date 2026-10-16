@@ -10,8 +10,9 @@ Windows, with an increasingly original toolchain and desktop.
 
 Current release work includes a cleaner interface and fresh isolated program
 instances using Linux namespaces and syscall restrictions. Try `ivc run --isolated`
-or `invariant sandbox PROGRAM`. Desktop-wide isolation, aggregate resource
-limits, verified system policy and VPN leak tests remain open. See the
+or `invariant sandbox PROGRAM`. Whole-instance memory, task and CPU limits are
+checked before execution. Desktop-wide isolation, target-system resource gates,
+verified system policy and VPN leak tests remain open. See the
 [security model](SECURITY.md) and full [release requirements](docs/RELEASE-READINESS.md).
 
 Start with [START-HERE.md](START-HERE.md). See [validation](docs/VALIDATION.md)

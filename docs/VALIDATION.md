@@ -10,7 +10,11 @@ host-file/network denial, dropped capabilities, NoNewPrivs, seccomp and alternat
 ABI rejection, sealed executable snapshots, private per-instance storage,
 resource limits, closed descriptors and timeout descendant cleanup. Enforcement
 failure does not fall back to an ordinary host process. This is console-program
-isolation; aggregate cgroup limits and desktop-wide confinement remain open.
+isolation; desktop-wide confinement remains open. The new aggregate cgroup
+implementation verifies memory/task/CPU limits in the kernel before execution.
+Local Linux checks pass 315 cases (six Qt cases skipped there and separately
+passed with real Qt). The 20 mandatory boundary cases include combined child
+memory exhaustion, task exhaustion and synchronous descendant cleanup.
 
 Center Home now prioritizes Terminal, Code editor and Files with compact system
 information. New profiles show the welcome once by default; explicit saved
@@ -39,11 +43,14 @@ source `15cb569`, passed the new read-only runtime-directory checks but failed
 timeout descendant cleanup: one process still held the instance's PID namespace
 when the API returned. The VM itself powered off cleanly. This regression stays
 a release blocker; the 15-case pass above is not substituted for the failed
-expanded gate. Whole-instance cgroup budgets and synchronous cleanup are next.
+expanded gate. Whole-instance cgroup budgets and synchronous cleanup are now
+implemented and pass locally; a new target Debian gate is required.
 
-A 25-run WSL warm-start sample for `/usr/bin/true` measured 7.8 ms median and
-10.7 ms p95 with isolation, versus 0.7 ms median without it. Samples vary.
-This measures console startup only, not real desktop application performance.
+A 25-run WSL warm-start sample for `/usr/bin/true` with aggregate scopes measured
+118.1 ms median and 133.7 ms p95, versus 0.7 ms median without isolation. This
+replaces the earlier 7.8 ms result which had no aggregate scope. Native Debian
+measurements are pending; WSL reads the bootstrap from the E: mounted checkout.
+These are console startup samples, not desktop application performance evidence.
 
 ## Source milestone: 0.5.0-alpha2
 

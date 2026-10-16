@@ -15,6 +15,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app'))
 import sandbox
+import isolation_scope
 from ivcompiler import compile_source, write_executable
 
 LINUX = platform.system() == 'Linux'
@@ -32,6 +33,24 @@ class SandboxSetupTests(unittest.TestCase):
         with patch.object(sandbox.ctypes, 'CDLL', side_effect=OSError('not installed')):
             with self.assertRaisesRegex(sandbox.SandboxError, 'libseccomp2'):
                 sandbox.seccomp_filter()
+
+    @unittest.skipUnless(LINUX, 'Linux session resources required')
+    def test_missing_resource_manager_never_starts_the_program(self):
+        with patch.object(isolation_scope, 'SYSTEMD_RUN', Path('/missing/invariant-test-systemd')):
+            with patch.object(isolation_scope.subprocess, 'Popen') as start:
+                with self.assertRaisesRegex(isolation_scope.ScopeError, 'not started'):
+                    isolation_scope.run_scoped(['/usr/bin/true'], (), 3, True)
+                start.assert_not_called()
+
+    @unittest.skipUnless(LINUX, 'Linux cgroup bootstrap required')
+    def test_bootstrap_refuses_execution_without_actual_kernel_limits(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / 'must-not-exist'
+            result = subprocess.run(['/usr/bin/python3', '-I', isolation_scope.__file__,
+                'invariant-app-' + '0' * 32 + '.scope', '67108864', '16', '100', '1',
+                '/usr/bin/touch', str(target)], capture_output=True, timeout=3)
+            self.assertEqual(result.returncode, 125, result.stderr)
+            self.assertFalse(target.exists())
 
     @unittest.skipUnless(LINUX, 'Linux descriptor and privilege APIs required')
     def test_missing_backend_and_root_do_not_fall_back_to_host_execution(self):
@@ -253,6 +272,58 @@ print(json.dumps(denied))
                 except OSError:
                     pass
         self.assertEqual(survivors, [])
+
+    def test_task_budget_applies_to_all_children_together(self):
+        code = '''import errno,json,os,signal,time
+children=[]
+blocked=False
+try:
+    for _ in range(100):
+        try: child=os.fork()
+        except OSError as error:
+            if error.errno != errno.EAGAIN: raise
+            blocked=True
+            break
+        if child == 0:
+            time.sleep(30)
+            os._exit(0)
+        children.append(child)
+finally:
+    for child in children: os.kill(child,signal.SIGKILL)
+    for child in children: os.waitpid(child,0)
+print(json.dumps({'children':len(children),'blocked':blocked}))
+'''
+        result = sandbox.run_isolated(Path('/usr/bin/python3'), ['-c', code], 5,
+            capture_output=True, budget=isolation_scope.ScopeBudget(tasks=16))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertTrue(report['blocked'])
+        self.assertGreater(report['children'], 0)
+        self.assertLess(report['children'], 16)
+
+    def test_combined_child_memory_exhaustion_kills_only_the_instance(self):
+        code = '''import os,time
+print(os.readlink('/proc/self/ns/pid'),flush=True)
+for _ in range(3):
+    if os.fork() == 0:
+        memory=bytearray(24*1024*1024)
+        for offset in range(0,len(memory),4096): memory[offset]=1
+        time.sleep(30)
+        os._exit(0)
+time.sleep(30)
+'''
+        result = sandbox.run_isolated(Path('/usr/bin/python3'), ['-c', code], 5,
+            capture_output=True, budget=isolation_scope.ScopeBudget(memory=64*1024*1024))
+        self.assertEqual(result.returncode, 137, result.stderr)
+        namespace = result.stdout.decode().strip()
+        self.assertTrue(namespace.startswith('pid:['), result.stderr)
+        for process in Path('/proc').iterdir():
+            if process.name.isdigit():
+                try: current = os.readlink(process / 'ns/pid')
+                except OSError: continue
+                self.assertNotEqual(current, namespace, 'memory-killed child survived teardown')
+        # A subsequent unrelated instance must still be available.
+        self.assertEqual(sandbox.run_isolated(Path('/usr/bin/true'), capture_output=True).returncode, 0)
 
     @unittest.skipUnless(platform.machine().lower() in ('x86_64', 'amd64'), 'native x86-64 compiler required')
     def test_both_native_languages_run_inside_the_boundary(self):

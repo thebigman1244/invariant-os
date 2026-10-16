@@ -13,10 +13,10 @@ import math
 import os
 from pathlib import Path
 import platform
-import signal
 import stat
 import subprocess
-import sys
+
+from isolation_scope import ScopeBudget, ScopeError, DEFAULT_BUDGET, run_scoped
 
 BWRAP = Path('/usr/bin/bwrap')
 PRLIMIT = Path('/usr/bin/prlimit')
@@ -179,25 +179,12 @@ def prepared_command(program: Path, arguments: list[str], timeout: float):
 
 
 def run_isolated(program: Path, arguments: list[str] | None = None, timeout: float = 10,
-                 capture_output: bool = False) -> subprocess.CompletedProcess:
+                 capture_output: bool = False, *,
+                 budget: ScopeBudget = DEFAULT_BUDGET) -> subprocess.CompletedProcess:
     with prepared_command(program, arguments or [], timeout) as (command, descriptors):
-        process = subprocess.Popen(command, pass_fds=descriptors, start_new_session=True,
-                                   env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'},
-                                   stdout=subprocess.PIPE if capture_output else None,
-                                   stderr=subprocess.PIPE if capture_output else None)
         try:
-            output, error = process.communicate(timeout=timeout)
-            code = process.returncode if process.returncode >= 0 else 128 - process.returncode
-        except (subprocess.TimeoutExpired, KeyboardInterrupt) as interrupted:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            output, error = process.communicate()
-            code = 124 if isinstance(interrupted, subprocess.TimeoutExpired) else 130
-            message = b'invariant: isolated execution timed out or was interrupted\n'
-            if capture_output:
-                error = (error or b'') + message
-            else:
-                sys.stderr.write(message.decode())
-        return subprocess.CompletedProcess([str(program), *(arguments or [])], code, output, error)
+            result = run_scoped(command, descriptors, timeout, capture_output, budget)
+        except ScopeError as error:
+            raise SandboxError(str(error)) from error
+        result.args = [str(program), *(arguments or [])]
+        return result

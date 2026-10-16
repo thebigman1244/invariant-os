@@ -26,13 +26,20 @@ BPF, perf, kernel keyrings, filesystem/namespace administration, io_uring,
 kernel/module loading and selected other privileged interfaces. Alternate syscall
 ABIs are rejected. A new session prevents controlling-terminal injection.
 
-Hard per-process address-space, CPU, file-size, descriptor, process-count and
-core-dump limits apply. A wall-clock deadline kills the instance; actual tests
-verify descendant cleanup. These limits are not an aggregate cgroup budget.
-Aggregate memory/CPU/task containment remains a release blocker for hostile code.
-An expanded Debian guest run also caught a descendant still present when the
-timeout API returned. Synchronous whole-instance cleanup remains a failing
-release gate until the resource-scope implementation resolves it.
+Each instance requires a transient systemd user scope on cgroup v2: all its
+processes together receive at most 1 GiB of memory, no swap, 64 tasks and 200%
+CPU (two CPU cores' worth of time). Memory exhaustion kills the entire instance.
+A trusted bootstrap checks the actual kernel controls before starting the app;
+missing controllers or a missing local user manager refuse execution. These
+limits also cover private memory filesystems and child processes. Additional
+hard per-process address-space, CPU, file-size, descriptor, process-count and
+core-dump limits apply. A wall-clock deadline kills the whole scope and verifies
+that its cgroup has no live processes before returning.
+
+The expanded Debian guest gate caught an asynchronous descendant cleanup bug
+in the previous process-group implementation. The new scope implementation
+passes the local Linux resource/cleanup checks; the expanded Debian VM gate
+must pass again before claiming this release blocker is resolved.
 
 These mechanisms share the host kernel. They are not a virtual machine, do not
 remove kernel vulnerabilities, and do not protect an already compromised
@@ -68,6 +75,8 @@ source-only tests on unsupported hosts; a skip is not security evidence.
 Implementation references: [Bubblewrap security](https://github.com/containers/bubblewrap#sandbox-security),
 [Debian bwrap manual](https://manpages.debian.org/trixie/bubblewrap/bwrap.1.en.html),
 [libseccomp policy export](https://manpages.debian.org/trixie/libseccomp-dev/seccomp_export_bpf.3.en.html),
+[systemd resource controls](https://www.freedesktop.org/software/systemd/man/257/systemd.resource-control.html),
+[kernel cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html),
 [Flatpak permissions and portals](https://docs.flatpak.org/en/latest/sandbox-permissions.html).
 
 ## Maintenance before publication
