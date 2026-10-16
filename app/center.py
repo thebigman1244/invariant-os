@@ -667,6 +667,7 @@ def main() -> int:
     args = parser.parse_args()
     app = QApplication([sys.argv[0]])
     app.setApplicationName("Invariant Center")
+    app.setDesktopFileName("invariant-center")
     app.setOrganizationName("Invariant OS")
     app.setStyle("Fusion")
     temporary = tempfile.TemporaryDirectory(prefix="invariant-ui-test-") if args.smoke_test else None

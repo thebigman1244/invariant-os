@@ -11,7 +11,7 @@ import time
 import pyte
 from wcwidth import wcswidth
 from PySide6.QtCore import QEvent, QSocketNotifier, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QFontMetricsF, QKeySequence, QPainter
+from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QFontMetricsF, QIcon, QKeySequence, QPainter
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QTabWidget, QWidget
 
 from terminal_pty import PtySession
@@ -228,6 +228,7 @@ class Terminal(QMainWindow):
     def __init__(self, cwd=None, command=None):
         super().__init__()
         self.setWindowTitle('Invariant Terminal')
+        self.setWindowIcon(QIcon.fromTheme('utilities-terminal'))
         self.resize(1050, 680)
         self.cwd = cwd
         self.project = None
@@ -331,6 +332,8 @@ def main():
     parser.add_argument('--screenshot', type=Path)
     args = parser.parse_args()
     app = QApplication([sys.argv[0]])
+    app.setApplicationName('Invariant Terminal')
+    app.setDesktopFileName('invariant-terminal')
     command = ['/bin/sh', '-c', "printf '\033[32mInvariant Terminal\033[0m\\nPTY + UTF-8: café\\n'; sleep 0.2"] if args.smoke_test else None
     window = Terminal(args.directory, command)
     window.show()

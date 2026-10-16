@@ -102,6 +102,8 @@ def main() -> int:
     parser.add_argument("--smoke-test", action="store_true")
     args = parser.parse_args()
     app = QApplication([sys.argv[0]])
+    app.setApplicationName("Invariant Quick Launcher")
+    app.setDesktopFileName("invariant-launcher")
     app.setStyle("Fusion")
     temporary = tempfile.TemporaryDirectory() if args.smoke_test else None
     settings = QSettings(str(Path(temporary.name) / "test.ini"), QSettings.Format.IniFormat) if temporary else QSettings("Invariant OS", "Center")

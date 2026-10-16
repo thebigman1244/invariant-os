@@ -26,8 +26,34 @@ image, with a dedicated dependency-resolution job. Their installation is not
 treated as proof of an active policy or a leak-free VPN.
 
 The complete [release requirements](RELEASE-READINESS.md) and root
-[security model](../SECURITY.md) preserve the unfinished scope. No alpha3 ISO
-has been built or boot-tested; alpha1 image evidence below remains separate.
+[security model](../SECURITY.md) preserve the unfinished scope. A private alpha3
+ISO is now built at `127d4e5`, size 2,779,578,368 bytes, SHA-256
+`0b71dd17ab7fbb5e2ca3a11e1ca30b5a189a9aad7f0a75a5a159cc1a88013649`.
+Both parts and the assembled ISO were verified on E:. Its Flatpak and libflatpak0
+are `1.16.6-1~deb13u3`; Bubblewrap is `0.12.0-1~deb13u1`.
+
+The first [alpha3 install/desktop run](https://github.com/thebigman1244/invariant-os/actions/runs/38951301588)
+passed all 16 installed checks and 22 console-boundary cases, but failed its
+login-state query. Repeating `--property` fixes that loginctl API usage. A later
+green API run still captured KDE's startup splash: exposed Qt windows alone
+were insufficient visual evidence. The corrected gate waits for `ksplashqml`
+to exit and requires 15% painted pixels, rejecting the actual retained splash.
+
+The [stronger installed-desktop run](https://github.com/thebigman1244/invariant-os/actions/runs/38955127594)
+at harness `b856d61` then passed all 16 installed checks, 22 console-boundary
+checks, six native guard tests with no skips, native Wayland login, file-chooser
+portal availability, visible Center/Terminal, both isolated languages and clean
+shutdown. The actual 1280x800 framebuffer was inspected: it shows Center,
+Terminal with both language outputs, the wallpaper and panel. The splash wait
+was 7.409 seconds. BIOS/UEFI live boot checks are running separately on this
+exact image; physical hardware and desktop-wide app confinement remain untested.
+
+The native entry guard is a separate prototype, tested from read-only source in
+the guest. It is not included in the alpha3 image or wired into app launching.
+The image's console sandbox still uses the verified existing scope bootstrap.
+Source CI at `b856d61` is green with the six native guard cases and the stronger
+framebuffer regression. The complete source collection now has 334 cases;
+Qt/PTY cases run separately in Debian's GUI job.
 
 The first [Debian 13 guest security gate](https://github.com/thebigman1244/invariant-os/actions/runs/38941973518)
 passed on source `f98b85c`, kernel `6.12.113+deb13-amd64`, Bubblewrap 0.12.0:
@@ -69,8 +95,8 @@ avoid starting duplicate metadata jobs on revisit.
 
 A 25-run WSL warm-start sample for `/usr/bin/true` with aggregate scopes measured
 118.1 ms median and 133.7 ms p95, versus 0.7 ms median without isolation. This
-replaces the earlier 7.8 ms result which had no aggregate scope. Native Debian
-measurements are pending; WSL reads the bootstrap from the E: mounted checkout.
+replaces the earlier 7.8 ms result which had no aggregate scope. WSL reads the
+bootstrap from the E: mounted checkout; Debian console samples are recorded above.
 These are console startup samples, not desktop application performance evidence.
 
 ## Source milestone: 0.5.0-alpha2
