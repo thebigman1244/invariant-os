@@ -9,6 +9,7 @@ from pathlib import Path
 import platform
 import secrets
 import select
+import shutil
 import socket
 import struct
 import subprocess
@@ -57,6 +58,19 @@ class FlatpakRuntimeTests(unittest.TestCase):
         (runtime/'usr/bin').mkdir(parents=True)
         (runtime/'files').mkdir()
         (runtime/'metadata').write_text('[Runtime]\nname='+cls.runtime+'\n')
+        # A test-only bus client and its signed Debian package libraries. This
+        # fixture is not the maintained GUI runtime required by the product.
+        shutil.copyfile('/usr/bin/gdbus', runtime/'usr/bin/gdbus')
+        (runtime/'usr/bin/gdbus').chmod(0o755)
+        libraries = subprocess.check_output(['/usr/bin/ldd', '/usr/bin/gdbus'], text=True)
+        import re
+        for name in re.findall(r'(?:=>\s+|^\s*)(/\S+)', libraries, re.MULTILINE):
+            source = Path(name)
+            relative = source.relative_to('/usr') if source.is_relative_to('/usr') else Path(str(source).lstrip('/'))
+            destination = runtime/'usr'/relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
+            destination.chmod(0o755)
         app = cls.root/'app'
         (app/'files/bin').mkdir(parents=True)
         (app/'export').mkdir()
@@ -129,7 +143,8 @@ class FlatpakRuntimeTests(unittest.TestCase):
         self.assertFalse(report['host_socket_reachable'])
         self.assertEqual(report['display'], '')
         self.assertEqual(report['wayland'], '')
-        self.assertEqual(report['bus'], '')
+        # A bus address can name Flatpak's filtered proxy. Its presence alone
+        # says nothing about host-control access; exercise actual calls below.
         for name in ('user', 'pid', 'mnt', 'net', 'ipc'):
             self.assertTrue(report['namespaces'][name], name)
             self.assertNotEqual(report['namespaces'][name], os.readlink('/proc/self/ns/'+name), name)
@@ -145,6 +160,34 @@ class FlatpakRuntimeTests(unittest.TestCase):
         self.assertEqual(second['home_marker_before'], 0)
         self.assertEqual(second['tmp_marker_before'], 0)
         self.assertFalse((Path.home()/('invariant-probe-'+tag)).exists())
+
+    def test_filtered_bus_denies_host_service_control_and_host_spawn_interface(self):
+        cases = (
+            ('org.freedesktop.systemd1', '/org/freedesktop/systemd1',
+             'org.freedesktop.systemd1.Manager.GetUnit', 'init.scope'),
+            ('org.freedesktop.Flatpak', '/org/freedesktop/Flatpak',
+             'org.freedesktop.DBus.Introspectable.Introspect'),
+        )
+        records = []
+        for destination, path, method, *arguments in cases:
+            command = ['call', '--session', '--dest', destination, '--object-path', path,
+                       '--method', method, *arguments]
+            host = subprocess.run(['/usr/bin/gdbus', *command], env=self.environment,
+                                  capture_output=True, text=True, timeout=10)
+            self.assertEqual(host.returncode, 0, host.stdout+host.stderr)
+            if destination == 'org.freedesktop.Flatpak':
+                self.assertIn('HostCommand', host.stdout)
+            app = subprocess.run(['/usr/bin/flatpak', 'run', '--user', '--sandbox',
+                '--command=/usr/bin/gdbus', self.identity, *command], env=self.environment,
+                capture_output=True, text=True, timeout=15)
+            records.append({'destination': destination, 'host_control_succeeded': host.returncode == 0,
+                            'app_returncode': app.returncode, 'app_output': app.stdout+app.stderr})
+            self.assertNotEqual(app.returncode, 0, app.stdout)
+            self.assertRegex(app.stdout+app.stderr, r'AccessDenied|ServiceUnknown|NameHasNoOwner')
+        if directory := os.environ.get('INVARIANT_FLATPAK_EVIDENCE'):
+            output = Path(directory)
+            output.mkdir(parents=True, exist_ok=True)
+            (output/'filtered-bus.json').write_text(json.dumps({'bus_checks': records}, indent=2))
 
     def test_kernel_privilege_controls_and_actual_instance_metadata(self):
         report = self.probe()
