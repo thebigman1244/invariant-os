@@ -53,6 +53,7 @@ def main() -> dict:
     suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_sandbox.py')
     suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_launch_guard.py'))
     suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_flatpak_runtime.py'))
+    suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_flatpak_scope.py'))
     result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
     report['tests_run'] = result.testsRun
     report['tests_skipped'] = result.skipped

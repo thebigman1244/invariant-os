@@ -23,12 +23,15 @@ def prepare(output: Path) -> None:
         if (source.is_symlink() or not source.resolve(strict=True).is_relative_to(ROOT.resolve())
                 or any(parent.is_symlink() for parent in source.parents if parent.is_relative_to(ROOT))):
             raise ValueError('Security payload does not follow source symlinks')
+        (output/relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, output/relative)
 
     for source in sorted((ROOT/'app').glob('*.py')):
         copy('app/'+source.name)
     for relative in ('tests/test_sandbox.py', 'tests/test_launch_guard.py', 'tests/test_flatpak_runtime.py',
-                     'scripts/build-launch-guard.py', 'native/launch-guard.c', 'native/flatpak-probe.c'):
+                     'tests/test_flatpak_scope.py', 'scripts/build-launch-guard.py', 'native/launch-guard.c',
+                     'native/flatpak-probe.c',
+                     'packaging/root/usr/lib/systemd/user/app-flatpak-.scope.d/50-invariant.conf'):
         copy(relative)
     for name in ('guest-security-check.py', 'guest-desktop-check.py'):
         source = ROOT/'scripts'/name

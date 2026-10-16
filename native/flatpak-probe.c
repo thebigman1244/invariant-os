@@ -76,12 +76,24 @@ int main(int argc, char **argv)
     descriptor = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     int host_socket = descriptor >= 0 && connect(descriptor, (struct sockaddr *)&local, sizeof(local)) == 0;
     if (descriptor >= 0) close(descriptor);
+    descriptor = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    int broker_socket = descriptor >= 0 && connect(descriptor, (struct sockaddr *)&local, sizeof(local)) == 0;
+    if (descriptor >= 0) close(descriptor);
+    int inherited_seqpacket_fds = 0;
+    for (int fd = 3; fd < 64; ++fd) {
+        int type = 0;
+        socklen_t size = sizeof(type);
+        if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_SEQPACKET)
+            inherited_seqpacket_fds++;
+    }
     int home_created, tmp_created;
     int home_before = mark(getenv("HOME"), argv[3], strcmp(argv[4], "write") == 0, &home_created);
     int tmp_before = mark("/tmp", argv[3], strcmp(argv[4], "write") == 0, &tmp_created);
     printf("{\"uid\":%u,\"host_file_visible\":%s,\"loopback_reachable\":%s,",
         getuid(), access(argv[1], R_OK) == 0 ? "true" : "false", reachable ? "true" : "false");
     printf("\"host_socket_reachable\":%s,", host_socket ? "true" : "false");
+    printf("\"broker_socket_reachable\":%s,\"inherited_seqpacket_fds\":%d,",
+        broker_socket ? "true" : "false", inherited_seqpacket_fds);
     printf("\"home_marker_before\":%d,\"tmp_marker_before\":%d,\"home_created\":%d,\"tmp_created\":%d,",
         home_before, tmp_before, home_created, tmp_created);
     printf("\"home\":"); quoted(getenv("HOME"));

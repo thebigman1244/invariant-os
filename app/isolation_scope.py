@@ -81,6 +81,12 @@ def verify_budget(unit: str, budget: ScopeBudget) -> str:
     if len(entries) != 1:
         raise ScopeError('a unified cgroup-v2 hierarchy is required')
     group = group_path(entries[0], unit)
+    verify_kernel_budget(group, budget)
+    return entries[0]
+
+
+def verify_kernel_budget(group: Path, budget: ScopeBudget) -> None:
+    """Read the actual kernel controls after the caller validates group identity."""
     expected = {'memory.max': budget.memory, 'memory.swap.max': 0,
                 'pids.max': budget.tasks, 'memory.oom.group': 1}
     for name, limit in expected.items():
@@ -89,7 +95,6 @@ def verify_budget(unit: str, budget: ScopeBudget) -> str:
     quota, period = (group / 'cpu.max').read_text().split()
     if quota == 'max' or int(period) <= 0 or int(quota) * 100 != int(period) * budget.cpu_percent:
         raise ScopeError('kernel instance CPU limit was not enforced')
-    return entries[0]
 
 
 def bootstrap(arguments: list[str]) -> None:
@@ -113,7 +118,7 @@ def control(environment: dict, *arguments: str) -> subprocess.CompletedProcess:
         return subprocess.run([str(SYSTEMCTL), '--user', *arguments], env=environment,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
     except subprocess.TimeoutExpired as error:
-        raise ScopeError('instance manager did not respond during shutdown') from error
+        raise ScopeError('the local instance manager did not respond') from error
 
 
 def populated(group: Path) -> bool:

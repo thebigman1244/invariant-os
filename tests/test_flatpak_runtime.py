@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'app'))
 from security_baseline import flatpak_fix_report
 from launch_peer import receive_peer
+from flatpak_scope import apply_budget
+from isolation_scope import ScopeBudget, control, manager_environment, populated
 
 
 class FlatpakRuntimeTests(unittest.TestCase):
@@ -41,6 +43,17 @@ class FlatpakRuntimeTests(unittest.TestCase):
             secret.write(b'dummy host secret')
         cls.addClassCleanup(cls.host_secret.unlink)
         cls.identity = 'org.invariant.Test' + secrets.token_hex(6)
+        cls.manager_env = manager_environment()
+        cls.dropin = Path('/run/user')/str(os.getuid())/'systemd/user'/('app-flatpak-'+cls.identity+'-.scope.d')
+        cls.dropin.mkdir(parents=True, exist_ok=False)
+        def remove_policy():
+            shutil.rmtree(cls.dropin)
+            control(cls.manager_env, 'daemon-reload')
+        cls.addClassCleanup(remove_policy)
+        (cls.dropin/'50-test.conf').write_text((ROOT/'packaging/root/usr/lib/systemd/user/app-flatpak-.scope.d/50-invariant.conf').read_text())
+        policy_reload = control(cls.manager_env, 'daemon-reload')
+        if policy_reload.returncode:
+            raise RuntimeError(policy_reload.stderr)
         app_data = Path.home()/'.var/app'/cls.identity
         if app_data.exists() or app_data.is_symlink():
             raise RuntimeError('Disposable app identity already has data')
@@ -165,7 +178,7 @@ class FlatpakRuntimeTests(unittest.TestCase):
         cases = (
             ('org.freedesktop.systemd1', '/org/freedesktop/systemd1',
              'org.freedesktop.systemd1.Manager.GetUnit', 'init.scope'),
-            ('org.freedesktop.Flatpak', '/org/freedesktop/Flatpak',
+            ('org.freedesktop.Flatpak', '/org/freedesktop/Flatpak/Development',
              'org.freedesktop.DBus.Introspectable.Introspect'),
         )
         records = []
@@ -203,10 +216,17 @@ class FlatpakRuntimeTests(unittest.TestCase):
         self.assertTrue(metadata['Instance']['instance-id'])
 
     def test_host_can_authenticate_and_inspect_the_blocked_native_guard(self):
+        self.guarded_probe(release=False)
+
+    def test_guard_releases_a_real_flatpak_only_after_its_actual_budget_is_verified(self):
+        self.guarded_probe(release=True)
+
+    def guarded_probe(self, release):
         endpoint = Path('/run/user')/str(os.getuid())/('invariant-gate-'+secrets.token_hex(8))
         self.addCleanup(endpoint.unlink, missing_ok=True)
         token = secrets.token_hex(32)
         process = None
+        scope = None
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
             listener.bind(str(endpoint))
             listener.listen(1)
@@ -239,16 +259,34 @@ class FlatpakRuntimeTests(unittest.TestCase):
                         evidence['kernel_limits_before_broker'] = {
                             name: (group/name).read_text().strip() if (group/name).is_file() else None for name in
                             ('memory.max', 'memory.swap.max', 'pids.max', 'cpu.max', 'memory.oom.group')}
+                        scope = apply_budget(peer, self.identity, metadata['Instance']['instance-id'],
+                                             ScopeBudget(memory=128*1024*1024, tasks=32, cpu_percent=100))
+                        scope.verify(peer)
+                        evidence['kernel_limits_after_broker'] = {
+                            name: (scope.group/name).read_text().strip() for name in
+                            ('memory.max', 'memory.swap.max', 'pids.max', 'cpu.max', 'memory.oom.group')}
+                        evidence['released'] = release
                         if directory := os.environ.get('INVARIANT_FLATPAK_EVIDENCE'):
                             output = Path(directory)
                             output.mkdir(parents=True, exist_ok=True)
-                            (output/'guard-peer.json').write_text(json.dumps(evidence, indent=2))
+                            (output/('guard-peer-'+str(release).lower()+'.json')).write_text(json.dumps(evidence, indent=2))
                         self.assertFalse(select.select([process.stdout], [], [], .1)[0])
                         peer.assert_alive()
-                        connection.send(b'D')
+                        # Remove the acceptor before exec; the app cannot open
+                        # a new connection through the remaining socket mount.
+                        listener.close()
+                        connection.send(b'G' if release else b'D')
                 output, error = process.communicate(timeout=15)
-                self.assertEqual(process.returncode, 125, error)
-                self.assertEqual(output, b'')
+                self.assertEqual(process.returncode, 0 if release else 125, error)
+                if release:
+                    report = json.loads(output)
+                    self.assertFalse(report['host_file_visible'])
+                    self.assertFalse(report['broker_socket_reachable'])
+                    self.assertEqual(report['inherited_seqpacket_fds'], 0)
+                else:
+                    self.assertEqual(output, b'')
+                scope.finish()
+                self.assertFalse(populated(scope.group))
             except Exception as error:
                 if process is not None:
                     # Closing the accepted socket makes the guard refuse exec;
@@ -262,6 +300,8 @@ class FlatpakRuntimeTests(unittest.TestCase):
                         +'\nFlatpak output: '+repr(output)+'\nFlatpak errors: '+repr(detail)) from error
                 raise
             finally:
+                if scope is not None:
+                    scope.finish()
                 if process is not None and process.poll() is None:
                     process.kill()
                     process.communicate(timeout=15)
