@@ -112,11 +112,14 @@ def guest_terminal_check(channel: socket.socket, destination: Path) -> bool:
     """Run both native examples inside the actual terminal on the live display."""
     script = '''
 import os, subprocess, sys, time
+from pathlib import Path
 pid = subprocess.check_output(['pgrep', '-u', 'live', '-x', 'plasmashell'], text=True).split()[0]
 for entry in open('/proc/'+pid+'/environ', 'rb').read().split(b'\\0'):
     key, separator, value = entry.partition(b'=')
     if separator and key.decode() in ('DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_CURRENT_DESKTOP'):
         os.environ[key.decode()] = value.decode()
+os.environ['QT_QPA_PLATFORM'] = 'xcb'
+os.environ['XDG_SESSION_TYPE'] = 'x11'
 sys.path.insert(0, '/usr/lib/invariant')
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication
@@ -128,13 +131,21 @@ window.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
 window.show()
 deadline = time.monotonic()+60
 timer = QTimer()
+reported = False
+done = Path('/tmp/invariant-terminal-check.done')
 def check():
-    text = '\\n'.join(window.tabs.currentWidget().screen.display)
-    if 'Hello from Invariant OS' in text and '42' in text and 'Hello from Invariant Low' in text:
+    global reported
+    if done.exists():
         timer.stop()
+        window.close()
+        return
+    text = '\\n'.join(window.tabs.currentWidget().screen.display)
+    exposed = window.windowHandle() is not None and window.windowHandle().isExposed()
+    if not reported and exposed and 'Hello from Invariant OS' in text and '42' in text and 'Hello from Invariant Low' in text:
+        reported = True
         print('INVARIANT_TERMINAL_NATIVE_PASS', flush=True)
-        QTimer.singleShot(25000, window.close)
-    elif time.monotonic() > deadline:
+        QTimer.singleShot(180000, window.close)
+    elif not reported and time.monotonic() > deadline:
         timer.stop()
         print('INVARIANT_TERMINAL_NATIVE_FAIL', flush=True)
         window.close()
@@ -143,7 +154,7 @@ timer.start(200)
 app.exec()
 '''
     payload = base64.b64encode(script.encode()).decode()
-    command = f"python3 -u -c \"import base64; exec(base64.b64decode('{payload}'))\"\n"
+    command = f"python3 -u -c \"import base64; exec(base64.b64decode('{payload}'))\" &\n"
     transcript = bytearray()
     try:
         channel.sendall(command.encode())
@@ -262,8 +273,9 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
                             connection.sendall(f'screendump {capture}\n'.encode())
                             time.sleep(0.3)
                             result['terminal_framebuffer_nonblank'] = framebuffer_ready(capture)
-                            # The exercise window closes itself 25 seconds after
-                            # reporting. Preserve a later view of normal startup.
+                            # Acknowledge the capture before closing the test
+                            # window, then preserve a later normal-session view.
+                            channel.sendall(b'touch /tmp/invariant-terminal-check.done\n')
                             time.sleep(30)
                             connection.sendall(f'screendump {output / (firmware + "-session.ppm")}\n'.encode())
                             time.sleep(0.3)
