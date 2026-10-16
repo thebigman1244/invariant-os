@@ -2,7 +2,29 @@
 
 Updated: 2026-10-16. Development starts from `feature/system-0.4`, dc36aa8.
 
-## Source milestone: 0.5.0-alpha3 in progress
+## Source milestone: 0.5.0-alpha4 in progress
+
+Alpha4 makes the normal live entry native Wayland. Both GRUB and Syslinux offer
+an explicit X11 compatibility entry and a separate X11 fail-safe entry. The
+live-only runtime configuration rejects unknown/duplicate session choices.
+Readiness now requires the requested compositor, active logind session, actual
+display socket and completion of the startup splash. The terminal test requires
+the selected native Qt backend. A post-build gate inspects the actual generated
+menus, live identities and kernel/initrd paths before image delivery.
+These source changes need a new ISO and independent BIOS/UEFI gates for both
+the default and compatibility entries; older image results do not validate them.
+
+The [busy-host regression run](https://github.com/thebigman1244/invariant-os/actions/runs/38957524104)
+at source `eb5a6c3` passed 23 console cases plus six native entry-guard cases,
+with no skips, all 16 installed checks and clean shutdown. It uses the saved
+alpha3 ISO and read-only verified source (`e74c6bee13d1170849dda0fcaf13d13b8244e3c3ed3475fab5f2f42a6593fb1a`).
+The fix removes a per-user process cap that prevented namespace startup when
+other host applications had many threads. The verified per-instance task cap
+remains mandatory. The fix is in source and needs the alpha4 image; it is not
+retroactively present in the alpha3 package. Warm console starts measured
+77.8 ms median / 121.3 ms p95 versus 0.75 ms plain; no GUI performance claim.
+
+## Retained image: 0.5.0-alpha3
 
 The first security boundary adds `invariant sandbox`, `ivc run --isolated` and
 Terminal's Run isolated action. Local native tests exercise actual namespaces,
@@ -45,8 +67,10 @@ checks, six native guard tests with no skips, native Wayland login, file-chooser
 portal availability, visible Center/Terminal, both isolated languages and clean
 shutdown. The actual 1280x800 framebuffer was inspected: it shows Center,
 Terminal with both language outputs, the wallpaper and panel. The splash wait
-was 7.409 seconds. BIOS/UEFI live boot checks are running separately on this
-exact image; physical hardware and desktop-wide app confinement remain untested.
+was 7.409 seconds. The separate [BIOS/UEFI live run](https://github.com/thebigman1244/invariant-os/actions/runs/38955124048)
+passed both paths on this exact image, using its existing X11 session. Both
+terminal captures and the UEFI Center frame were visually reviewed. Physical
+hardware and desktop-wide app confinement remain untested.
 
 The native entry guard is a separate prototype, tested from read-only source in
 the guest. It is not included in the alpha3 image or wired into app launching.
@@ -121,7 +145,7 @@ or boot-tested, and the retained Pi VM has not been upgraded. The user reported
 that the Pi desktop was too laggy for regular use, so development now uses E:,
 Windows/WSL and x86-64 CI. The following image evidence remains specific to alpha1.
 
-## Current candidate
+## Earlier candidate: 0.5.0-alpha1
 
 Private draft: `candidate-0.5.0-alpha1-e9f98e2-38919999602-1`.
 Image source: `e9f98e2a50f9ca989601439b01c22015c4872f30`.

@@ -91,9 +91,12 @@ its own user and bootloader configuration stages; installation still needs
 the separate acceptance matrix in [INSTALLATION.md](INSTALLATION.md).
 The boot command disables only live-config's `sddm` and alternate `xinit`
 components, leaving account setup and other live configuration enabled.
-live-config 11 maps the X11 session to `plasma.desktop`, now a Wayland entry,
-and writes the higher-priority `/etc/sddm.conf`. Invariant instead selects
-`plasmax11.desktop` in its runtime file. The guest check also requires the
-live user's `kwin_x11` process.
-Normal and failsafe boot entries share the live username and session settings;
-the failsafe entry additionally retains Debian's conservative hardware flags.
+live-config writes the higher-priority `/etc/sddm.conf`. Invariant instead
+selects native Wayland (`plasma.desktop`) in its runtime file by default.
+Both bootloaders have a separate X11 compatibility entry selecting
+`invariant.session=x11` (`plasmax11.desktop`), plus an X11 fail-safe entry with
+Debian's conservative hardware flags. Unsupported or duplicate session options
+are refused. All entries keep the same temporary live identity. The verifier
+requires the requested compositor, active logind session, display socket and
+completed startup splash. Wayland is a prerequisite for desktop containment;
+it does not itself restrict host file, network or session-bus access by apps.

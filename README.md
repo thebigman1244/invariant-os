@@ -11,7 +11,7 @@ Windows, with an increasingly original toolchain and desktop.
 Current release work includes a cleaner interface and fresh isolated program
 instances using Linux namespaces and syscall restrictions. Try `ivc run --isolated`
 or `invariant sandbox PROGRAM`. Whole-instance memory, task and CPU limits are
-checked before execution. Desktop-wide isolation, target-system resource gates,
+checked before execution. Desktop-wide isolation,
 verified system policy and VPN leak tests remain open. See the
 [security model](SECURITY.md) and full [release requirements](docs/RELEASE-READINESS.md).
 
@@ -21,8 +21,10 @@ considering an install. The installer and new developer features are alpha.
 Development continues on E: with Windows/WSL and x86-64 CI. The Pi's PC
 emulation proved too slow for regular interactive work; its disk and backup
 remain available. Current source includes `ivc new`, manifest-based builds,
-terminal project actions and isolated execution. The last validated ISO is
-alpha1; current source changes have not yet been rebuilt into an ISO.
+terminal project actions and isolated execution. The saved alpha3 ISO passed
+BIOS/UEFI live boots and a fresh installed native Wayland desktop check. Alpha4
+source makes Wayland the normal live session, with explicit X11 compatibility
+and fail-safe entries; the new image still needs its own boot tests.
 
 The existing Pi VM passed installed-disk development checks after an APT
 source repair, and supports private graphical access from Windows through Pi

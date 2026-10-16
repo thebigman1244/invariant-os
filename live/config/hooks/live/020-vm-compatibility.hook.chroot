@@ -13,6 +13,7 @@ config = configparser.ConfigParser()
 config.read("/etc/skel/.config/kwinrc")
 assert config.getboolean("Compositing", "Enabled") is False
 assert Path("/usr/share/xsessions/plasmax11.desktop").is_file(), "Missing X11 session"
+assert Path("/usr/share/wayland-sessions/plasma.desktop").is_file(), "Missing native Wayland session"
 assert Path("/usr/share/doc/invariant-desktop/VM-COMPATIBILITY-0.2.1.md").is_file()
 for package in ("user-setup", "firefox-esr", "libgl1-mesa-dri", "ark", "unzip"):
     state = subprocess.check_output(

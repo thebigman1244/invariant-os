@@ -17,8 +17,12 @@ Test UEFI without Secure Boot **inside the VM** first. This does not require
 changing your PC's firmware or Windows boot configuration. Separately test BIOS
 and guest Secure Boot later; neither is certified by this starter project.
 
-Choose the normal live entry. SDDM is configured to sign in the temporary `live`
-user to the Plasma X11 session. Do not treat that convenience account as a
+Choose **Invariant OS (Wayland)**, the normal live entry. SDDM signs in the
+temporary `live` user to native Plasma Wayland. The next entry, **X11 compatibility**,
+is an explicit choice for graphics compatibility. **X11 fail-safe graphics** adds
+Debian's conservative hardware flags. A failed Wayland startup does not silently
+switch sessions. Installed users can choose their session at the login screen.
+Do not treat that convenience live account as a
 secure persistent user account. No SSH server is included.
 
 Verify that the desktop appears, the mouse/keyboard work, and Invariant Center
@@ -44,7 +48,7 @@ Use the ISO row from `SHA256SUMS`, not the checksum of the download ZIP. On
 Windows, PowerShell can calculate the hash without modifying the image:
 
 ```powershell
-Get-FileHash .\invariant-os-0.5.0-alpha1-amd64.iso -Algorithm SHA256
+Get-FileHash .\invariant-os-0.5.0-alpha4-amd64.iso -Algorithm SHA256
 ```
 
 Compare the complete hash with `SHA256SUMS`. This checks file integrity, not
@@ -71,13 +75,20 @@ The GitHub image workflow includes actual ISO boots through BIOS and UEFI,
 attaching no hard disks or network adapters. Download the specific run's
 `boot-evidence-RUN-ATTEMPT.zip` from its private draft release for the
 JSON results, serial output and desktop captures. Readiness requires both
-native language examples to succeed as `live`, plus `plasmashell` and
-`kwin_x11` running as that user. The host waits for rendering and rejects
-black/cursor-only captures. The extended harness exercises both examples
+native language examples to succeed as `live`, the requested compositor,
+the matching active login session, an actual display socket and completion of
+the startup splash. The host rejects black, cursor-only and small-logo frames.
+The extended harness requires the matching native Qt backend and exercises both examples
 inside the actual Invariant Terminal and saves another capture. Review those
 images; a nonblank framebuffer alone cannot establish desktop usability.
 Serial-console session logs are saved after the desktop check. These checks
 do not exercise an installed system.
+
+The workflow's `live_session` input defaults to `wayland`. Retest the saved
+candidate with `live_session=x11` to select the second boot-menu entry, with
+both BIOS and UEFI. These are independent results; neither substitutes for the
+other. `scripts/check-boot-menu.py` also inspects the actual generated menus,
+kernel/initrd paths, live identity and session options before ISO delivery.
 
 For build failures, use the first actual error in `build.log`, not only the final
 exit-code line. For desktop failures, capture the relevant message or a screenshot.

@@ -16,7 +16,7 @@ import core
 
 class VMCompatibilityTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(json.loads((ROOT / "release.json").read_text())["version"], "0.5.0-alpha3")
+        self.assertEqual(json.loads((ROOT / "release.json").read_text())["version"], "0.5.0-alpha4")
 
     def test_browser_policy_only_changes_acceleration(self):
         policy = json.loads((ROOT / "packaging/root/etc/firefox/policies/policies.json").read_text())
@@ -37,10 +37,9 @@ class VMCompatibilityTests(unittest.TestCase):
         for name in ("user-setup", "firefox-esr", "libgl1-mesa-dri", "ark", "unzip"):
             self.assertIn(name, package_names)
 
-    def test_x11_live_autologin_retained(self):
+    def test_live_autologin_uses_the_explicit_session_policy(self):
         source = (ROOT / "packaging/root/usr/lib/invariant/live-session.sh").read_text()
-        self.assertIn("User=live", source)
-        self.assertIn("Session=plasmax11.desktop", source)
+        self.assertIn("exec /usr/bin/python3 /usr/lib/invariant/live_session.py", source)
         service = (ROOT / "packaging/root/usr/lib/systemd/system/invariant-live-session.service").read_text()
         self.assertIn("ConditionKernelCommandLine=boot=live", service)
         self.assertIn("Before=display-manager.service", service)
@@ -76,6 +75,7 @@ class VMCompatibilityTests(unittest.TestCase):
             failsafe = arguments[arguments.index('--bootappend-live-failsafe')+1].split()
             self.assertIn('noapic', failsafe)
             self.assertIn('nosmp', failsafe)
+            self.assertIn('invariant.session=x11', failsafe)
 
     def test_guide_packaged(self):
         self.assertTrue((ROOT / "docs/VM-COMPATIBILITY-0.2.1.md").is_file())

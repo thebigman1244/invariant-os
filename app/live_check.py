@@ -5,36 +5,90 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import pwd
+import re
+import stat
 import subprocess
 import time
 
+from live_session import selected_session
+
+
+def desktop_state(expected: str) -> dict:
+    uid = pwd.getpwnam('live').pw_uid
+    shell = subprocess.run(['pgrep', '-u', 'live', '-x', 'plasmashell'],
+                           capture_output=True, text=True, timeout=5)
+    compositor = subprocess.run(['pgrep', '-u', 'live', '-x', 'kwin_' + expected],
+                                capture_output=True, timeout=5)
+    splash = subprocess.run(['pgrep', '-u', 'live', '-x', 'ksplashqml'],
+                            capture_output=True, timeout=5)
+    state = {'plasma_login': shell.returncode == 0, 'compositor': compositor.returncode == 0,
+             'splash_finished': splash.returncode == 1, 'session_environment': False,
+             'display_socket': False, 'login_session': False}
+    if shell.returncode != 0:
+        return state
+    pid = int(shell.stdout.split()[0])
+    environment = {}
+    for item in Path(f'/proc/{pid}/environ').read_bytes().split(b'\0'):
+        key, separator, value = item.partition(b'=')
+        if separator:
+            environment[key.decode()] = value.decode()
+    state['session_environment'] = environment.get('XDG_SESSION_TYPE') == expected
+    if expected == 'wayland':
+        runtime = Path('/run/user') / str(uid)
+        display = environment.get('WAYLAND_DISPLAY', '')
+        if environment.get('XDG_RUNTIME_DIR') == str(runtime) and display and '/' not in display:
+            info = (runtime / display).lstat()
+            state['display_socket'] = stat.S_ISSOCK(info.st_mode) and info.st_uid == uid
+    else:
+        display = re.fullmatch(r':(\d+)(?:\.\d+)?', environment.get('DISPLAY', ''))
+        if display:
+            state['display_socket'] = Path('/tmp/.X11-unix/X' + display[1]).is_socket()
+    sessions = subprocess.check_output(['loginctl', 'list-sessions', '--no-legend'],
+                                       text=True, timeout=5)
+    for line in sessions.splitlines():
+        identity = line.split()[0]
+        detail = subprocess.check_output(['loginctl', 'show-session', identity,
+            '--property=User', '--property=Type', '--property=Class', '--property=Active'],
+            text=True, timeout=5)
+        properties = dict(item.split('=', 1) for item in detail.splitlines() if '=' in item)
+        if (properties.get('User') == str(uid) and properties.get('Type') == expected
+                and properties.get('Class') == 'user' and properties.get('Active') == 'yes'):
+            state['login_session'] = True
+    return state
+
 
 def main():
-    report = {'native_high': False, 'native_low': False, 'plasma_login': False, 'x11_session': False}
+    expected = selected_session(Path('/proc/cmdline').read_text())
+    report = {'native_high': False, 'native_low': False, 'session_requested': expected,
+              'desktop_checks': {}}
     errors = []
     examples = Path('/usr/share/invariant/examples')
-    for name, key, expected in [('hello.iv', 'native_high', 'Hello from Invariant OS\n42\n'),
+    for name, key, expected_output in [('hello.iv', 'native_high', 'Hello from Invariant OS\n42\n'),
                                 ('hello.ivl', 'native_low', 'Hello from Invariant Low\n')]:
         try:
             result = subprocess.run(['runuser', '-u', 'live', '--', 'ivc', 'run', str(examples / name)],
                                     capture_output=True, text=True, timeout=20)
-            report[key] = result.returncode == 0 and result.stdout == expected
+            report[key] = result.returncode == 0 and result.stdout == expected_output
             if not report[key]:
                 errors.append(f'{name}: {result.stderr or result.stdout}')
         except (OSError, subprocess.TimeoutExpired) as error:
             errors.append(str(error))
     deadline = time.monotonic() + 180
+    last_error = ''
     while time.monotonic() < deadline:
-        result = subprocess.run(['pgrep', '-u', 'live', '-x', 'plasmashell'], capture_output=True, timeout=5)
-        if result.returncode == 0:
-            report['plasma_login'] = True
-        window_manager = subprocess.run(['pgrep', '-u', 'live', '-x', 'kwin_x11'], capture_output=True, timeout=5)
-        report['x11_session'] = window_manager.returncode == 0
-        if report['plasma_login'] and report['x11_session']:
-            break
+        try:
+            report['desktop_checks'] = desktop_state(expected)
+            if all(report['desktop_checks'].values()):
+                break
+        except (OSError, ValueError, UnicodeError, subprocess.SubprocessError) as error:
+            last_error = str(error)
         time.sleep(2)
+    if not report['desktop_checks'] or not all(report['desktop_checks'].values()):
+        errors.append(last_error or 'The requested desktop did not become ready')
     report['errors'] = errors
-    report['passed'] = all(report[key] for key in ('native_high', 'native_low', 'plasma_login', 'x11_session'))
+    report['passed'] = (report['native_high'] and report['native_low']
+                        and bool(report['desktop_checks']) and all(report['desktop_checks'].values()))
     destination = Path('/run/invariant/live-check.json')
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(report, indent=2) + '\n')

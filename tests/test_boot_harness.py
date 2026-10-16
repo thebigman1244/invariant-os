@@ -10,6 +10,15 @@ spec.loader.exec_module(harness)
 
 
 class ReadinessTests(unittest.TestCase):
+    def test_terminal_probe_requires_the_selected_native_backend(self):
+        for session in ('wayland', 'x11'):
+            probe = harness.terminal_probe(session)
+            compile(probe, '<terminal probe>', 'exec')
+            self.assertIn('expected_session = ' + repr(session), probe)
+            self.assertIn("app.platformName() != os.environ['QT_QPA_PLATFORM']", probe)
+        with self.assertRaises(ValueError):
+            harness.terminal_probe('auto')
+
     def test_terminal_marker_after_shell_bracketed_paste_control(self):
         raw = b'command\r\n\x1b[?2004l\rINVARIANT_TERMINAL_NATIVE_PASS\r\n\x1b[?2004hlive@invariant:~$ '
         self.assertTrue(harness.terminal_record(raw))

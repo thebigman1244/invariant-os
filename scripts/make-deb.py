@@ -34,7 +34,7 @@ def build(output: Path) -> Path:
         library.mkdir(parents=True, exist_ok=True)
         for name in ("core.py", "cli.py", "center.py", "storage.py", "workspaces.py", "style.qss", "style-light.qss", "sessionkit.py", "sessionpane.py", "launchercatalog.py", "quicklaunch.py", "desktop_init.py", "desktop_entries.py", "startup.py", "activity.py", "package_probe.py", "controlspane.py", "gui_checks04.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
-        for name in ("ivsyntax.py", "ivnative.py", "ivcompiler.py", "ivproject.py", "isolation_scope.py", "sandbox.py", "security_baseline.py", "terminal_child.py", "terminal_pty.py", "terminal.py", "live_check.py"):
+        for name in ("ivsyntax.py", "ivnative.py", "ivcompiler.py", "ivproject.py", "isolation_scope.py", "sandbox.py", "security_baseline.py", "terminal_child.py", "terminal_pty.py", "terminal.py", "live_check.py", "live_session.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
         shutil.copytree(ROOT / "examples", package / "usr/share/invariant/examples")
         shutil.copyfile(ROOT / "release.json", library / "release.json")

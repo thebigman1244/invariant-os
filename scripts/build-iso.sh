@@ -42,6 +42,7 @@ find /build/live/config/hooks -type f -name '*.hook.*' -exec chmod +x '{}' +
 cd /build/live
 lb config
 lb build
+python3 /src/scripts/check-boot-menu.py binary > /out/boot-menu.json
 # A package-list edit alone is insufficient: verify both the installer payload
 # and anna's load list in the generated image tree before delivering an ISO.
 mapfile -t mirror_udebs < <(find binary/pool-udeb -type f -name 'apt-mirror-setup_*.udeb')

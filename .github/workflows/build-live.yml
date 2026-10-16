@@ -16,6 +16,11 @@ name: Build Invariant OS ISO
         type: choice
         options: [all, bios, uefi]
         default: all
+      live_session:
+        description: Live desktop entry to boot-test (new images default to native Wayland)
+        type: choice
+        options: [wayland, x11]
+        default: wayland
       boot_timeout_seconds:
         description: Maximum seconds per firmware boot
         type: number
@@ -46,7 +51,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: invariant-live-${{ github.ref }}-${{ inputs.candidate_tag || 'new' }}-${{ inputs.test_install && 'install' || inputs.boot_firmware || 'all' }}
+  group: invariant-live-${{ github.ref }}-${{ inputs.candidate_tag || 'new' }}-${{ inputs.test_install && 'install' || inputs.boot_firmware || 'all' }}-${{ inputs.live_session || 'wayland' }}
   cancel-in-progress: false
 
 jobs:
@@ -224,7 +229,8 @@ jobs:
         env:
           BOOT_FIRMWARE: ${{ inputs.boot_firmware || 'all' }}
           BOOT_TIMEOUT: ${{ inputs.boot_timeout_seconds || 600 }}
-        run: python3 scripts/test-boot.py out/*.iso --firmware "$BOOT_FIRMWARE" --timeout "$BOOT_TIMEOUT" --output out/boot-tests
+          LIVE_SESSION: ${{ inputs.live_session || 'wayland' }}
+        run: python3 scripts/test-boot.py out/*.iso --firmware "$BOOT_FIRMWARE" --session "$LIVE_SESSION" --timeout "$BOOT_TIMEOUT" --output out/boot-tests
 
       - name: Prepare disposable installation test
         if: inputs.test_install

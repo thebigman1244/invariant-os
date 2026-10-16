@@ -111,23 +111,30 @@ def guest_diagnostics(channel: socket.socket, destination: Path) -> bool:
         destination.write_bytes(transcript)
 
 
-def guest_terminal_check(channel: socket.socket, destination: Path) -> bool:
-    """Run both native examples inside the actual terminal on the live display."""
-    script = '''
+def terminal_probe(session: str) -> str:
+    if session not in ('wayland', 'x11'):
+        raise ValueError('Unsupported desktop session')
+    return '''
 import os, subprocess, sys, time
 from pathlib import Path
 pid = subprocess.check_output(['pgrep', '-u', 'live', '-x', 'plasmashell'], text=True).split()[0]
 for entry in open('/proc/'+pid+'/environ', 'rb').read().split(b'\\0'):
     key, separator, value = entry.partition(b'=')
-    if separator and key.decode() in ('DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_CURRENT_DESKTOP'):
+    if separator and key.decode() in ('DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE'):
         os.environ[key.decode()] = value.decode()
-os.environ['QT_QPA_PLATFORM'] = 'xcb'
-os.environ['XDG_SESSION_TYPE'] = 'x11'
+expected_session = __EXPECTED_SESSION__
+if os.environ.get('XDG_SESSION_TYPE') != expected_session:
+    raise RuntimeError('The desktop session does not match the boot entry')
+os.environ['QT_QPA_PLATFORM'] = 'wayland' if expected_session == 'wayland' else 'xcb'
 sys.path.insert(0, '/usr/lib/invariant')
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication
 from terminal import Terminal
 app = QApplication([])
+app.setApplicationName('Invariant Terminal')
+app.setDesktopFileName('invariant-terminal')
+if app.platformName() != os.environ['QT_QPA_PLATFORM']:
+    raise RuntimeError('Qt did not use the required native display backend')
 command = 'ivc run /usr/share/invariant/examples/hello.iv && ivc run /usr/share/invariant/examples/hello.ivl; sleep 60'
 window = Terminal(command=['/bin/sh', '-c', command])
 window.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
@@ -155,7 +162,12 @@ def check():
 timer.timeout.connect(check)
 timer.start(200)
 app.exec()
-'''
+'''.replace('__EXPECTED_SESSION__', repr(session))
+
+
+def guest_terminal_check(channel: socket.socket, destination: Path, session: str) -> bool:
+    """Run both native examples inside the actual terminal on the live display."""
+    script = terminal_probe(session)
     payload = base64.b64encode(script.encode()).decode()
     command = f"python3 -u -c \"import base64; exec(base64.b64decode('{payload}'))\" &\n"
     transcript = bytearray()
@@ -179,7 +191,9 @@ app.exec()
     return False
 
 
-def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
+def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'wayland') -> dict:
+    if session not in ('wayland', 'x11'):
+        raise ValueError('Unsupported desktop session')
     serial = output / f'{firmware}-serial.log'
     emulator_log = output / f'{firmware}-qemu.log'
     with tempfile.TemporaryDirectory(prefix='invariant-qemu-') as temporary:
@@ -189,7 +203,8 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
         accelerated = platform.machine().lower() in ('x86_64', 'amd64') and os.access('/dev/kvm', os.R_OK | os.W_OK)
         command = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm' if accelerated else 'tcg',
                    '-cpu', 'host' if accelerated else 'Nehalem', '-m', '4096', '-smp', '2',
-                   '-cdrom', str(iso), '-boot', 'order=d', '-display', 'none', '-vga', 'std',
+                   '-cdrom', str(iso), '-boot', 'order=d', '-display', 'none',
+                   '-vga', 'virtio' if session == 'wayland' else 'std',
                    '-chardev', f'socket,id=console,path={console},server=on,wait=off,logfile={serial}',
                    '-serial', 'chardev:console', '-monitor', f'unix:{monitor},server=on,wait=off',
                    '-nic', 'none', '-no-reboot']
@@ -203,6 +218,7 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
                         '-drive', f'if=pflash,format=raw,file={scratch / "vars.fd"}']
         result = {'firmware': firmware, 'acceleration': 'kvm' if accelerated else 'tcg',
                   'cpu_model': 'host' if accelerated else 'Nehalem',
+                  'session_requested': session,
                   'passed': False, 'physical_disks_attached': False, 'secure_boot_tested': False}
         start = time.monotonic()
         with emulator_log.open('wb') as log:
@@ -211,6 +227,7 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
             channel = None
             try:
                 next_key = start + 20
+                entry_selected = False
                 while time.monotonic() - start < timeout:
                     if channel is None and console.exists():
                         channel = socket.socket(socket.AF_UNIX)
@@ -223,13 +240,22 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
                         connection.settimeout(1)
                         connection.connect(str(monitor))
                     if connection and time.monotonic() >= next_key and time.monotonic() - start < 80:
-                        # Select the default live entry if the boot menu is waiting.
+                        # The second live entry is explicitly X11 compatibility.
+                        if session == 'x11' and not entry_selected:
+                            connection.sendall(b'sendkey down\n')
+                            time.sleep(.3)
                         connection.sendall(b'sendkey ret\n')
+                        entry_selected = True
                         next_key += 20
                     contents = serial.read_text(errors='replace') if serial.exists() else ''
                     record = readiness_record(contents)
                     if record is not None:
                         result['passed'], result['guest'] = record
+                        # Refuse a pass from a different session or older image
+                        # whose report cannot establish the requested policy.
+                        if result['guest'].get('session_requested') != session:
+                            result['passed'] = False
+                            result['error'] = 'The live image did not verify the requested session'
                         break
                     if process.poll() is not None:
                         result['error'] = f'QEMU exited early: {process.returncode}'
@@ -269,7 +295,7 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
                     logged_in = guest_diagnostics(channel, output / f'{firmware}-guest-diagnostics.log')
                     if result['passed']:
                         result['terminal_native_examples'] = logged_in and guest_terminal_check(
-                            channel, output / f'{firmware}-terminal.log')
+                            channel, output / f'{firmware}-terminal.log', session)
                         if connection and result['terminal_native_examples']:
                             time.sleep(3)  # Let the final PTY output paint before capture.
                             capture = output / f'{firmware}-terminal.ppm'
@@ -307,6 +333,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('iso', type=Path)
     parser.add_argument('--firmware', choices=('bios', 'uefi', 'all'), default='all')
+    parser.add_argument('--session', choices=('wayland', 'x11'), default='wayland')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=900)
     args = parser.parse_args()
@@ -315,7 +342,7 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     firmwares = ('bios', 'uefi') if args.firmware == 'all' else (args.firmware,)
-    results = [boot(args.iso.resolve(), firmware, output, args.timeout) for firmware in firmwares]
+    results = [boot(args.iso.resolve(), firmware, output, args.timeout, args.session) for firmware in firmwares]
     (output / 'boot-results.json').write_text(json.dumps(results, indent=2) + '\n')
     return 0 if all(result['passed'] for result in results) else 1
 
