@@ -34,6 +34,13 @@ runner denied loopback setup, and automatic read-only jobs could not access a
 private draft image. The required target-system test therefore uses the
 maintainer-only image workflow, with no change to host AppArmor policy.
 
+The expanded [16-case guest run](https://github.com/thebigman1244/invariant-os/actions/runs/38943874597),
+source `15cb569`, passed the new read-only runtime-directory checks but failed
+timeout descendant cleanup: one process still held the instance's PID namespace
+when the API returned. The VM itself powered off cleanly. This regression stays
+a release blocker; the 15-case pass above is not substituted for the failed
+expanded gate. Whole-instance cgroup budgets and synchronous cleanup are next.
+
 A 25-run WSL warm-start sample for `/usr/bin/true` measured 7.8 ms median and
 10.7 ms p95 with isolation, versus 0.7 ms median without it. Samples vary.
 This measures console startup only, not real desktop application performance.

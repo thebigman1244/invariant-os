@@ -30,6 +30,9 @@ Hard per-process address-space, CPU, file-size, descriptor, process-count and
 core-dump limits apply. A wall-clock deadline kills the instance; actual tests
 verify descendant cleanup. These limits are not an aggregate cgroup budget.
 Aggregate memory/CPU/task containment remains a release blocker for hostile code.
+An expanded Debian guest run also caught a descendant still present when the
+timeout API returned. Synchronous whole-instance cleanup remains a failing
+release gate until the resource-scope implementation resolves it.
 
 These mechanisms share the host kernel. They are not a virtual machine, do not
 remove kernel vulnerabilities, and do not protect an already compromised
