@@ -146,6 +146,20 @@ print(json.dumps(blocked))
             with self.assertRaises(BlockingIOError):
                 listener.accept()
 
+    def test_runtime_directories_cannot_be_used_for_unbounded_writes(self):
+        result = self.probe('''import json,os,pathlib
+denied={}
+for directory in ['/run','/dev','/usr/local']:
+    try:
+        (pathlib.Path(directory)/'invariant-write-probe').write_text('unexpected')
+        denied[directory]=False
+    except OSError: denied[directory]=True
+size=os.statvfs('/dev/shm')
+print(json.dumps({'denied':denied,'shm_size':size.f_blocks*size.f_frsize}))
+''')
+        self.assertTrue(all(result['denied'].values()))
+        self.assertLessEqual(result['shm_size'], sandbox.PRIVATE_BYTES)
+
     def test_no_privilege_gain_filter_enforcement_and_no_inherited_host_fds(self):
         result = self.probe('''import ctypes,errno,json,os,pathlib
 status = dict(line.split(':',1) for line in pathlib.Path('/proc/self/status').read_text().splitlines() if ':' in line)

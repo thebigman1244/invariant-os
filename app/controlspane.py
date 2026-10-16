@@ -174,7 +174,7 @@ class ControlsPage(QWidget):
 
 class SoftwarePane(ControlsPage):
     def __init__(self, launch):
-        super().__init__("Software, without terminal guesswork", "Find desktop applications here. Install, remove and search available software in KDE Discover.", launch)
+        super().__init__("Software", "Browse installed apps and manage packages in Discover.", launch)
         if in_live_session():
             self.notice("LIVE SESSION", "Installed apps are temporary in this live image unless persistence is separately configured. Large installs can fill the writable overlay; inspect Activity first.")
         else:
@@ -212,7 +212,7 @@ class SoftwarePane(ControlsPage):
 
 class UpdatesPane(ControlsPage):
     def __init__(self, launch, version: str):
-        super().__init__("Updates, with an honest status", "Online checking and package transactions belong to Discover. This page can separately inspect the existing local APT cache.", launch)
+        super().__init__("Updates", "Check online with Discover or review cached package information.", launch)
         self.notice("TWO DIFFERENT UPDATE PATHS", f"Running Invariant {version}. Package updates do not download a new Invariant ISO or merge your GitHub changes. New Invariant builds still use the source-and-ISO workflow.")
         self.actions([("Check / install in Discover", "software-updates"), ("Open software sources", "software-sources")])
         self.layout_box.addWidget(text("Sources opens Discover Settings. Debian sources come from the base image. Flatpak support is included, but no third-party remote is silently added. Discover shows transaction results; Center does not claim to have installed anything."))
@@ -245,7 +245,7 @@ class UpdatesPane(ControlsPage):
 
 class PermissionsPane(ControlsPage):
     def __init__(self, launch):
-        super().__init__("App permissions, with clear limits", "Inspect installed Flatpak applications and open KDE's Flatpak permission controls.", launch)
+        super().__init__("App permissions", "Review access for installed Flatpak apps.", launch)
         self.notice("NOT A UNIVERSAL PRIVACY SWITCH", "These controls apply to Flatpak applications, not all Debian packages or all browser website permissions. Broad Flatpak permissions can weaken isolation. Portals and already-granted access have their own rules.")
         self.actions([("Open Flatpak permissions", "flatpak-permissions"), ("Manage software sources", "software-sources")])
         self.refresh_button = QPushButton("Read Flatpak apps and configured remotes")
@@ -272,7 +272,7 @@ class PermissionsPane(ControlsPage):
 
 class StartupPane(ControlsPage):
     def __init__(self, launch, manager: StartupManager | None = None, read_only: bool = False):
-        super().__init__("Choose what starts with your desktop", "Reversible, per-user XDG application autostart controls. No system files or services are changed.", launch)
+        super().__init__("Startup", "Choose which apps open when you sign in.", launch)
         self.manager = manager or StartupManager()
         self.read_only = read_only
         self.rows: list[dict] = []
@@ -380,7 +380,7 @@ class StartupPane(ControlsPage):
 
 class ActivityPane(ControlsPage):
     def __init__(self, launch):
-        super().__init__("System activity", "Live resource samples from this Linux session. A VM shows its allocated resources, not total Windows-host usage.", launch)
+        super().__init__("Activity", "Live processor, memory and storage usage.", launch)
         self.actions([("Detailed process monitor", "monitor")])
         self.pause = QCheckBox("Pause automatic sampling")
         self.pause.toggled.connect(self.set_paused)

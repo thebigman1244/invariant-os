@@ -143,7 +143,7 @@ class Center(QMainWindow):
         side.setSpacing(15)
         side.addWidget(label("Invariant", "brand"))
         self.navigation = QListWidget()
-        self.navigation.addItems(["Home", "Software", "Apps & settings", "Workspaces", "Startup", "Updates", "Activity", "Storage", "System", "App permissions", "Appearance", "Notes & backup", "About"])
+        self.navigation.addItems(["Home", "Software", "Apps & settings", "Workspaces", "Startup", "Updates", "Activity", "Storage", "System", "App permissions", "Appearance", "Notes", "About"])
         side.addWidget(self.navigation, 1)
         search_button = QPushButton("Search    Ctrl+K")
         search_button.clicked.connect(self.focus_search)
@@ -245,7 +245,7 @@ class Center(QMainWindow):
         return widget
 
     def launch_page(self) -> QWidget:
-        widget, layout = page("Apps & settings", "Search curated shortcuts by what you need. Settings open the existing KDE control modules.")
+        widget, layout = page("Apps & settings", "Find an app or open system settings.")
         self.search = QLineEdit()
         self.search.setPlaceholderText("Try “startup”, “microphone”, “refresh rate”, or “code”…")
         self.search.setClearButtonEnabled(True)
@@ -278,7 +278,7 @@ class Center(QMainWindow):
         return widget
 
     def workspace_page(self) -> QWidget:
-        widget, layout = page("Workspaces", "Save a group of apps and open them together. No window-position or document restoration yet.")
+        widget, layout = page("Workspaces", "Open a saved group of apps.")
         if self.workspace_error:
             layout.addWidget(label(self.workspace_error, "warning"))
         self.workspace_list = QListWidget()
@@ -391,7 +391,7 @@ class Center(QMainWindow):
             QMessageBox.warning(self, "Some apps could not start", "\n".join(failures))
 
     def storage_page(self) -> QWidget:
-        widget, layout = page("Storage, explained", "Inspect one local folder. Nothing is deleted, moved, uploaded or opened for content analysis.")
+        widget, layout = page("Storage", "Choose a folder to see how its space is used.")
         row = QHBoxLayout()
         self.scan_path = QLineEdit(str(Path.home()))
         self.scan_path.setReadOnly(True)
@@ -473,7 +473,7 @@ class Center(QMainWindow):
             self.close()
 
     def system_page(self) -> QWidget:
-        widget, layout = page("Know what is running", "Local diagnostics. Inside a VM, hardware values describe the virtual machine, not the whole PC.")
+        widget, layout = page("System", "Hardware and diagnostic information for this system.")
         self.memory_bar = QProgressBar()
         self.memory_bar.setRange(0, 100)
         layout.addWidget(self.memory_bar)
@@ -512,7 +512,7 @@ class Center(QMainWindow):
         launcher.exec()
 
     def appearance_page(self) -> QWidget:
-        widget, layout = page("Make it yours", "Invariant Field wallpaper, Invariant Dark colors and a branded bottom panel for new desktop profiles. KDE Plasma remains the shell.")
+        widget, layout = page("Appearance", "Theme, wallpaper and desktop layout.")
         box, inner = card()
         inner.addWidget(label("Center appearance", "heading"))
         self.theme = QComboBox()
@@ -525,9 +525,9 @@ class Center(QMainWindow):
         inner.addWidget(label("Changes this app only. It does not overwrite your desktop theme or panel layout.", "muted"))
         layout.addWidget(box)
         for heading, body, keys in (
-            ("Desktop controls", "Use the desktop's existing configuration tools; no duplicate hidden settings.", ("appearance", "colors", "wallpaper")),
-            ("Fewer interruptions", "Choose what starts at login and which apps can notify you.", ("startup", "notifications")),
-            ("Review feedback settings", "Invariant Center has no telemetry client. KDE Plasma and other apps have separate settings.", ("feedback",)),
+            ("Desktop", "Choose a theme, color scheme or wallpaper.", ("appearance", "colors", "wallpaper")),
+            ("Startup and notifications", "Choose which apps open at login and send notifications.", ("startup", "notifications")),
+            ("Feedback", "Review Plasma's feedback preference.", ("feedback",)),
         ):
             box, inner = card()
             inner.addWidget(label(heading, "heading"))
@@ -543,11 +543,10 @@ class Center(QMainWindow):
     def about_page(self) -> QWidget:
         widget, layout = page("Invariant OS", f"{self.release['version']} · Software & system controls")
         for heading, body in (
-            ("Built here", "Invariant Center, software inventory, per-user startup overrides, local update-cache viewer, resource sampling, Quick Launcher, session-kit format, scratchpad, workspace catalog, storage scanner, desktop artwork, initial panel preset, CLI and ISO recipe."),
-            ("Built on", "Debian 13, Linux and KDE Plasma. Invariant is an independent derivative, not an official release of those projects. Original credits and package licenses remain available under /usr/share/doc."),
-            ("Development alpha", "Native Invariant languages, compiler and terminal; experimental Debian Installer in the ISO boot menu. Installation and hardware validation remain incomplete. No system rollback or signed Invariant update service."),
-            ("No hidden promises", "No account is needed by this app. Diagnostics remain local unless you copy and share them. This is not a claim that all bundled applications have identical privacy behavior."),
-            ("Branding without broken compatibility", "The normal experience can become distinctly Invariant. This update keeps Debian's system identifiers, repositories, security infrastructure and credits intact, while packaging Invariant artwork and desktop defaults."),
+            ("Invariant tools", "Center, Terminal, Quick Launcher, the Invariant languages and native compiler, projects, app groups and desktop integration."),
+            ("Base system", "Debian 13, Linux and KDE Plasma. Invariant is an independent derivative. Upstream credits and licenses are available in /usr/share/doc."),
+            ("Development status", "This is an alpha. Offline console isolation is available; desktop-wide confinement, recovery and signed Invariant updates are still in development. Installation and hardware validation remain incomplete."),
+            ("Privacy", "Center runs locally and has no account or telemetry client. Other bundled apps have their own settings."),
         ):
             box, inner = card()
             inner.addWidget(label(heading, "heading"))

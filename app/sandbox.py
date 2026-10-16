@@ -136,12 +136,16 @@ def sandbox_command(program_fd: int, seccomp_fd: int, timeout: float) -> list[st
             command.extend(['--symlink', os.readlink(path), str(path)])
         elif path.is_dir():
             command.extend(['--ro-bind', str(path), str(path)])
+    if Path('/usr/local').is_dir():
+        command.extend(['--tmpfs', '/usr/local', '--remount-ro', '/usr/local'])
     command.extend(['--dir', '/etc'])
     for name in ('ld.so.cache', 'localtime'):
         path = Path('/etc') / name
         if path.is_file():
             command.extend(['--ro-bind', str(path), str(path)])
-    command.extend(['--proc', '/proc', '--dev', '/dev', '--tmpfs', '/run',
+    command.extend(['--proc', '/proc', '--dev', '/dev', '--dir', '/run',
+                    '--perms', '1777', '--size', str(PRIVATE_BYTES), '--tmpfs', '/dev/shm',
+                    '--remount-ro', '/dev',
                     '--perms', '0700', '--size', str(PRIVATE_BYTES), '--tmpfs', '/home/user',
                     '--perms', '1777', '--size', str(PRIVATE_BYTES), '--tmpfs', '/tmp',
                     '--dir', '/app', '--perms', '0555', '--ro-bind-data', str(program_fd), '/app/program',
@@ -160,6 +164,10 @@ def prepared_command(program: Path, arguments: list[str], timeout: float):
         raise SandboxError('timeout must be greater than 0 and at most 3600 seconds')
     if not BWRAP.is_file() or not PRLIMIT.is_file():
         raise SandboxError('bubblewrap and util-linux are required; the program was not started')
+    import pwd
+    homes = (Path.home(), Path(pwd.getpwuid(os.getuid()).pw_dir))
+    if any(home.resolve().is_relative_to(Path('/usr').resolve()) for home in homes):
+        raise SandboxError('home overlaps the shared system runtime; isolated execution was refused')
     descriptors = []
     try:
         descriptors.append(program_snapshot(program.resolve(strict=True)))

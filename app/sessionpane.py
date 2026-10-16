@@ -33,15 +33,15 @@ class SessionPane(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(30, 26, 30, 26)
         layout.setSpacing(16)
-        layout.addWidget(plain_label("Notes & session kit", "title"))
-        layout.addWidget(plain_label("Keep small notes here. Export a session kit to back up or move your Center setup."))
+        layout.addWidget(plain_label("Notes", "title"))
+        layout.addWidget(plain_label("Write notes and export a copy of your Center preferences."))
         warning = QFrame()
         warning.setObjectName("card")
         inner = QVBoxLayout(warning)
-        inner.addWidget(plain_label("LOCAL DOES NOT MEAN PERSISTENT" if self.live_session else "SAVED LOCALLY", "eyebrow"))
+        inner.addWidget(plain_label("Live notes" if self.live_session else "Saved on this system", "heading"))
         inner.addWidget(plain_label(
-            "In this live image, autosaved notes still disappear at shutdown. Export to a shared folder or other storage outside the live session. The kit is plain text, not encrypted; do not store passwords here."
-            if self.live_session else "Autosaved notes are stored with your Center preferences. Export a separate copy for backups. Session kits are plain text; do not store passwords here."))
+            "Notes are temporary. Export a copy to another drive before shutting down. Exports are plain text; do not store passwords here."
+            if self.live_session else "Notes are saved with your Center preferences. Export a separate copy for backup. Exports are plain text; do not store passwords here."))
         layout.addWidget(warning)
         self.notes = QPlainTextEdit()
         self.notes.setPlaceholderText("Notes, ideas, commands to remember… Nothing typed here is executed.")
@@ -61,8 +61,8 @@ class SessionPane(QWidget):
             button.clicked.connect(function)
             row.addWidget(button)
         layout.addLayout(row)
-        layout.addWidget(plain_label("Carry your setup", "heading"))
-        layout.addWidget(plain_label("A session kit contains notes, saved app groups, Center theme and its open-on-login choice. It does NOT include files, installed apps, desktop layouts, browser history or passwords. Import does not launch apps."))
+        layout.addWidget(plain_label("Notes and preferences", "heading"))
+        layout.addWidget(plain_label("Exports include notes, saved app groups, the Center theme and login preference. Back up project files and the system separately."))
         row = QHBoxLayout()
         for title, function in (("Export session kit", self.export_kit), ("Import session kit", self.import_kit)):
             button = QPushButton(title)

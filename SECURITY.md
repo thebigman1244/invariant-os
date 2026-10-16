@@ -12,8 +12,9 @@ Project menu exposes the same operation as **Run isolated**. Missing enforcement
 stops execution; the command never retries on the host.
 
 The instance receives a sealed, read-only snapshot of one executable, read-only
-system files under `/usr`, a private `/proc` and minimal devices. Its 32 MiB home
-and 32 MiB temporary directory are fresh memory filesystems. Host home, project
+system files under `/usr` (excluding `/usr/local`), a private `/proc` and minimal
+devices. Home, temporary storage and shared memory are fresh 32 MiB memory
+filesystems. `/run` and device metadata are read-only. Host home, project
 directories, credentials, environment variables, desktop/display/agent sockets
 and network are not shared. Standard input/output/error remain connected to
 the caller. Libraries and interpreters under `/usr` are visible and executable.

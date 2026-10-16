@@ -23,6 +23,21 @@ The complete [release requirements](RELEASE-READINESS.md) and root
 [security model](../SECURITY.md) preserve the unfinished scope. No alpha3 ISO
 has been built or boot-tested; alpha1 image evidence below remains separate.
 
+The first [Debian 13 guest security gate](https://github.com/thebigman1244/invariant-os/actions/runs/38941973518)
+passed on source `f98b85c`, kernel `6.12.113+deb13-amd64`, Bubblewrap 0.12.0:
+all 15 security tests ran without skips, all 16 installed-system checks passed,
+and the VM powered off cleanly. The baseline is still the saved alpha1 ISO,
+with current test/source modules mounted read-only and their hashes verified.
+AppArmor was enabled with 3 enforce, 44 complain and 76 unconfined profiles;
+this does not establish desktop-wide AppArmor coverage. The original Ubuntu
+runner denied loopback setup, and automatic read-only jobs could not access a
+private draft image. The required target-system test therefore uses the
+maintainer-only image workflow, with no change to host AppArmor policy.
+
+A 25-run WSL warm-start sample for `/usr/bin/true` measured 7.2 ms median and
+8.0 ms p95 with isolation, versus 0.6 ms median without it. Later samples vary.
+This measures console startup only, not real desktop application performance.
+
 ## Source milestone: 0.5.0-alpha2
 
 Alpha2 adds `ivc new`, strict declarative `invariant.toml` projects, parent-folder
