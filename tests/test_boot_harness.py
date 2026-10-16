@@ -18,6 +18,9 @@ class ReadinessTests(unittest.TestCase):
         self.assertIsNone(harness.terminal_record(b'echo INVARIANT_TERMINAL_NATIVE_PASS\r\n'))
         self.assertIsNone(harness.terminal_record(b'INVARIANT_TERMINAL_NATIVE_PA'))
 
+    def test_background_terminal_marker_can_follow_a_shell_prompt(self):
+        self.assertTrue(harness.terminal_record(b'[1] 1521\r\nlive@invariant:~$ INVARIANT_TERMINAL_NATIVE_PASS\r\n'))
+
     def test_terminal_failure_and_last_record(self):
         self.assertFalse(harness.terminal_record(b'INVARIANT_TERMINAL_NATIVE_FAIL\r\n'))
         self.assertFalse(harness.terminal_record(b'INVARIANT_TERMINAL_NATIVE_PASS\nINVARIANT_TERMINAL_NATIVE_FAIL\n'))

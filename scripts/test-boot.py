@@ -52,7 +52,7 @@ def terminal_record(contents: bytes) -> bool | None:
     # writes. That leaves a real output marker after CR rather than LF.
     clean = re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]', b'', contents)
     clean = re.sub(rb'\r\n?', b'\n', clean)
-    matches = list(re.finditer(rb'(?m)^INVARIANT_TERMINAL_NATIVE_(PASS|FAIL)$', clean))
+    matches = list(re.finditer(rb'(?m)^(?:[^\n]*[#$] )?INVARIANT_TERMINAL_NATIVE_(PASS|FAIL)$', clean))
     return matches[-1][1] == b'PASS' if matches else None
 
 
@@ -143,11 +143,11 @@ def check():
     exposed = window.windowHandle() is not None and window.windowHandle().isExposed()
     if not reported and exposed and 'Hello from Invariant OS' in text and '42' in text and 'Hello from Invariant Low' in text:
         reported = True
-        print('INVARIANT_TERMINAL_NATIVE_PASS', flush=True)
+        print('\\nINVARIANT_TERMINAL_NATIVE_PASS', flush=True)
         QTimer.singleShot(180000, window.close)
     elif not reported and time.monotonic() > deadline:
         timer.stop()
-        print('INVARIANT_TERMINAL_NATIVE_FAIL', flush=True)
+        print('\\nINVARIANT_TERMINAL_NATIVE_FAIL', flush=True)
         window.close()
 timer.timeout.connect(check)
 timer.start(200)
