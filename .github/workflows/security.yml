@@ -1,28 +1,65 @@
 name: Security boundaries
 'on':
-  push:
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   sandbox:
-    name: Kernel sandbox enforcement
+    name: Kernel sandbox on installed Debian 13
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Install maintained sandbox backends
+      - name: Install VM test tools on the disposable runner
         run: |
           sudo apt-get update
-          sudo apt-get install -y bubblewrap libseccomp2
-      - name: Require real namespace and syscall enforcement
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf xorriso
+          # Only unused SDKs on this disposable GitHub-hosted machine.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+      - name: Give this disposable job access to KVM
+        run: |
+          set -Eeuo pipefail
+          test -c /dev/kvm
+          printf 'KERNEL=="kvm", OWNER:="%s", MODE:="0600", OPTIONS+="static_node=kvm"\n' "$(id -un)" | sudo tee /etc/udev/rules.d/99-invariant-kvm.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          sudo chown "$(id -un)" /dev/kvm
+          sudo chmod 0600 /dev/kvm
+      - name: Restore the verified private Debian 13 baseline image
         env:
-          INVARIANT_REQUIRE_SANDBOX_TESTS: '1'
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: candidate-0.5.0-alpha1-e9f98e2-38919999602-1
+        run: |
+          set -Eeuo pipefail
+          mkdir candidate
+          gh release download "$CANDIDATE_TAG" --repo "$GITHUB_REPOSITORY" --dir candidate --pattern '*.iso.part-*' --pattern iso-parts.json
+          python3 scripts/assemble-iso.py candidate/iso-parts.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          iso, = Path('candidate').glob('*.iso')
+          assert hashlib.file_digest(iso.open('rb'), 'sha256').hexdigest() == '31b8605d49b9408d28d63934c6a05e9519ee7527491d0f85141b3e0170aca2af'
+          PY
+          rm candidate/*.iso.part-*
+      - name: Prepare the credential-free read-only test payload
+        run: python3 scripts/prepare-security-source.py /tmp/invariant-security-source
+      - name: Install a new virtual disk and require guest kernel enforcement
+        env:
           PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 -m unittest discover -s tests -p test_sandbox.py -v
+        run: python3 -u scripts/test-install.py candidate/*.iso --output /tmp/invariant-security-vm --timeout 7200 --no-export --security-source /tmp/invariant-security-source
+      - name: Record guest evidence even on failure
+        if: always()
+        run: |
+          if test -f /tmp/invariant-security-vm/result.json; then
+            cat /tmp/invariant-security-vm/result.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if test -f /tmp/invariant-security-vm/disk-serial.log; then
+            tail -n 100 /tmp/invariant-security-vm/disk-serial.log
+          fi
   backends:
     name: Resolve Debian 13 security backends
     runs-on: ubuntu-24.04

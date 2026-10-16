@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Run only in the disposable installed Debian VM, as its ordinary test user."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import unittest
+
+
+def main() -> dict:
+    root = Path(__file__).resolve().parent
+    report = {'checks': {'ordinary_user': os.getuid() != 0}, 'kernel': platform.release(),
+              'architecture': platform.machine(), 'passed': False}
+    if not report['checks']['ordinary_user']:
+        return report
+    manifest = json.loads((root/'source-hashes.json').read_text())
+    report['source_commit'] = manifest['commit']
+    report['source_manifest_sha256'] = hashlib.sha256((root/'source-hashes.json').read_bytes()).hexdigest()
+    report['checks']['source_hashes'] = bool(manifest['files']) and all(
+        (root/name).resolve().is_relative_to(root) and hashlib.sha256((root/name).read_bytes()).hexdigest() == digest
+        for name, digest in manifest['files'].items())
+    if not report['checks']['source_hashes']:
+        return report
+    setup = subprocess.run(['sudo', '-S', '-p', '', 'apt-get', '-o', 'DPkg::Lock::Timeout=120', 'install', '-y', '--no-install-recommends',
+                            'bubblewrap', 'libseccomp2', 'apparmor', 'apparmor-utils', 'apparmor-profiles'],
+                           input='invariant-vm\n', text=True, capture_output=True, timeout=600,
+                           env=dict(os.environ, DEBIAN_FRONTEND='noninteractive'))
+    report['checks']['package_setup'] = setup.returncode == 0
+    report['setup_log'] = (setup.stdout + setup.stderr)[-16000:]
+    if setup.returncode != 0:
+        return report
+    report['apparmor_kernel'] = Path('/sys/module/apparmor/parameters/enabled').read_text().strip()
+    report['checks']['apparmor_kernel_enabled'] = report['apparmor_kernel'] == 'Y'
+    status = subprocess.run(['sudo', '-S', '-p', '', 'aa-status', '--json'], input='invariant-vm\n',
+                            capture_output=True, text=True, timeout=30)
+    report['apparmor_status'] = status.stdout
+    report['checks']['apparmor_profiles_loaded'] = status.returncode == 0 and bool(
+        json.loads(status.stdout).get('profiles', {}))
+    report['bubblewrap_version'] = subprocess.check_output(['/usr/bin/bwrap', '--version'], text=True).strip()
+    os.environ['INVARIANT_REQUIRE_SANDBOX_TESTS'] = '1'
+    stream = io.StringIO()
+    suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_sandbox.py')
+    result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
+    report['tests_run'] = result.testsRun
+    report['tests_skipped'] = result.skipped
+    report['test_log'] = stream.getvalue()
+    report['checks']['runtime_tests'] = result.wasSuccessful() and result.testsRun > 0 and not result.skipped
+    report['passed'] = all(value is True for value in report['checks'].values())
+    return report
+
+
+if __name__ == '__main__':
+    try:
+        result = main()
+    except Exception as error:
+        result = {'checks': {'runner_completed': False}, 'passed': False,
+                  'error': f'{type(error).__name__}: {error}'}
+    print('\nINVARIANT_SECURITY_RESULT ' + json.dumps(result), flush=True)
+    raise SystemExit(0 if result['passed'] else 1)

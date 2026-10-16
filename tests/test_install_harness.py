@@ -50,6 +50,16 @@ class InstallHarnessTests(unittest.TestCase):
         self.assertIsNone(harness.installed_record(b'\nINVARIANT_INSTALLED_RESULT {invalid}\n'))
         self.assertFalse(harness.installed_record(b'\nINVARIANT_INSTALLED_RESULT {"checks":{"apt_update":false},"passed":false}\n')['passed'])
 
+    def test_security_report_requires_its_own_complete_line(self):
+        raw = b'\nINVARIANT_SECURITY_RESULT {"checks":{"runtime_tests":true},"passed":true}'
+        self.assertIsNone(harness.installed_record(raw, harness.SECURITY_LINE))
+        self.assertIsNone(harness.installed_record(raw+b'\n'))
+        self.assertTrue(harness.installed_record(raw+b'\n', harness.SECURITY_LINE)['passed'])
+
+    def test_security_bootstrap_fits_the_tty_and_compiles(self):
+        compile(harness.SECURITY_BOOTSTRAP, 'guest-security', 'exec')
+        self.assertLess(len(harness.guest_check_command(harness.SECURITY_BOOTSTRAP).encode()), 4000)
+
     def test_arm_kvm_is_not_used_for_an_x86_guest(self):
         with patch.object(harness.platform, 'machine', return_value='aarch64'), patch.object(harness.os, 'access', return_value=True):
             command = harness.qemu_base(Path('/tmp/new-test'))

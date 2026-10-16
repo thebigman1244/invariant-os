@@ -149,12 +149,13 @@ def wait_for_shutdown(channel: socket.socket, process: subprocess.Popen,
 
 
 RESULT_LINE = rb'\r?\nINVARIANT_INSTALLED_RESULT (\{[^\r\n]*\})\r?\n'
+SECURITY_LINE = rb'\r?\nINVARIANT_SECURITY_RESULT (\{[^\r\n]*\})\r?\n'
 
 
-def installed_record(contents: bytes) -> dict | None:
+def installed_record(contents: bytes, pattern: bytes = RESULT_LINE) -> dict | None:
     # Wait for LF: the first nested object's closing brace can arrive in an
     # earlier serial packet than the rest of the JSON record.
-    for match in reversed(list(re.finditer(RESULT_LINE, contents))):
+    for match in reversed(list(re.finditer(pattern, contents))):
         try:
             report = json.loads(match[1])
         except json.JSONDecodeError:
@@ -211,8 +212,22 @@ print('\nINVARIANT_INSTALLED_RESULT ' + json.dumps(report), flush=True)
 '''
 
 
-def guest_check_command() -> str:
-    payload = base64.b64encode(zlib.compress(CHECK_SCRIPT.encode())).decode()
+SECURITY_BOOTSTRAP = r'''
+import json, os, subprocess
+from pathlib import Path
+setup = subprocess.run(['sudo','-S','-p','','sh','-c',
+    'mkdir -p /mnt/invariant-tests && mount -t 9p -o trans=virtio,ro,version=9p2000.L invariant_tests /mnt/invariant-tests'],
+    input='invariant-vm\n',text=True,capture_output=True,timeout=60)
+if setup.returncode != 0:
+    print('\nINVARIANT_SECURITY_RESULT '+json.dumps({'checks':{'source_mount':False},'passed':False,
+        'error':setup.stdout+setup.stderr}),flush=True)
+else:
+    os.execv('/usr/bin/python3',['python3','-u','/mnt/invariant-tests/guest-security-check.py'])
+'''
+
+
+def guest_check_command(script: str = CHECK_SCRIPT) -> str:
+    payload = base64.b64encode(zlib.compress(script.encode())).decode()
     return f'python3 -u -c "import base64,zlib; exec(zlib.decompress(base64.b64decode(\'{payload}\')))"\n'
 
 
@@ -234,7 +249,8 @@ def qemu_base(output: Path) -> list[str]:
             '-nic', 'user,model=virtio-net-pci']
 
 
-def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int = 1800) -> bool:
+def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int = 1800,
+                security_source: Path | None = None) -> bool:
     """Verify an already installed test disk; never attach installation media."""
     # A hosted runner's device permissions can change after the first VM exits.
     # Select both acceleration and CPU again; '-cpu host' cannot run with TCG.
@@ -248,6 +264,10 @@ def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int
     command = common + ['-boot', 'order=c', '-chardev',
                         f'socket,id=serial,path={console},server=on,wait=off,logfile={output/"disk-serial.log"}',
                         '-serial', 'chardev:serial', '-monitor', f'unix:{monitor},server=on,wait=off']
+    if security_source is not None:
+        if any(character in str(security_source) for character in (',', '\n', '\r')):
+            raise ValueError('Security source path cannot contain QEMU option separators')
+        command.extend(['-virtfs', f'local,path={security_source},mount_tag=invariant_tests,security_model=none,readonly=on'])
     (output/'disk-boot-command.json').write_text(json.dumps(command, indent=2)+'\n')
     transcript = bytearray()
     process = None
@@ -272,6 +292,18 @@ def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int
                     raise ValueError('No complete installed-system result')
                 result['installed'] = report
                 result['passed'] = report.get('passed') is True and bool(report['checks']) and all(value is True for value in report['checks'].values())
+                if security_source is not None:
+                    (output/'progress.json').write_text(json.dumps({'stage': 'checking_security_boundaries'})+'\n')
+                    channel.sendall(guest_check_command(SECURITY_BOOTSTRAP).encode())
+                    response = receive(channel, SECURITY_LINE, 1200, transcript)
+                    security = installed_record(response, SECURITY_LINE)
+                    if security is None:
+                        raise ValueError('No complete security test result')
+                    result['security'] = security
+                    (output/'security-result.json').write_text(json.dumps(security, indent=2)+'\n')
+                    result['passed'] = (result['passed'] and security.get('passed') is True
+                                        and bool(security['checks'])
+                                        and all(value is True for value in security['checks'].values()))
                 # Cold SDDM startup can lag behind the serial login. Retain the
                 # early frame, plus another after the development checks finish.
                 monitor_command(hmp, 'sendkey shift')
@@ -300,10 +332,14 @@ def main() -> int:
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=7200, help='Maximum installer seconds (default: 7200 for software emulation)')
     parser.add_argument('--no-export', action='store_true', help='Keep QCOW2 only; skip the optional VirtualBox VDI export')
+    parser.add_argument('--security-source', type=Path, help='Read-only prepared test payload to execute inside the installed guest')
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
     if not iso.is_file() or iso.suffix != '.iso':
         parser.error('A regular candidate ISO file is required')
+    security_source = args.security_source.resolve(strict=True) if args.security_source else None
+    if security_source is not None and not (security_source/'guest-security-check.py').is_file():
+        parser.error('Prepare the security test payload first')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     disk = output/'installed.qcow2'
@@ -349,7 +385,7 @@ def main() -> int:
         result['install_completed'] = 'INVARIANT_INSTALL_COMPLETED' in serial_text and process.returncode == 0
         if not result['install_completed']:
             raise RuntimeError('Installer did not complete successfully')
-        verify_disk(common, output, result)
+        verify_disk(common, output, result, security_source=security_source)
         if result['passed'] and not args.no_export:
             subprocess.run(['qemu-img', 'convert', '-O', 'vdi', str(disk), str(output/'Invariant-OS.vdi')], check=True)
         return 0 if result['passed'] else 1
