@@ -250,3 +250,17 @@ print(json.dumps(denied))
                 write_executable(output, compile_source(source, language))
                 result = sandbox.run_isolated(output, capture_output=True)
                 self.assertEqual((result.returncode, result.stdout), (0, expected), result.stderr)
+
+    @unittest.skipUnless(platform.machine().lower() in ('x86_64', 'amd64'), 'native x86-64 compiler required')
+    def test_public_cli_entrypoints_preserve_the_boundary(self):
+        command = [sys.executable, str(ROOT / 'app/cli.py'), 'sandbox', '--timeout', '3',
+                   '/usr/bin/python3', '--', '-c', 'import os; print(os.environ.get("SSH_AUTH_SOCK"))']
+        with patch.dict(os.environ, {'SSH_AUTH_SOCK': '/tmp/must-not-cross'}):
+            result = subprocess.run(command, capture_output=True, timeout=5)
+        self.assertEqual((result.returncode, result.stdout), (0, b'None\n'), result.stderr)
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / 'program.iv'
+            source.write_text('print("isolated compiler CLI"); print(42);')
+            result = subprocess.run([sys.executable, str(ROOT / 'app/ivcompiler.py'), 'run', str(source),
+                                     '--isolated', '--timeout', '3'], capture_output=True, timeout=5)
+            self.assertEqual((result.returncode, result.stdout), (0, b'isolated compiler CLI\n42\n'), result.stderr)

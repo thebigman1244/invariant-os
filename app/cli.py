@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Invariant command-line tools; information and dependency checks only."""
+"""Invariant desktop tools, read-only diagnostics and isolated program execution."""
 from __future__ import annotations
 
 import argparse
