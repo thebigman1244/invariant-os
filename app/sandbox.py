@@ -120,7 +120,7 @@ def seccomp_filter() -> int:
 def sandbox_command(program_fd: int, seccomp_fd: int, timeout: float) -> list[str]:
     limits = [str(PRLIMIT), '--core=0:0', f'--as={MEMORY_BYTES}:{MEMORY_BYTES}',
               f'--cpu={math.ceil(timeout)}:{math.ceil(timeout)}', '--fsize=16777216:16777216',
-              '--nofile=64:64', '--nproc=256:256', '--']
+              '--nofile=64:64', '--']
     command = [str(BWRAP), '--unshare-user', '--unshare-pid', '--unshare-ipc',
                '--unshare-net', '--unshare-uts', '--unshare-cgroup-try',
                '--disable-userns', '--assert-userns-disabled', '--cap-drop', 'ALL',

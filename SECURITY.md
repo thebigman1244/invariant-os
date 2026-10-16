@@ -32,9 +32,14 @@ CPU (two CPU cores' worth of time). Memory exhaustion kills the entire instance.
 A trusted bootstrap checks the actual kernel controls before starting the app;
 missing controllers or a missing local user manager refuse execution. These
 limits also cover private memory filesystems and child processes. Additional
-hard per-process address-space, CPU, file-size, descriptor, process-count and
+hard per-process address-space, CPU, file-size, descriptor and
 core-dump limits apply. A wall-clock deadline kills the whole scope and verifies
 that its cgroup has no live processes before returning.
+
+Task counts are limited per instance, not with a small per-user `RLIMIT_NPROC`:
+that older limit could prevent an instance from starting when unrelated host
+apps already had many threads. A real 300-thread host-load regression checks
+that launching and forking still work while the instance cgroup cap remains.
 
 The expanded Debian guest gate caught an asynchronous descendant cleanup bug
 in the previous process-group implementation. The new scope implementation

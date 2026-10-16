@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import uuid
@@ -239,7 +240,6 @@ print(json.dumps({'limits':limits,'raised':raised}))
         self.assertEqual(limits['RLIMIT_AS'], [sandbox.MEMORY_BYTES] * 2)
         self.assertEqual(limits['RLIMIT_CORE'], [0, 0])
         self.assertEqual(limits['RLIMIT_NOFILE'], [64, 64])
-        self.assertEqual(limits['RLIMIT_NPROC'], [256, 256])
         self.assertEqual(limits['RLIMIT_FSIZE'], [16777216] * 2)
         self.assertEqual(limits['RLIMIT_CPU'], [3, 3])
         self.assertFalse(result['raised'])
@@ -320,6 +320,24 @@ print(json.dumps({'children':len(children),'blocked':blocked}))
         self.assertTrue(report['blocked'])
         self.assertGreater(report['children'], 0)
         self.assertLess(report['children'], 16)
+
+    def test_other_host_threads_do_not_consume_the_instance_task_budget(self):
+        stopped = threading.Event()
+        threads = []
+        try:
+            for _ in range(300):
+                thread = threading.Thread(target=stopped.wait)
+                thread.start()
+                threads.append(thread)
+            source = ('import os\nchild=os.fork()\n'
+                      'if child==0: os._exit(0)\n'
+                      'os.waitpid(child,0)\nprint("fork-ok")')
+            result = sandbox.run_isolated(Path('/usr/bin/python3'), ['-c', source], capture_output=True)
+            self.assertEqual((result.returncode, result.stdout), (0, b'fork-ok\n'), result.stderr)
+        finally:
+            stopped.set()
+            for thread in threads:
+                thread.join(timeout=1)
 
     def test_combined_child_memory_exhaustion_kills_only_the_instance(self):
         code = '''import os,time
