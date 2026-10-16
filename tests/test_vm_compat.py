@@ -16,7 +16,7 @@ import core
 
 class VMCompatibilityTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(json.loads((ROOT / "release.json").read_text())["version"], "0.5.0-alpha1")
+        self.assertEqual(json.loads((ROOT / "release.json").read_text())["version"], "0.5.0-alpha2")
 
     def test_browser_policy_only_changes_acceleration(self):
         policy = json.loads((ROOT / "packaging/root/etc/firefox/policies/policies.json").read_text())

@@ -32,6 +32,17 @@ Launch `invariant-terminal` or `invariant terminal`, or choose it in Center.
 - Ctrl+C is delivered to the terminal foreground process as an interrupt.
 - Multiline/control-character paste asks before sending executable input.
 
+Alpha2 adds a **Project** menu: open an `invariant.toml` folder, edit its entry
+in Kate, check, build or run. Each command gets its own PTY tab and retains its
+output after exit; it does not type commands into an existing shell. Build and
+run shortcuts are Ctrl+Shift+B and Ctrl+Shift+R. Projects are declarative,
+single-entry programs in either language; see [the workflow](LANGUAGES.md#projects-ivc-02--os-source-alpha2).
+
+The terminal requests the system fixed-pitch font with a monospace fallback.
+Cell metrics use its widget's paint device and update with font changes,
+including the screen dimensions sent to the PTY. DejaVu core fonts are an
+explicit package dependency so a minimal installation has a monospace option.
+
 The terminal uses real Linux PTYs. It supports color, cursor movement, UTF-8,
 resizing and up to 2000 lines of scrollback. It is an early terminal, with
 incomplete advanced xterm behavior: no terminal mouse protocol, complete IME,

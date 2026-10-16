@@ -13,6 +13,7 @@ import tempfile
 
 from ivsyntax import CompileError, parse
 from ivnative import emit_elf
+from ivproject import ProjectError, create_project, find_project, load_project
 
 
 def compile_source(source: str, language: str = 'high') -> bytes:
@@ -34,40 +35,68 @@ def write_executable(destination: Path, binary: bytes) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='ivc', description=__doc__)
-    parser.add_argument('--version', action='version', version='ivc 0.1 (Linux x86-64 native backend)')
+    parser.add_argument('--version', action='version', version='ivc 0.2 (Linux x86-64 native backend)')
     commands = parser.add_subparsers(dest='command', required=True)
+    new = commands.add_parser('new', help='Create a new high- or low-level project')
+    new.add_argument('directory', type=Path)
+    new.add_argument('--language', choices=('high', 'low'), default='high')
+    new.add_argument('--name', help='Executable name; defaults to the folder name with spaces replaced by -')
     for name in ('build', 'check', 'ir', 'run'):
         sub = commands.add_parser(name)
-        sub.add_argument('source', type=Path)
+        sub.add_argument('source', nargs='?', type=Path, help='Source file or project folder; defaults to the nearest invariant.toml')
         sub.add_argument('--language', choices=('high', 'low'))
         if name == 'build':
-            sub.add_argument('-o', '--output', required=True, type=Path)
+            sub.add_argument('-o', '--output', type=Path, help='Required for individual files; projects default to build/NAME')
         if name == 'run':
             sub.add_argument('--timeout', type=float, default=10.0)
     args = parser.parse_args(argv)
+    context = getattr(args, 'source', None) or getattr(args, 'directory', None) or Path.cwd()
     try:
-        language = args.language or ('low' if args.source.suffix == '.ivl' else 'high')
-        if args.source.stat().st_size > 1024 * 1024:
+        if args.command == 'new':
+            project = create_project(args.directory, args.language, args.name)
+            print(f'Created {project.language} project {project.name} in {project.root}')
+            print('Next: cd into the project, then ivc check, ivc build or ivc run')
+            return 0
+        project = None
+        if args.source is None:
+            project = find_project(Path.cwd())
+        elif args.source.is_dir():
+            project = load_project(args.source)
+        source = project.source if project else args.source
+        context = source
+        if project and args.language and args.language != project.language:
+            raise ProjectError('--language conflicts with the project manifest')
+        language = args.language or (project.language if project else ('low' if source.suffix == '.ivl' else 'high'))
+        if source.stat().st_size > 1024 * 1024:
             raise CompileError('source exceeds the 1 MiB limit')
-        program = parse(args.source.read_text(encoding='utf-8'), language)
+        program = parse(source.read_text(encoding='utf-8'), language)
         if args.command == 'check':
-            print(f'{args.source}: valid {language} program')
+            print(f'{source}: valid {language} program')
         elif args.command == 'ir':
             print(json.dumps([{'op': op.name, 'arg': op.arg, 'line': op.line} for op in program.ops], indent=2))
         elif args.command == 'build':
-            if args.output.resolve() == args.source.resolve():
-                raise CompileError('output must differ from the source file')
-            write_executable(args.output, emit_elf(program))
-            print(args.output)
+            output = args.output or (project.output_path() if project else None)
+            if output is None:
+                raise CompileError('building a source file requires -o OUTPUT; projects have a default output')
+            if output.resolve() == source.resolve() or (project and output.resolve() == project.root / 'invariant.toml'):
+                raise CompileError('output must differ from the source file and project manifest')
+            binary = emit_elf(program)
+            if project and args.output is None:
+                output.parent.mkdir(parents=True, exist_ok=True)
+            write_executable(output, binary)
+            print(output)
         else:
             if platform.system() != 'Linux' or platform.machine() not in ('x86_64', 'amd64'):
                 raise CompileError('native execution requires Linux x86-64; build/check/ir work on other hosts')
             if not 0 < args.timeout <= 3600:
                 raise CompileError('--timeout must be greater than 0 and at most 3600 seconds')
             with tempfile.TemporaryDirectory(prefix='ivc-run-') as temporary:
-                output = Path(temporary) / 'program'
-                write_executable(output, emit_elf(program))
-                process = subprocess.Popen([str(output)], start_new_session=True)
+                output = project.output_path() if project else Path(temporary) / 'program'
+                binary = emit_elf(program)
+                if project:
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                write_executable(output, binary)
+                process = subprocess.Popen([str(output)], cwd=project.root if project else None, start_new_session=True)
                 try:
                     return process.wait(timeout=args.timeout)
                 except (subprocess.TimeoutExpired, KeyboardInterrupt):
@@ -77,8 +106,8 @@ def main(argv: list[str] | None = None) -> int:
                     print('ivc: execution timed out or was interrupted', file=sys.stderr)
                     return 124
         return 0
-    except (CompileError, OSError, UnicodeError) as error:
-        print(f'ivc: {args.source}: {error}', file=sys.stderr)
+    except (CompileError, ProjectError, OSError, UnicodeError) as error:
+        print(f'ivc: {context}: {error}', file=sys.stderr)
         return 1
 
 

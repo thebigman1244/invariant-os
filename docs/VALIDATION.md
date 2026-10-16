@@ -1,6 +1,28 @@
-# Validation record — 0.5.0-alpha1
+# Validation record — 0.5 development
 
 Updated: 2026-10-16. Development starts from `feature/system-0.4`, dc36aa8.
+
+## Source milestone: 0.5.0-alpha2
+
+Alpha2 adds `ivc new`, strict declarative `invariant.toml` projects, parent-folder
+discovery, default project build outputs and retained native project execution
+for both languages. Invariant Terminal adds Open project, Edit source in Kate,
+and independent Check/Build/Run tabs. Font metrics now follow the widget's paint
+device and update the PTY grid when the font changes; a fixed-pitch font fallback
+and DejaVu core font dependency avoid relying on a missing named font.
+
+Local checks passed 286 non-GUI tests and five real Qt/PTY workflow tests on
+Linux x86-64 through WSL. Both new project templates compiled and ran as native
+ELFs. The GUI tests cover menu actions, both languages, retained error output,
+previous binary preservation, editor argument handling, failed project selection
+and font/grid resizing. The Debian package builds; CI also installs it in a
+disposable Debian 13 container and exercises the installed commands. The
+rendered project terminal was captured and visually reviewed on E:.
+
+These changes are a source/package milestone. The alpha2 ISO has not been built
+or boot-tested, and the retained Pi VM has not been upgraded. The user reported
+that the Pi desktop was too laggy for regular use, so development now uses E:,
+Windows/WSL and x86-64 CI. The following image evidence remains specific to alpha1.
 
 ## Current candidate
 

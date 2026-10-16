@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import subprocess
 import sys
 import time
 
 import pyte
 from wcwidth import wcswidth
-from PySide6.QtCore import QSocketNotifier, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QFont, QFontMetricsF, QKeySequence, QPainter
-from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QTabWidget, QWidget
+from PySide6.QtCore import QEvent, QSocketNotifier, Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QFontMetricsF, QKeySequence, QPainter
+from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QTabWidget, QWidget
 
 from terminal_pty import PtySession
+from ivproject import ProjectError, find_project, load_project
 
 PALETTE = {'black': '#161a24', 'red': '#ed6a76', 'green': '#8acb88', 'brown': '#e0ba72',
            'blue': '#80aaff', 'magenta': '#c099ec', 'cyan': '#76cbd2', 'white': '#dce3ef',
@@ -26,11 +28,12 @@ class TerminalView(QWidget):
     def __init__(self, command: list[str], cwd: Path | None = None):
         super().__init__()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setFont(QFont('DejaVu Sans Mono', 11))
-        metrics = QFontMetricsF(self.font())
-        self.cell_width = metrics.horizontalAdvance('M')
-        self.cell_height = metrics.height()
-        self.ascent = metrics.ascent()
+        font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        font.setStyleHint(QFont.StyleHint.Monospace)
+        font.setFixedPitch(True)
+        font.setPointSize(11)
+        self.setFont(font)
+        self.measure_font()
         self.screen = pyte.HistoryScreen(100, 30, history=2000)
         self.session = PtySession(command, cwd)
         # Device-status reports must be sent back to programs running in the PTY.
@@ -47,11 +50,29 @@ class TerminalView(QWidget):
         self.timer.timeout.connect(self.check_exit)
         self.timer.start(100)
 
-    def resizeEvent(self, event):
+    def measure_font(self):
+        # Measure against this widget's paint device, including its DPI.
+        metrics = QFontMetricsF(self.font(), self)
+        self.cell_width = metrics.horizontalAdvance('M')
+        self.cell_height = metrics.height()
+        self.ascent = metrics.ascent()
+
+    def resize_terminal(self):
         columns = max(2, int((self.width() - 16) / self.cell_width))
         rows = max(2, int((self.height() - 8) / self.cell_height))
         self.screen.resize(lines=rows, columns=columns)
         self.session.resize(columns, rows)
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.Type.FontChange and hasattr(self, 'session'):
+            self.measure_font()
+            self.selection_start = self.selection_end = None
+            self.resize_terminal()
+            self.update()
+        super().changeEvent(event)
+
+    def resizeEvent(self, event):
+        self.resize_terminal()
         super().resizeEvent(event)
 
     def send(self, data: bytes):
@@ -209,6 +230,7 @@ class Terminal(QMainWindow):
         self.setWindowTitle('Invariant Terminal')
         self.resize(1050, 680)
         self.cwd = cwd
+        self.project = None
         self.command = command or ['/bin/bash', '-i']
         self.tabs = QTabWidget()
         self.tabs.setTabsClosable(True)
@@ -216,19 +238,70 @@ class Terminal(QMainWindow):
         self.setCentralWidget(self.tabs)
         menu = self.menuBar().addMenu('Terminal')
         for title, shortcut, callback in (
-            ('New tab', 'Ctrl+Shift+T', self.new_tab), ('Close tab', 'Ctrl+Shift+W', lambda: self.close_tab(self.tabs.currentIndex())),
+            ('New tab', 'Ctrl+Shift+T', lambda: self.new_tab()), ('Close tab', 'Ctrl+Shift+W', lambda: self.close_tab(self.tabs.currentIndex())),
             ('Copy', 'Ctrl+Shift+C', lambda: self.tabs.currentWidget().copy_selection()),
             ('Paste', 'Ctrl+Shift+V', lambda: self.tabs.currentWidget().paste())):
             action = QAction(title, self)
             action.setShortcut(QKeySequence(shortcut))
             action.triggered.connect(callback)
             menu.addAction(action)
+        project_menu = self.menuBar().addMenu('Project')
+        open_action = project_menu.addAction('Open project…')
+        open_action.setShortcut(QKeySequence('Ctrl+Shift+O'))
+        open_action.triggered.connect(self.choose_project)
+        self.project_actions = {}
+        for title, key, shortcut in (('Edit source', 'edit', 'Ctrl+Shift+E'), ('Check', 'check', ''),
+                                     ('Build', 'build', 'Ctrl+Shift+B'), ('Run', 'run', 'Ctrl+Shift+R')):
+            action = project_menu.addAction(title)
+            if shortcut:
+                action.setShortcut(QKeySequence(shortcut))
+            action.setEnabled(False)
+            action.triggered.connect(lambda checked=False, key=key: self.project_action(key))
+            self.project_actions[key] = action
         self.statusBar().showMessage('Invariant Terminal alpha · Bash · Ctrl+Shift+T new tab · Shift+PageUp scrollback')
+        if cwd is not None:
+            try:
+                self.set_project(find_project(Path(cwd)))
+            except (ProjectError, OSError, UnicodeError):
+                pass  # Any ordinary non-project folder remains a valid terminal cwd.
         self.new_tab()
 
-    def new_tab(self):
-        view = TerminalView(self.command, self.cwd)
-        index = self.tabs.addTab(view, 'Terminal')
+    def set_project(self, project):
+        self.project = project
+        self.cwd = project.root
+        for action in self.project_actions.values():
+            action.setEnabled(True)
+        self.setWindowTitle(f'{project.name} — Invariant Terminal')
+        self.statusBar().showMessage(f'{project.name} · {project.language} · Ctrl+Shift+B build · Ctrl+Shift+R run')
+
+    def choose_project(self):
+        directory = QFileDialog.getExistingDirectory(self, 'Open Invariant project', str(self.cwd or Path.home()))
+        if not directory:
+            return
+        try:
+            self.set_project(load_project(Path(directory)))
+            self.new_tab()
+        except (ProjectError, OSError, UnicodeError) as error:
+            QMessageBox.warning(self, 'Open project', str(error))
+
+    def project_action(self, command):
+        if self.project is None:
+            return
+        try:
+            project = load_project(self.project.root)
+            self.set_project(project)
+            if command == 'edit':
+                subprocess.Popen(['kate', '--new', str(project.source)], cwd=project.root, start_new_session=True)
+            elif command in ('check', 'build', 'run'):
+                # A fresh PTY preserves diagnostics without injecting a command
+                # into whatever the user is already doing in another shell.
+                self.new_tab([sys.executable, str(Path(__file__).with_name('ivcompiler.py')), command, str(project.root)], command.title())
+        except (ProjectError, OSError, UnicodeError) as error:
+            QMessageBox.warning(self, 'Project', str(error))
+
+    def new_tab(self, command=None, title='Terminal'):
+        view = TerminalView(command or self.command, self.cwd)
+        index = self.tabs.addTab(view, title)
         self.tabs.setCurrentIndex(index)
         view.setFocus()
 

@@ -16,15 +16,17 @@ Primary implementation references:
 - [Debian Live: installer integration](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-installer.en.html)
 - [trixie live-build options](https://manpages.debian.org/trixie/live-build/lb_config.1.en.html)
 
-## Current target: Pi-hosted VM
+## Current development and retained Pi VM
 
-Continue development and everyday testing in the Pi-hosted VM. Keep its working
-disk and settings when validating a new ISO on a separate disposable disk.
+The user found the Pi's x86 emulation too slow for regular interactive use.
+Continue source development on E: with Windows/WSL and x86-64 CI; a Pi desktop
+session is not required for each iteration. Keep the Pi's working disk, settings
+and backup while validating new images on separate disposable disks.
 Before replacing a working installation or testing upgrades, shut it down and
 save a copy of its QCOW2 disk and matching UEFI variables. A live disk copy is
 not a consistent backup.
 
-The rebuilt ISO now installs with main, security and updates repositories
+The last validated alpha1 ISO installs with main, security and updates repositories
 configured automatically and passes all 16 installed-system checks without a
 repair. The complete test also passed a clean guest shutdown; see the current
 [validation record](VALIDATION.md#current-candidate).

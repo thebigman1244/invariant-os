@@ -1,13 +1,19 @@
 # Start here
 
-The current development line is **0.5.0-alpha1**, based on the newer 0.4 branch
+The current source is **0.5.0-alpha2**, based on the newer 0.4 branch
 rather than the original main-branch starter. It adds a native language/compiler
 prototype, a custom terminal and an experimental interactive live installer.
 
-Ongoing development and testing use the Pi-hosted VM. Keep image candidates
-private and preserve its working disk while testing replacements. The user
+Ongoing development uses the E: source checkout with Windows/WSL and x86-64 CI.
+The Pi's PC emulation is too slow for regular interactive use. Preserve its
+working disk and backup, and keep image candidates private. The user
 decides when it is ready to move toward physical dual boot and publication;
 see the [development order](docs/ROADMAP.md#development-order).
+
+The last validated ISO is alpha1. Alpha2's project workflow is a source/package
+milestone and is not included in that saved ISO or the current Pi guest yet.
+With the alpha2 tools, start a project using `ivc new hello`, then `cd hello`
+and `ivc run`. See [project commands](docs/LANGUAGES.md#projects-ivc-02--os-source-alpha2).
 
 1. Read [validation](docs/VALIDATION.md) for actual results.
 2. Get every asset from the specific build's private draft release into one

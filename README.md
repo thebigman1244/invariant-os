@@ -1,6 +1,6 @@
 # Invariant OS
 
-**0.5.0-alpha1 — Debian 13 development desktop and experimental installer**
+**0.5.0-alpha2 source — Debian 13 programming desktop and experimental installer**
 
 Invariant OS builds on Debian 13 (trixie), Linux and KDE Plasma. Its custom
 layer includes Invariant Center, a launcher, workspaces, system controls,
@@ -11,7 +11,13 @@ Windows, with an increasingly original toolchain and desktop.
 Start with [START-HERE.md](START-HERE.md). See [validation](docs/VALIDATION.md)
 for completed checks and [installation status](docs/INSTALLATION.md) before
 considering an install. The installer and new developer features are alpha.
-The current Pi VM has passed installed-disk development checks after an APT
+Development continues on E: with Windows/WSL and x86-64 CI. The Pi's PC
+emulation proved too slow for regular interactive work; its disk and backup
+remain available. Alpha2 adds `ivc new`, manifest-based builds and terminal
+project/editor actions. The last validated ISO is alpha1; these alpha2 changes
+have not yet been rebuilt into an ISO.
+
+The existing Pi VM passed installed-disk development checks after an APT
 source repair, and supports private graphical access from Windows through Pi
 Connect. A rebuilt ISO passes BIOS/UEFI live tests and all 16 fresh installed-system
 checks, including automatic Debian repository configuration and a clean shutdown.
@@ -26,6 +32,8 @@ See the validation record for image, package and test provenance.
   interpreter. The compiler itself uses Python. [Language guide](docs/LANGUAGES.md).
 - **Invariant Terminal**: original Qt UI with tabs, Linux PTYs, keyboard handling,
   selection, color and scrollback. Bash and pyte provide the shell and VT parser.
+- **Projects**: `ivc new hello`, then `ivc check`, `ivc build` and `ivc run`.
+  Terminal's Project menu connects Kate with separate check/build/run tabs.
 - GCC/G++, Clang, GDB, CMake/Ninja, Python venv/pip, Rust/Cargo, Node/npm and Git.
 - Existing Center, launcher, software/startup/activity controls, notes and session kits.
 

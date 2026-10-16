@@ -2,20 +2,18 @@
 
 ## Development order
 
-Use the Pi-hosted VM for ongoing testing. Keep builds and source on E: and
-retain the working VM disk when trying a new image. The amd64 guest uses
-software emulation on the ARM64 Pi, so distinguish emulation delays from
-problems that also reproduce on an x86-64 VM.
+Continue source development on E: using Windows/WSL and disposable x86-64 CI
+for native, Qt and installer checks. The user found the Pi's x86 software
+emulation too slow for daily interactive use. Keep its saved disk and backup,
+but do not require Pi desktop sessions for each development iteration.
 
-1. Rebuild with the installer mirror fix and complete a fresh installation
-   without manual repairs. Verify installed-disk boot, login, updates, terminal
-   and both languages, then retain the image hash and installation evidence.
-2. Make the VM useful for regular programming: reliable desktop access, a
-   repeatable create/edit/build/run workflow, persistent projects and settings,
-   and a saved disk copy before testing upgrades.
-3. Develop the languages and terminal in small iterations, with working native
-   examples and regression checks for each addition. Test those changes in the
-   Pi VM and record usability problems during real work.
+1. Retain the validated alpha1 ISO and its evidence: BIOS/UEFI live boot, fresh
+   UEFI installation with automatic repositories, 16 disk checks and clean shutdown.
+2. Improve the create/edit/check/build/run workflow. Alpha2 adds manifest-based
+   projects, terminal project actions and fixed-pitch font handling.
+3. Develop the languages and terminal in small iterations with native examples,
+   regression checks and real Qt checks on x86-64. Build another ISO after the
+   source/package milestone is ready, then repeat its boot/installation tests.
 4. When the user decides the VM is ready, complete the remaining installation
    matrix and actual-PC checks before choosing a physical dual-boot target.
 5. When the user approves publication, complete the release and maintenance
@@ -41,7 +39,7 @@ logs and boot evidence. Passing source tests alone does not satisfy this stage.
 Complete the [installation matrix](INSTALLATION.md) on disposable virtual disks:
 blank UEFI and BIOS installs, chosen-disk isolation, installed user login without
 live auto-login, EFI/Windows preservation, cancel/recovery behavior and updates.
-Keep ordinary development in the Pi VM while these checks progress. After the
+Keep ordinary source development on E: while these checks progress. After the
 user chooses to move toward dual boot, inspect the actual PC and test its
 graphics, networking, audio, displays, suspend and Secure Boot requirements
 before an approved physical install.

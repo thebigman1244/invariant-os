@@ -1,0 +1,128 @@
+"""Real Qt menus, fonts and PTYs for the programming workflow."""
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'app'))
+HAVE_QT = False
+if platform.system() == 'Linux':
+    try:
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        from PySide6.QtGui import QFont, QFontInfo, QFontMetricsF
+        from PySide6.QtWidgets import QApplication
+        from terminal import Terminal
+        from ivproject import create_project
+        HAVE_QT = True
+    except ImportError:
+        pass
+
+NATIVE = platform.machine().lower() in ('x86_64', 'amd64')
+
+
+@unittest.skipUnless(HAVE_QT, 'Linux, PySide6 and pyte required')
+class TerminalGuiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication(['invariant-terminal-tests'])
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.project = create_project(Path(self.temporary.name) / 'hello project $ example', name='hello')
+        self.window = Terminal(self.project.root, ['/bin/sh', '-c', 'sleep 30'])
+        self.window.show()
+        self.app.processEvents()
+
+    def tearDown(self):
+        views = [self.window.tabs.widget(i) for i in range(self.window.tabs.count())]
+        self.window.close()
+        self.app.processEvents()
+        for view in views:
+            self.assertTrue(view.session.closed)
+            self.assertIsNotNone(view.session.status)
+        self.temporary.cleanup()
+
+    def finish(self, view):
+        deadline = time.monotonic() + 8
+        while not view.session.closed and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(.01)
+        self.assertTrue(view.session.closed, 'project command did not finish')
+        return '\n'.join(view.screen.display)
+
+    def test_project_menu_checks_builds_and_keeps_error_output(self):
+        self.assertIn('hello', self.window.windowTitle())
+        self.assertTrue(all(action.isEnabled() for action in self.window.project_actions.values()))
+        self.window.project_actions['check'].trigger()
+        view = self.window.tabs.currentWidget()
+        self.assertIn('valid high program', self.finish(view))
+        self.assertEqual(view.session.status, 0)
+        self.window.project_actions['build'].trigger()
+        view = self.window.tabs.currentWidget()
+        self.assertIn('build/hello', self.finish(view))
+        self.assertEqual(view.session.status, 0)
+        binary = self.project.output_path().read_bytes()
+        self.project.source.write_text('print(missing);')
+        self.window.project_actions['build'].trigger()
+        failed = self.window.tabs.currentWidget()
+        self.assertIn('unknown variable', self.finish(failed))
+        self.assertEqual(failed.session.status, 1)
+        self.assertEqual(self.project.output_path().read_bytes(), binary)
+        # The original shell and earlier output tabs remain independent.
+        self.assertFalse(self.window.tabs.widget(0).session.closed)
+        self.assertEqual(self.window.tabs.count(), 4)
+
+    @unittest.skipUnless(NATIVE, 'native Linux x86-64 required')
+    def test_run_menu_executes_both_languages_in_real_terminal_tabs(self):
+        for language in ('high', 'low'):
+            project = create_project(Path(self.temporary.name) / language, language)
+            self.window.set_project(project)
+            self.window.project_actions['run'].trigger()
+            view = self.window.tabs.currentWidget()
+            text = self.finish(view)
+            greeting = 'Hello from Invariant Low' if language == 'low' else 'Hello from Invariant'
+            self.assertIn(greeting, text)
+            self.assertIn('42', text)
+            self.assertEqual(view.session.status, 0)
+            self.assertIn(b'42\n', subprocess.check_output([str(project.output_path())], timeout=3))
+
+    def test_editor_receives_the_source_path_without_shell_interpolation(self):
+        with patch('terminal.subprocess.Popen') as editor:
+            self.window.project_actions['edit'].trigger()
+        editor.assert_called_once_with(['kate', '--new', str(self.project.source)],
+                                       cwd=self.project.root, start_new_session=True)
+
+    def test_invalid_project_selection_preserves_the_current_project(self):
+        tabs = self.window.tabs.count()
+        with patch('terminal.QFileDialog.getExistingDirectory', return_value=self.temporary.name):
+            with patch('terminal.QMessageBox.warning') as warning:
+                self.window.choose_project()
+        warning.assert_called_once()
+        self.assertEqual(self.window.project, self.project)
+        self.assertEqual(self.window.tabs.count(), tabs)
+
+    def test_font_changes_reflow_the_screen_and_the_real_pty(self):
+        view = self.window.tabs.currentWidget()
+        self.assertTrue(QFontInfo(view.font()).fixedPitch(), QFontInfo(view.font()).family())
+        metrics = QFontMetricsF(view.font(), view)
+        self.assertAlmostEqual(metrics.horizontalAdvance('i'), metrics.horizontalAdvance('M'))
+        width, columns = view.cell_width, view.screen.columns
+        font = QFont(view.font())
+        font.setPointSize(font.pointSize() + 5)
+        view.setFont(font)
+        self.app.processEvents()
+        self.assertGreater(view.cell_width, width)
+        self.assertLess(view.screen.columns, columns)
+        self.assertAlmostEqual(view.cell_width, QFontMetricsF(view.font(), view).horizontalAdvance('M'))
+        self.window.new_tab(['/bin/sh', '-c', 'read ready; stty size'], 'Size check')
+        sized = self.window.tabs.currentWidget()
+        sized.setFont(font)
+        self.app.processEvents()
+        sized.send(b'go\n')
+        self.assertIn(f'{sized.screen.lines} {sized.screen.columns}', self.finish(sized))
