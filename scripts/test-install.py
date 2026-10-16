@@ -2,8 +2,8 @@
 """Install the unchanged candidate ISO onto one NEW disposable QEMU disk.
 
 This harness never accepts a disk device or an existing output directory. The
-unattended answers are generated here, outside the distributable ISO. Run only
-on a disposable Linux builder; the test account has a public VM-only password.
+unattended answers are generated here, outside the distributable ISO. QEMU runs
+unprivileged with a file-backed disk; the test account has a public VM-only password.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import select
 import shutil
@@ -160,6 +161,7 @@ def main() -> int:
     parser.add_argument('iso', type=Path)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=2400)
+    parser.add_argument('--no-export', action='store_true', help='Keep QCOW2 only; skip the optional VirtualBox VDI export')
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
     if not iso.is_file() or iso.suffix != '.iso':
@@ -179,7 +181,8 @@ def main() -> int:
     port = server.server_address[1]
     (media/'preseed.cfg').write_text(preseed(port))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    accelerated = os.access('/dev/kvm', os.R_OK | os.W_OK)
+    # ARM hosts can expose /dev/kvm, but cannot use it for an x86-64 guest.
+    accelerated = platform.machine().lower() in ('x86_64', 'amd64') and os.access('/dev/kvm', os.R_OK | os.W_OK)
     common = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm' if accelerated else 'tcg',
               '-cpu', 'host' if accelerated else 'Nehalem', '-m', '3072', '-smp', '2',
               '-display', 'none', '-vga', 'std', '-no-reboot',
@@ -248,7 +251,7 @@ def main() -> int:
                 result['passed'] = result['installed']['passed']
                 channel.sendall(b'sudo -n poweroff\n')
                 process.wait(timeout=90)
-        if result['passed']:
+        if result['passed'] and not args.no_export:
             subprocess.run(['qemu-img', 'convert', '-O', 'vdi', str(disk), str(output/'Invariant-OS.vdi')], check=True)
         return 0 if result['passed'] else 1
     except Exception as error:

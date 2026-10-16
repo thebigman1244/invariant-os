@@ -7,6 +7,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import select
 import shutil
@@ -183,7 +184,7 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
         scratch = Path(temporary)
         monitor = scratch / 'monitor.sock'
         console = scratch / 'serial.sock'
-        accelerated = os.access('/dev/kvm', os.R_OK | os.W_OK)
+        accelerated = platform.machine().lower() in ('x86_64', 'amd64') and os.access('/dev/kvm', os.R_OK | os.W_OK)
         command = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm' if accelerated else 'tcg',
                    '-cpu', 'host' if accelerated else 'Nehalem', '-m', '4096', '-smp', '2',
                    '-cdrom', str(iso), '-boot', 'order=d', '-display', 'none', '-vga', 'std',
