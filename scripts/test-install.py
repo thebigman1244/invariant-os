@@ -196,6 +196,7 @@ def main() -> int:
     start = time.monotonic()
     transcript = bytearray()
     try:
+        (output/'progress.json').write_text(json.dumps({'stage': 'installing', 'started': start})+'\n')
         command = common + ['-cdrom', str(iso), '-kernel', str(media/'vmlinuz'),
                             '-initrd', str(media/'initrd.gz'), '-serial', f'file:{output/"install-serial.log"}',
                             '-append', f'auto=true priority=critical url=http://10.0.2.2:{port}/preseed.cfg '
@@ -204,14 +205,20 @@ def main() -> int:
         (output/'install-command.json').write_text(json.dumps(command, indent=2)+'\n')
         with (output/'install-qemu.log').open('wb') as log:
             process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            next_report = start + 30
             while process.poll() is None and time.monotonic()-start < args.timeout:
                 time.sleep(5)
+                if time.monotonic() >= next_report:
+                    contents = (output/'install-serial.log').read_text(errors='replace')
+                    print('Installer progress:\n'+contents[-1800:], flush=True)
+                    next_report += 30
             if process.poll() is None:
                 raise TimeoutError('Installer timed out; inspect install-serial.log')
         serial_text = (output/'install-serial.log').read_text(errors='replace')
         result['install_completed'] = 'INVARIANT_INSTALL_COMPLETED' in serial_text and process.returncode == 0
         if not result['install_completed']:
             raise RuntimeError('Installer did not complete successfully')
+        (output/'progress.json').write_text(json.dumps({'stage': 'booting_installed_disk'})+'\n')
         # A fresh QEMU invocation, no CD-ROM and no direct kernel/initrd arguments.
         console = output/'console.sock'
         monitor = output/'monitor.sock'
@@ -245,6 +252,7 @@ def main() -> int:
             subprocess.run(['qemu-img', 'convert', '-O', 'vdi', str(disk), str(output/'Invariant-OS.vdi')], check=True)
         return 0 if result['passed'] else 1
     except Exception as error:
+        result['passed'] = False
         result['error'] = f'{type(error).__name__}: {error}'
         print(result['error'], flush=True)
         return 1
