@@ -19,7 +19,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'app'))
 from security_baseline import flatpak_fix_report
-from launch_peer import receive_peer
+from launch_peer import open_launch_listener, receive_peer
 from guard_identity import GuardIdentityError, open_system_guard
 from instance_profile import ExpectedDeployment, InstanceProfileError, OfflineInstance
 from flatpak_scope import apply_budget
@@ -246,16 +246,11 @@ class FlatpakRuntimeTests(unittest.TestCase):
                            refusal='approved deployment', case='commit')
 
     def guarded_probe(self, release, extra=(), refusal=None, case='', wrong_commit=False):
-        endpoint = Path('/run/user')/str(os.getuid())/('invariant-gate-'+secrets.token_hex(8))
-        self.addCleanup(endpoint.unlink, missing_ok=True)
         token = secrets.token_hex(32)
         process = None
         scope = None
         profile = None
-        with open_system_guard() as guard, socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
-            listener.bind(str(endpoint))
-            listener.listen(1)
-            listener.settimeout(8)
+        with open_system_guard() as guard, open_launch_listener() as (listener, endpoint):
             expected = replace(self.expected, app_commit='0'*64) if wrong_commit else self.expected
             profile = OfflineInstance(expected, endpoint)
             try:

@@ -5,7 +5,6 @@ from pathlib import Path
 import platform
 import secrets
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -15,7 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'app'))
 from guard_identity import GuardIdentityError, open_system_guard
-from launch_peer import receive_peer
+from launch_peer import open_launch_listener, receive_peer
 from instance_profile import ExpectedDeployment, InstanceProfileError, OfflineInstance
 
 
@@ -47,13 +46,9 @@ class SystemGuardTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix='system-guard-peer-')
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.endpoint = Path('/run/user')/str(os.getuid())/('invariant-gate-'+secrets.token_hex(8))
-        self.addCleanup(self.endpoint.unlink, missing_ok=True)
-        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
-        self.addCleanup(self.listener.close)
-        self.listener.bind(str(self.endpoint))
-        self.listener.listen(1)
-        self.listener.settimeout(5)
+        listener_context = open_launch_listener()
+        self.listener, self.endpoint = listener_context.__enter__()
+        self.addCleanup(listener_context.__exit__, None, None, None)
         self.token = secrets.token_hex(32)
         self.process = None
 
@@ -132,3 +127,18 @@ class SystemGuardTests(unittest.TestCase):
                 self.assertFalse(os.get_inheritable(guard._guard_fd))
                 self.assertFalse(os.get_inheritable(guard._manifest_fd))
         self.assertEqual(len(list(Path('/proc/self/fd').iterdir())), before)
+
+    def test_launch_socket_is_private_even_with_a_group_writable_login_umask(self):
+        code = '''import json,stat,sys
+sys.path.insert(0,sys.argv[1])
+from launch_peer import open_launch_listener
+with open_launch_listener() as (listener,path):
+    result={'mode':stat.S_IMODE(path.lstat().st_mode),'inheritable':listener.get_inheritable()}
+result['exists_after']=path.exists()
+print(json.dumps(result))
+'''
+        result = subprocess.run([sys.executable, '-I', '-c', code, str(ROOT/'app')],
+                                umask=0o002, capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        import json
+        self.assertEqual(json.loads(result.stdout), {'mode': 0o600, 'inheritable': False, 'exists_after': False})

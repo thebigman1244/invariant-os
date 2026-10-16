@@ -39,6 +39,16 @@ expected to total 55 runtime cases and must run without skips. The alpha5 ISO
 being built remains source `d03ad84`; the subsequent profile verifier is tested
 as a separate read-only source payload, not retroactively included in that ISO.
 
+The first [55-case alpha5 installed run](https://github.com/thebigman1244/invariant-os/actions/runs/38976335599)
+at `83e7d15` **failed overall**. All 16 installation checks, native Wayland GUI
+and clean shutdown passed; 48 runtime cases passed and seven failed before the
+new profile checks could start. The disposable login's group-writable umask
+created a launch socket that the verifier correctly refused. No profile
+approval was sent. Socket creation now enforces mode 0600 before listening,
+keeps its descriptor private and only unlinks its own socket inode. A real
+child-process regression with umask 0002 passed locally. The next installed
+gate has 56 cases, including that regression; the failed evidence is retained.
+
 ## Source milestone: 0.5.0-alpha4 in progress
 
 Alpha4 makes the normal live entry native Wayland. Both GRUB and Syslinux offer
