@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Install the unchanged candidate ISO onto one NEW disposable QEMU disk.
+
+This harness never accepts a disk device or an existing output directory. The
+unattended answers are generated here, outside the distributable ISO. Run only
+on a disposable Linux builder; the test account has a public VM-only password.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+from functools import partial
+import hashlib
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shutil
+import socket
+import subprocess
+import threading
+import time
+
+USER = 'invariant'
+PASSWORD = 'invariant-vm'
+SERIAL = 'INVARIANT_VM_TARGET'
+
+
+def preseed(port: int) -> str:
+    # Fail closed before partman: QEMU's single, exactly 32 GiB test disk only.
+    guard = ("test \"$(cat /sys/block/vda/serial)\" = INVARIANT_VM_TARGET && "
+             "test \"$(cat /sys/block/vda/size)\" = 67108864 && "
+             "test \"$(list-devices disk)\" = /dev/vda")
+    return f'''# VM TEST ONLY. Not included in the OS ISO.
+d-i debian-installer/locale string en_US.UTF-8
+d-i keyboard-configuration/xkb-keymap select us
+d-i netcfg/choose_interface select auto
+d-i netcfg/get_hostname string invariant-vm
+d-i netcfg/get_domain string local
+d-i netcfg/hostname string invariant-vm
+d-i mirror/country string manual
+d-i mirror/http/hostname string deb.debian.org
+d-i mirror/http/directory string /debian
+d-i mirror/http/proxy string
+d-i mirror/suite string trixie
+d-i passwd/root-login boolean false
+d-i passwd/user-fullname string Invariant VM
+d-i passwd/username string {USER}
+d-i passwd/user-password password {PASSWORD}
+d-i passwd/user-password-again password {PASSWORD}
+d-i clock-setup/utc boolean true
+d-i time/zone string America/Los_Angeles
+d-i clock-setup/ntp boolean false
+d-i preseed/early_command string (while sleep 30; do tail -n 8 /var/log/syslog > /dev/ttyS0; done) &
+d-i partman/early_command string {guard} || {{ echo VM_DISK_GUARD_FAILED > /dev/ttyS0; poweroff -f; }}
+d-i partman-auto/disk string /dev/vda
+d-i partman-auto/method string regular
+d-i partman-partitioning/choose_label select gpt
+d-i partman-partitioning/default_label string gpt
+d-i partman-auto/choose_recipe select atomic
+d-i partman-partitioning/confirm_write_new_label boolean true
+d-i partman/choose_partition select finish
+d-i partman/confirm boolean true
+d-i partman/confirm_nooverwrite boolean true
+d-i apt-setup/use_mirror boolean true
+d-i apt-setup/disable-cdrom-entries boolean true
+d-i apt-setup/non-free-firmware boolean true
+d-i apt-setup/contrib boolean true
+d-i apt-setup/non-free boolean true
+d-i pkgsel/run_tasksel boolean false
+d-i pkgsel/upgrade select none
+popularity-contest popularity-contest/participate boolean false
+d-i grub-installer/only_debian boolean true
+d-i grub-installer/bootdev string /dev/vda
+d-i grub-installer/force-efi-extra-removable boolean true
+d-i debian-installer/add-kernel-opts string console=tty0 console=ttyS0,115200n8
+d-i preseed/late_command string in-target systemctl enable serial-getty@ttyS0.service; mkdir -p /target/var/lib/invariant; echo VM_INSTALL_COMPLETED > /target/var/lib/invariant/vm-install-test; cp /var/log/syslog /target/var/log/installer-test.log; echo INVARIANT_INSTALL_COMPLETED > /dev/ttyS0
+d-i finish-install/reboot_in_progress note
+d-i cdrom-detect/eject boolean false
+d-i debian-installer/exit/poweroff boolean true
+'''
+
+
+def receive(channel: socket.socket, pattern: bytes, timeout: int, transcript: bytearray) -> bytes:
+    data = bytearray()
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if not select.select([channel], [], [], 1)[0]:
+            continue
+        chunk = channel.recv(65536)
+        if not chunk:
+            break
+        data.extend(chunk)
+        transcript.extend(chunk)
+        if re.search(pattern, data):
+            return bytes(data)
+    raise TimeoutError(f'Guest did not produce {pattern!r}; last output: {data[-700:]!r}')
+
+
+def connect(path: Path, process: subprocess.Popen, timeout: int = 30) -> socket.socket:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if process.poll() is not None:
+            raise RuntimeError(f'QEMU exited: {process.returncode}')
+        if path.exists():
+            channel = socket.socket(socket.AF_UNIX)
+            channel.settimeout(10)
+            channel.connect(str(path))
+            return channel
+        time.sleep(.25)
+    raise TimeoutError(f'No QEMU socket {path}')
+
+
+def monitor_command(channel: socket.socket, command: str) -> None:
+    channel.sendall((command + '\n').encode())
+    time.sleep(.2)
+    while select.select([channel], [], [], 0)[0]:
+        if not channel.recv(65536):
+            break
+
+
+CHECK_SCRIPT = r'''
+import json, os, shutil, subprocess, tempfile
+from pathlib import Path
+checks = {}
+def run(command, **kwargs):
+    return subprocess.run(command, text=True, capture_output=True, timeout=180, **kwargs)
+checks['ordinary_user'] = os.getuid() != 0 and os.environ.get('USER') == 'invariant'
+cmdline = Path('/proc/cmdline').read_text()
+root = run(['findmnt', '-no', 'SOURCE,FSTYPE', '/']).stdout.strip()
+checks['disk_root'] = '/dev/vda' in root and 'ext4' in root and 'boot=live' not in cmdline
+checks['installation_marker'] = Path('/var/lib/invariant/vm-install-test').read_text().strip() == 'VM_INSTALL_COMPLETED'
+checks['live_account_removed'] = run(['getent', 'passwd', 'live']).returncode != 0
+checks['no_live_autologin'] = not Path('/run/invariant/sddm-live.conf').exists()
+checks['sudo_password'] = run(['sudo', '-S', '-k', '-p', '', 'true'], input='invariant-vm\n').returncode == 0
+checks['native_high'] = run(['ivc', 'run', '/usr/share/invariant/examples/hello.iv']).stdout == 'Hello from Invariant OS\n42\n'
+checks['native_low'] = run(['ivc', 'run', '/usr/share/invariant/examples/hello.ivl']).stdout == 'Hello from Invariant Low\n'
+tools = ['gcc', 'g++', 'clang', 'gdb', 'make', 'cmake', 'ninja', 'python3', 'rustc', 'cargo', 'node', 'npm', 'git', 'rg', 'strace', 'invariant-terminal']
+checks['development_tools'] = all(shutil.which(tool) for tool in tools)
+with tempfile.TemporaryDirectory() as temporary:
+    path = Path(temporary)
+    (path/'hello.c').write_text('#include <stdio.h>\nint main(void){puts("installed C works");}\n')
+    compiled = run(['gcc', str(path/'hello.c'), '-o', str(path/'hello')])
+    checks['c_compiler'] = compiled.returncode == 0 and run([str(path/'hello')]).stdout == 'installed C works\n'
+    checks['python_venv'] = run(['python3', '-m', 'venv', str(path/'venv')]).returncode == 0
+update = run(['sudo', '-n', 'apt-get', 'update', '-o', 'APT::Update::Error-Mode=any'])
+checks['apt_update'] = update.returncode == 0
+checks['uefi'] = Path('/sys/firmware/efi').is_dir()
+checks['gpt'] = run(['lsblk', '-dno', 'PTTYPE', '/dev/vda']).stdout.strip() == 'gpt'
+report = {'checks': checks, 'root': root, 'cmdline': cmdline, 'apt_output': update.stdout[-3000:] + update.stderr[-3000:]}
+report['passed'] = all(checks.values())
+print('\nINVARIANT_INSTALLED_RESULT ' + json.dumps(report), flush=True)
+'''
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('iso', type=Path)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--timeout', type=int, default=2400)
+    args = parser.parse_args()
+    iso = args.iso.resolve(strict=True)
+    if not iso.is_file() or iso.suffix != '.iso':
+        parser.error('A regular candidate ISO file is required')
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    disk = output/'installed.qcow2'
+    subprocess.run(['qemu-img', 'create', '-f', 'qcow2', str(disk), '32G'], check=True)
+    # Extraction does not mount the ISO or expose any host block device.
+    media = output/'media'
+    media.mkdir()
+    for item in ('vmlinuz', 'initrd.gz'):
+        subprocess.run(['xorriso', '-osirrox', 'on', '-indev', str(iso),
+                        '-extract', '/install/'+item, str(media/item)], check=True)
+    shutil.copyfile('/usr/share/OVMF/OVMF_VARS_4M.fd', output/'vars.fd')
+    server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=str(media)))
+    port = server.server_address[1]
+    (media/'preseed.cfg').write_text(preseed(port))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    accelerated = os.access('/dev/kvm', os.R_OK | os.W_OK)
+    common = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm' if accelerated else 'tcg',
+              '-cpu', 'host' if accelerated else 'Nehalem', '-m', '3072', '-smp', '2',
+              '-display', 'none', '-vga', 'std', '-no-reboot',
+              '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd',
+              '-drive', f'if=pflash,format=raw,file={output/"vars.fd"}',
+              '-drive', f'if=none,id=target,format=qcow2,file={disk}',
+              '-device', f'virtio-blk-pci,drive=target,serial={SERIAL}',
+              '-nic', 'user,model=virtio-net-pci']
+    result = {'passed': False, 'firmware': 'uefi', 'physical_disks_attached': False,
+              'iso_sha256': hashlib.file_digest(iso.open('rb'), 'sha256').hexdigest(),
+              'acceleration': 'kvm' if accelerated else 'tcg', 'disk_size_gib': 32,
+              'install_completed': False, 'boot_without_iso': False}
+    process = None
+    start = time.monotonic()
+    transcript = bytearray()
+    try:
+        command = common + ['-cdrom', str(iso), '-kernel', str(media/'vmlinuz'),
+                            '-initrd', str(media/'initrd.gz'), '-serial', f'file:{output/"install-serial.log"}',
+                            '-append', f'auto=true priority=critical url=http://10.0.2.2:{port}/preseed.cfg '
+                            'DEBIAN_FRONTEND=text locale=en_US.UTF-8 keymap=us '
+                            'console=tty0 console=ttyS0,115200n8 --- console=tty0 console=ttyS0,115200n8']
+        (output/'install-command.json').write_text(json.dumps(command, indent=2)+'\n')
+        with (output/'install-qemu.log').open('wb') as log:
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            while process.poll() is None and time.monotonic()-start < args.timeout:
+                time.sleep(5)
+            if process.poll() is None:
+                raise TimeoutError('Installer timed out; inspect install-serial.log')
+        serial_text = (output/'install-serial.log').read_text(errors='replace')
+        result['install_completed'] = 'INVARIANT_INSTALL_COMPLETED' in serial_text and process.returncode == 0
+        if not result['install_completed']:
+            raise RuntimeError('Installer did not complete successfully')
+        # A fresh QEMU invocation, no CD-ROM and no direct kernel/initrd arguments.
+        console = output/'console.sock'
+        monitor = output/'monitor.sock'
+        command = common + ['-boot', 'order=c', '-chardev',
+                            f'socket,id=serial,path={console},server=on,wait=off,logfile={output/"disk-serial.log"}',
+                            '-serial', 'chardev:serial', '-monitor', f'unix:{monitor},server=on,wait=off']
+        (output/'disk-boot-command.json').write_text(json.dumps(command, indent=2)+'\n')
+        with (output/'disk-qemu.log').open('wb') as log:
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            channel = connect(console, process)
+            hmp = connect(monitor, process)
+            with channel, hmp:
+                receive(channel, rb'login: *$', 900, transcript)
+                # Record the ordinary login screen before logging in to the console.
+                time.sleep(30)
+                monitor_command(hmp, f'screendump {output/"installed-greeter.ppm"}')
+                channel.sendall((USER+'\n').encode())
+                receive(channel, rb'Password: *$', 30, transcript)
+                channel.sendall((PASSWORD+'\n').encode())
+                receive(channel, rb'[$] *$', 60, transcript)
+                result['boot_without_iso'] = True
+                payload = base64.b64encode(CHECK_SCRIPT.encode()).decode()
+                channel.sendall(f'python3 -u -c "import base64; exec(base64.b64decode(\'{payload}\'))"\n'.encode())
+                response = receive(channel, rb'\r?\nINVARIANT_INSTALLED_RESULT \{[^\r\n]+\}', 600, transcript)
+                match = re.search(rb'\r?\nINVARIANT_INSTALLED_RESULT (\{[^\r\n]+\})', response)
+                result['installed'] = json.loads(match[1])
+                result['passed'] = result['installed']['passed']
+                channel.sendall(b'sudo -n poweroff\n')
+                process.wait(timeout=90)
+        if result['passed']:
+            subprocess.run(['qemu-img', 'convert', '-O', 'vdi', str(disk), str(output/'Invariant-OS.vdi')], check=True)
+        return 0 if result['passed'] else 1
+    except Exception as error:
+        result['error'] = f'{type(error).__name__}: {error}'
+        print(result['error'], flush=True)
+        return 1
+    finally:
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        server.shutdown()
+        (output/'installed-console.log').write_bytes(transcript)
+        result['elapsed_seconds'] = round(time.monotonic()-start, 1)
+        (output/'result.json').write_text(json.dumps(result, indent=2)+'\n')
+        print(json.dumps(result, indent=2), flush=True)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

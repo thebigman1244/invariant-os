@@ -20,12 +20,16 @@ name: Build Invariant OS ISO
         description: Maximum seconds per firmware boot
         type: number
         default: 600
+      test_install:
+        description: Install onto a NEW disposable VM disk instead of running diskless tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: invariant-live-${{ github.ref }}-${{ inputs.candidate_tag || 'new' }}-${{ inputs.boot_firmware || 'all' }}
+  group: invariant-live-${{ github.ref }}-${{ inputs.candidate_tag || 'new' }}-${{ inputs.test_install && 'install' || inputs.boot_firmware || 'all' }}
   cancel-in-progress: false
 
 jobs:
@@ -171,10 +175,53 @@ jobs:
 
       - name: Boot the ISO through BIOS and UEFI
         id: boot
+        if: '!inputs.test_install'
         env:
           BOOT_FIRMWARE: ${{ inputs.boot_firmware || 'all' }}
           BOOT_TIMEOUT: ${{ inputs.boot_timeout_seconds || 600 }}
         run: python3 scripts/test-boot.py out/*.iso --firmware "$BOOT_FIRMWARE" --timeout "$BOOT_TIMEOUT" --output out/boot-tests
+
+      - name: Prepare disposable installation test
+        if: inputs.test_install
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-utils xorriso
+          # Unused SDKs on the disposable GitHub-hosted machine only.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          rm -f out/*.iso.part-*
+          df -h .
+
+      - name: Install candidate and boot its virtual disk without ISO
+        id: install
+        if: inputs.test_install
+        run: python3 -u scripts/test-install.py out/*.iso --output /tmp/invariant-install --timeout 2400
+
+      - name: Retain installation evidence and successful VM disk
+        if: always() && inputs.test_install && steps.verify.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag || steps.delivery.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          test -d /tmp/invariant-install || exit 0
+          mkdir -p vm-delivery
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('/tmp/invariant-install')
+          (root/'provenance.json').write_text(json.dumps({'harness_commit': os.environ['GITHUB_SHA'], 'candidate_tag': os.environ['CANDIDATE_TAG'], 'run_id': os.environ['GITHUB_RUN_ID']}, indent=2)+'\n')
+          with ZipFile('vm-delivery/install-evidence-'+os.environ['GITHUB_RUN_ID']+'.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.iterdir()):
+                  if path.is_file() and path.suffix in ('.json', '.log', '.ppm'):
+                      archive.write(path, path.name)
+          PY
+          gh release upload "$CANDIDATE_TAG" vm-delivery/*.zip --repo "$GITHUB_REPOSITORY" --clobber
+          if test -s /tmp/invariant-install/Invariant-OS.vdi; then
+            gzip -1 -c /tmp/invariant-install/Invariant-OS.vdi | split -b 1900M -d - vm-delivery/Invariant-OS-installed-${GITHUB_RUN_ID}.vdi.gz.part-
+            (cd vm-delivery; sha256sum *.part-* > installed-vm-${GITHUB_RUN_ID}-SHA256SUMS)
+            gh release upload "$CANDIDATE_TAG" vm-delivery/*.part-* vm-delivery/*SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          fi
+          cat /tmp/invariant-install/result.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload boot evidence
         if: always() && inputs.actions_artifacts
@@ -187,7 +234,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Save boot-test evidence on the candidate draft
-        if: always() && steps.verify.outcome == 'success'
+        if: always() && !inputs.test_install && steps.verify.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_TAG: ${{ inputs.candidate_tag || steps.delivery.outputs.tag }}
