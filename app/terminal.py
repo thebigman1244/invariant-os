@@ -251,7 +251,8 @@ class Terminal(QMainWindow):
         open_action.triggered.connect(self.choose_project)
         self.project_actions = {}
         for title, key, shortcut in (('Edit source', 'edit', 'Ctrl+Shift+E'), ('Check', 'check', ''),
-                                     ('Build', 'build', 'Ctrl+Shift+B'), ('Run', 'run', 'Ctrl+Shift+R')):
+                                     ('Build', 'build', 'Ctrl+Shift+B'), ('Run isolated', 'isolated', 'Ctrl+Shift+I'),
+                                     ('Run', 'run', 'Ctrl+Shift+R')):
             action = project_menu.addAction(title)
             if shortcut:
                 action.setShortcut(QKeySequence(shortcut))
@@ -292,10 +293,12 @@ class Terminal(QMainWindow):
             self.set_project(project)
             if command == 'edit':
                 subprocess.Popen(['kate', '--new', str(project.source)], cwd=project.root, start_new_session=True)
-            elif command in ('check', 'build', 'run'):
+            elif command in ('check', 'build', 'run', 'isolated'):
                 # A fresh PTY preserves diagnostics without injecting a command
                 # into whatever the user is already doing in another shell.
-                self.new_tab([sys.executable, str(Path(__file__).with_name('ivcompiler.py')), command, str(project.root)], command.title())
+                arguments = ['run', str(project.root), '--isolated'] if command == 'isolated' else [command, str(project.root)]
+                self.new_tab([sys.executable, str(Path(__file__).with_name('ivcompiler.py')), *arguments],
+                             'Isolated run' if command == 'isolated' else command.title())
         except (ProjectError, OSError, UnicodeError) as error:
             QMessageBox.warning(self, 'Project', str(error))
 

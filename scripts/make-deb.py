@@ -34,7 +34,7 @@ def build(output: Path) -> Path:
         library.mkdir(parents=True, exist_ok=True)
         for name in ("core.py", "cli.py", "center.py", "storage.py", "workspaces.py", "style.qss", "style-light.qss", "sessionkit.py", "sessionpane.py", "launchercatalog.py", "quicklaunch.py", "desktop_init.py", "desktop_entries.py", "startup.py", "activity.py", "package_probe.py", "controlspane.py", "gui_checks04.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
-        for name in ("ivsyntax.py", "ivnative.py", "ivcompiler.py", "ivproject.py", "terminal_pty.py", "terminal.py", "live_check.py"):
+        for name in ("ivsyntax.py", "ivnative.py", "ivcompiler.py", "ivproject.py", "sandbox.py", "terminal_pty.py", "terminal.py", "live_check.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
         shutil.copytree(ROOT / "examples", package / "usr/share/invariant/examples")
         shutil.copyfile(ROOT / "release.json", library / "release.json")
@@ -45,12 +45,15 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT / "docs/VM-COMPATIBILITY-0.2.1.md", documentation / "VM-COMPATIBILITY-0.2.1.md")
         shutil.copyfile(ROOT / "docs/DESKTOP-0.3.md", documentation / "DESKTOP-0.3.md")
         shutil.copyfile(ROOT / "docs/CONTROLS-0.4.md", documentation / "CONTROLS-0.4.md")
-        for name in ("LANGUAGES.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md"):
+        for name in ("LANGUAGES.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md", "RELEASE-READINESS.md"):
             shutil.copyfile(ROOT / "docs" / name, documentation / name)
+        shutil.copyfile(ROOT / "SECURITY.md", documentation / "SECURITY.md")
         changelog = (
             f"invariant-desktop ({debian_version}) unstable; urgency=low\n\n"
             "  * Add Invariant projects and terminal check/build/run/editor actions.\n"
-            "  * Keep terminal font metrics aligned with the PTY grid.\n\n"
+            "  * Keep terminal font metrics aligned with the PTY grid.\n"
+            "  * Add fresh offline program isolation, syscall restrictions and kernel tests.\n"
+            "  * Simplify Center home and show the welcome once by default.\n\n"
             " -- Invariant OS contributors <maintainers@invariant.invalid>  Fri, 16 Oct 2026 12:00:00 +0000\n"
         )
         (documentation / "changelog.gz").write_bytes(gzip.compress(changelog.encode(), mtime=0))
@@ -67,7 +70,7 @@ def build(output: Path) -> Path:
             "Section: x11\nPriority: optional\nArchitecture: all\n"
             "Maintainer: Invariant OS contributors <maintainers@invariant.invalid>\n"
             f"Installed-Size: {size_kib}\n"
-            "Depends: python3 (>= 3.11), python3-pyside6.qtwidgets, python3-apt, python3-pyte, fonts-dejavu-core, bash\n"
+            "Depends: python3 (>= 3.11), python3-pyside6.qtwidgets, python3-apt, python3-pyte, fonts-dejavu-core, bubblewrap (>= 0.9.0), libseccomp2, util-linux, bash\n"
             "Recommends: konsole, dolphin, systemsettings, plasma-discover, plasma-systemmonitor, firefox-esr, kate, htop\n"
             "Description: Invariant OS desktop prototype\n"
             " Native welcome center, read-only diagnostics, fixed desktop launchers\n"

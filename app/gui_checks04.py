@@ -52,7 +52,8 @@ def exercise_controls(window, temporary: Path) -> None:
             loop.quit()
         job.result.connect(received)
         job.start(); deadline.start(40000)
-        loop.exec()
+        if not results:
+            loop.exec()
         deadline.stop();job.close();job.deleteLater()
         assert results and results[0]['status']=='ok', f'Local {name} metadata probe failed: {results}'
     print('PASS: 0.4 controls widgets, temporary startup undo and real local metadata subprocesses.')

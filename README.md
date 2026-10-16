@@ -1,12 +1,18 @@
 # Invariant OS
 
-**0.5.0-alpha2 source — Debian 13 programming desktop and experimental installer**
+**0.5 development source — Debian 13 programming desktop and experimental installer**
 
 Invariant OS builds on Debian 13 (trixie), Linux and KDE Plasma. Its custom
 layer includes Invariant Center, a launcher, workspaces, system controls,
 Invariant Terminal, two experimental programming languages and a native compiler.
 The long-term goal is a useful programming OS that can be installed alongside
 Windows, with an increasingly original toolchain and desktop.
+
+Current release work includes a cleaner interface and fresh isolated program
+instances using Linux namespaces and syscall restrictions. Try `ivc run --isolated`
+or `invariant sandbox PROGRAM`. Desktop-wide isolation, aggregate resource
+limits, verified system policy and VPN leak tests remain open. See the
+[security model](SECURITY.md) and full [release requirements](docs/RELEASE-READINESS.md).
 
 Start with [START-HERE.md](START-HERE.md). See [validation](docs/VALIDATION.md)
 for completed checks and [installation status](docs/INSTALLATION.md) before

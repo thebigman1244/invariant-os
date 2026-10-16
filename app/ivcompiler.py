@@ -14,6 +14,7 @@ import tempfile
 from ivsyntax import CompileError, parse
 from ivnative import emit_elf
 from ivproject import ProjectError, create_project, find_project, load_project
+from sandbox import SandboxError, run_isolated
 
 
 def compile_source(source: str, language: str = 'high') -> bytes:
@@ -49,6 +50,7 @@ def main(argv: list[str] | None = None) -> int:
             sub.add_argument('-o', '--output', type=Path, help='Required for individual files; projects default to build/NAME')
         if name == 'run':
             sub.add_argument('--timeout', type=float, default=10.0)
+            sub.add_argument('--isolated', action='store_true', help='Use a fresh offline Linux sandbox; no host execution fallback')
     args = parser.parse_args(argv)
     context = getattr(args, 'source', None) or getattr(args, 'directory', None) or Path.cwd()
     try:
@@ -96,6 +98,8 @@ def main(argv: list[str] | None = None) -> int:
                 if project:
                     output.parent.mkdir(parents=True, exist_ok=True)
                 write_executable(output, binary)
+                if args.isolated:
+                    return run_isolated(output, timeout=args.timeout).returncode
                 process = subprocess.Popen([str(output)], cwd=project.root if project else None, start_new_session=True)
                 try:
                     return process.wait(timeout=args.timeout)
@@ -106,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
                     print('ivc: execution timed out or was interrupted', file=sys.stderr)
                     return 124
         return 0
-    except (CompileError, ProjectError, OSError, UnicodeError) as error:
+    except (CompileError, ProjectError, SandboxError, OSError, UnicodeError) as error:
         print(f'ivc: {context}: {error}', file=sys.stderr)
         return 1
 

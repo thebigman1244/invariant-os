@@ -1,0 +1,42 @@
+# Release candidate requirements
+
+Objective: a distinctive programming OS with a clean, restrained interface,
+strong default isolation, useful native languages/tools and trustworthy system
+maintenance. Continue on E: with Windows/WSL and x86-64 CI. The Pi's software
+emulation is not the daily development environment. Keep the repository and
+images private until the user chooses to publish.
+
+This is the complete work list. Requirements remain open until evidence matches
+their scope; a green source build is not a publication decision.
+
+| Requirement | Current evidence | Remaining acceptance work |
+| --- | --- | --- |
+| Clean, consistent UI | Home simplified; dark/light themes and project terminal exist | Review every page, desktop/panel behavior, small displays, scaling, keyboard access, contrast, copy and error states |
+| Fresh instances and default confinement | Offline console boundary with actual kernel tests | Aggregate resource scopes; desktop profiles; native Wayland and portals; every launch path; explicit permissions; persistence choices; no silent host fallback; cross-instance/host-service attack tests |
+| Useful app compatibility | Native tools, Kate, Firefox and KDE apps packaged | Isolated editor/browser/file/archive/document workflows, downloads and file sharing; accurately label privileged/host tools |
+| Measured performance | No desktop isolation baseline yet | Record native/isolated cold and warm launch p50/p95, peak memory, CPU, I/O and responsiveness on x86-64; set and meet representative app budgets |
+| Host protections | Maintained backends selected; no enforcement claim | AppArmor coverage, conservative kernel policy, host ingress firewall, signed security updates and service restrictions; inspect active state in live and installed images |
+| VPN and privacy | Network settings shortcut; WireGuard/OpenVPN backends selected | Private profile import; IPv4/IPv6 routing, DNS, reconnect, suspend/resume and optional fail-closed networking; controlled endpoint/leak tests; no bundled provider/account |
+| Programming environment | Two native language frontends, ELF emitter, project workflow and PTYs | Functions/modules, diagnostics/editor support, terminal compatibility, ABI/spec versioning and fuzz tests; audit runtime/ELF protections including current fixed-address output |
+| Current bootable image | Alpha1 passed BIOS/UEFI boot, fresh UEFI install, 16 disk checks and shutdown | Rebuild current source; repeat boot/install gates with protections enabled; test the usable desktop; preserve exact image/package provenance |
+| Safe installation/recovery | New isolated virtual disk install works | BIOS install, chosen-disk isolation, existing Windows/EFI/encryption preservation, cancellation/interruption, backup/restore and recovery media; actual hardware before approved dual boot |
+| Upgrade/supply chain | Signed Debian repositories, private draft artifacts, source checks | Audited build inputs/dependencies, SBOM/licenses, signed images/manifests, authenticated Invariant updates, key ownership/rotation, upgrade/rollback tests and reproducibility limits |
+| Public maintenance | Private draft only | Security reporting/support policy, known limits, release notes and user/install docs, name/license review and final user publication decision |
+
+## Implementation order
+
+1. Establish and attack-test isolated execution, then add aggregate containment
+   before treating it as a robust defense against resource-exhausting code.
+2. Build the desktop permission/session model on maintained Flatpak/Linux
+   mechanisms with Wayland/portals. Preserve useful programming workflows.
+3. Complete system policy, signed security updates and VPN integration with
+   truthful status and end-to-end tests.
+4. Polish all UI and language/terminal workflows, measure performance, build
+   another image and test the resulting system.
+5. Complete recovery, supply-chain and maintenance gates before approved
+   physical installation or publication.
+
+An item is not complete because a tool is installed, a mock passes, a manifest
+exists or a label says "protected". Unknown, partial and environment-skipped
+results remain explicit. This ledger preserves the whole objective; it does not
+replace it with the subset already implemented.

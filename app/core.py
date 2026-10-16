@@ -51,6 +51,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("display", "Displays", "Resolution, scaling, refresh rate and monitor arrangement.", "Settings", ("systemsettings", "kcm_kscreen"), "preferences-desktop-display"),
     Action("audio", "Sound", "Speakers, microphone, input, output and volume.", "Settings", ("systemsettings", "kcm_pulseaudio"), "audio-volume-high"),
     Action("network", "Network", "Wi-Fi, wireless and Ethernet connections.", "Settings", ("systemsettings", "kcm_networkmanagement"), "network-wireless"),
+    Action("vpn", "VPN connections", "Add or manage WireGuard and OpenVPN connections.", "Settings", ("systemsettings", "kcm_networkmanagement"), "network-vpn"),
     Action("startup", "Startup apps", "Choose which programs start when you log in.", "Settings", ("systemsettings", "kcm_autostart"), "system-run"),
     Action("notifications", "Notifications", "Control interruptions and per-app notifications.", "Settings", ("systemsettings", "kcm_notifications"), "preferences-desktop-notification"),
     Action("appearance", "Desktop appearance", "Choose a global desktop theme and visual style.", "Settings", ("systemsettings", "kcm_lookandfeel"), "preferences-desktop-theme"),
@@ -141,6 +142,11 @@ def is_live(cmdline: str) -> bool:
 
 def in_live_session() -> bool:
     return is_live(read_text(Path("/proc/cmdline")))
+
+
+def open_on_login(preference: bool | None, welcome_seen: bool) -> bool:
+    """Show a new profile's welcome once; explicit user choices always win."""
+    return not welcome_seen if preference is None else preference
 
 
 def filter_actions(query: str) -> tuple[Action, ...]:

@@ -160,4 +160,12 @@ source. Existing output is atomically replaced only after successful compilation
 `check`, `ir`, and `build` also work on Windows; the output always targets Linux
 x86-64. `run` requires Linux x86-64 and defaults to a 10-second timeout.
 
+For a fresh offline Linux instance, use `ivc run --isolated` with a project or
+source file. Host home/project files, network, desktop sockets and inherited
+credentials are unavailable. Private files disappear on exit. Missing sandbox
+support stops execution rather than executing on the host. Terminal exposes
+the same command as **Project → Run isolated** (Ctrl+Shift+I). Ordinary Run keeps
+normal user access. See the [security model and limits](../SECURITY.md); this
+profile isolates console programs and is not yet desktop-wide confinement.
+
 In a source checkout, replace `ivc` with `python3 app/ivcompiler.py`.

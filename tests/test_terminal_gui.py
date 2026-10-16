@@ -98,6 +98,24 @@ class TerminalGuiTests(unittest.TestCase):
         editor.assert_called_once_with(['kate', '--new', str(self.project.source)],
                                        cwd=self.project.root, start_new_session=True)
 
+    @unittest.skipUnless(NATIVE, 'native Linux x86-64 required')
+    def test_isolated_run_uses_the_boundary_or_reports_a_hard_failure(self):
+        self.window.project_actions['isolated'].trigger()
+        view = self.window.tabs.currentWidget()
+        text = self.finish(view)
+        if os.geteuid() == 0:
+            self.assertEqual(view.session.status, 1)
+            self.assertIn('ordinary user', text)
+            self.assertNotIn('Hello from Invariant', text)
+        elif Path('/usr/bin/bwrap').exists():
+            self.assertEqual(view.session.status, 0, text)
+            self.assertIn('Hello from Invariant', text)
+            self.assertIn('42', text)
+        else:
+            self.assertEqual(view.session.status, 1)
+            self.assertIn('not started', text)
+            self.assertNotIn('Hello from Invariant', text)
+
     def test_invalid_project_selection_preserves_the_current_project(self):
         tabs = self.window.tabs.count()
         with patch('terminal.QFileDialog.getExistingDirectory', return_value=self.temporary.name):

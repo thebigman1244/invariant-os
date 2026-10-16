@@ -112,7 +112,7 @@ class SessionPane(QWidget):
         return {
             "notes": validate_notes(self.notes.toPlainText()),
             "theme": self.settings.value("theme", "dark", type=str),
-            "show_on_login": self.settings.value("showOnLogin", True, type=bool),
+            "show_on_login": self.settings.value("showOnLogin", False, type=bool),
             "workspaces": decode_workspaces(self.settings.value("workspaces", encode_workspaces(DEFAULT_WORKSPACES), type=str)),
         }
 

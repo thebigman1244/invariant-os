@@ -24,7 +24,7 @@ except ImportError:
     raise SystemExit(1)
 
 from core import (ACTIONS, application_status, filter_actions, format_bytes,
-                  in_live_session, release_info, resolve_action, system_info)
+                  in_live_session, open_on_login, release_info, resolve_action, system_info)
 from storage import ScanResult, scan_folder
 from controlspane import SoftwarePane, StartupPane, UpdatesPane, ActivityPane, PermissionsPane
 from startup import StartupManager
@@ -141,20 +141,15 @@ class Center(QMainWindow):
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(18, 30, 18, 18)
         side.setSpacing(15)
-        side.addWidget(label("INVARIANT", "brand"))
-        side.addWidget(label("DEVELOPER TOOLS", "eyebrow"))
+        side.addWidget(label("Invariant", "brand"))
         self.navigation = QListWidget()
-        self.navigation.addItems(["Overview", "Software", "Apps & settings", "Workspaces", "Startup", "Updates", "Activity", "Storage", "System", "App permissions", "Appearance", "Notes & backup", "About"])
+        self.navigation.addItems(["Home", "Software", "Apps & settings", "Workspaces", "Startup", "Updates", "Activity", "Storage", "System", "App permissions", "Appearance", "Notes & backup", "About"])
         side.addWidget(self.navigation, 1)
         search_button = QPushButton("Search    Ctrl+K")
         search_button.clicked.connect(self.focus_search)
         side.addWidget(search_button)
-        quick_button = QPushButton("Quick launcher")
-        quick_button.setToolTip("Ctrl+Space while Center is active; also available from the application menu.")
-        quick_button.clicked.connect(self.open_quick_launcher)
-        side.addWidget(quick_button)
         side.addWidget(label(self.release["version"], "muted"))
-        side.addWidget(label("PREVIEW" if preview else "DEVELOPER ALPHA", "eyebrow"))
+        side.addWidget(label("Preview" if preview else "Developer build", "muted"))
         layout.addWidget(sidebar)
 
         self.pages = QStackedWidget()
@@ -183,7 +178,7 @@ class Center(QMainWindow):
         self.search_shortcut.activated.connect(self.focus_search)
         self.launch_shortcut = QShortcut(QKeySequence("Ctrl+Space"), self)
         self.launch_shortcut.activated.connect(self.open_quick_launcher)
-        self.statusBar().showMessage("Preview: the installed OS is unchanged." if preview else "Local controls. No account required by Invariant Center.")
+        self.statusBar().showMessage("Preview" if preview else "")
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(4000)
@@ -206,40 +201,43 @@ class Center(QMainWindow):
         self.search.selectAll()
 
     def overview_page(self) -> QWidget:
-        widget, layout = page("Your workspace", f"{self.release['version']} · Programming tools, workspaces and system controls.")
-        note, note_layout = card()
+        widget, layout = page("Home", "Projects, apps and system controls.")
+        layout.addWidget(label("Your tools", "heading"))
+        tools = QHBoxLayout()
+        for key, title in (("terminal", "Terminal"), ("editor", "Code editor"), ("files", "Files")):
+            button = self.action_button(key, title)
+            button.setMinimumHeight(58)
+            tools.addWidget(button)
+        layout.addLayout(tools)
         live = in_live_session()
-        note_layout.addWidget(label("TEMPORARY LIVE SESSION" if live else "SYSTEM STORAGE", "eyebrow"))
-        note_layout.addWidget(label(
-            "Files and settings may disappear at shutdown. Save important work outside the live session."
-            if live else "Files and settings are saved on this system. Keep backups of important projects.", "muted"))
-        note_layout.addWidget(label("VM COMPATIBILITY PRESET: this image defaults Firefox hardware acceleration and X11 desktop effects to off. These are graphics workarounds, not a guarantee against every freeze.", "muted"))
-        if self.preview:
-            note_layout.addWidget(label("This runs the new Center from the download. It does not upgrade your OS or replace the installed app.", "muted"))
-        layout.addWidget(note)
+        if live:
+            note, note_layout = card()
+            note_layout.addWidget(label("Live session", "heading"))
+            note_layout.addWidget(label("Changes are temporary. Save important projects to another drive.", "muted"))
+            layout.addWidget(note)
+        stats, inner = card()
+        inner.addWidget(label("System", "heading"))
         grid = QGridLayout()
+        grid.setHorizontalSpacing(24)
+        grid.setVerticalSpacing(18)
         self.metrics: dict[str, QLabel] = {}
-        for i, (key, title) in enumerate((("memory", "MEMORY USED"), ("home", "HOME FILESYSTEM FREE"),
-                                        ("session", "SESSION"), ("uptime", "UPTIME"))):
-            tile, inner = card()
-            inner.addWidget(label(title, "eyebrow"))
+        for i, (key, title) in enumerate((("memory", "Memory used"), ("home", "Storage available"),
+                                        ("session", "Session"), ("uptime", "Uptime"))):
+            metric = QVBoxLayout()
+            metric.addWidget(label(title, "muted"))
             self.metrics[key] = label("Reading…", "metric")
-            inner.addWidget(self.metrics[key])
-            grid.addWidget(tile, i // 2, i % 2)
-        layout.addLayout(grid)
-        layout.addWidget(label("Pick up where you work", "heading"))
+            metric.addWidget(self.metrics[key])
+            grid.addLayout(metric, i // 2, i % 2)
+        inner.addLayout(grid)
+        layout.addWidget(stats)
         row = QHBoxLayout()
-        for title, target in (("Software", "software"), ("Activity", "activity"), ("Notes & backup", "notes")):
+        for title, target in (("Software", "software"), ("Updates", "updates"), ("Notes", "notes")):
             button = QPushButton(title)
             button.clicked.connect(lambda _checked=False, index=target: self.jump(index))
             row.addWidget(button)
         layout.addLayout(row)
-        row = QHBoxLayout()
-        for key in ("terminal", "files", "browser"):
-            row.addWidget(self.action_button(key))
-        layout.addLayout(row)
         self.show_on_login = QCheckBox("Open Invariant Center when I sign in")
-        self.show_on_login.setChecked(self.preferences.value("showOnLogin", True, type=bool))
+        self.show_on_login.setChecked(self.preferences.value("showOnLogin", False, type=bool))
         self.show_on_login.setEnabled(not self.preview)
         self.show_on_login.toggled.connect(lambda enabled: self.save_preference("showOnLogin", enabled))
         layout.addWidget(self.show_on_login)
@@ -506,7 +504,7 @@ class Center(QMainWindow):
         self.theme.blockSignals(False)
         self.apply_center_theme(self.theme.currentData(), persist=False)
         self.show_on_login.blockSignals(True)
-        self.show_on_login.setChecked(self.preferences.value("showOnLogin", True, type=bool))
+        self.show_on_login.setChecked(self.preferences.value("showOnLogin", False, type=bool))
         self.show_on_login.blockSignals(False)
 
     def open_quick_launcher(self) -> None:
@@ -677,8 +675,10 @@ def main() -> int:
         settings = QSettings(str(Path(temporary.name) / "test.ini"), QSettings.Format.IniFormat)
     else:
         settings = QSettings("Invariant OS", "CenterPreview04" if args.preview else "Center")
-    if args.first_run and not settings.value("showOnLogin", True, type=bool):
-        return 0
+    if args.first_run:
+        preference = settings.value("showOnLogin", False, type=bool) if settings.contains("showOnLogin") else None
+        if not open_on_login(preference, settings.value("welcomeSeen", False, type=bool)):
+            return 0
     instance_lock = None
     if not args.smoke_test:
         Path(settings.fileName()).parent.mkdir(parents=True, exist_ok=True)
@@ -694,6 +694,9 @@ def main() -> int:
     if args.notes or args.page:
         window.jump("notes" if args.notes else args.page)
     window.show()
+    if not args.smoke_test and not args.preview:
+        settings.setValue("welcomeSeen", True)
+        settings.sync()
     if args.smoke_test:
         app.processEvents()
         assert window.pages.count() == len(PAGE_KEYS)

@@ -1,6 +1,6 @@
 # Start here
 
-The current source is **0.5.0-alpha2**, based on the newer 0.4 branch
+The current source is **0.5.0-alpha3**, based on the newer 0.4 branch
 rather than the original main-branch starter. It adds a native language/compiler
 prototype, a custom terminal and an experimental interactive live installer.
 
@@ -10,10 +10,12 @@ working disk and backup, and keep image candidates private. The user
 decides when it is ready to move toward physical dual boot and publication;
 see the [development order](docs/ROADMAP.md#development-order).
 
-The last validated ISO is alpha1. Alpha2's project workflow is a source/package
-milestone and is not included in that saved ISO or the current Pi guest yet.
-With the alpha2 tools, start a project using `ivc new hello`, then `cd hello`
+The last validated ISO is alpha1. The project workflow and alpha3 isolation/UI
+work are source/package milestones, not part of that saved ISO or current Pi guest.
+Start a project using `ivc new hello`, then `cd hello`
 and `ivc run`. See [project commands](docs/LANGUAGES.md#projects-ivc-02--os-source-alpha2).
+Use `ivc run --isolated` for a fresh offline console instance. See the full
+[release requirements](docs/RELEASE-READINESS.md) and [security model](SECURITY.md).
 
 1. Read [validation](docs/VALIDATION.md) for actual results.
 2. Get every asset from the specific build's private draft release into one

@@ -1,0 +1,45 @@
+name: Security boundaries
+'on':
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sandbox:
+    name: Kernel sandbox enforcement
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install maintained sandbox backends
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap libseccomp2
+      - name: Require real namespace and syscall enforcement
+        env:
+          INVARIANT_REQUIRE_SANDBOX_TESTS: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 -m unittest discover -s tests -p test_sandbox.py -v
+  backends:
+    name: Resolve Debian 13 security backends
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Resolve the image's actual package set
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker run --rm \
+            --mount "type=bind,source=${PWD},target=/src,readonly" \
+            --env DEBIAN_FRONTEND=noninteractive \
+            debian:trixie-slim bash -euc '
+              apt-get update
+              grep -vE "^(#|$)" /src/live/config/package-lists/security.list.chroot |
+                xargs apt-get -y --download-only --no-install-recommends install
+            '

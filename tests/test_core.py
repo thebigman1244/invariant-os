@@ -55,6 +55,13 @@ class CoreTests(unittest.TestCase):
         self.assertFalse(core.is_live("prefixboot=live"))
         self.assertFalse(core.is_live("boot=live-example"))
 
+    def test_welcome_once_and_explicit_login_preferences(self):
+        self.assertTrue(core.open_on_login(None, False))
+        self.assertFalse(core.open_on_login(None, True))
+        for seen in (False, True):
+            self.assertTrue(core.open_on_login(True, seen))
+            self.assertFalse(core.open_on_login(False, seen))
+
     def test_empty_search(self):
         self.assertEqual(core.filter_actions(""), core.ACTIONS)
 

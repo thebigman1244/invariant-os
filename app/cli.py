@@ -22,6 +22,10 @@ def main() -> int:
     sub.add_parser("notes", help="Open Center notes and session-kit export/import")
     sub.add_parser("launch", help="Open Invariant Quick Launcher")
     sub.add_parser("terminal", help="Open Invariant Terminal")
+    isolated = sub.add_parser("sandbox", help="Run one console program in a fresh offline instance")
+    isolated.add_argument("--timeout", type=float, default=10)
+    isolated.add_argument("program", type=Path)
+    isolated.add_argument("arguments", nargs=argparse.REMAINDER)
     for name in ("software", "startup", "updates", "activity", "permissions"):
         sub.add_parser(name, help="Open Center " + name + " controls")
     storage = sub.add_parser("storage", help="Read-only scan of one data folder")
@@ -29,6 +33,10 @@ def main() -> int:
     storage.add_argument("--include-hidden", action="store_true")
     storage.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.command == "sandbox":
+        from sandbox import run_isolated
+        arguments = args.arguments[1:] if args.arguments[:1] == ["--"] else args.arguments
+        return run_isolated(args.program, arguments, args.timeout).returncode
     if args.command == "storage":
         report = scan_folder(args.folder, include_hidden=args.include_hidden)
         if args.json:

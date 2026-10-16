@@ -1,0 +1,71 @@
+# Security model and reporting
+
+Invariant is a private development build, not a supported secure release.
+The full gates are in [RELEASE-READINESS.md](docs/RELEASE-READINESS.md).
+No build is described as virus-proof. Opening another window is not isolation.
+
+## Fresh offline execution
+
+`invariant sandbox PROGRAM [ARGS...]` and `ivc run --isolated` create a new
+console-program instance using Debian's Bubblewrap and libseccomp. Terminal's
+Project menu exposes the same operation as **Run isolated**. Missing enforcement
+stops execution; the command never retries on the host.
+
+The instance receives a sealed, read-only snapshot of one executable, read-only
+system files under `/usr`, a private `/proc` and minimal devices. Its 32 MiB home
+and 32 MiB temporary directory are fresh memory filesystems. Host home, project
+directories, credentials, environment variables, desktop/display/agent sockets
+and network are not shared. Standard input/output/error remain connected to
+the caller. Libraries and interpreters under `/usr` are visible and executable.
+
+User, process, network, IPC, mount and hostname namespaces separate the instance.
+Capabilities are dropped, privilege gain and nested user namespaces are disabled,
+and a native-architecture syscall filter rejects tracing, cross-process memory,
+BPF, perf, kernel keyrings, filesystem/namespace administration, io_uring,
+kernel/module loading and selected other privileged interfaces. Alternate syscall
+ABIs are rejected. A new session prevents controlling-terminal injection.
+
+Hard per-process address-space, CPU, file-size, descriptor, process-count and
+core-dump limits apply. A wall-clock deadline kills the instance; actual tests
+verify descendant cleanup. These limits are not an aggregate cgroup budget.
+Aggregate memory/CPU/task containment remains a release blocker for hostile code.
+
+These mechanisms share the host kernel. They are not a virtual machine, do not
+remove kernel vulnerabilities, and do not protect an already compromised
+launcher/system. Terminal control-sequence handling and deliberately shared
+input/output remain attack surfaces. `ivc run` without `--isolated` and ordinary
+desktop shortcuts still have normal user access in this milestone. No host
+directories can be added to this first profile; sharing/portals need a separate
+reviewed implementation. GUI applications are not supported by this profile.
+
+## Desktop and system work still required
+
+The compatibility desktop uses X11. Desktop-wide confinement requires Wayland,
+reviewed app permissions, portal access and tests of every launch entry point.
+Installing Flatpak does not establish that an app's permissions are narrow or
+that every app is confined. Installing AppArmor, firewall, update or VPN tools
+likewise does not establish policy enforcement: active state and end-to-end tests
+must agree. No VPN provider, account or keys are bundled. Connection support is
+separate from verified full tunneling, DNS/IPv6 leak prevention and a kill switch.
+
+## Evidence
+
+`tests/test_sandbox.py` executes payloads and checks inaccessible host files,
+fresh storage, separated namespaces, blocked access to a host TCP listener,
+NoNewPrivs/capabilities, filtered syscalls and alternate ABI execution, sealed
+program snapshots, resource limits, descriptor closure and descendant cleanup.
+The dedicated Security boundaries workflow requires these tests; an unavailable
+backend or kernel boundary fails that job. Runtime cases may be skipped by
+source-only tests on unsupported hosts; a skip is not security evidence.
+
+Implementation references: [Bubblewrap security](https://github.com/containers/bubblewrap#sandbox-security),
+[Debian bwrap manual](https://manpages.debian.org/trixie/bubblewrap/bwrap.1.en.html),
+[libseccomp policy export](https://manpages.debian.org/trixie/libseccomp-dev/seccomp_export_bpf.3.en.html),
+[Flatpak permissions and portals](https://docs.flatpak.org/en/latest/sandbox-permissions.html).
+
+## Maintenance before publication
+
+Keep vulnerability reports and exploit details private while the repository is
+private. A verified reporting channel, supported-version policy, patch/response
+process, signing-key ownership and incident recovery procedure must exist before
+publication. No public contact address or support promise has been established.

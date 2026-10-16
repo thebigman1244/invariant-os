@@ -319,7 +319,7 @@ class ControlsSourceTests(unittest.TestCase):
         for name in ('python3-apt','flatpak','plasma-discover-backend-flatpak','kde-config-flatpak','packagekit','xdg-desktop-portal-kde'):
             self.assertIn(name,p)
 
-    def test_version(self): self.assertEqual(json.loads((ROOT/'release.json').read_text())['version'],'0.5.0-alpha2')
+    def test_version(self): self.assertEqual(json.loads((ROOT/'release.json').read_text())['version'],'0.5.0-alpha3')
 
     def test_gui_async_reader(self):
         source=(ROOT/'app/controlspane.py').read_text()

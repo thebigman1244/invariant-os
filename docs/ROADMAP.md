@@ -1,5 +1,9 @@
 # Roadmap and exit criteria
 
+The active release objective and full evidence requirements are in
+[RELEASE-READINESS.md](RELEASE-READINESS.md), including clean UI, default fresh
+app instances, security policy, VPN, performance and publication gates.
+
 ## Development order
 
 Continue source development on E: using Windows/WSL and disposable x86-64 CI

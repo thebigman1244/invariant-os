@@ -2,6 +2,27 @@
 
 Updated: 2026-10-16. Development starts from `feature/system-0.4`, dc36aa8.
 
+## Source milestone: 0.5.0-alpha3 in progress
+
+The first security boundary adds `invariant sandbox`, `ivc run --isolated` and
+Terminal's Run isolated action. Local native tests exercise actual namespaces,
+host-file/network denial, dropped capabilities, NoNewPrivs, seccomp and alternate
+ABI rejection, sealed executable snapshots, private per-instance storage,
+resource limits, closed descriptors and timeout descendant cleanup. Enforcement
+failure does not fall back to an ordinary host process. This is console-program
+isolation; aggregate cgroup limits and desktop-wide confinement remain open.
+
+Center Home now prioritizes Terminal, Code editor and Files with compact system
+information. New profiles show the welcome once by default; explicit saved
+login preferences are preserved. The actual Qt home render was inspected.
+Maintained AppArmor/Flatpak/firewall/update/VPN backends are selected for the next
+image, with a dedicated dependency-resolution job. Their installation is not
+treated as proof of an active policy or a leak-free VPN.
+
+The complete [release requirements](RELEASE-READINESS.md) and root
+[security model](../SECURITY.md) preserve the unfinished scope. No alpha3 ISO
+has been built or boot-tested; alpha1 image evidence below remains separate.
+
 ## Source milestone: 0.5.0-alpha2
 
 Alpha2 adds `ivc new`, strict declarative `invariant.toml` projects, parent-folder

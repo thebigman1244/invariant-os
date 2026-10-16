@@ -1,0 +1,14 @@
+# Maintained confinement, updates, firewall and user-configured VPN backends.
+# Installing a tool is not evidence that its policy is active or leak-tested.
+apparmor
+apparmor-utils
+apparmor-profiles
+bubblewrap
+libseccomp2
+flatpak
+plasma-discover-backend-flatpak
+kde-config-flatpak
+network-manager-openvpn
+wireguard-tools
+nftables
+unattended-upgrades
