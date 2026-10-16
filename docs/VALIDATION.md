@@ -2,6 +2,27 @@
 
 Updated: 2026-10-16. Development starts from `feature/system-0.4`, dc36aa8.
 
+## Source milestone: 0.5.0-alpha5 in progress
+
+Alpha5 introduces the production fixed-path guard identity API and shares its
+ELF validator with the native helper builder. Fifteen real local cases passed:
+five ordinary-user native peer cases using real root-owned RAM fixtures, and
+ten root-owned disposable file-store cases. They reject a same-hash helper
+copy, writable paths, symlinks, malformed/mismatched manifests, in-place changes
+and atomic replacement, file capabilities, and check descriptor cleanup. A real test exposed
+same-size rewrites with unchanged timestamps, so final checks re-hash content.
+
+The installed-package check now imports the actual installed verifier. Debian
+GUI CI runs the store cases and ordinary-user peer cases against its installed
+guard. The real Flatpak fixture no longer embeds an app-supplied guard: it must
+use and pin the OS-owned helper and its verified scope. The Flatpak cases now
+require the installed global OOM policy without a temporary app-specific
+drop-in. The guest runtime gate
+requires all five installed guard-identity cases without skips. These current
+source/image gates are pending; retained alpha4 evidence below does not prove
+the new combination. Full runtime/profile authorization and default desktop
+launch integration remain open.
+
 ## Source milestone: 0.5.0-alpha4 in progress
 
 Alpha4 makes the normal live entry native Wayland. Both GRUB and Syslinux offer

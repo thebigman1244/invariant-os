@@ -4,39 +4,17 @@ import argparse
 import os
 from pathlib import Path
 import platform
-import struct
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'app'))
+from guard_identity import inspect_elf
 
 
 def inspect_guard(path: Path) -> dict:
-    data = path.read_bytes()
-    if len(data) < 64 or data[:7] != b'\x7fELF\x02\x01\x01':
-        raise ValueError('Guard is not a little-endian ELF64 binary')
-    kind, machine = struct.unpack_from('<HH', data, 16)
-    offset = struct.unpack_from('<Q', data, 32)[0]
-    entry_size, count = struct.unpack_from('<HH', data, 54)
-    if kind != 3 or machine != 62 or entry_size != 56 or not 1 <= count <= 32:
-        raise ValueError('Guard must be an x86-64 position-independent executable')
-    if offset + entry_size * count > len(data):
-        raise ValueError('Truncated guard program headers')
-    stack = False
-    for index in range(count):
-        header, flags = struct.unpack_from('<II', data, offset + index * entry_size)
-        if header == 3:
-            raise ValueError('Guard must not have a dynamic interpreter')
-        if header == 1 and flags & 3 == 3:
-            raise ValueError('Guard must not have a writable executable segment')
-        if header == 0x6474e551:
-            if flags & 1:
-                raise ValueError('Guard must not have an executable stack')
-            stack = True
-    if not stack:
-        raise ValueError('Guard needs an explicit non-executable stack header')
-    return {'architecture': 'x86-64', 'pie': True, 'interpreter': False, 'executable_stack': False,
-            'writable_executable_segments': False, 'size_bytes': len(data)}
+    return inspect_elf(path.read_bytes())
 
 
 def build(output: Path) -> dict:

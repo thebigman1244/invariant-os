@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import pwd
 import statistics
 import subprocess
 import sys
@@ -18,6 +19,11 @@ def main() -> dict:
     report = {'checks': {'ordinary_user': os.getuid() != 0}, 'kernel': platform.release(),
               'architecture': platform.machine(), 'passed': False}
     if not report['checks']['ordinary_user']:
+        return report
+    report['checks']['disposable_vm'] = (pwd.getpwuid(os.getuid()).pw_name == 'invariant'
+        and Path('/sys/block/vda/serial').read_text().strip() == 'INVARIANT_VM_TARGET'
+        and Path('/sys/block/vda/size').read_text().strip() == '67108864')
+    if not report['checks']['disposable_vm']:
         return report
     manifest = json.loads((root/'source-hashes.json').read_text())
     report['source_commit'] = manifest['commit']
@@ -48,10 +54,12 @@ def main() -> dict:
     report['cgroup_controllers'] = Path('/sys/fs/cgroup/cgroup.controllers').read_text().split()
     os.environ['INVARIANT_REQUIRE_SANDBOX_TESTS'] = '1'
     os.environ['INVARIANT_REQUIRE_FLATPAK_TESTS'] = '1'
+    os.environ['INVARIANT_REQUIRE_SYSTEM_GUARD_TESTS'] = '1'
     os.environ['INVARIANT_FLATPAK_EVIDENCE'] = '/tmp/invariant-flatpak-evidence'
     stream = io.StringIO()
     suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_sandbox.py')
     suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_launch_guard.py'))
+    suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_guard_identity.py'))
     suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_flatpak_runtime.py'))
     suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_flatpak_scope.py'))
     result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)

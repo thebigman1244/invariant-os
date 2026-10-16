@@ -1,7 +1,6 @@
 """Real local-bundle probes; this does not yet confine shipped desktop apps."""
 import configparser
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -20,8 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'app'))
 from security_baseline import flatpak_fix_report
 from launch_peer import receive_peer
+from guard_identity import GuardIdentityError, open_system_guard
 from flatpak_scope import apply_budget
-from isolation_scope import ScopeBudget, control, manager_environment, populated
+from isolation_scope import ScopeBudget, populated
 
 
 class FlatpakRuntimeTests(unittest.TestCase):
@@ -33,6 +33,13 @@ class FlatpakRuntimeTests(unittest.TestCase):
             if os.environ.get('INVARIANT_REQUIRE_FLATPAK_TESTS') == '1':
                 raise RuntimeError('Required Flatpak runtime test backend is unavailable')
             raise unittest.SkipTest('ordinary Linux x86-64 user and Flatpak required')
+        try:
+            with open_system_guard() as guard:
+                guard.assert_current()
+        except GuardIdentityError as error:
+            if os.environ.get('INVARIANT_REQUIRE_FLATPAK_TESTS') == '1':
+                raise
+            raise unittest.SkipTest(str(error))
         if not flatpak_fix_report()['passed']:
             raise RuntimeError('The reviewed Flatpak security fix is required before app probes')
         cls.temporary = tempfile.TemporaryDirectory(prefix='invariant-flatpak-')
@@ -43,17 +50,12 @@ class FlatpakRuntimeTests(unittest.TestCase):
             secret.write(b'dummy host secret')
         cls.addClassCleanup(cls.host_secret.unlink)
         cls.identity = 'org.invariant.Test' + secrets.token_hex(6)
-        cls.manager_env = manager_environment()
-        cls.dropin = Path('/run/user')/str(os.getuid())/'systemd/user'/('app-flatpak-'+cls.identity+'-.scope.d')
-        cls.dropin.mkdir(parents=True, exist_ok=False)
-        def remove_policy():
-            shutil.rmtree(cls.dropin)
-            control(cls.manager_env, 'daemon-reload')
-        cls.addClassCleanup(remove_policy)
-        (cls.dropin/'50-test.conf').write_text((ROOT/'packaging/root/usr/lib/systemd/user/app-flatpak-.scope.d/50-invariant.conf').read_text())
-        policy_reload = control(cls.manager_env, 'daemon-reload')
-        if policy_reload.returncode:
-            raise RuntimeError(policy_reload.stderr)
+        policy = Path('/usr/lib/systemd/user/app-flatpak-.scope.d/50-invariant.conf')
+        expected = ROOT/'packaging/root/usr/lib/systemd/user/app-flatpak-.scope.d/50-invariant.conf'
+        info = policy.lstat()
+        if (policy.is_symlink() or not policy.is_file() or info.st_uid != 0 or info.st_mode & 0o022
+                or policy.read_bytes() != expected.read_bytes()):
+            raise RuntimeError('The installed root-owned app-scope OOM policy is required')
         app_data = Path.home()/'.var/app'/cls.identity
         if app_data.exists() or app_data.is_symlink():
             raise RuntimeError('Disposable app identity already has data')
@@ -98,11 +100,6 @@ class FlatpakRuntimeTests(unittest.TestCase):
         if result.returncode:
             raise RuntimeError('Probe build failed: '+result.stderr)
         cls.probe_binary = app/'files/bin/probe'
-        spec = importlib.util.spec_from_file_location('fixture_guard_builder', ROOT/'scripts/build-launch-guard.py')
-        builder = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(builder)
-        cls.guard = app/'files/bin/launch-guard'
-        builder.build(cls.guard)
         cls.repo = cls.root/'repo'
         cls.invoke('build-export', '--runtime', str(cls.repo), str(runtime), 'test')
         cls.invoke('build-export', str(cls.repo), str(app), 'test')
@@ -227,13 +224,14 @@ class FlatpakRuntimeTests(unittest.TestCase):
         token = secrets.token_hex(32)
         process = None
         scope = None
-        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
+        with open_system_guard() as guard, socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
             listener.bind(str(endpoint))
             listener.listen(1)
             listener.settimeout(8)
             try:
                 process = subprocess.Popen(['/usr/bin/flatpak', 'run', '--user', '--sandbox',
-                    '--filesystem=xdg-run/'+endpoint.name+':ro', '--command=/app/bin/launch-guard',
+                    '--filesystem=xdg-run/'+endpoint.name+':ro',
+                    '--filesystem='+str(guard.path.parent)+':ro', '--command='+str(guard.path),
                     self.identity, str(endpoint), token, '/app/bin/probe', str(self.host_secret),
                     '1', secrets.token_hex(16), 'read', str(endpoint)], env=self.environment,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
@@ -241,8 +239,7 @@ class FlatpakRuntimeTests(unittest.TestCase):
                     connection.settimeout(3)
                     with receive_peer(connection, token) as peer:
                         proc = peer.proc
-                        self.assertEqual(hashlib.sha256((proc/'exe').read_bytes()).digest(),
-                                         hashlib.sha256(self.guard.read_bytes()).digest())
+                        guard.assert_peer(peer)
                         info = (proc/'root/.flatpak-info').read_text()
                         metadata = configparser.ConfigParser(interpolation=None)
                         metadata.read_string(info)
@@ -250,6 +247,9 @@ class FlatpakRuntimeTests(unittest.TestCase):
                         cgroup = (proc/'cgroup').read_text()
                         self.assertIn('app-flatpak-', cgroup)
                         evidence = {'peer_pid': peer.pid, 'peer_uid': os.getuid(), 'peer_pidfd_alive': True,
+                                    'os_guard_pinned': True, 'os_guard_path': str(guard.path),
+                                    'os_guard_sha256': guard.sha256,
+                                    'oom_policy_source': 'installed OS package; no test-app drop-in',
                                     'cgroup': cgroup, 'flatpak_info': info,
                                     'status': (proc/'status').read_text(),
                                     'namespaces': {name: os.readlink(proc/'ns'/name)
@@ -275,6 +275,8 @@ class FlatpakRuntimeTests(unittest.TestCase):
                         # Remove the acceptor before exec; the app cannot open
                         # a new connection through the remaining socket mount.
                         listener.close()
+                        guard.assert_peer(peer)
+                        scope.verify(peer)
                         connection.send(b'G' if release else b'D')
                 output, error = process.communicate(timeout=15)
                 self.assertEqual(process.returncode, 0 if release else 125, error)

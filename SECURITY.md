@@ -84,6 +84,23 @@ foundation, not app authorization: the parent must pin and attest that exact
 helper, verify the whole sandbox profile and refuse unsafe launch paths. The
 retained alpha4 ISO predates this package change.
 
+Alpha5 adds the parent-side `guard_identity` verifier. It walks fixed OS paths
+using directory descriptors without following symlinks, requires root ownership
+and non-writable ancestors, pins both ordinary files, bounds reads and checks
+the manifest, content hash and native ELF protections. Final checks re-open the
+fixed paths, compare the pinned inodes/metadata and re-hash both files; timestamp
+equality alone does not establish unchanged content. The authenticated kernel
+peer must execute that exact OS-owned inode, so an app-supplied copy with the
+same hash is refused. Descriptors are not inherited and close on failure.
+
+This identity check never sends approval. Whole-instance permission/namespace
+attestation, trusted runtime preflight and the default app-launch flow remain
+required. The real Flatpak fixture now binds the OS guard directory read-only
+and verifies that exact guard before and after resource setup. It requires the
+installed OS-wide Flatpak OOM policy, with no temporary per-test-app override.
+It still uses a test runtime; alpha5 image validation is
+required before claiming this combination works in an installed system.
+
 These mechanisms share the host kernel. They are not a virtual machine, do not
 remove kernel vulnerabilities, and do not protect an already compromised
 launcher/system. Terminal control-sequence handling and deliberately shared

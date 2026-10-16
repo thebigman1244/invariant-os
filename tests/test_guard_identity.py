@@ -1,0 +1,115 @@
+"""Authenticate actual blocked processes against the installed OS-owned guard."""
+import hashlib
+import os
+from pathlib import Path
+import platform
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'app'))
+from guard_identity import GuardIdentityError, open_system_guard
+from launch_peer import receive_peer
+
+
+class SystemGuardTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            if platform.system() != 'Linux' or os.getuid() == 0:
+                raise GuardIdentityError('ordinary Linux user required')
+            if fixture := os.environ.get('INVARIANT_TEST_SYSTEM_GUARD_ROOT'):
+                # Local tests use real root-owned files under /run. Production
+                # has no environment override; Debian CI uses installed paths.
+                for name, path in (('GUARD_PATH', Path(fixture)/'guard'),
+                                   ('MANIFEST_PATH', Path(fixture)/'manifest.json')):
+                    replacement = patch('guard_identity.'+name, path)
+                    replacement.start()
+                    cls.addClassCleanup(replacement.stop)
+            with open_system_guard() as guard:
+                cls.guard_path = guard.path
+                cls.digest = guard.sha256
+        except (OSError, GuardIdentityError) as error:
+            if os.environ.get('INVARIANT_REQUIRE_SYSTEM_GUARD_TESTS') == '1':
+                raise
+            raise unittest.SkipTest(str(error))
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='system-guard-peer-')
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.endpoint = self.root/'gate'
+        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        self.addCleanup(self.listener.close)
+        self.listener.bind(str(self.endpoint))
+        self.listener.listen(1)
+        self.listener.settimeout(5)
+        self.token = secrets.token_hex(32)
+        self.process = None
+
+    def tearDown(self):
+        if self.process is not None and self.process.poll() is None:
+            self.process.kill()
+            self.process.communicate(timeout=5)
+
+    def start(self, binary=None):
+        self.marker = self.root/'app-started'
+        self.process = subprocess.Popen([str(binary or self.guard_path), str(self.endpoint), self.token,
+            '/usr/bin/touch', str(self.marker)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        connection, _ = self.listener.accept()
+        return connection
+
+    def denied(self):
+        _, error = self.process.communicate(timeout=5)
+        self.assertEqual(self.process.returncode, 125, error)
+        self.assertFalse(self.marker.exists())
+
+    def test_exact_os_guard_is_pinned_and_no_application_runs_during_inspection(self):
+        with open_system_guard() as guard, self.start() as connection, receive_peer(connection, self.token) as peer:
+            guard.assert_peer(peer)
+            self.assertEqual(hashlib.sha256((peer.proc/'exe').read_bytes()).hexdigest(), self.digest)
+            self.assertFalse(self.marker.exists())
+            connection.send(b'D')
+        self.denied()
+
+    def test_identical_app_supplied_copy_is_refused_despite_matching_hash(self):
+        copy = self.root/'app-supplied-guard'
+        shutil.copyfile(self.guard_path, copy)
+        copy.chmod(0o755)
+        self.assertEqual(hashlib.sha256(copy.read_bytes()).hexdigest(), self.digest)
+        with open_system_guard() as guard, self.start(copy) as connection, receive_peer(connection, self.token) as peer:
+            with self.assertRaisesRegex(GuardIdentityError, 'not executing the pinned'):
+                guard.assert_peer(peer)
+            connection.send(b'D')
+        self.denied()
+
+    def test_closed_identity_cannot_authenticate_or_release_a_peer(self):
+        guard = open_system_guard()
+        guard.close()
+        guard.close()
+        with self.start() as connection, receive_peer(connection, self.token) as peer:
+            with self.assertRaisesRegex(GuardIdentityError, 'closed'):
+                guard.assert_peer(peer)
+            connection.send(b'D')
+        self.denied()
+
+    def test_peer_identity_alone_never_sends_approval(self):
+        with open_system_guard() as guard, self.start() as connection, receive_peer(connection, self.token) as peer:
+            guard.assert_peer(peer)
+            connection.close()
+        self.denied()
+
+    def test_pins_and_inspection_descriptors_close_without_leaks(self):
+        before = len(list(Path('/proc/self/fd').iterdir()))
+        for _ in range(20):
+            with open_system_guard() as guard:
+                guard.assert_current()
+                self.assertFalse(os.get_inheritable(guard._guard_fd))
+                self.assertFalse(os.get_inheritable(guard._manifest_fd))
+        self.assertEqual(len(list(Path('/proc/self/fd').iterdir())), before)
