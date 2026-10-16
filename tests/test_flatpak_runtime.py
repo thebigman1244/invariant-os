@@ -281,13 +281,17 @@ class FlatpakRuntimeTests(unittest.TestCase):
                                         for name in ('user', 'pid', 'mnt', 'net', 'ipc')}}
                         evidence['expected_deployment'] = {key: str(value) for key, value in vars(expected).items()}
                         mounts = {}
-                        for path in (Path('/app'), Path('/usr'), guard.path.parent, endpoint,
+                        for path in (Path('/app'), Path('/usr'), Path('/dev'), Path('/tmp/.X11-unix'), guard.path.parent, endpoint,
                                      Path.home(), Path('/tmp'), endpoint.parent):
                             try:
                                 target = proc/'root'/path.relative_to('/')
                                 details = target.stat()
                                 mounts[str(path)] = {'device': details.st_dev, 'inode': details.st_ino,
                                     'read_only': bool(os.statvfs(target).f_flag & os.ST_RDONLY)}
+                                if path == Path('/tmp/.X11-unix') and target.is_dir():
+                                    with os.scandir(target) as entries:
+                                        from itertools import islice
+                                        mounts[str(path)]['entries'] = [entry.name for entry in islice(entries, 16)]
                             except OSError as error:
                                 mounts[str(path)] = {'error': str(error)}
                         evidence['mounts_before_approval'] = mounts

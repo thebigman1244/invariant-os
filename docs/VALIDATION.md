@@ -49,6 +49,18 @@ keeps its descriptor private and only unlinks its own socket inode. A real
 child-process regression with umask 0002 passed locally. The next installed
 gate has 56 cases, including that regression; the failed evidence is retained.
 
+The [56-case guest](https://github.com/thebigman1244/invariant-os/actions/runs/38977741311)
+at `1bc414d` passed 54 cases without skips, including all four deliberately
+unsafe profile requests. The overall gate failed two valid-launch cases on a
+presence-only check for `/tmp/.X11-unix`. Actual OS guard inode/hash matching,
+read-only deployments/helper/socket mounts, privilege/namespace checks and
+private writable directories all completed before that check. No approval was
+sent. The revised rule requires any allowed empty directory to be on the
+instance's private filesystem, differ from the host directory and contain no
+entries; a host bind, symlink, populated directory or foreign filesystem is
+refused. Four actual filesystem regressions passed locally. The source also
+requires private home/tmp/runtime filesystems to differ from the host devices.
+
 ## Source milestone: 0.5.0-alpha4 in progress
 
 Alpha4 makes the normal live entry native Wayland. Both GRUB and Syslinux offer

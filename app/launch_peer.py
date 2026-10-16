@@ -16,6 +16,7 @@ import select
 import socket
 import struct
 import stat
+import sys
 
 SO_PEERPIDFD = 77  # Linux 6.12 asm-generic/socket.h; introduced in Linux 6.5.
 
@@ -27,7 +28,7 @@ class LaunchPeerError(ValueError):
 @contextmanager
 def open_launch_listener():
     """Bind a private one-launch endpoint independently of the login umask."""
-    if os.getuid() == 0:
+    if sys.platform != 'linux' or os.getuid() == 0:
         raise LaunchPeerError('an ordinary user is required for app launches')
     runtime = Path('/run/user')/str(os.getuid())
     info = runtime.lstat()

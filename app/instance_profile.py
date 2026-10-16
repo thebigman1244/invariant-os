@@ -11,9 +11,9 @@ import configparser
 from dataclasses import dataclass
 import os
 from pathlib import Path
-import pwd
 import re
 import stat
+import sys
 
 from flatpak_scope import scope_name
 from guard_identity import SystemGuard
@@ -50,6 +50,19 @@ def _identity(path: Path) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
+def _private_empty_directory(path: Path, private_filesystem: Path, host_path: Path) -> bool:
+    try:
+        info = path.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_dev != private_filesystem.stat().st_dev:
+            return False
+        if (host_path.exists() or host_path.is_symlink()) and _identity(path) == _identity(host_path):
+            return False
+        with os.scandir(path) as entries:
+            return next(entries, None) is None
+    except OSError:
+        return False
+
+
 def _read(path: Path, maximum: int) -> bytes:
     descriptor = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
@@ -66,6 +79,8 @@ def _read(path: Path, maximum: int) -> bytes:
 class OfflineInstance:
     """Hold approved deployment directories and the one launch socket identity."""
     def __init__(self, expected: ExpectedDeployment, endpoint: Path):
+        if sys.platform != 'linux':
+            raise InstanceProfileError('isolated app instances require Linux')
         if type(expected) is not ExpectedDeployment:
             raise InstanceProfileError('a validated deployment is required')
         runtime = Path('/run/user')/str(os.getuid())
@@ -165,20 +180,34 @@ class OfflineInstance:
                 or _identity(root/guard.path.relative_to('/')) != _identity(guard.path)
                 or not os.statvfs(root/guard.path.parent.relative_to('/')).f_flag & os.ST_RDONLY):
             raise InstanceProfileError('the launch-only OS helper/socket bindings are not the expected read-only mounts')
+        import pwd
         home = Path(pwd.getpwuid(os.getuid()).pw_dir)
         runtime = self.endpoint.parent
         for original in (home, Path('/tmp'), runtime):
             private = root/original.relative_to('/')
-            if _identity(private) == _identity(original) or os.statvfs(private).f_flag & os.ST_RDONLY:
+            if (private.stat().st_dev == original.stat().st_dev
+                    or os.statvfs(private).f_flag & os.ST_RDONLY):
                 raise InstanceProfileError('the offline instance does not have fresh writable private directories')
-        forbidden = ('run/dbus/system_bus_socket', str(runtime.relative_to('/')/'bus'),
-                     'tmp/.X11-unix', 'dev/dri', 'dev/input', 'dev/snd', 'dev/bus/usb')
+        if _identity(root/'dev') == _identity(Path('/dev')):
+            raise InstanceProfileError('the offline instance shares the host device directory')
+        forbidden = ('run/dbus/system_bus_socket', str(runtime.relative_to('/')/'bus'))
         for name in forbidden:
             if (root/name).exists() or (root/name).is_symlink():
                 raise InstanceProfileError('the offline instance exposes a host service or device path: '+name)
+        private_empty_paths = {}
+        for name, base in (('tmp/.X11-unix', 'tmp'), ('dev/dri', 'dev'), ('dev/input', 'dev'),
+                           ('dev/snd', 'dev'), ('dev/bus/usb', 'dev')):
+            path = root/name
+            if not path.exists() and not path.is_symlink():
+                continue
+            if not _private_empty_directory(path, root/base, Path('/')/name):
+                raise InstanceProfileError('the offline instance exposes a shared or populated service/device path: '+name)
+            info = path.stat()
+            private_empty_paths[name] = {'filesystem': info.st_dev, 'inode': info.st_ino}
         peer.assert_alive()
         guard.assert_peer(peer)
         return {'application': expected.application, 'instance_id': instance_id,
                 'namespaces': namespaces, 'private_directories': True,
                 'read_only_deployments': True, 'launch_bindings': True,
-                'host_services_absent': True, 'privileges_dropped': True}
+                'host_services_absent': True, 'privileges_dropped': True,
+                'private_empty_paths': private_empty_paths}
