@@ -119,7 +119,10 @@ jobs:
           [[ "$CANDIDATE_TAG" =~ ^candidate-[A-Za-z0-9.-]+$ ]]
           test "$(gh release view "$CANDIDATE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
           mkdir -p out
-          gh release download "$CANDIDATE_TAG" --repo "$GITHUB_REPOSITORY" --dir out
+          gh release download "$CANDIDATE_TAG" --repo "$GITHUB_REPOSITORY" --dir out \
+            --pattern '*.iso.part-*' --pattern iso-parts.json --pattern SHA256SUMS \
+            --pattern '*.deb' --pattern build-info.json --pattern release.json \
+            --pattern packages.tsv --pattern LIVE-TESTING.md
           python3 scripts/assemble-iso.py out/iso-parts.json
 
       - name: Verify image and checksums
@@ -193,7 +196,28 @@ jobs:
       - name: Install candidate and boot its virtual disk without ISO
         id: install
         if: inputs.test_install
-        run: python3 -u scripts/test-install.py out/*.iso --output /tmp/invariant-install --timeout 2400
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag || steps.delivery.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          python3 -u scripts/test-install.py out/*.iso --output /tmp/invariant-install --timeout 2400 &
+          test_pid=$!
+          while kill -0 "$test_pid" 2>/dev/null; do
+            sleep 60
+            python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('/tmp/invariant-install')
+          with ZipFile('install-progress-'+os.environ['GITHUB_RUN_ID']+'.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.glob('*')):
+                  if path.is_file() and path.suffix in ('.json', '.log', '.ppm'):
+                      archive.write(path, path.name)
+          PY
+            gh release upload "$CANDIDATE_TAG" "install-progress-${GITHUB_RUN_ID}.zip" --repo "$GITHUB_REPOSITORY" --clobber || true
+          done
+          wait "$test_pid"
 
       - name: Retain installation evidence and successful VM disk
         if: always() && inputs.test_install && steps.verify.outcome == 'success'
