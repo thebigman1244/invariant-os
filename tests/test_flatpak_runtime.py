@@ -1,5 +1,6 @@
 """Real local-bundle probes; this does not yet confine shipped desktop apps."""
 import configparser
+from dataclasses import replace
 import hashlib
 import io
 import json
@@ -20,6 +21,7 @@ sys.path.insert(0, str(ROOT/'app'))
 from security_baseline import flatpak_fix_report
 from launch_peer import receive_peer
 from guard_identity import GuardIdentityError, open_system_guard
+from instance_profile import ExpectedDeployment, InstanceProfileError, OfflineInstance
 from flatpak_scope import apply_budget
 from isolation_scope import ScopeBudget, populated
 
@@ -106,6 +108,15 @@ class FlatpakRuntimeTests(unittest.TestCase):
         cls.invoke('--user', 'remote-add', '--no-gpg-verify', 'local-test', cls.repo.as_uri())
         cls.invoke('--user', 'install', '-y', '--noninteractive', '--no-related', 'local-test',
                    'runtime/'+cls.runtime+'/x86_64/test', 'app/'+cls.identity+'/x86_64/test')
+        app_ref = 'app/'+cls.identity+'/x86_64/test'
+        runtime_ref = 'runtime/'+cls.runtime+'/x86_64/test'
+        def files(ref):
+            location = Path(cls.invoke('--user', 'info', '--show-location', ref).stdout.strip()).resolve(strict=True)
+            return location/'files' if (location/'files').is_dir() else location
+        cls.expected = ExpectedDeployment(cls.identity, runtime_ref, 'test',
+            cls.invoke('--user', 'info', '--show-commit', app_ref).stdout.strip(),
+            cls.invoke('--user', 'info', '--show-commit', runtime_ref).stdout.strip(),
+            files(app_ref), files(runtime_ref))
 
     @classmethod
     def invoke(cls, *arguments):
@@ -218,23 +229,42 @@ class FlatpakRuntimeTests(unittest.TestCase):
     def test_guard_releases_a_real_flatpak_only_after_its_actual_budget_is_verified(self):
         self.guarded_probe(release=True)
 
-    def guarded_probe(self, release):
+    def test_shared_host_network_is_refused_before_app_execution(self):
+        self.guarded_probe(False, extra=('--share=network',),
+                           refusal='shares the host net namespace', case='network')
+
+    def test_extra_home_access_is_refused_before_app_execution(self):
+        self.guarded_probe(False, extra=('--filesystem=home:ro',),
+                           refusal='unexpected filesystem or socket', case='home')
+
+    def test_direct_host_session_bus_is_refused_before_app_execution(self):
+        self.guarded_probe(False, extra=('--socket=session-bus',),
+                           refusal='approved deployment|unexpected filesystem or socket', case='bus')
+
+    def test_unapproved_app_commit_is_refused_before_app_execution(self):
+        self.guarded_probe(False, wrong_commit=True,
+                           refusal='approved deployment', case='commit')
+
+    def guarded_probe(self, release, extra=(), refusal=None, case='', wrong_commit=False):
         endpoint = Path('/run/user')/str(os.getuid())/('invariant-gate-'+secrets.token_hex(8))
         self.addCleanup(endpoint.unlink, missing_ok=True)
         token = secrets.token_hex(32)
         process = None
         scope = None
+        profile = None
         with open_system_guard() as guard, socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
             listener.bind(str(endpoint))
             listener.listen(1)
             listener.settimeout(8)
+            expected = replace(self.expected, app_commit='0'*64) if wrong_commit else self.expected
+            profile = OfflineInstance(expected, endpoint)
             try:
                 process = subprocess.Popen(['/usr/bin/flatpak', 'run', '--user', '--sandbox',
                     '--filesystem=xdg-run/'+endpoint.name+':ro',
-                    '--filesystem='+str(guard.path.parent)+':ro', '--command='+str(guard.path),
+                    '--filesystem='+str(guard.path.parent)+':ro', *extra, '--command='+str(guard.path),
                     self.identity, str(endpoint), token, '/app/bin/probe', str(self.host_secret),
                     '1', secrets.token_hex(16), 'read', str(endpoint)], env=self.environment,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
                 with listener.accept()[0] as connection:
                     connection.settimeout(3)
                     with receive_peer(connection, token) as peer:
@@ -254,28 +284,58 @@ class FlatpakRuntimeTests(unittest.TestCase):
                                     'status': (proc/'status').read_text(),
                                     'namespaces': {name: os.readlink(proc/'ns'/name)
                                         for name in ('user', 'pid', 'mnt', 'net', 'ipc')}}
+                        evidence['expected_deployment'] = {key: str(value) for key, value in vars(expected).items()}
+                        mounts = {}
+                        for path in (Path('/app'), Path('/usr'), guard.path.parent, endpoint,
+                                     Path.home(), Path('/tmp'), endpoint.parent):
+                            try:
+                                target = proc/'root'/path.relative_to('/')
+                                details = target.stat()
+                                mounts[str(path)] = {'device': details.st_dev, 'inode': details.st_ino,
+                                    'read_only': bool(os.statvfs(target).f_flag & os.ST_RDONLY)}
+                            except OSError as error:
+                                mounts[str(path)] = {'error': str(error)}
+                        evidence['mounts_before_approval'] = mounts
                         relative = next(line[3:] for line in cgroup.splitlines() if line.startswith('0::'))
                         group = Path('/sys/fs/cgroup')/relative.lstrip('/')
                         evidence['kernel_limits_before_broker'] = {
                             name: (group/name).read_text().strip() if (group/name).is_file() else None for name in
                             ('memory.max', 'memory.swap.max', 'pids.max', 'cpu.max', 'memory.oom.group')}
+                        evidence['released'] = release
+                        def save_evidence():
+                            if directory := os.environ.get('INVARIANT_FLATPAK_EVIDENCE'):
+                                output = Path(directory)
+                                output.mkdir(parents=True, exist_ok=True)
+                                suffix = ('-'+case) if case else ''
+                                (output/('guard-peer-'+str(release).lower()+suffix+'.json')).write_text(json.dumps(evidence, indent=2))
+                        evidence['phase'] = 'blocked before profile verification'
+                        save_evidence()
+                        if refusal:
+                            with self.assertRaisesRegex(InstanceProfileError, refusal) as caught:
+                                profile.verify(peer, guard)
+                            evidence['profile_refused'] = str(caught.exception)
+                            evidence['phase'] = 'profile refused; no approval'
+                            save_evidence()
+                            connection.send(b'D')
+                            output, error = process.communicate(timeout=5)
+                            self.assertEqual(process.returncode, 125, error)
+                            self.assertEqual(output, b'')
+                            return
+                        evidence['verified_profile'] = profile.verify(peer, guard)
                         scope = apply_budget(peer, self.identity, metadata['Instance']['instance-id'],
                                              ScopeBudget(memory=128*1024*1024, tasks=32, cpu_percent=100))
                         scope.verify(peer)
                         evidence['kernel_limits_after_broker'] = {
                             name: (scope.group/name).read_text().strip() for name in
                             ('memory.max', 'memory.swap.max', 'pids.max', 'cpu.max', 'memory.oom.group')}
-                        evidence['released'] = release
-                        if directory := os.environ.get('INVARIANT_FLATPAK_EVIDENCE'):
-                            output = Path(directory)
-                            output.mkdir(parents=True, exist_ok=True)
-                            (output/('guard-peer-'+str(release).lower()+'.json')).write_text(json.dumps(evidence, indent=2))
+                        evidence['phase'] = 'profile and kernel budgets verified'
+                        save_evidence()
                         self.assertFalse(select.select([process.stdout], [], [], .1)[0])
                         peer.assert_alive()
                         # Remove the acceptor before exec; the app cannot open
                         # a new connection through the remaining socket mount.
                         listener.close()
-                        guard.assert_peer(peer)
+                        profile.verify(peer, guard)
                         scope.verify(peer)
                         connection.send(b'G' if release else b'D')
                 output, error = process.communicate(timeout=15)
@@ -302,6 +362,8 @@ class FlatpakRuntimeTests(unittest.TestCase):
                         +'\nFlatpak output: '+repr(output)+'\nFlatpak errors: '+repr(detail)) from error
                 raise
             finally:
+                if profile is not None:
+                    profile.close()
                 if scope is not None:
                     scope.finish()
                 if process is not None and process.poll() is None:

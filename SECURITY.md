@@ -101,6 +101,15 @@ installed OS-wide Flatpak OOM policy, with no temporary per-test-app override.
 It still uses a test runtime; alpha5 image validation is
 required before claiming this combination works in an installed system.
 
+The newer offline instance verifier checks approved app/runtime identities,
+actual read-only mount inodes, private user/PID/mount/network/IPC namespaces,
+NoNewPrivs, seccomp, zero capability sets, OOM eligibility, private writable
+directories and narrow launch-only bindings. It refuses extra home, raw bus or
+host-network permissions. A real OS guard outside a sandbox is refused too.
+This newer source still needs the actual Flatpak guest gate. Expected runtime
+data must come from trusted preflight; the verifier is not a runtime trust store
+or a default GUI launcher. See the [launch boundary](docs/APP-ISOLATION.md).
+
 These mechanisms share the host kernel. They are not a virtual machine, do not
 remove kernel vulnerabilities, and do not protect an already compromised
 launcher/system. Terminal control-sequence handling and deliberately shared

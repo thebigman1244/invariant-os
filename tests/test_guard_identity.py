@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'app'))
 from guard_identity import GuardIdentityError, open_system_guard
 from launch_peer import receive_peer
+from instance_profile import ExpectedDeployment, InstanceProfileError, OfflineInstance
 
 
 class SystemGuardTests(unittest.TestCase):
@@ -35,6 +36,8 @@ class SystemGuardTests(unittest.TestCase):
             with open_system_guard() as guard:
                 cls.guard_path = guard.path
                 cls.digest = guard.sha256
+            if not (Path('/run/user')/str(os.getuid())).is_dir():
+                raise GuardIdentityError('an ordinary-user runtime directory is required')
         except (OSError, GuardIdentityError) as error:
             if os.environ.get('INVARIANT_REQUIRE_SYSTEM_GUARD_TESTS') == '1':
                 raise
@@ -44,7 +47,8 @@ class SystemGuardTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix='system-guard-peer-')
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.endpoint = self.root/'gate'
+        self.endpoint = Path('/run/user')/str(os.getuid())/('invariant-gate-'+secrets.token_hex(8))
+        self.addCleanup(self.endpoint.unlink, missing_ok=True)
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.addCleanup(self.listener.close)
         self.listener.bind(str(self.endpoint))
@@ -103,6 +107,21 @@ class SystemGuardTests(unittest.TestCase):
         with open_system_guard() as guard, self.start() as connection, receive_peer(connection, self.token) as peer:
             guard.assert_peer(peer)
             connection.close()
+        self.denied()
+
+    def test_a_real_os_guard_outside_the_sandbox_is_refused_by_the_instance_profile(self):
+        app_files, runtime_files = self.root/'app', self.root/'runtime'
+        app_files.mkdir()
+        runtime_files.mkdir()
+        expected = ExpectedDeployment('org.invariant.GuardTest',
+            'runtime/org.invariant.TestRuntime/x86_64/test', 'test', '0'*64, '0'*64,
+            app_files, runtime_files)
+        with (open_system_guard() as guard, OfflineInstance(expected, self.endpoint) as profile,
+              self.start() as connection, receive_peer(connection, self.token) as peer):
+            guard.assert_peer(peer)
+            with self.assertRaisesRegex(InstanceProfileError, 'privilege or OOM|shares the host'):
+                profile.verify(peer, guard)
+            connection.send(b'D')
         self.denied()
 
     def test_pins_and_inspection_descriptors_close_without_leaks(self):

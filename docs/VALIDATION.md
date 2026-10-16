@@ -23,6 +23,22 @@ source/image gates are pending; retained alpha4 evidence below does not prove
 the new combination. Full runtime/profile authorization and default desktop
 launch integration remain open.
 
+The subsequent `instance_profile` source adds full checks for the first offline
+profile and four real Flatpak refusal cases: host network, extra home access,
+raw session bus and an unapproved app commit. A sixth ordinary-user guard test
+proved that the genuine OS helper outside a sandbox is refused by this profile.
+The real Flatpak release/refusal cases are pending on the new alpha5 image;
+source/package checks alone do not establish those permissions. This verifier
+does not replace trusted runtime preflight or a useful default GUI workflow.
+
+The full local pass with this verifier ran 384 cases successfully, with ten
+root-only store methods and the unavailable Flatpak class skipped. All six
+ordinary-user guard cases ran against actual root-owned RAM fixtures; the ten
+store cases passed separately as root. Current Flatpak guest coverage is
+expected to total 55 runtime cases and must run without skips. The alpha5 ISO
+being built remains source `d03ad84`; the subsequent profile verifier is tested
+as a separate read-only source payload, not retroactively included in that ISO.
+
 ## Source milestone: 0.5.0-alpha4 in progress
 
 Alpha4 makes the normal live entry native Wayland. Both GRUB and Syslinux offer

@@ -1,0 +1,184 @@
+"""Attest the first offline Flatpak profile while the known guard is blocked.
+
+Expected deployments must come from trusted preflight, never from the peer's
+metadata. This pins identity and permissions, not publisher/runtime trust. In
+particular, runtime helpers can execute before the app entry guard. Production
+registration and default GUI/file/network profiles remain separate work.
+"""
+from __future__ import annotations
+
+import configparser
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import pwd
+import re
+import stat
+
+from flatpak_scope import scope_name
+from guard_identity import SystemGuard
+from launch_peer import LaunchPeer
+
+
+class InstanceProfileError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class ExpectedDeployment:
+    application: str
+    runtime: str
+    branch: str
+    app_commit: str
+    runtime_commit: str
+    app_files: Path
+    runtime_files: Path
+
+    def __post_init__(self):
+        scope_name(self.application, '0')
+        if (not re.fullmatch(r'runtime/[A-Za-z_][A-Za-z0-9_.]*/x86_64/[A-Za-z0-9_.-]+', self.runtime)
+                or not re.fullmatch(r'[A-Za-z0-9_.-]+', self.branch)
+                or any(not re.fullmatch('[0-9a-f]{64}', value)
+                       for value in (self.app_commit, self.runtime_commit))
+                or any(not path.is_absolute() or '..' in path.parts
+                       for path in (self.app_files, self.runtime_files))):
+            raise InstanceProfileError('invalid approved deployment identity')
+
+
+def _identity(path: Path) -> tuple[int, int]:
+    info = path.stat()
+    return info.st_dev, info.st_ino
+
+
+def _read(path: Path, maximum: int) -> bytes:
+    descriptor = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise InstanceProfileError('the blocked instance has an invalid inspection file')
+        data = os.read(descriptor, maximum+1)
+        if len(data) > maximum:
+            raise InstanceProfileError('the blocked instance inspection record is too large')
+        return data
+    finally:
+        os.close(descriptor)
+
+
+class OfflineInstance:
+    """Hold approved deployment directories and the one launch socket identity."""
+    def __init__(self, expected: ExpectedDeployment, endpoint: Path):
+        if type(expected) is not ExpectedDeployment:
+            raise InstanceProfileError('a validated deployment is required')
+        runtime = Path('/run/user')/str(os.getuid())
+        if (endpoint.parent != runtime
+                or not re.fullmatch(r'invariant-gate-[0-9a-f]{16}', endpoint.name)):
+            raise InstanceProfileError('the instance launch endpoint is invalid')
+        info = endpoint.lstat()
+        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+            raise InstanceProfileError('the instance launch endpoint is not private')
+        self.expected, self.endpoint = expected, endpoint
+        self._socket_identity = info.st_dev, info.st_ino
+        self._directories = []
+        try:
+            for path in (expected.app_files, expected.runtime_files):
+                descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
+                self._directories.append(descriptor)
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self):
+        descriptors, self._directories = self._directories, []
+        for descriptor in descriptors:
+            os.close(descriptor)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def verify(self, peer: LaunchPeer, guard: SystemGuard) -> dict:
+        if len(self._directories) != 2:
+            raise InstanceProfileError('the pinned instance profile is closed')
+        guard.assert_peer(peer)
+        proc = peer.proc
+        status = dict(line.split(':', 1) for line in _read(proc/'status', 32768).decode().splitlines()
+                      if ':' in line)
+        if (status.get('NoNewPrivs', '').strip() != '1' or status.get('Seccomp', '').strip() != '2'
+                or status.get('TracerPid', '').strip() != '0'
+                or any(int(status.get(name, '-1'), 16) != 0
+                       for name in ('CapInh', 'CapPrm', 'CapEff', 'CapBnd', 'CapAmb'))
+                or status.get('Uid', '').split() != [str(os.getuid())]*4
+                or status.get('Gid', '').split() != [str(os.getgid())]*4
+                or not 0 <= int(_read(proc/'oom_score_adj', 32).strip()) <= 1000):
+            raise InstanceProfileError('the blocked instance privilege or OOM policy is unsafe')
+        process_fields = _read(proc/'stat', 4096).rpartition(b')')[2].split()
+        if (len(process_fields) < 5 or process_fields[4] != b'0'
+                or os.getsid(peer.pid) == os.getsid(0)):
+            raise InstanceProfileError('the blocked instance retains the caller terminal or session')
+        namespaces = {}
+        for name in ('user', 'pid', 'mnt', 'net', 'ipc'):
+            value = os.readlink(proc/'ns'/name)
+            if value == os.readlink(Path('/proc/self/ns')/name):
+                raise InstanceProfileError('the blocked instance shares the host '+name+' namespace')
+            namespaces[name] = value
+        metadata = configparser.ConfigParser(interpolation=None, strict=True)
+        metadata.optionxform = str
+        try:
+            metadata.read_string(_read(proc/'root/.flatpak-info', 32768).decode())
+        except (UnicodeError, configparser.Error) as error:
+            raise InstanceProfileError('the blocked instance metadata is invalid') from error
+        if metadata.defaults() or set(metadata.sections()) != {'Application', 'Instance', 'Context'}:
+            raise InstanceProfileError('the offline instance has unexpected permission sections')
+        app, instance, context = metadata['Application'], metadata['Instance'], metadata['Context']
+        expected = self.expected
+        if (dict(app) != {'name': expected.application, 'runtime': expected.runtime}
+                or instance.get('app-commit') != expected.app_commit
+                or instance.get('runtime-commit') != expected.runtime_commit
+                or instance.get('app-path') != str(expected.app_files)
+                or instance.get('runtime-path') != str(expected.runtime_files)
+                or instance.get('branch') != expected.branch or instance.get('arch') != 'x86_64'
+                or any(instance.get(name) != 'true' for name in
+                       ('sandbox', 'session-bus-proxy', 'system-bus-proxy'))
+                or any(instance.get(name, '') for name in
+                       ('original-app-path', 'original-runtime-path', 'app-extensions', 'runtime-extensions'))):
+            raise InstanceProfileError('the blocked instance does not match its approved deployment')
+        instance_id = instance.get('instance-id', '')
+        scope_name(expected.application, instance_id)
+        grants = context.get('filesystems', '').split(';')
+        grants = grants[:-1] if grants and grants[-1] == '' else grants
+        allowed = {'xdg-run/'+self.endpoint.name+':ro', str(guard.path.parent)+':ro'}
+        if set(context) != {'filesystems'} or len(grants) != 2 or set(grants) != allowed:
+            raise InstanceProfileError('the offline instance has unexpected filesystem or socket permissions')
+        root = proc/'root'
+        for target, original, descriptor in (
+                (root/'app', expected.app_files, self._directories[0]),
+                (root/'usr', expected.runtime_files, self._directories[1])):
+            info = os.fstat(descriptor)
+            pinned = info.st_dev, info.st_ino
+            if (_identity(target) != pinned or _identity(original) != pinned
+                    or not os.statvfs(target).f_flag & os.ST_RDONLY):
+                raise InstanceProfileError('the approved deployment is not mounted read-only')
+        endpoint = root/self.endpoint.relative_to('/')
+        if (_identity(self.endpoint) != self._socket_identity or _identity(endpoint) != self._socket_identity
+                or not os.statvfs(endpoint).f_flag & os.ST_RDONLY
+                or _identity(root/guard.path.relative_to('/')) != _identity(guard.path)
+                or not os.statvfs(root/guard.path.parent.relative_to('/')).f_flag & os.ST_RDONLY):
+            raise InstanceProfileError('the launch-only OS helper/socket bindings are not the expected read-only mounts')
+        home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        runtime = self.endpoint.parent
+        for original in (home, Path('/tmp'), runtime):
+            private = root/original.relative_to('/')
+            if _identity(private) == _identity(original) or os.statvfs(private).f_flag & os.ST_RDONLY:
+                raise InstanceProfileError('the offline instance does not have fresh writable private directories')
+        forbidden = ('run/dbus/system_bus_socket', str(runtime.relative_to('/')/'bus'),
+                     'tmp/.X11-unix', 'dev/dri', 'dev/input', 'dev/snd', 'dev/bus/usb')
+        for name in forbidden:
+            if (root/name).exists() or (root/name).is_symlink():
+                raise InstanceProfileError('the offline instance exposes a host service or device path: '+name)
+        peer.assert_alive()
+        guard.assert_peer(peer)
+        return {'application': expected.application, 'instance_id': instance_id,
+                'namespaces': namespaces, 'private_directories': True,
+                'read_only_deployments': True, 'launch_bindings': True,
+                'host_services_absent': True, 'privileges_dropped': True}

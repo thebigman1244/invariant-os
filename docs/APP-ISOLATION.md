@@ -1,0 +1,46 @@
+# App launch boundary
+
+The goal is useful fresh app instances with narrow, explicit access. Separate
+namespaces share read-only runtime pages; they do not require a VM per app.
+Actual launch, memory, CPU, I/O and responsiveness budgets still need measurement.
+
+The current source has these components:
+
+1. `launch_peer` validates the one-time channel, kernel credentials and pidfd.
+2. `guard_identity` pins the fixed OS-owned static helper and its manifest,
+   rejects copied/replaced/changed files and matches the peer's executing inode.
+3. `instance_profile` pins the expected app/runtime directories and checks the
+   first offline profile: deployment IDs/paths/commits, private namespaces,
+   dropped privileges, OOM eligibility, read-only mounts, launch-only bindings,
+   private writable directories and absent host service/device paths.
+4. `flatpak_scope` applies and reads the actual kernel resource limits while the
+   guard is blocked, then confirms the scope is empty during cleanup.
+
+No individual check approves execution. The caller must close the acceptor,
+recheck the pinned peer/profile/budgets, send one approval, close the connection
+and own cleanup through app exit. Failure never retries as a host process.
+The controlled Flatpak fixture exercises this sequence. Ordinary desktop
+entry points have not yet been converted to this flow.
+
+Expected deployment data must come from trusted preflight, not from the
+instance's own metadata. Flatpak 1.16.6 can run a runtime helper before the app
+entry guard in its [startup implementation](https://github.com/flatpak/flatpak/blob/1.16.6/common/flatpak-run.c#L3066).
+Runtime approval therefore has to happen before starting Flatpak. A matching
+commit string alone is insufficient: custom runtime/app paths and extensions
+can select other files. The first profile rejects these and verifies actual
+mount identities. The local probe runtime remains a fixture.
+
+The next product step is an OS-maintained Debian 13 runtime and a managed
+programming-app workflow with root-owned registration/deployments and an
+update/invalidation path. App code can be untrusted; preparatory runtime code
+cannot be an arbitrary app-supplied runtime. Complete the trust/update model
+and actual GUI workflow together, rather than publishing the fixture as a
+general app launcher.
+
+GUI profiles need native Wayland, useful per-launch project/file access and
+accurate persistence choices. Existing per-app document grants cannot silently
+be treated as per-launch grants. Network profiles need tested separation from
+host/LAN services, explicit development-service access and the VPN/leak gates.
+Every ordinary launch route must use its reviewed profile; privileged system
+tools need an explicit role. These are still open in the
+[full release ledger](RELEASE-READINESS.md).

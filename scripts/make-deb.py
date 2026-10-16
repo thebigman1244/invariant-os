@@ -36,7 +36,7 @@ def build(output: Path) -> Path:
         library.mkdir(parents=True, exist_ok=True)
         for name in ("core.py", "cli.py", "center.py", "storage.py", "workspaces.py", "style.qss", "style-light.qss", "sessionkit.py", "sessionpane.py", "launchercatalog.py", "quicklaunch.py", "desktop_init.py", "desktop_entries.py", "startup.py", "activity.py", "package_probe.py", "controlspane.py", "gui_checks04.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
-        for name in ("ivsyntax.py", "ivnative.py", "ivcompiler.py", "ivproject.py", "isolation_scope.py", "sandbox.py", "security_baseline.py", "launch_peer.py", "guard_identity.py", "flatpak_scope.py", "terminal_child.py", "terminal_pty.py", "terminal_stream.py", "terminal.py", "live_check.py", "live_session.py"):
+        for name in ("ivsyntax.py", "ivnative.py", "ivcompiler.py", "ivproject.py", "isolation_scope.py", "sandbox.py", "security_baseline.py", "launch_peer.py", "guard_identity.py", "flatpak_scope.py", "instance_profile.py", "terminal_child.py", "terminal_pty.py", "terminal_stream.py", "terminal.py", "live_check.py", "live_session.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
         # The guard is independent of app deployments and has no interpreter.
         # It is ordinary executable code, with no setuid bit or capabilities.
@@ -59,12 +59,13 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT / "docs/VM-COMPATIBILITY-0.2.1.md", documentation / "VM-COMPATIBILITY-0.2.1.md")
         shutil.copyfile(ROOT / "docs/DESKTOP-0.3.md", documentation / "DESKTOP-0.3.md")
         shutil.copyfile(ROOT / "docs/CONTROLS-0.4.md", documentation / "CONTROLS-0.4.md")
-        for name in ("LANGUAGES.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md", "RELEASE-READINESS.md"):
+        for name in ("LANGUAGES.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md", "RELEASE-READINESS.md", "APP-ISOLATION.md"):
             content = (ROOT / "docs" / name).read_text(encoding="utf-8")
             content = content.replace("(../SECURITY.md)", "(SECURITY.md)")
             (documentation / name).write_text(content, encoding="utf-8")
         content = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
         content = content.replace("(docs/RELEASE-READINESS.md)", "(RELEASE-READINESS.md)")
+        content = content.replace("(docs/APP-ISOLATION.md)", "(APP-ISOLATION.md)")
         (documentation / "SECURITY.md").write_text(content, encoding="utf-8")
         changelog = (
             f"invariant-desktop ({debian_version}) unstable; urgency=low\n\n"
