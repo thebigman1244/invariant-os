@@ -24,15 +24,18 @@ Before replacing a working installation or testing upgrades, shut it down and
 save a copy of its QCOW2 disk and matching UEFI variables. A live disk copy is
 not a consistent backup.
 
-The next acceptance gate is a fresh installation that configures main, security
-and updates repositories automatically and passes all installed-system checks
-without a repair. Then test a complete programming session: create/edit source,
-compile and run both languages, use the terminal and standard development tools,
-save projects, reboot, and confirm that projects and settings persist.
+The rebuilt ISO now installs with main, security and updates repositories
+configured automatically and passes all 16 installed-system checks without a
+repair. The complete test also passed a clean guest shutdown; see the current
+[validation record](VALIDATION.md#current-candidate).
+Continue testing complete programming sessions: create/edit source, compile and
+run both languages, use the terminal and standard development tools, save
+projects and confirm that projects and settings persist after restarting.
 
-Graphical access is a separate usability requirement: the current Connect Lite
-connection exposes a serial console. Agree on and validate a private desktop
-access method before treating it as the user's everyday graphical workstation.
+Private graphical access from Windows now uses Raspberry Pi Connect screen
+sharing. The Pi runs a small headless Wayland session with a fullscreen viewer
+of the guest. See the operating instructions below. Clipboard transfer to the
+guest, everyday editor use and long sessions still need usability testing.
 Dual boot and publication wait until the user decides this testing stage is ready.
 
 ## Eventual target for the current Windows PC
@@ -52,7 +55,7 @@ This is a proposed layout, not an installation that has been performed.
 
 | Scenario | Required result | Status |
 | --- | --- | --- |
-| Blank virtual disk, UEFI/GPT | Install, create user, reboot without ISO, login, native compiler and terminal work | Disk boot/development checks and X11 password login passed on Pi-hosted VM; APT required repair |
+| Blank virtual disk, UEFI/GPT | Install, create user, reboot without ISO, login, native compiler and terminal work | Passed all 16 fresh checks and clean shutdown on e9f98e2 with automatic APT setup. Separate Pi VM passed X11 password login after its older image's APT repair |
 | Blank virtual disk, BIOS | Install and boot from disk | Pending |
 | Two virtual disks | Install onto the chosen disk; other disk unchanged | Pending |
 | Existing Windows/EFI | Preserve Windows, EFI files and bootability; both systems boot | Pending |
@@ -60,6 +63,8 @@ This is a proposed layout, not an installation that has been performed.
 | Cancel before write confirmation | Disks unchanged | Pending |
 | Installed login | No temporary live auto-login; new user and sudo work | Passed serial/X11 password login, sudo and live-account removal |
 | Installed graphical terminal | Qt/PTY input/output and both native examples on the installed X11 session | Passed on Pi VM after disabling compositing |
+| Private remote desktop from Windows | Normal password login, mouse/keyboard, terminal and connection recovery | Passed through Pi Connect; VM survives a Connect service restart |
+| Saved project and settings | Source/binaries persist and run after a clean shutdown and cold start | Passed for both starter programs and the remembered X11/compositing settings on the Pi |
 | Recovery | Existing OS and EFI recover after interrupted installation | Pending |
 | Actual PC | Graphics, network, audio, displays, suspend and updates pass | Pending |
 | Secure Boot | Boot and installed driver signing verified separately | Pending |
@@ -70,12 +75,13 @@ boot requires inspecting the actual partition/EFI/encryption layout and
 preparing backups and recovery media before approving any disk changes.
 No physical partitions or boot settings are changed by this source work.
 
-The saved `36add91` candidate needs an installed APT source repair. Its
+The earlier `36add91` candidate needs an installed APT source repair. Its
 live-build data excluded the installer mirror component, so the installed
 system had only disabled CD-ROM entries. The Pi VM has been repaired and can
-fetch signed Debian indexes. The source now includes the missing component;
-that automatic fix awaits a rebuilt ISO and fresh installation. See the
-[validation record](VALIDATION.md#installed-vm-on-the-pi-5).
+fetch signed Debian indexes. The rebuilt `e9f98e2` ISO includes the missing
+component and passed all fresh installed-system checks without a source repair.
+See the [validation record](VALIDATION.md#current-candidate) for the complete
+installation/shutdown result and image/harness provenance.
 
 ## Repeatable VM installation test
 
@@ -111,8 +117,14 @@ checks do not authenticate a graphical desktop session.
 
 Without `--no-export`, a successful test also creates a VirtualBox VDI. The
 manual image workflow exposes `test_install=true` for the same installation
-test, retains per-run progress and evidence on the private draft candidate,
-and splits the compressed VDI into checked download parts. Use
+test, with `install_timeout_seconds=7200` by default. A software-emulated run
+exceeded the former 40-minute limit during final initramfs generation. The
+workflow gives its disposable runner user access to `/dev/kvm` when that device
+exists; ARM hosts still use TCG for this x86 guest.
+
+Per-run progress and evidence are retained on the private draft candidate.
+Set `export_vdi=true` to additionally split a successful compressed VDI into
+checked download parts; that export is off by default for Pi-focused testing. Use
 `scripts/restore-vm.py` to verify those parts and restore a new VDI file.
 
 ## Operating the provisioned Pi test VM
@@ -136,11 +148,28 @@ Press Ctrl+] to detach from the guest console and return to the Pi shell.
 To request a normal guest shutdown, run `python3 vm-control.py stop` from the
 Pi shell and wait for `status` to report that it has stopped.
 
-This Pi has Connect Lite, which provides a remote shell. The guest's serial
-console is available there; a shared graphical desktop is not configured.
-The amd64 guest runs under TCG software emulation on the ARM64 Pi. It is a
-functional test environment, with substantially slower execution than a
-matching x86-64 host with hardware virtualization.
+For the graphical desktop, open Raspberry Pi Connect on Windows, choose
+`Jarvis-home` → **Connect via** → **Screen sharing**, then log in as `invariant`
+with the VM-only password `invariant-vm`. If the browser says the session ended,
+use **Reconnect**. The serial console remains available through **Remote shell**.
+
+The host uses full Connect 2.13 with WayVNC, labwc and virt-viewer from the
+official package repositories. The headless Wayland output is 1280×800 at 30 Hz.
+The viewer connects to QEMU's SPICE Unix socket inside a mode-0700 runtime
+directory; no TCP VNC, SPICE or RDP listener is exposed. Connect carries the
+authenticated browser connection. The guest remains a separate Debian 13 VM.
+
+`invariant-vm-desktop.service` is an enabled host user service for the viewer
+session. `vm-control.py start` starts QEMU in its own transient user service,
+`invariant-vm-qemu.service`. A Connect service restart was tested: the QEMU PID,
+logged-in desktop and terminal programs survived. The viewer waits while the
+guest is stopped and follows the runtime metadata after a new start.
+
+The amd64 guest runs under TCG software emulation on the ARM64 Pi, with
+substantially slower execution than a matching x86-64 host with hardware
+virtualization. Normal typing was verified; an unrealistically fast automated
+keyboard burst lost characters. Browser clipboard buttons are not yet a
+verified Windows-to-guest clipboard workflow.
 
 The previous `browser-vault-vm.service` was stopped to free RAM, retaining its
 disk and configuration. After the Invariant VM has fully stopped, restore it
@@ -152,3 +181,24 @@ for reliable display under TCG. Its user shortcut service has a 120-second
 startup limit in `~/.config/systemd/user/plasma-kglobalaccel.service.d/50-invariant-vm.conf`;
 the upstream 5-second limit was too short under emulation. These are VM user
 settings, not changes to the ISO's general graphics defaults.
+
+An installed desktop startup also aborted because the activity manager was
+not ready. The VM's per-user `plasma-plasmashell.service` override now wants and
+starts after `plasma-kactivitymanagerd.service`; both have a 180-second startup
+limit. A cold start then displayed the Invariant wallpaper and apps without a
+manual shell restart. The VM's KScreen service also has a 180-second startup
+limit; its upstream 5-second limit timed out under emulation. After restarting
+that service, the guest user manager reported no failed units.
+
+The VM has a starter project at `~/Projects/InvariantHello`: source in both
+languages, compiled native binaries, build instructions and `SHA256SUMS`.
+Use Kate to edit the source and Invariant Terminal to build and run it.
+Both are open in that project after the cold-start persistence check. Source
+and binary hashes matched, and both saved native programs ran successfully.
+
+A cleanly stopped, independent backup of the working VM is retained on the Pi
+at `~/invariant-os-vm/backups/desktop-788fdc5-20261016`. The QCOW2 disk and matching
+UEFI variables were copied and their source/copy SHA-256 hashes compared before
+restarting the VM. `backup.json` records the hashes and source/package commits.
+The disk and firmware variables form a pair; keep both for recovery.
+The additional KScreen timeout override was applied after this backup.

@@ -12,8 +12,10 @@ Start with [START-HERE.md](START-HERE.md). See [validation](docs/VALIDATION.md)
 for completed checks and [installation status](docs/INSTALLATION.md) before
 considering an install. The installer and new developer features are alpha.
 The current Pi VM has passed installed-disk development checks after an APT
-source repair. The saved ISO needs that repair; the source includes an installer
-mirror fix that still needs a fresh image/install test. See the validation record.
+source repair, and supports private graphical access from Windows through Pi
+Connect. A rebuilt ISO passes BIOS/UEFI live tests and all 16 fresh installed-system
+checks, including automatic Debian repository configuration and a clean shutdown.
+See the validation record for image, package and test provenance.
 
 ## Development features
 

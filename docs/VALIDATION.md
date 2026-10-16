@@ -1,11 +1,91 @@
 # Validation record — 0.5.0-alpha1
 
-Date: 2026-10-15. Development starts from `feature/system-0.4`, dc36aa8.
-The candidate image is built from `36add91e9befc1cdff06d82e411f4484b8347df3`.
-The extended visible-terminal harness is `e15b5521b90bfb405b256d0d358ca74752b29886`.
-The strengthened installed-disk verifier is `1a1da1a95741d49e1a9a67d088de5f22bccae8d6`.
+Updated: 2026-10-16. Development starts from `feature/system-0.4`, dc36aa8.
 
 ## Current candidate
+
+Private draft: `candidate-0.5.0-alpha1-e9f98e2-38919999602-1`.
+Image source: `e9f98e2a50f9ca989601439b01c22015c4872f30`.
+Image: `invariant-os-0.5.0-alpha1-amd64.iso`, 2,774,138,880 bytes.
+Parts and the whole reconstructed ISO were SHA-256 verified on E:.
+
+```text
+SHA256 31b8605d49b9408d28d63934c6a05e9519ee7527491d0f85141b3e0170aca2af
+```
+
+The build passed its generated-image gate for the mirror installer component.
+[BIOS and UEFI live tests](https://github.com/thebigman1244/invariant-os/actions/runs/38921810260)
+both passed: ordinary live user, Plasma X11, native programs in both languages
+and an exposed Invariant Terminal running both examples. No disks or network
+adapters were attached to those live-boot VMs. The UEFI terminal capture was
+visually reviewed and contains both greetings and `42`. The early BIOS desktop
+frame shows the panel over a black background; full initial desktop painting
+is not established by that frame.
+
+The [complete fresh installation test](https://github.com/thebigman1244/invariant-os/actions/runs/38930930427)
+completed installation and booted the new UEFI/GPT disk without the ISO. All 16
+installed-system checks passed without an APT repair. The enabled network
+suites were `trixie`, `trixie-security` and `trixie-updates`; the recorded signed
+APT refresh fetched their InRelease indexes successfully. Both install and
+disk boot used KVM. The guest then powered off cleanly and QEMU exited
+successfully. The final report records `passed=true`, `clean_shutdown=true`
+and 279.0 seconds for installation, disk boot, verification and shutdown.
+
+The earlier run `38919999602` hit its former 40-minute TCG limit during final
+initramfs generation. Run `38927638680` completed installation but lost KVM
+device access before the disk boot. Harness `208e9ca` installs a job-local udev
+rule on the disposable cloud runner and rechecks acceleration before each VM.
+Run `38929047763` passed the 16 installed checks but timed out during shutdown.
+Harness `b09b6c5` drains serial output during shutdown to avoid blocking QEMU's
+socket backend and retain the complete shutdown log; the final run above
+passed with that fix. [Strict source, package and Debian 13 GUI CI](https://github.com/thebigman1244/invariant-os/actions/runs/38930938520)
+passed with 273 Python tests, including serial backpressure, failed shutdown
+and changed KVM access.
+
+## Desktop preview on the Pi
+
+Source `788fdc5f5016a6290e61912bf84d985cb5d9c947` corrects Center's installed-session
+storage guidance, software/startup/notes notices and developer-tools header.
+It also uses the packaged SVG's full URL for the Plasma launcher icon.
+[Strict source, package and Debian 13 GUI CI](https://github.com/thebigman1244/invariant-os/actions/runs/38923535484)
+passed with 270 Python tests. A local real-Qt check constructed Center in both
+live and normal boot modes and verified the matching notices.
+
+The preview package was built on E:, transferred with a scoped read-only asset
+URL, hash-checked and installed in the existing Pi guest. Its SHA-256 is:
+
+```text
+44aa3574b4a527267a88b74c01090f92ce912fa2f3d98818261c4312de9f6872
+```
+
+The actual remote Center shows `SYSTEM STORAGE` and the updated header.
+Both native examples ran through the browser keyboard in Invariant Terminal.
+Restarting the host Connect service preserved the QEMU PID and guest session;
+reconnecting showed the same programs and their output. The full Connect,
+Wayland and local SPICE viewer setup is described in
+[operating instructions](INSTALLATION.md#operating-the-provisioned-pi-test-vm).
+
+The guest's base installation still comes from the earlier `36add91` ISO,
+with its documented APT repair. The separate `788fdc5` desktop package is not
+included in the new `e9f98e2` ISO. Guest package provenance is saved in
+`~/invariant-desktop-preview-788fdc5.json`.
+
+The Pi guest was subsequently powered off cleanly. Its QCOW2 disk and UEFI
+variables were copied to `~/invariant-os-vm/backups/desktop-788fdc5-20261016`,
+with source/copy SHA-256 equality verified before restart. The saved disk is
+6,595,608,576 bytes, hash
+`a2eaf3280582556ae58e56f2d30f5ee29b6ebe9623ee367e7dc89cc14fe48848`.
+After a cold start, normal serial login succeeded and all four starter-project
+source/binary hashes matched. Both saved native binaries ran successfully.
+The remembered X11 session and disabled compositing persisted. The guest
+wallpaper also rendered after graphical password login with the activity-service
+ordering in place; no manual shell restart was used for that cold start.
+Kate visibly opened `main.iv` and Invariant Terminal opened the project
+directory after this restart. A later KScreen startup timeout was corrected
+with a per-user 180-second limit; no failed user units remained after its
+restart. That extra override was applied after the independent backup.
+
+## Previous candidate and Pi installation base
 
 Private draft: `candidate-0.5.0-alpha1-36add91-38831496234-1`.
 Image: `invariant-os-0.5.0-alpha1-amd64.iso`, 2,774,138,880 bytes.
@@ -44,7 +124,7 @@ Interactive paint/idle behavior and daily-use reliability need further testing.
 
 ## Installed VM on the Pi 5
 
-On 2026-10-16 UTC, the unchanged candidate completed the Debian live installer
+On 2026-10-16 UTC, the earlier `36add91` candidate completed the Debian live installer
 on an ARM64 Pi 5 with 8 GiB RAM, using QEMU 7.2 x86-64 TCG emulation. The guest
 has 3 GiB RAM, two virtual CPUs and one new 32 GiB QCOW2 disk, with OVMF UEFI,
 GPT and an ext4 root. It subsequently booted without an ISO or direct kernel.
@@ -68,8 +148,9 @@ earlier 15-check run; its APT result alone does not establish working updates.
 The cause is live-build's [default exclusion of apt-mirror-setup](https://sources.debian.org/src/live-build/1:20250505%2Bdeb13u1/data/debian-cd/trixie/udeb_exclude/).
 The build now includes that component, adds it to anna's load list and checks
 the generated installer payload. The verifier also requires all three network
-suites and binary package indexes. The saved candidate ISO predates this fix;
-a fresh build and installation still need to validate the automatic setup.
+suites and binary package indexes. This earlier `36add91` ISO predates the fix;
+the current `e9f98e2` candidate's automatic repository setup passed the fresh
+installed-system checks described above.
 
 An early installed greeter frame was black with a pointer. A later awakened
 capture showed Breeze, the VM user and the desktop-session selector: the
@@ -142,8 +223,7 @@ verified instead, with ISO retention before boot tests.
 
 ## Still outside these checks
 
-Fresh installation of the mirror-component fix, installed-desktop daily use,
-Windows/EFI preservation, cancel/recovery behavior, encryption compatibility,
+Installed-desktop daily use, Windows/EFI preservation, cancel/recovery behavior, encryption compatibility,
 Secure Boot, actual PC drivers/displays/audio/networking/suspend, system
 upgrades and long-term daily use.
 Failsafe parameters were inspected, but that alternate entry has not been boot-tested.
