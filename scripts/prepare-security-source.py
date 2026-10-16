@@ -27,8 +27,8 @@ def prepare(output: Path) -> None:
 
     for source in sorted((ROOT/'app').glob('*.py')):
         copy('app/'+source.name)
-    for relative in ('tests/test_sandbox.py', 'tests/test_launch_guard.py',
-                     'scripts/build-launch-guard.py', 'native/launch-guard.c'):
+    for relative in ('tests/test_sandbox.py', 'tests/test_launch_guard.py', 'tests/test_flatpak_runtime.py',
+                     'scripts/build-launch-guard.py', 'native/launch-guard.c', 'native/flatpak-probe.c'):
         copy(relative)
     for name in ('guest-security-check.py', 'guest-desktop-check.py'):
         source = ROOT/'scripts'/name

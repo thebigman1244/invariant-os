@@ -29,7 +29,7 @@ def main() -> dict:
         return report
     setup = subprocess.run(['sudo', '-S', '-p', '', 'apt-get', '-o', 'DPkg::Lock::Timeout=120', 'install', '-y', '--no-install-recommends',
                             'bubblewrap', 'libseccomp2', 'systemd', 'dbus-user-session', 'gcc', 'binutils', 'libc6-dev',
-                            'apparmor', 'apparmor-utils', 'apparmor-profiles'],
+                            'apparmor', 'apparmor-utils', 'apparmor-profiles', 'flatpak', 'libflatpak0'],
                            input='invariant-vm\n', text=True, capture_output=True, timeout=600,
                            env=dict(os.environ, DEBIAN_FRONTEND='noninteractive'))
     report['checks']['package_setup'] = setup.returncode == 0
@@ -47,13 +47,18 @@ def main() -> dict:
     report['systemd_version'] = subprocess.check_output(['/usr/bin/systemd-run', '--version'], text=True).splitlines()[0]
     report['cgroup_controllers'] = Path('/sys/fs/cgroup/cgroup.controllers').read_text().split()
     os.environ['INVARIANT_REQUIRE_SANDBOX_TESTS'] = '1'
+    os.environ['INVARIANT_REQUIRE_FLATPAK_TESTS'] = '1'
+    os.environ['INVARIANT_FLATPAK_EVIDENCE'] = '/tmp/invariant-flatpak-evidence'
     stream = io.StringIO()
     suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_sandbox.py')
     suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_launch_guard.py'))
+    suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_flatpak_runtime.py'))
     result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
     report['tests_run'] = result.testsRun
     report['tests_skipped'] = result.skipped
     report['test_log'] = stream.getvalue()
+    report['flatpak_probes'] = [json.loads(path.read_text()) for path in
+                              sorted(Path('/tmp/invariant-flatpak-evidence').glob('*.json'))]
     report['checks']['runtime_tests'] = result.wasSuccessful() and result.testsRun > 0 and not result.skipped
     if report['checks']['runtime_tests']:
         from sandbox import run_isolated
