@@ -1,4 +1,5 @@
 import base64
+import ast
 import importlib.util
 from pathlib import Path
 import socket
@@ -59,6 +60,47 @@ class InstallHarnessTests(unittest.TestCase):
     def test_security_bootstrap_fits_the_tty_and_compiles(self):
         compile(harness.SECURITY_BOOTSTRAP, 'guest-security', 'exec')
         self.assertLess(len(harness.guest_check_command(harness.SECURITY_BOOTSTRAP).encode()), 4000)
+
+    def test_desktop_report_and_bootstrap_use_their_own_complete_record(self):
+        raw = b'\nINVARIANT_DESKTOP_RESULT {"checks":{"login_wayland":true},"passed":true}'
+        self.assertIsNone(harness.installed_record(raw, harness.DESKTOP_LINE))
+        self.assertIsNone(harness.installed_record(raw+b'\n', harness.SECURITY_LINE))
+        self.assertTrue(harness.installed_record(raw+b'\n', harness.DESKTOP_LINE)['passed'])
+        compile(harness.DESKTOP_BOOTSTRAP, 'guest-desktop-bootstrap', 'exec')
+        self.assertLess(len(harness.guest_check_command(harness.DESKTOP_BOOTSTRAP).encode()), 4000)
+
+    def test_embedded_native_gui_and_restore_scripts_compile(self):
+        source = ast.parse((ROOT/'scripts/guest-desktop-check.py').read_text())
+        found = {}
+        for node in source.body:
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id in ('SDDM_SETUP', 'SDDM_RESTORE', 'GUI_PROBE'):
+                        found[target.id] = ast.literal_eval(node.value)
+        self.assertEqual(set(found), {'SDDM_SETUP', 'SDDM_RESTORE', 'GUI_PROBE'})
+        for name, script in found.items():
+            compile(script, name, 'exec')
+
+    def test_native_wayland_uses_a_drm_capable_virtual_gpu(self):
+        command = harness.qemu_base(Path('/tmp/new-test'), 'wayland')
+        self.assertEqual(command[command.index('-vga')+1], 'virtio')
+        self.assertNotIn('-cdrom', command)
+        self.assertNotIn('-kernel', command)
+        with self.assertRaisesRegex(ValueError, 'Unsupported'):
+            harness.qemu_base(Path('/tmp/new-test'), 'unreviewed')
+
+    def test_desktop_test_requires_prepared_read_only_payload_before_disk_creation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            iso = root/'candidate.iso'
+            iso.write_bytes(b'test')
+            output = root/'new-test'
+            with patch.object(sys, 'argv', ['test-install.py', str(iso), '--output', str(output), '--desktop-session', 'wayland']):
+                with patch.object(harness.subprocess, 'run') as command:
+                    with self.assertRaises(SystemExit):
+                        harness.main()
+                    command.assert_not_called()
+            self.assertFalse(output.exists())
 
     def test_arm_kvm_is_not_used_for_an_x86_guest(self):
         with patch.object(harness.platform, 'machine', return_value='aarch64'), patch.object(harness.os, 'access', return_value=True):

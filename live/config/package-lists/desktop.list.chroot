@@ -9,6 +9,7 @@ sudo
 ca-certificates
 locales
 dbus-user-session
+libglib2.0-bin
 
 # KDE desktop; explicit entries also cover packages that are only recommends.
 kde-plasma-desktop

@@ -30,6 +30,7 @@ USER = 'invariant'
 PASSWORD = 'invariant-vm'
 SERIAL = 'INVARIANT_VM_TARGET'
 QEMU_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
+DESKTOP_LINE = re.compile(rb'(?:^|[\r\n])INVARIANT_DESKTOP_RESULT (\{[^\r\n]*\})[\r\n]')
 
 
 def preseed(port: int) -> str:
@@ -226,6 +227,11 @@ else:
     os.execv('/usr/bin/python3',['python3','-u','/mnt/invariant-tests/guest-security-check.py'])
 '''
 
+DESKTOP_BOOTSTRAP = r'''
+import os
+os.execv('/usr/bin/python3',['python3','-u','/mnt/invariant-tests/guest-desktop-check.py','--session','wayland'])
+'''
+
 
 def guest_check_command(script: str = CHECK_SCRIPT) -> str:
     payload = base64.b64encode(zlib.compress(script.encode())).decode()
@@ -238,11 +244,13 @@ def qemu_acceleration() -> tuple[str, str]:
     return ('kvm', 'host') if accelerated else ('tcg', 'Nehalem')
 
 
-def qemu_base(output: Path) -> list[str]:
+def qemu_base(output: Path, desktop_session: str = 'none') -> list[str]:
+    if desktop_session not in ('none', 'wayland'):
+        raise ValueError('Unsupported desktop test session')
     acceleration, cpu = qemu_acceleration()
     return ['qemu-system-x86_64', '-machine', 'q35', '-accel', acceleration,
             '-cpu', cpu, '-m', '3072', '-smp', '2',
-            '-display', 'none', '-vga', 'std', '-no-reboot',
+            '-display', 'none', '-vga', 'virtio' if desktop_session == 'wayland' else 'std', '-no-reboot',
             '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd',
             '-drive', f'if=pflash,format=raw,file={output/"vars.fd"}',
             '-drive', f'if=none,id=target,format=qcow2,file={output/"installed.qcow2"}',
@@ -251,8 +259,10 @@ def qemu_base(output: Path) -> list[str]:
 
 
 def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int = 1800,
-                security_source: Path | None = None) -> bool:
+                security_source: Path | None = None, desktop_session: str = 'none') -> bool:
     """Verify an already installed test disk; never attach installation media."""
+    if desktop_session not in ('none', 'wayland') or (desktop_session != 'none' and security_source is None):
+        raise ValueError('A desktop test requires the read-only security payload')
     # A hosted runner's device permissions can change after the first VM exits.
     # Select both acceleration and CPU again; '-cpu host' cannot run with TCG.
     acceleration, cpu = qemu_acceleration()
@@ -305,6 +315,26 @@ def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int
                     result['passed'] = (result['passed'] and security.get('passed') is True
                                         and bool(security['checks'])
                                         and all(value is True for value in security['checks'].values()))
+                if desktop_session != 'none':
+                    (output/'progress.json').write_text(json.dumps({'stage': 'checking_native_wayland'})+'\n')
+                    channel.sendall(guest_check_command(DESKTOP_BOOTSTRAP).encode())
+                    response = receive(channel, DESKTOP_LINE, 600, transcript)
+                    desktop = installed_record(response, DESKTOP_LINE)
+                    if desktop is None:
+                        raise ValueError('No complete native desktop result')
+                    result['desktop'] = desktop
+                    (output/'desktop-result.json').write_text(json.dumps(desktop, indent=2)+'\n')
+                    time.sleep(3)
+                    capture = output/'installed-native-wayland.ppm'
+                    monitor_command(hmp, f'screendump {capture}')
+                    from importlib.util import module_from_spec, spec_from_file_location
+                    spec = spec_from_file_location('boot_frame_check', Path(__file__).with_name('test-boot.py'))
+                    frame_check = module_from_spec(spec)
+                    spec.loader.exec_module(frame_check)
+                    result['desktop_framebuffer_nonblank'] = frame_check.framebuffer_ready(capture)
+                    result['passed'] = (result['passed'] and desktop.get('passed') is True
+                        and bool(desktop['checks']) and all(value is True for value in desktop['checks'].values())
+                        and result['desktop_framebuffer_nonblank'])
                 # Cold SDDM startup can lag behind the serial login. Retain the
                 # early frame, plus another after the development checks finish.
                 monitor_command(hmp, 'sendkey shift')
@@ -334,6 +364,8 @@ def main() -> int:
     parser.add_argument('--timeout', type=int, default=7200, help='Maximum installer seconds (default: 7200 for software emulation)')
     parser.add_argument('--no-export', action='store_true', help='Keep QCOW2 only; skip the optional VirtualBox VDI export')
     parser.add_argument('--security-source', type=Path, help='Read-only prepared test payload to execute inside the installed guest')
+    parser.add_argument('--desktop-session', choices=('none', 'wayland'), default='none',
+                        help='Test native Wayland with a VirtIO GPU and temporary SDDM test login')
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
     if not iso.is_file() or iso.suffix != '.iso':
@@ -341,6 +373,8 @@ def main() -> int:
     security_source = args.security_source.resolve(strict=True) if args.security_source else None
     if security_source is not None and not (security_source/'guest-security-check.py').is_file():
         parser.error('Prepare the security test payload first')
+    if args.desktop_session != 'none' and (security_source is None or not (security_source/'guest-desktop-check.py').is_file()):
+        parser.error('Desktop testing requires the prepared read-only security payload')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     disk = output/'installed.qcow2'
@@ -356,7 +390,7 @@ def main() -> int:
     port = server.server_address[1]
     (media/'preseed.cfg').write_text(preseed(port))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    common = qemu_base(output)
+    common = qemu_base(output, args.desktop_session)
     result = {'passed': False, 'firmware': 'uefi', 'physical_disks_attached': False,
               'iso_sha256': hashlib.file_digest(iso.open('rb'), 'sha256').hexdigest(),
               'acceleration': common[common.index('-accel')+1], 'disk_size_gib': 32,
@@ -386,7 +420,7 @@ def main() -> int:
         result['install_completed'] = 'INVARIANT_INSTALL_COMPLETED' in serial_text and process.returncode == 0
         if not result['install_completed']:
             raise RuntimeError('Installer did not complete successfully')
-        verify_disk(common, output, result, security_source=security_source)
+        verify_disk(common, output, result, security_source=security_source, desktop_session=args.desktop_session)
         if result['passed'] and not args.no_export:
             subprocess.run(['qemu-img', 'convert', '-O', 'vdi', str(disk), str(output/'Invariant-OS.vdi')], check=True)
         return 0 if result['passed'] else 1

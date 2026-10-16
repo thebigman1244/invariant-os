@@ -21,6 +21,7 @@ def prepare(output: Path) -> None:
         shutil.copyfile(source, output/'app'/source.name)
     shutil.copyfile(ROOT/'tests/test_sandbox.py', output/'tests/test_sandbox.py')
     shutil.copyfile(ROOT/'scripts/guest-security-check.py', output/'guest-security-check.py')
+    shutil.copyfile(ROOT/'scripts/guest-desktop-check.py', output/'guest-desktop-check.py')
     hashes = {path.relative_to(output).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
               for path in sorted(output.rglob('*.py'))}
     (output/'source-hashes.json').write_text(json.dumps({'commit': os.environ.get('GITHUB_SHA'), 'files': hashes}, indent=2)+'\n')
