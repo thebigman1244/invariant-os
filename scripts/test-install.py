@@ -306,7 +306,7 @@ def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int
                 if security_source is not None:
                     (output/'progress.json').write_text(json.dumps({'stage': 'checking_security_boundaries'})+'\n')
                     channel.sendall(guest_check_command(SECURITY_BOOTSTRAP).encode())
-                    response = receive(channel, SECURITY_LINE, 1200, transcript)
+                    response = receive(channel, SECURITY_LINE, 2400, transcript)
                     security = installed_record(response, SECURITY_LINE)
                     if security is None:
                         raise ValueError('No complete security test result')

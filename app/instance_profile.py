@@ -94,17 +94,22 @@ def _read(path: Path, maximum: int) -> bytes:
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             raise InstanceProfileError('the blocked instance has an invalid inspection file')
-        data = os.read(descriptor, maximum+1)
-        if len(data) > maximum:
-            raise InstanceProfileError('the blocked instance inspection record is too large')
-        return data
+        data = bytearray()
+        while True:
+            piece = os.read(descriptor, min(65536, maximum+1-len(data)))
+            if not piece:
+                return bytes(data)
+            data.extend(piece)
+            if len(data) > maximum:
+                raise InstanceProfileError('the blocked instance inspection record is too large')
     finally:
         os.close(descriptor)
 
 
 class OfflineInstance:
     """Hold approved deployment directories and the one launch socket identity."""
-    def __init__(self, expected: ExpectedDeployment, endpoint: Path):
+    def __init__(self, expected: ExpectedDeployment, endpoint: Path, *, wayland: Path | None = None,
+                 private_home: Path | None = None):
         if sys.platform != 'linux':
             raise InstanceProfileError('isolated app instances require Linux')
         if type(expected) is not ExpectedDeployment:
@@ -118,6 +123,24 @@ class OfflineInstance:
             raise InstanceProfileError('the instance launch endpoint is not private')
         self.expected, self.endpoint = expected, endpoint
         self._socket_identity = info.st_dev, info.st_ino
+        self.private_home = private_home
+        if private_home is not None:
+            if (private_home.parent.parent != runtime or private_home.name != 'home'
+                    or not re.fullmatch(r'invariant-launch-[a-z0-9_]{8}', private_home.parent.name)):
+                raise InstanceProfileError('the fresh instance home is invalid')
+            home_info = private_home.lstat()
+            if (not stat.S_ISDIR(home_info.st_mode) or home_info.st_uid != os.getuid()
+                    or stat.S_IMODE(home_info.st_mode) != 0o700):
+                raise InstanceProfileError('the fresh instance home is not private')
+        self.wayland = wayland
+        self._wayland_identity = None
+        if wayland is not None:
+            if wayland.parent != runtime or not re.fullmatch(r'wayland-[0-9]{1,5}', wayland.name):
+                raise InstanceProfileError('the native Wayland endpoint is invalid')
+            display = wayland.lstat()
+            if not stat.S_ISSOCK(display.st_mode) or display.st_uid != os.getuid():
+                raise InstanceProfileError('the native Wayland endpoint is unavailable')
+            self._wayland_identity = display.st_dev, display.st_ino
         self._directories = []
         try:
             for path in (expected.app_files, expected.runtime_files):
@@ -189,7 +212,9 @@ class OfflineInstance:
         grants = context.get('filesystems', '').split(';')
         grants = grants[:-1] if grants and grants[-1] == '' else grants
         allowed = {'xdg-run/'+self.endpoint.name+':ro', str(guard.path.parent)+':ro'}
-        if set(context) != {'filesystems'} or len(grants) != 2 or set(grants) != allowed:
+        permissions = {'filesystems'} if self.wayland is None else {'filesystems', 'sockets'}
+        if (set(context) != permissions or len(grants) != 2 or set(grants) != allowed
+                or (self.wayland is not None and context.get('sockets') != 'wayland;')):
             raise InstanceProfileError('the offline instance has unexpected filesystem or socket permissions')
         root = proc/'root'
         for target, original, descriptor in (
@@ -206,8 +231,14 @@ class OfflineInstance:
                 or _identity(root/guard.path.relative_to('/')) != _identity(guard.path)
                 or not os.statvfs(root/guard.path.parent.relative_to('/')).f_flag & os.ST_RDONLY):
             raise InstanceProfileError('the launch-only OS helper/socket bindings are not the expected read-only mounts')
+        if self.wayland is not None:
+            display = root/self.wayland.relative_to('/')
+            if (_identity(self.wayland) != self._wayland_identity
+                    or _identity(display) != self._wayland_identity
+                    or not os.statvfs(display).f_flag & os.ST_RDONLY):
+                raise InstanceProfileError('the native Wayland binding is not the approved read-only display')
         import pwd
-        home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        home = self.private_home or Path(pwd.getpwuid(os.getuid()).pw_dir)
         runtime = self.endpoint.parent
         for original in (home, Path('/tmp'), runtime):
             private = root/original.relative_to('/')
@@ -237,4 +268,5 @@ class OfflineInstance:
                 'namespaces': namespaces, 'private_directories': True,
                 'read_only_deployments': True, 'launch_bindings': True,
                 'host_services_absent': True, 'privileges_dropped': True,
+                'native_wayland': self.wayland is not None,
                 'private_empty_paths': private_empty_paths}

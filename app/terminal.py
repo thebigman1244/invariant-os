@@ -354,15 +354,25 @@ def main():
     parser.add_argument('--directory', type=Path)
     parser.add_argument('--smoke-test', action='store_true')
     parser.add_argument('--screenshot', type=Path)
+    parser.add_argument('--hold-seconds', type=float, default=0,
+                        help='With --smoke-test, keep painting briefly for a development capture')
+    parser.add_argument('--programming-test', action='store_true',
+                        help='With --smoke-test, exercise both languages, C and Git in private projects')
     args = parser.parse_args()
+    if not 0 <= args.hold_seconds <= 10 or (args.hold_seconds and not args.smoke_test):
+        parser.error('--hold-seconds requires --smoke-test and a value from 0 to 10')
+    if args.programming_test and not args.smoke_test:
+        parser.error('--programming-test requires --smoke-test')
     app = QApplication([sys.argv[0]])
     app.setApplicationName('Invariant Terminal')
     app.setDesktopFileName('invariant-terminal')
     command = ['/bin/sh', '-c', "printf '\033[32mInvariant Terminal\033[0m\\nPTY + UTF-8: café\\n'; sleep 0.2"] if args.smoke_test else None
+    if args.programming_test:
+        command = [sys.executable, str(Path(__file__).with_name('programming_check.py'))]
     window = Terminal(args.directory, command)
     window.show()
     if args.smoke_test:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + (20 if args.programming_test else 5)
         view = window.tabs.currentWidget()
         while time.monotonic() < deadline and not view.session.closed:
             app.processEvents()
@@ -370,8 +380,17 @@ def main():
         assert view.session.closed and view.session.status == 0, 'PTY process did not finish'
         assert 'Invariant Terminal' in '\n'.join(view.screen.display), 'PTY output missing'
         assert 'café' in '\n'.join(view.screen.display), 'UTF-8 output missing'
+        if args.programming_test:
+            assert 'Managed programming checks passed.' in '\n'.join(view.screen.display), 'Programming workflow failed'
+        if app.platformName() == 'wayland':
+            assert window.windowHandle().isExposed(), 'Native Wayland window was not exposed'
         if args.screenshot:
             window.grab().save(str(args.screenshot))
+        deadline = time.monotonic() + args.hold_seconds
+        while time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(.01)
+        print('Invariant Terminal Qt platform: '+app.platformName(), flush=True)
         window.close()
         print('Invariant Terminal Qt/PTY smoke test passed.')
         return 0

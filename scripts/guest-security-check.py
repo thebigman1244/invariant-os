@@ -35,12 +35,27 @@ def main() -> dict:
         return report
     setup = subprocess.run(['sudo', '-S', '-p', '', 'apt-get', '-o', 'DPkg::Lock::Timeout=120', 'install', '-y', '--no-install-recommends',
                             'bubblewrap', 'libseccomp2', 'systemd', 'dbus-user-session', 'gcc', 'binutils', 'libc6-dev',
-                            'apparmor', 'apparmor-utils', 'apparmor-profiles', 'flatpak', 'libflatpak0'],
+                            'apparmor', 'apparmor-utils', 'apparmor-profiles', 'flatpak', 'libflatpak0',
+                            'mmdebstrap', 'debian-archive-keyring'],
                            input='invariant-vm\n', text=True, capture_output=True, timeout=600,
                            env=dict(os.environ, DEBIAN_FRONTEND='noninteractive'))
     report['checks']['package_setup'] = setup.returncode == 0
     report['setup_log'] = (setup.stdout + setup.stderr)[-16000:]
     if setup.returncode != 0:
+        return report
+    package = root/'packages/invariant-desktop.deb'
+    install = subprocess.run(['sudo', '-S', '-p', '', 'dpkg', '-i', str(package)],
+        input='invariant-vm\n', text=True, capture_output=True, timeout=120)
+    report['source_package_sha256'] = hashlib.sha256(package.read_bytes()).hexdigest()
+    report['source_package_log'] = (install.stdout+install.stderr)[-8000:]
+    report['checks']['source_package_installed'] = install.returncode == 0
+    if install.returncode:
+        return report
+    refresh = subprocess.run(['sudo', '-S', '-p', '', '/usr/bin/invariant-runtime', 'refresh'],
+        input='invariant-vm\n', text=True, capture_output=True, timeout=1900)
+    report['managed_runtime_refresh_log'] = (refresh.stdout+refresh.stderr)[-18000:]
+    report['checks']['managed_runtime_built'] = refresh.returncode == 0
+    if refresh.returncode:
         return report
     report['apparmor_kernel'] = Path('/sys/module/apparmor/parameters/enabled').read_text().strip()
     report['checks']['apparmor_kernel_enabled'] = report['apparmor_kernel'] == 'Y'
@@ -55,6 +70,7 @@ def main() -> dict:
     os.environ['INVARIANT_REQUIRE_SANDBOX_TESTS'] = '1'
     os.environ['INVARIANT_REQUIRE_FLATPAK_TESTS'] = '1'
     os.environ['INVARIANT_REQUIRE_SYSTEM_GUARD_TESTS'] = '1'
+    os.environ['INVARIANT_REQUIRE_MANAGED_TESTS'] = '1'
     os.environ['INVARIANT_FLATPAK_EVIDENCE'] = '/tmp/invariant-flatpak-evidence'
     stream = io.StringIO()
     suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_sandbox.py')
@@ -62,6 +78,7 @@ def main() -> dict:
     suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_guard_identity.py'))
     suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_flatpak_runtime.py'))
     suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_flatpak_scope.py'))
+    suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_managed_launch.py'))
     result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
     report['tests_run'] = result.testsRun
     report['tests_skipped'] = result.skipped

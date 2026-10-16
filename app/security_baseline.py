@@ -11,6 +11,7 @@ import subprocess
 
 FLATPAK_ADVISORY = 'CVE-2026-90616'
 FLATPAK_SOURCE = 'https://security-tracker.debian.org/tracker/CVE-2026-90616'
+QUERY_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
 
 
 def fixed_flatpak_version(version: str) -> bool:
@@ -20,7 +21,7 @@ def fixed_flatpak_version(version: str) -> bool:
     # version would also accept vulnerable upstream 1.17.x and 1.18.0 releases.
     def compare(operator: str, other: str) -> bool:
         result = subprocess.run(['/usr/bin/dpkg', '--compare-versions', version, operator, other],
-                                stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=5, env=QUERY_ENV)
         if result.returncode not in (0, 1):
             raise ValueError('the package version could not be compared')
         return result.returncode == 0
@@ -33,7 +34,7 @@ def flatpak_fix_report() -> dict:
     try:
         result = subprocess.run(['/usr/bin/dpkg-query', '-W',
             '-f=${binary:Package}\t${db:Status-Status}\t${Version}\n', 'flatpak', 'libflatpak0'],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5, env=QUERY_ENV)
         if result.returncode != 0:
             report['error'] = 'Flatpak and its library must both be installed'
             return report

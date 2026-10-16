@@ -30,12 +30,14 @@ commit string alone is insufficient: custom runtime/app paths and extensions
 can select other files. The first profile rejects these and verifies actual
 mount identities. The local probe runtime remains a fixture.
 
-The next product step is an OS-maintained Debian 13 runtime and a managed
-programming-app workflow with root-owned registration/deployments and an
-update/invalidation path. App code can be untrusted; preparatory runtime code
-cannot be an arbitrary app-supplied runtime. Complete the trust/update model
-and actual GUI workflow together, rather than publishing the fixture as a
-general app launcher.
+The source now adds an experimental [managed Debian programming runtime](MANAGED-RUNTIME.md):
+fresh signed-APT construction, root-owned generations, atomic registration,
+stale-input invalidation, restricted runtime search and a guarded Wayland
+Terminal launcher. Actual runtime construction and GUI execution have their own
+VM acceptance gate; source fixtures do not substitute for it. Ordinary desktop
+entries remain unchanged until useful project/persistence flows and their
+permissions are verified. App code can be untrusted; preparatory runtime code
+cannot be an arbitrary app-supplied runtime.
 
 GUI profiles need native Wayland, useful per-launch project/file access and
 accurate persistence choices. Existing per-app document grants cannot silently

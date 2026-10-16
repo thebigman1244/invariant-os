@@ -36,9 +36,10 @@ def build(output: Path) -> Path:
         library.mkdir(parents=True, exist_ok=True)
         for name in ("core.py", "cli.py", "center.py", "storage.py", "workspaces.py", "style.qss", "style-light.qss", "sessionkit.py", "sessionpane.py", "launchercatalog.py", "quicklaunch.py", "desktop_init.py", "desktop_entries.py", "startup.py", "activity.py", "package_probe.py", "controlspane.py", "gui_checks04.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
-        for name in ("ivsyntax.py", "ivnative.py", "ivcompiler.py", "ivproject.py", "isolation_scope.py", "sandbox.py", "security_baseline.py", "launch_peer.py", "guard_identity.py", "flatpak_scope.py", "instance_profile.py", "terminal_child.py", "terminal_pty.py", "terminal_stream.py", "terminal.py", "live_check.py", "live_session.py"):
+        for name in ("ivsyntax.py", "ivnative.py", "ivcompiler.py", "ivproject.py", "isolation_scope.py", "sandbox.py", "security_baseline.py", "launch_peer.py", "guard_identity.py", "flatpak_scope.py", "instance_profile.py", "managed_runtime.py", "managed_launch.py", "terminal_child.py", "terminal_pty.py", "terminal_stream.py", "terminal.py", "live_check.py", "live_session.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
         # The guard is independent of app deployments and has no interpreter.
+        shutil.copyfile(ROOT/'app/programming_check.py', library/'programming_check.py')
         # It is ordinary executable code, with no setuid bit or capabilities.
         spec = importlib.util.spec_from_file_location('package_guard_builder', ROOT / 'scripts/build-launch-guard.py')
         builder = importlib.util.module_from_spec(spec)
@@ -59,7 +60,7 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT / "docs/VM-COMPATIBILITY-0.2.1.md", documentation / "VM-COMPATIBILITY-0.2.1.md")
         shutil.copyfile(ROOT / "docs/DESKTOP-0.3.md", documentation / "DESKTOP-0.3.md")
         shutil.copyfile(ROOT / "docs/CONTROLS-0.4.md", documentation / "CONTROLS-0.4.md")
-        for name in ("LANGUAGES.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md", "RELEASE-READINESS.md", "APP-ISOLATION.md"):
+        for name in ("LANGUAGES.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md", "RELEASE-READINESS.md", "APP-ISOLATION.md", "MANAGED-RUNTIME.md"):
             content = (ROOT / "docs" / name).read_text(encoding="utf-8")
             content = content.replace("(../SECURITY.md)", "(SECURITY.md)")
             (documentation / name).write_text(content, encoding="utf-8")
@@ -90,7 +91,7 @@ def build(output: Path) -> Path:
             "Maintainer: Invariant OS contributors <maintainers@invariant.invalid>\n"
             f"Installed-Size: {size_kib}\n"
             "Depends: python3 (>= 3.11), python3-pyside6.qtwidgets, python3-apt, python3-pyte, fonts-dejavu-core, bubblewrap (>= 0.9.0), libseccomp2, util-linux, systemd (>= 252), dbus-user-session, bash\n"
-            "Recommends: konsole, dolphin, systemsettings, plasma-discover, plasma-systemmonitor, firefox-esr, kate, htop\n"
+            "Recommends: konsole, dolphin, systemsettings, plasma-discover, plasma-systemmonitor, firefox-esr, kate, htop, flatpak, mmdebstrap, debian-archive-keyring\n"
             "Description: Invariant OS desktop prototype\n"
             " Native welcome center, read-only diagnostics, fixed desktop launchers\n"
             " and initial KDE defaults. This package does not install a bootloader\n"
@@ -105,7 +106,7 @@ def build(output: Path) -> Path:
         package.chmod(0o755)
         for name in ("invariant", "invariant-center", "invariant-launcher", "invariant-desktop-init"):
             (package / "usr/bin" / name).chmod(0o755)
-        for name in ("ivc", "invariant-terminal"):
+        for name in ("ivc", "invariant-terminal", "invariant-runtime", "invariant-run"):
             (package / "usr/bin" / name).chmod(0o755)
         guard.chmod(0o755)
         subprocess.run(["dpkg-deb", "--root-owner-group", "--build", str(package), str(destination)], check=True)

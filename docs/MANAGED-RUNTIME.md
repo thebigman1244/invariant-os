@@ -1,0 +1,71 @@
+# Managed programming session — experimental
+
+The current source adds a maintained-runtime path for a fresh offline Terminal.
+It is not yet the default desktop launcher. Project grants, persistence,
+networking, update UI and wider application compatibility remain open.
+
+An administrator runs `sudo invariant-runtime refresh` **inside Invariant OS**.
+The command creates a new Debian 13 root using mmdebstrap and APT, with main,
+updates and security repositories and the Debian archive keyring. Signature and
+release-expiry verification remain enabled. It imports neither the host's
+`/usr` nor its administrator configuration. The runtime includes Python/Qt,
+Kate, GCC/G++, Make, Git and ripgrep. Package versions, source entries and the
+three signed release-record hashes accompany the runtime; Debian licenses and
+copyright files remain included.
+
+Only selected configuration from the clean root, such as fonts and Debian
+alternatives, becomes runtime `/etc` data. Accounts, machine identity, home
+directories and network credentials are not imported. Elevated executable bits
+and file capabilities are removed. The application contains the installed
+Invariant Terminal/compiler sources and shell entry points.
+
+Each generation has its own root-owned Flatpak installation and an empty
+user/configuration search location. This installation is not registered with
+the desktop Flatpak system helper. The parent constructs the environment and
+pins both deployment commits explicitly; inherited runtime paths, loader hooks,
+Python paths, Qt plugins, startup scripts and unknown host secrets are excluded.
+It also uses a fresh preparatory home so Flatpak's implicit user-font lookup
+cannot expose the real home's `.fonts`. System font/icon mounts and the limited
+system identity/network configuration that Flatpak normally exposes still need
+the wider host-data/privacy audit; this is not a claim of zero host metadata.
+Flatpak's documented system/user/configuration directory settings isolate its
+search before runtime helpers can execute. Actual mounted deployment identities
+must still match during the blocked-guard checks.
+
+The root registration is published atomically after successful construction.
+Preflight reads fixed OS paths, rejects writable/non-root paths and symlinks,
+and checks the host package-status digest and installed Invariant source hashes.
+Changing packages or programming tools blocks new launches until refresh.
+An in-progress package change or failed build cannot register a partial result.
+Old generations remain available to existing processes; pruning, update
+notifications and the policy for already-running apps are still maintenance
+work. The current refresh is a manual administrator operation.
+
+`invariant-run terminal` requires an ordinary native Wayland session. It allows
+only the verified Wayland socket and the launch-only read-only helper/channel
+bindings. It checks private namespaces and writable storage, dropped privileges,
+exact deployment/permission metadata, read-only mounts and actual kernel
+resource limits before releasing the native guard. The acceptor closes first;
+the guard closes its accepted channel before executing the app. The parent
+rechecks registration immediately before approval and owns cleanup through exit.
+Failures do not retry on the host.
+
+This first session has no host project grant, network, X11, raw host bus or GPU
+device access. Its private files disappear at exit. The Terminal can create and
+build temporary projects, and Kate can edit those private files. Existing
+"Run isolated" requests for a second nested boundary still fail if the inner
+backend is unavailable; they do not silently become ordinary execution.
+
+The VM gate builds the runtime from signed Debian repositories, installs the
+current source package onto the disposable candidate installation and tests
+both offscreen and native Wayland Terminal execution. Its programming check
+creates/checks/builds/runs both original languages, compiles and runs C, and
+initializes Git. The source package is a separately hashed update: the retained
+ISO does not retroactively contain these changes. Root-owned fixture tests cover
+stale inputs, replacement, unsafe permissions, traversal/duplicate records,
+search injection and preservation of the previous registration after failure.
+Fixture passes alone do not establish the actual APT/runtime/GUI gate.
+
+References: [Debian mmdebstrap](https://manpages.debian.org/trixie/mmdebstrap/mmdebstrap.1.en.html),
+[Flatpak command reference](https://docs.flatpak.org/en/latest/flatpak-command-reference.html),
+[reviewed runtime selection/startup source](https://github.com/flatpak/flatpak/blob/1.16.6/common/flatpak-run.c).

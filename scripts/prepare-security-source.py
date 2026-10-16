@@ -2,6 +2,7 @@
 """Create a new, credential-free, read-only VM test payload from this checkout."""
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -29,7 +30,8 @@ def prepare(output: Path) -> None:
     for source in sorted((ROOT/'app').glob('*.py')):
         copy('app/'+source.name)
     for relative in ('tests/test_sandbox.py', 'tests/test_launch_guard.py', 'tests/test_guard_identity.py', 'tests/test_flatpak_runtime.py',
-                     'tests/test_flatpak_scope.py', 'scripts/build-launch-guard.py', 'native/launch-guard.c',
+                     'tests/test_flatpak_scope.py', 'tests/test_managed_launch.py',
+                     'scripts/build-launch-guard.py', 'native/launch-guard.c',
                      'native/flatpak-probe.c',
                      'packaging/root/usr/lib/systemd/user/app-flatpak-.scope.d/50-invariant.conf'):
         copy(relative)
@@ -38,6 +40,13 @@ def prepare(output: Path) -> None:
         if source.is_symlink() or not source.resolve(strict=True).is_relative_to(ROOT.resolve()):
             raise ValueError('Security payload does not follow source symlinks')
         shutil.copyfile(source, output/name)
+    # Test current installed code as well as the read-only controller source.
+    # The fixed package allowlist excludes repository credentials/user files.
+    spec = importlib.util.spec_from_file_location('security_payload_package', ROOT/'scripts/make-deb.py')
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    package = builder.build(output/'packages')
+    package.rename(output/'packages/invariant-desktop.deb')
     hashes = {path.relative_to(output).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
               for path in sorted(output.rglob('*')) if path.is_file()}
     (output/'source-hashes.json').write_text(json.dumps({'commit': os.environ.get('GITHUB_SHA'), 'files': hashes}, indent=2)+'\n')

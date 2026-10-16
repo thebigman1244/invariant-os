@@ -202,6 +202,15 @@ def main() -> dict:
             'org.freedesktop.portal.FileChooser', 'version'], env=environment, capture_output=True, text=True, timeout=60)
         report['portal_version'] = (portal.stdout + portal.stderr)[-2000:]
         report['checks']['file_chooser_portal'] = portal.returncode == 0 and 'uint32' in portal.stdout
+        from managed_launch import run_terminal
+        managed = run_terminal(smoke=True, wayland=display, hold_seconds=2)
+        report['managed_terminal'] = dict(managed.evidence, returncode=managed.returncode,
+            stdout=managed.stdout.decode(errors='replace'), stderr=managed.stderr.decode(errors='replace'))
+        report['checks']['managed_terminal_native_wayland'] = (managed.returncode == 0
+            and b'Qt platform: wayland' in managed.stdout
+            and managed.evidence['profile']['native_wayland'] is True
+            and managed.evidence['released'] is True
+            and managed.evidence['scope_empty_after_exit'] is True)
         scratch = Path(tempfile.mkdtemp(prefix='invariant-wayland-check-'))
         script = scratch/'probe.py'
         script.write_text(GUI_PROBE)

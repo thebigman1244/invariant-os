@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'app'))
-from instance_profile import _private_empty_directory, _private_tmpfs_mounts
+from instance_profile import _private_empty_directory, _private_tmpfs_mounts, _read
 
 
 @unittest.skipUnless(platform.system() == 'Linux', 'Linux filesystem profile required')
@@ -41,3 +41,7 @@ class PrivateDirectoryTests(unittest.TestCase):
     def test_copied_host_mount_records_cannot_authorize_a_host_bind(self):
         (self.root/'mountinfo').write_bytes(Path('/proc/self/mountinfo').read_bytes())
         self.assertEqual(_private_tmpfs_mounts(self.root), set())
+
+    def test_proc_mount_table_is_read_to_eof_with_a_bound(self):
+        path = Path('/proc/self/mountinfo')
+        self.assertEqual(_read(path, 512*1024), path.read_bytes())

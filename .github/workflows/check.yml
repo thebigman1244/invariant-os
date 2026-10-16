@@ -57,6 +57,7 @@ jobs:
               dpkg --path-include=/usr/share/doc/invariant-desktop --path-include="/usr/share/doc/invariant-desktop/*" -i /tmp/invariant-package/*.deb
               python3 scripts/check-installed-guard.py
               INVARIANT_GUARD_ROOT_TESTS=1 python3 -m unittest discover -s tests -p test_guard_store.py -v
+              INVARIANT_RUNTIME_ROOT_TESTS=1 python3 -m unittest discover -s tests -p test_managed_runtime.py -v
               useradd --create-home --shell /bin/bash invariant-guard-test
               install -d -m 700 -o invariant-guard-test -g invariant-guard-test "/run/user/$(id -u invariant-guard-test)"
               runuser -u invariant-guard-test -- env PYTHONDONTWRITEBYTECODE=1 INVARIANT_REQUIRE_SYSTEM_GUARD_TESTS=1 python3 -m unittest discover -s tests -p test_guard_identity.py -v
