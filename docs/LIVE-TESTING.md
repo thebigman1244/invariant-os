@@ -68,10 +68,16 @@ the GitHub build and by a VM with no physical-disk passthrough.
 ## Failure information
 
 The GitHub image workflow includes actual ISO boots through BIOS and UEFI,
-attaching no hard disks. Download its separate boot-evidence artifact for the
+attaching no hard disks or network adapters. Download the specific run's
+`boot-evidence-RUN-ATTEMPT.zip` from its private draft release for the
 JSON results, serial output and desktop captures. Readiness requires both
-native language examples to succeed as `live` and `plasmashell` to be running
-as that user. These checks do not exercise an installed system.
+native language examples to succeed as `live`, plus `plasmashell` and
+`kwin_x11` running as that user. The host waits for rendering and rejects
+black/cursor-only captures. The extended harness exercises both examples
+inside the actual Invariant Terminal and saves another capture. Review those
+images; a nonblank framebuffer alone cannot establish desktop usability.
+Serial-console session logs are saved after the desktop check. These checks
+do not exercise an installed system.
 
 For build failures, use the first actual error in `build.log`, not only the final
 exit-code line. For desktop failures, capture the relevant message or a screenshot.

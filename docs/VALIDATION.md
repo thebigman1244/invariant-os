@@ -7,7 +7,7 @@ for the new 0.5 candidate or physical installation.
 ## Completed locally
 
 - Source syntax and workflow structure checks.
-- 248 Python tests on Linux x86-64, including execution of the new compiler's
+- 252 Python tests on Linux x86-64, including execution of the new compiler's
   ELF output for both languages, arithmetic edges, control flow, memory and
   Linux syscalls; invalid-source diagnostics and run timeout.
 - Real PTY tests: child output/exit, UTF-8, input, terminal sizing, working
@@ -63,8 +63,12 @@ identified the unexpected Wayland session and DRM framebuffer failures.
 live-config 11's SDDM component maps `startplasma-x11` to `plasma.desktop`,
 which is now the Wayland entry; its `/etc/sddm.conf` overrides drop-ins.
 The fix disables that component and the alternate xinit path while Invariant's
-live-only runtime service selects the correct X11 entry. A rebuilt image must
-verify this correction through both firmware paths.
+live-only runtime service selects the correct X11 entry. A rebuilt UEFI test
+confirmed X11 and a rendered panel. Both examples also ran inside the actual
+terminal, but a shell control sequence hid its success marker from the host
+parser. Regression tests now cover that observed serial output. The final
+rebuild also gives the failsafe boot entry the same live identity/session flags.
+Full BIOS/UEFI results and visual review are still required for that image.
 
 ## Still outside these checks
 

@@ -1,8 +1,11 @@
 """Source regression tests for a VM-first preset, not VM runtime tests."""
 import configparser
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -52,6 +55,27 @@ class VMCompatibilityTests(unittest.TestCase):
         self.assertNotIn("boot=live components ", config)
         overlay = ROOT / "packaging/root"
         self.assertFalse((overlay / "etc/sddm.conf").exists())
+
+    def test_normal_and_failsafe_entries_keep_the_live_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            lb = directory / 'lb'
+            lb.write_text('#!/bin/sh\nprintf "%s\\0" "$@" > "$INVARIANT_TEST_ARGS"\n')
+            lb.chmod(0o755)
+            destination = directory / 'arguments'
+            env = dict(os.environ, PATH=str(directory)+os.pathsep+os.environ['PATH'],
+                       INVARIANT_TEST_ARGS=str(destination))
+            subprocess.run(['sh', str(ROOT/'live/auto/config')], cwd=directory, env=env, check=True)
+            arguments = destination.read_bytes().decode().rstrip('\0').split('\0')
+            for option in ('--bootappend-live', '--bootappend-live-failsafe'):
+                value = arguments[arguments.index(option)+1].split()
+                for required in ('boot=live', 'username=live', 'live-config.nocomponents=sddm,xinit',
+                                 'console=ttyS0,115200n8'):
+                    self.assertIn(required, value, option)
+                self.assertNotIn('components', value, option)
+            failsafe = arguments[arguments.index('--bootappend-live-failsafe')+1].split()
+            self.assertIn('noapic', failsafe)
+            self.assertIn('nosmp', failsafe)
 
     def test_guide_packaged(self):
         self.assertTrue((ROOT / "docs/VM-COMPATIBILITY-0.2.1.md").is_file())

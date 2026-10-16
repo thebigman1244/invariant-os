@@ -10,6 +10,17 @@ spec.loader.exec_module(harness)
 
 
 class ReadinessTests(unittest.TestCase):
+    def test_terminal_marker_after_shell_bracketed_paste_control(self):
+        raw = b'command\r\n\x1b[?2004l\rINVARIANT_TERMINAL_NATIVE_PASS\r\n\x1b[?2004hlive@invariant:~$ '
+        self.assertTrue(harness.terminal_record(raw))
+
+    def test_terminal_marker_requires_an_output_line(self):
+        self.assertIsNone(harness.terminal_record(b'echo INVARIANT_TERMINAL_NATIVE_PASS\r\n'))
+        self.assertIsNone(harness.terminal_record(b'INVARIANT_TERMINAL_NATIVE_PA'))
+
+    def test_terminal_failure_and_last_record(self):
+        self.assertFalse(harness.terminal_record(b'INVARIANT_TERMINAL_NATIVE_FAIL\r\n'))
+        self.assertFalse(harness.terminal_record(b'INVARIANT_TERMINAL_NATIVE_PASS\nINVARIANT_TERMINAL_NATIVE_FAIL\n'))
     def test_black_and_cursor_only_frames_are_not_ready(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary)/'screen.ppm'

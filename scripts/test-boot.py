@@ -47,6 +47,15 @@ def framebuffer_ready(path: Path) -> bool:
     return visible >= max(1, pixels // 200)
 
 
+def terminal_record(contents: bytes) -> bool | None:
+    # Bash disables bracketed paste with CSI + CR immediately before a child
+    # writes. That leaves a real output marker after CR rather than LF.
+    clean = re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]', b'', contents)
+    clean = re.sub(rb'\r\n?', b'\n', clean)
+    matches = list(re.finditer(rb'(?m)^INVARIANT_TERMINAL_NATIVE_(PASS|FAIL)$', clean))
+    return matches[-1][1] == b'PASS' if matches else None
+
+
 def guest_diagnostics(channel: socket.socket, destination: Path) -> bool:
     """Read logs from the disposable live account after measuring the desktop."""
     transcript = bytearray()
@@ -79,7 +88,9 @@ def guest_diagnostics(channel: socket.socket, destination: Path) -> bool:
             return False
         command = (
             "printf '\\nINVARIANT_DIAGNOSTICS_BEGIN\\n'; id; "
-            "loginctl list-sessions; ps -u live -o pid,stat,comm; "
+            "loginctl list-sessions; ps -u live -o pid,stat,args; "
+            "ls -l /home/live/.config/invariant; "
+            "cat /home/live/.config/invariant/desktop-preset.applied 2>/dev/null; "
             "sudo -n journalctl -b --no-pager _UID=$(id -u) -n 400; "
             "sudo -n journalctl -b --no-pager -u sddm -n 80; "
             "cat /etc/sddm.conf /etc/sddm.conf.d/*.conf 2>/dev/null; "
@@ -107,12 +118,13 @@ for entry in open('/proc/'+pid+'/environ', 'rb').read().split(b'\\0'):
     if separator and key.decode() in ('DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_CURRENT_DESKTOP'):
         os.environ[key.decode()] = value.decode()
 sys.path.insert(0, '/usr/lib/invariant')
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication
 from terminal import Terminal
 app = QApplication([])
 command = 'ivc run /usr/share/invariant/examples/hello.iv && ivc run /usr/share/invariant/examples/hello.ivl; sleep 60'
 window = Terminal(command=['/bin/sh', '-c', command])
+window.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
 window.show()
 deadline = time.monotonic()+60
 timer = QTimer()
@@ -143,9 +155,9 @@ app.exec()
             if not data:
                 break
             transcript.extend(data)
-            match = re.search(rb'\r?\nINVARIANT_TERMINAL_NATIVE_(PASS|FAIL)\r?\n', transcript)
-            if match:
-                return match[1] == b'PASS'
+            record = terminal_record(bytes(transcript))
+            if record is not None:
+                return record
     except OSError as error:
         transcript.extend(f'\nTerminal console error: {error}\n'.encode())
     finally:
@@ -162,7 +174,7 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
         console = scratch / 'serial.sock'
         accelerated = os.access('/dev/kvm', os.R_OK | os.W_OK)
         command = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm' if accelerated else 'tcg',
-                   '-cpu', 'host' if accelerated else 'max', '-m', '4096', '-smp', '2',
+                   '-cpu', 'host' if accelerated else 'Nehalem', '-m', '4096', '-smp', '2',
                    '-cdrom', str(iso), '-boot', 'order=d', '-display', 'none', '-vga', 'std',
                    '-chardev', f'socket,id=console,path={console},server=on,wait=off,logfile={serial}',
                    '-serial', 'chardev:console', '-monitor', f'unix:{monitor},server=on,wait=off',
@@ -176,6 +188,7 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
             command += ['-drive', f'if=pflash,format=raw,readonly=on,file={code}',
                         '-drive', f'if=pflash,format=raw,file={scratch / "vars.fd"}']
         result = {'firmware': firmware, 'acceleration': 'kvm' if accelerated else 'tcg',
+                  'cpu_model': 'host' if accelerated else 'Nehalem',
                   'passed': False, 'physical_disks_attached': False, 'secure_boot_tested': False}
         start = time.monotonic()
         with emulator_log.open('wb') as log:
@@ -249,6 +262,11 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
                             connection.sendall(f'screendump {capture}\n'.encode())
                             time.sleep(0.3)
                             result['terminal_framebuffer_nonblank'] = framebuffer_ready(capture)
+                            # The exercise window closes itself 25 seconds after
+                            # reporting. Preserve a later view of normal startup.
+                            time.sleep(30)
+                            connection.sendall(f'screendump {output / (firmware + "-session.ppm")}\n'.encode())
+                            time.sleep(0.3)
                         if not result['terminal_native_examples'] or not result.get('terminal_framebuffer_nonblank'):
                             result['passed'] = False
                             result['error'] = 'Live desktop passed but the terminal/native-example exercise failed'

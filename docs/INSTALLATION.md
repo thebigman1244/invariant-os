@@ -16,6 +16,19 @@ Primary implementation references:
 - [Debian Live: installer integration](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-installer.en.html)
 - [trixie live-build options](https://manpages.debian.org/trixie/live-build/lb_config.1.en.html)
 
+## Proposed target for the current Windows PC
+
+Keep development source and image artifacts on E:. The preferred eventual OS
+target is an additional dedicated SSD with GPT, its own EFI System Partition
+and an ext4 Linux filesystem. Keep Windows on its existing SSD and retain the
+existing data drives. This gives the programming environment SSD performance
+and keeps each operating system's boot files on its own disk.
+
+Use the firmware boot menu to choose between the two systems initially. The
+exact target device and partition sizes depend on the SSD available at install
+time and must be checked against its identity and the VM installation results.
+This is a proposed layout, not an installation that has been performed.
+
 ## Acceptance tests still required before a physical install
 
 | Scenario | Required result | Status |

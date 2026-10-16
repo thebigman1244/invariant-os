@@ -64,6 +64,8 @@ framebuffers. A nonblank frame still needs visual review: process startup
 alone does not prove a usable desktop. After measuring the screen, the harness
 can log into the disposable live account over its local serial socket to save
 session and display-manager logs. This does not expose a network login service.
+It also runs both language examples inside the actual GUI terminal on the live
+display and records terminal and later session captures for visual review.
 Results, serial output, emulator logs and desktop PPM screenshots are saved
 as evidence in a private draft release alongside the split ISO assets. The
 reassembly helper verifies part and image hashes. Actions artifact uploads are
@@ -82,3 +84,5 @@ live-config 11 maps the X11 session to `plasma.desktop`, now a Wayland entry,
 and writes the higher-priority `/etc/sddm.conf`. Invariant instead selects
 `plasmax11.desktop` in its runtime file. The guest check also requires the
 live user's `kwin_x11` process.
+Normal and failsafe boot entries share the live username and session settings;
+the failsafe entry additionally retains Debian's conservative hardware flags.
