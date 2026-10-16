@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'app'))
-from instance_profile import _private_empty_directory
+from instance_profile import _private_empty_directory, _private_tmpfs_mounts
 
 
 @unittest.skipUnless(platform.system() == 'Linux', 'Linux filesystem profile required')
@@ -34,3 +34,10 @@ class PrivateDirectoryTests(unittest.TestCase):
 
     def test_directory_on_another_filesystem_is_refused(self):
         self.assertFalse(_private_empty_directory(self.private, Path('/proc'), self.host))
+
+    def test_host_tmpfs_mounts_cannot_qualify_as_private_instance_filesystems(self):
+        self.assertEqual(_private_tmpfs_mounts(Path('/proc/self')), set())
+
+    def test_copied_host_mount_records_cannot_authorize_a_host_bind(self):
+        (self.root/'mountinfo').write_bytes(Path('/proc/self/mountinfo').read_bytes())
+        self.assertEqual(_private_tmpfs_mounts(self.root), set())

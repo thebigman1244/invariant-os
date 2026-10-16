@@ -50,10 +50,36 @@ def _identity(path: Path) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
-def _private_empty_directory(path: Path, private_filesystem: Path, host_path: Path) -> bool:
+def _private_tmpfs_mounts(proc: Path) -> set[tuple[str, int]]:
+    """Recognize dedicated empty service mounts, not arbitrary foreign mounts.
+
+    Flatpak uses a separate tmpfs for .X11-unix even when X11 is disabled.
+    Its device must be absent from EVERY mount in the host namespace.
+    """
+    def rows(path):
+        for line in _read(path, 512*1024).decode().splitlines():
+            before, separator, after = line.partition(' - ')
+            fields, filesystem = before.split(), after.split()
+            if not separator or len(fields) < 6 or len(filesystem) < 3:
+                raise InstanceProfileError('the instance mount inspection is invalid')
+            try:
+                major, minor = (int(value) for value in fields[2].split(':'))
+                device = os.makedev(major, minor)
+            except (ValueError, OverflowError) as error:
+                raise InstanceProfileError('the instance mount device is invalid') from error
+            yield fields[3], fields[4], device, filesystem[0]
+    host_devices = {row[2] for row in rows(Path('/proc/self/mountinfo'))}
+    return {(target, device) for root, target, device, filesystem in rows(proc/'mountinfo')
+            if root == '/' and filesystem == 'tmpfs' and device not in host_devices}
+
+
+def _private_empty_directory(path: Path, private_filesystem: Path, host_path: Path,
+                             private_mounts: set[tuple[str, int]] | None = None) -> bool:
     try:
         info = path.lstat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_dev != private_filesystem.stat().st_dev:
+        if (not stat.S_ISDIR(info.st_mode)
+                or (info.st_dev != private_filesystem.stat().st_dev
+                    and (str(host_path), info.st_dev) not in (private_mounts or set()))):
             return False
         if (host_path.exists() or host_path.is_symlink()) and _identity(path) == _identity(host_path):
             return False
@@ -195,12 +221,13 @@ class OfflineInstance:
             if (root/name).exists() or (root/name).is_symlink():
                 raise InstanceProfileError('the offline instance exposes a host service or device path: '+name)
         private_empty_paths = {}
+        private_mounts = _private_tmpfs_mounts(proc)
         for name, base in (('tmp/.X11-unix', 'tmp'), ('dev/dri', 'dev'), ('dev/input', 'dev'),
                            ('dev/snd', 'dev'), ('dev/bus/usb', 'dev')):
             path = root/name
             if not path.exists() and not path.is_symlink():
                 continue
-            if not _private_empty_directory(path, root/base, Path('/')/name):
+            if not _private_empty_directory(path, root/base, Path('/')/name, private_mounts):
                 raise InstanceProfileError('the offline instance exposes a shared or populated service/device path: '+name)
             info = path.stat()
             private_empty_paths[name] = {'filesystem': info.st_dev, 'inode': info.st_ino}
