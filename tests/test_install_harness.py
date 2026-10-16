@@ -2,6 +2,7 @@ import base64
 import importlib.util
 from pathlib import Path
 import socket
+import struct
 import sys
 import tempfile
 import unittest
@@ -11,9 +12,49 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('install_harness', ROOT/'scripts/test-install.py')
 harness = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(harness)
+resume_spec = importlib.util.spec_from_file_location('continue_harness', ROOT/'scripts/continue-install.py')
+resume = importlib.util.module_from_spec(resume_spec)
+resume_spec.loader.exec_module(resume)
 
 
 class InstallHarnessTests(unittest.TestCase):
+    def test_resume_refuses_a_wrong_size_disk_without_modifying_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            disk = output/'installed.qcow2'
+            data = b'QFI\xfb'+bytes(20)+struct.pack('>Q', 8*1024**3)
+            disk.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, '32 GiB'):
+                resume.validate_disk(output)
+            self.assertEqual(disk.read_bytes(), data)
+
+    def test_resume_refuses_metadata_for_a_different_disk(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            (output/'installed.qcow2').write_bytes(b'QFI\xfb'+bytes(20)+struct.pack('>Q', 32*1024**3))
+            (output/'vars.fd').write_bytes(b'test variables')
+            (output/'install-command.json').write_text('["qemu-system-x86_64", "unrelated disk"]')
+            with self.assertRaisesRegex(ValueError, 'does not identify'):
+                resume.validate_disk(output)
+
+    def test_partial_nested_result_is_not_complete_until_line_ends(self):
+        partial = b'\r\nINVARIANT_INSTALLED_RESULT {"checks":{"native_high":true}'
+        self.assertIsNone(harness.installed_record(partial))
+        body = partial+b',"root":"/dev/vda2 ext4","passed":true}'
+        self.assertIsNone(harness.installed_record(body))
+        self.assertEqual(harness.installed_record(body+b'\r\n')['root'], '/dev/vda2 ext4')
+
+    def test_malformed_report_does_not_pass(self):
+        self.assertIsNone(harness.installed_record(b'\nINVARIANT_INSTALLED_RESULT {invalid}\n'))
+        self.assertFalse(harness.installed_record(b'\nINVARIANT_INSTALLED_RESULT {"checks":{"apt_update":false},"passed":false}\n')['passed'])
+
+    def test_arm_kvm_is_not_used_for_an_x86_guest(self):
+        with patch.object(harness.platform, 'machine', return_value='aarch64'), patch.object(harness.os, 'access', return_value=True):
+            command = harness.qemu_base(Path('/tmp/new-test'))
+        self.assertEqual(command[command.index('-accel')+1], 'tcg')
+        self.assertNotIn('-cdrom', command)
+        self.assertNotIn('-kernel', command)
+
     def test_existing_output_is_refused_before_any_virtual_disk_command(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

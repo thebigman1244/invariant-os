@@ -122,12 +122,28 @@ def monitor_command(channel: socket.socket, command: str) -> None:
             break
 
 
+RESULT_LINE = rb'\r?\nINVARIANT_INSTALLED_RESULT (\{[^\r\n]*\})\r?\n'
+
+
+def installed_record(contents: bytes) -> dict | None:
+    # Wait for LF: the first nested object's closing brace can arrive in an
+    # earlier serial packet than the rest of the JSON record.
+    for match in reversed(list(re.finditer(RESULT_LINE, contents))):
+        try:
+            report = json.loads(match[1])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(report, dict) and isinstance(report.get('checks'), dict):
+            return report
+    return None
+
+
 CHECK_SCRIPT = r'''
 import json, os, shutil, subprocess, tempfile
 from pathlib import Path
 checks = {}
 def run(command, **kwargs):
-    return subprocess.run(command, text=True, capture_output=True, timeout=180, **kwargs)
+    return subprocess.run(command, text=True, capture_output=True, timeout=kwargs.pop('timeout',180), **kwargs)
 checks['ordinary_user'] = os.getuid() != 0 and os.environ.get('USER') == 'invariant'
 cmdline = Path('/proc/cmdline').read_text()
 root = run(['findmnt', '-no', 'SOURCE,FSTYPE', '/']).stdout.strip()
@@ -140,13 +156,14 @@ checks['native_high'] = run(['ivc', 'run', '/usr/share/invariant/examples/hello.
 checks['native_low'] = run(['ivc', 'run', '/usr/share/invariant/examples/hello.ivl']).stdout == 'Hello from Invariant Low\n'
 tools = ['gcc', 'g++', 'clang', 'gdb', 'make', 'cmake', 'ninja', 'python3', 'rustc', 'cargo', 'node', 'npm', 'git', 'rg', 'strace', 'invariant-terminal']
 checks['development_tools'] = all(shutil.which(tool) for tool in tools)
+checks['terminal_smoke'] = run(['invariant-terminal','--smoke-test'], env=dict(os.environ,QT_QPA_PLATFORM='offscreen')).returncode == 0
 with tempfile.TemporaryDirectory() as temporary:
     path = Path(temporary)
     (path/'hello.c').write_text('#include <stdio.h>\nint main(void){puts("installed C works");}\n')
     compiled = run(['gcc', str(path/'hello.c'), '-o', str(path/'hello')])
     checks['c_compiler'] = compiled.returncode == 0 and run([str(path/'hello')]).stdout == 'installed C works\n'
     checks['python_venv'] = run(['python3', '-m', 'venv', str(path/'venv')]).returncode == 0
-update = run(['sudo', '-n', 'apt-get', 'update', '-o', 'APT::Update::Error-Mode=any'])
+update = run(['sudo', '-S', '-p', '', 'apt-get', 'update', '-o', 'APT::Update::Error-Mode=any'], input='invariant-vm\n', timeout=600)
 checks['apt_update'] = update.returncode == 0
 checks['uefi'] = Path('/sys/firmware/efi').is_dir()
 checks['gpt'] = run(['lsblk', '-dno', 'PTTYPE', '/dev/vda']).stdout.strip() == 'gpt'
@@ -154,6 +171,66 @@ report = {'checks': checks, 'root': root, 'cmdline': cmdline, 'apt_output': upda
 report['passed'] = all(checks.values())
 print('\nINVARIANT_INSTALLED_RESULT ' + json.dumps(report), flush=True)
 '''
+
+
+def qemu_base(output: Path) -> list[str]:
+    # ARM hosts can expose /dev/kvm, but cannot use it for an x86-64 guest.
+    accelerated = platform.machine().lower() in ('x86_64', 'amd64') and os.access('/dev/kvm', os.R_OK | os.W_OK)
+    return ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm' if accelerated else 'tcg',
+            '-cpu', 'host' if accelerated else 'Nehalem', '-m', '3072', '-smp', '2',
+            '-display', 'none', '-vga', 'std', '-no-reboot',
+            '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd',
+            '-drive', f'if=pflash,format=raw,file={output/"vars.fd"}',
+            '-drive', f'if=none,id=target,format=qcow2,file={output/"installed.qcow2"}',
+            '-device', f'virtio-blk-pci,drive=target,serial={SERIAL}',
+            '-nic', 'user,model=virtio-net-pci']
+
+
+def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int = 1800) -> bool:
+    """Verify an already installed test disk; never attach installation media."""
+    (output/'progress.json').write_text(json.dumps({'stage': 'booting_installed_disk'})+'\n')
+    console, monitor = output/'console.sock', output/'monitor.sock'
+    command = common + ['-boot', 'order=c', '-chardev',
+                        f'socket,id=serial,path={console},server=on,wait=off,logfile={output/"disk-serial.log"}',
+                        '-serial', 'chardev:serial', '-monitor', f'unix:{monitor},server=on,wait=off']
+    (output/'disk-boot-command.json').write_text(json.dumps(command, indent=2)+'\n')
+    transcript = bytearray()
+    process = None
+    try:
+        with (output/'disk-qemu.log').open('wb') as log:
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            channel = connect(console, process)
+            hmp = connect(monitor, process)
+            with channel, hmp:
+                receive(channel, rb'login: *$', boot_timeout, transcript)
+                time.sleep(30)
+                monitor_command(hmp, f'screendump {output/"installed-greeter.ppm"}')
+                channel.sendall((USER+'\n').encode())
+                receive(channel, rb'Password: *$', 60, transcript)
+                channel.sendall((PASSWORD+'\n').encode())
+                receive(channel, rb'[$] *$', 120, transcript)
+                result['boot_without_iso'] = True
+                payload = base64.b64encode(CHECK_SCRIPT.encode()).decode()
+                channel.sendall(f'python3 -u -c "import base64; exec(base64.b64decode(\'{payload}\'))"\n'.encode())
+                response = receive(channel, RESULT_LINE, 1200, transcript)
+                report = installed_record(response)
+                if report is None:
+                    raise ValueError('No complete installed-system result')
+                result['installed'] = report
+                result['passed'] = report.get('passed') is True and bool(report['checks']) and all(value is True for value in report['checks'].values())
+                # sudo -k intentionally prevents relying on an earlier timestamp.
+                channel.sendall(f"printf '%s\\n' '{PASSWORD}' | sudo -S -p '' poweroff\n".encode())
+                process.wait(timeout=180)
+        return result['passed']
+    finally:
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        (output/'installed-console.log').write_bytes(transcript)
 
 
 def main() -> int:
@@ -181,23 +258,13 @@ def main() -> int:
     port = server.server_address[1]
     (media/'preseed.cfg').write_text(preseed(port))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    # ARM hosts can expose /dev/kvm, but cannot use it for an x86-64 guest.
-    accelerated = platform.machine().lower() in ('x86_64', 'amd64') and os.access('/dev/kvm', os.R_OK | os.W_OK)
-    common = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm' if accelerated else 'tcg',
-              '-cpu', 'host' if accelerated else 'Nehalem', '-m', '3072', '-smp', '2',
-              '-display', 'none', '-vga', 'std', '-no-reboot',
-              '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd',
-              '-drive', f'if=pflash,format=raw,file={output/"vars.fd"}',
-              '-drive', f'if=none,id=target,format=qcow2,file={disk}',
-              '-device', f'virtio-blk-pci,drive=target,serial={SERIAL}',
-              '-nic', 'user,model=virtio-net-pci']
+    common = qemu_base(output)
     result = {'passed': False, 'firmware': 'uefi', 'physical_disks_attached': False,
               'iso_sha256': hashlib.file_digest(iso.open('rb'), 'sha256').hexdigest(),
-              'acceleration': 'kvm' if accelerated else 'tcg', 'disk_size_gib': 32,
+              'acceleration': common[common.index('-accel')+1], 'disk_size_gib': 32,
               'install_completed': False, 'boot_without_iso': False}
     process = None
     start = time.monotonic()
-    transcript = bytearray()
     try:
         (output/'progress.json').write_text(json.dumps({'stage': 'installing', 'started': start})+'\n')
         command = common + ['-cdrom', str(iso), '-kernel', str(media/'vmlinuz'),
@@ -221,36 +288,7 @@ def main() -> int:
         result['install_completed'] = 'INVARIANT_INSTALL_COMPLETED' in serial_text and process.returncode == 0
         if not result['install_completed']:
             raise RuntimeError('Installer did not complete successfully')
-        (output/'progress.json').write_text(json.dumps({'stage': 'booting_installed_disk'})+'\n')
-        # A fresh QEMU invocation, no CD-ROM and no direct kernel/initrd arguments.
-        console = output/'console.sock'
-        monitor = output/'monitor.sock'
-        command = common + ['-boot', 'order=c', '-chardev',
-                            f'socket,id=serial,path={console},server=on,wait=off,logfile={output/"disk-serial.log"}',
-                            '-serial', 'chardev:serial', '-monitor', f'unix:{monitor},server=on,wait=off']
-        (output/'disk-boot-command.json').write_text(json.dumps(command, indent=2)+'\n')
-        with (output/'disk-qemu.log').open('wb') as log:
-            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
-            channel = connect(console, process)
-            hmp = connect(monitor, process)
-            with channel, hmp:
-                receive(channel, rb'login: *$', 900, transcript)
-                # Record the ordinary login screen before logging in to the console.
-                time.sleep(30)
-                monitor_command(hmp, f'screendump {output/"installed-greeter.ppm"}')
-                channel.sendall((USER+'\n').encode())
-                receive(channel, rb'Password: *$', 30, transcript)
-                channel.sendall((PASSWORD+'\n').encode())
-                receive(channel, rb'[$] *$', 60, transcript)
-                result['boot_without_iso'] = True
-                payload = base64.b64encode(CHECK_SCRIPT.encode()).decode()
-                channel.sendall(f'python3 -u -c "import base64; exec(base64.b64decode(\'{payload}\'))"\n'.encode())
-                response = receive(channel, rb'\r?\nINVARIANT_INSTALLED_RESULT \{[^\r\n]+\}', 600, transcript)
-                match = re.search(rb'\r?\nINVARIANT_INSTALLED_RESULT (\{[^\r\n]+\})', response)
-                result['installed'] = json.loads(match[1])
-                result['passed'] = result['installed']['passed']
-                channel.sendall(b'sudo -n poweroff\n')
-                process.wait(timeout=90)
+        verify_disk(common, output, result)
         if result['passed'] and not args.no_export:
             subprocess.run(['qemu-img', 'convert', '-O', 'vdi', str(disk), str(output/'Invariant-OS.vdi')], check=True)
         return 0 if result['passed'] else 1
@@ -268,7 +306,6 @@ def main() -> int:
                 process.kill()
                 process.wait()
         server.shutdown()
-        (output/'installed-console.log').write_bytes(transcript)
         result['elapsed_seconds'] = round(time.monotonic()-start, 1)
         (output/'result.json').write_text(json.dumps(result, indent=2)+'\n')
         print(json.dumps(result, indent=2), flush=True)
