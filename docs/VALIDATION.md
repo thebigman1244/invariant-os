@@ -14,6 +14,25 @@ menus, live identities and kernel/initrd paths before image delivery.
 These source changes need a new ISO and independent BIOS/UEFI gates for both
 the default and compatibility entries; older image results do not validate them.
 
+The private alpha4 ISO is now built at `80fa531`, 2,779,578,368 bytes, SHA-256
+`b8a7ee2e1a0564b09a3f626143bfd4aeee6c6b90219a04080a33ead832533207`.
+Its multipart files and complete image were verified on E:. The generated GRUB
+and Syslinux menus passed their actual-payload gate. The first native Wayland
+and X11 firmware runs both **failed overall**: all reported desktop checks
+were true, but the serial stream damaged the `passed` field (`ppassed` or
+`passeed`). The actual packaged verifier uses the correct field. The UEFI
+Wayland framebuffer was visually reviewed and shows a fully rendered Center.
+This is not a substitute for the failed complete boot/terminal gate.
+
+The revised harness retrieves the root-owned stored report in small chunks,
+with a fresh request nonce and complete SHA-256 verification. It requires all
+six desktop checks and both native examples before the actual Qt terminal
+exercise. Damaged/missing chunks and incomplete checks are refused. Reruns
+[Wayland](https://github.com/thebigman1244/invariant-os/actions/runs/38963220889),
+[X11](https://github.com/thebigman1244/invariant-os/actions/runs/38963224628) and
+[fresh installation/security/native desktop](https://github.com/thebigman1244/invariant-os/actions/runs/38963227892)
+are pending at harness `d1e0530`; no complete alpha4 pass is claimed yet.
+
 The [busy-host regression run](https://github.com/thebigman1244/invariant-os/actions/runs/38957524104)
 at source `eb5a6c3` passed 23 console cases plus six native entry-guard cases,
 with no skips, all 16 installed checks and clean shutdown. It uses the saved
@@ -49,6 +68,28 @@ Debian libraries, installs into a temporary private Flatpak installation, and
 uses no external app repository. It is not the maintained GUI runtime still
 required by the product. The guard controller and default desktop launch
 integration remain unfinished.
+
+The [expanded 34-case guest](https://github.com/thebigman1244/invariant-os/actions/runs/38961226808)
+again passed the original 29 cases, storage freshness, real host positive
+controls and blocked file/socket/network access. Its overall result failed:
+the bus check required a protocol denial although this profile has no mounted
+bus socket, and inspection encountered a missing `cpu.max` before any broker
+configured CPU limits. Guard authentication, exact executable and instance
+metadata inspection succeeded before that resource-file read. The revised
+probe records missing/unbounded defaults explicitly and still denies exec;
+it does not treat those defaults as enforced budgets. The launcher must apply
+and verify the actual instance's limits before approval.
+
+The new `launch_peer.py` primitive validates message boundaries and nonce,
+local kernel credentials and a kernel-provided pidfd for that exact process.
+Nine actual native tests passed locally, including process-exit detection,
+wrong-token refusal, and rejection of oversized messages/ancillary descriptors
+without leaks. It authenticates a channel only: executable/permissions/budget
+policy and production app launching still need implementation. It is not yet
+included in the desktop package. The latest local full source run passed 346
+cases, with six Qt cases and the unavailable Flatpak class skipped; the extra
+chunk-integrity case then passed in the 16-case boot-harness suite. Strict
+Debian GUI and current-image gates remain separate.
 
 The first security boundary adds `invariant sandbox`, `ivc run --isolated` and
 Terminal's Run isolated action. Local native tests exercise actual namespaces,
