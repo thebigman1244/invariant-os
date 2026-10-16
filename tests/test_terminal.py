@@ -78,6 +78,15 @@ class PtyTests(unittest.TestCase):
         with self.assertRaises(ChildProcessError):
             os.waitpid(session.pid, os.WNOHANG)
 
+    def test_disappearing_working_directory_reports_a_terminal_error(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            session = PtySession(['/usr/bin/true'], Path(temporary) / 'removed-project')
+            try:
+                self.assertIn(b'invariant-terminal:', self.collect(session))
+            finally:
+                session.close()
+            self.assertEqual(session.status, 127)
+
     def test_close_reaps_even_a_stubborn_child(self):
         session = PtySession(['/bin/sh', '-c', 'trap "" HUP; exec sleep 30'])
         time.sleep(0.05)

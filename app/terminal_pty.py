@@ -26,8 +26,9 @@ class PtySession:
             self.resize(columns, rows)
             environment = dict(os.environ, TERM='linux', COLORTERM='truecolor')
             self.process = subprocess.Popen(
-                [sys.executable, '-I', str(Path(__file__).with_name('terminal_child.py').resolve()), *command],
-                cwd=cwd, stdin=slave, stdout=slave, stderr=slave,
+                [sys.executable, '-I', str(Path(__file__).with_name('terminal_child.py').resolve()),
+                 str(cwd) if cwd is not None else '', *command],
+                stdin=slave, stdout=slave, stderr=slave,
                 env=environment, close_fds=True, start_new_session=True)
             self.pid = self.process.pid
         except BaseException:

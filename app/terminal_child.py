@@ -12,7 +12,9 @@ if __name__ == '__main__':
     try:
         fcntl.ioctl(0, termios.TIOCSCTTY, 0)
         os.tcsetpgrp(0, os.getpgrp())
-        command = sys.argv[1:]
+        if sys.argv[1]:
+            os.chdir(sys.argv[1])
+        command = sys.argv[2:]
         os.execvpe(command[0], command, os.environ)
     except (OSError, ValueError, IndexError) as error:
         os.write(2, f'invariant-terminal: {error}\r\n'.encode())

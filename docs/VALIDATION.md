@@ -12,11 +12,11 @@ resource limits, closed descriptors and timeout descendant cleanup. Enforcement
 failure does not fall back to an ordinary host process. This is console-program
 isolation; desktop-wide confinement remains open. The new aggregate cgroup
 implementation verifies memory/task/CPU limits in the kernel before execution.
-Local Linux checks pass 317 cases (six Qt cases skipped there and separately
-passed with real Qt). The 22 mandatory boundary cases include combined child
+Source/package/GUI CI at `fd968bc` passed 319 cases (six Qt cases skipped in the
+source pass and separately passed with real Qt). The 22 boundary cases include combined child
 memory exhaustion, task exhaustion, refusal of unbudgeted scopes, preserved app
-exit codes and synchronous descendant cleanup. Two additional boundary tests
-bring the current source suite to 319 cases; CI will check that revision.
+exit codes and synchronous descendant cleanup. A later terminal regression
+check covers a project folder disappearing before a tab opens.
 
 Center Home now prioritizes Terminal, Code editor and Files with compact system
 information. New profiles show the welcome once by default; explicit saved
@@ -45,8 +45,17 @@ source `15cb569`, passed the new read-only runtime-directory checks but failed
 timeout descendant cleanup: one process still held the instance's PID namespace
 when the API returned. The VM itself powered off cleanly. This regression stays
 a release blocker; the 15-case pass above is not substituted for the failed
-expanded gate. Whole-instance cgroup budgets and synchronous cleanup are now
-implemented and pass locally; a new target Debian gate is required.
+expanded gate. The [20-case scope rerun](https://github.com/thebigman1244/invariant-os/actions/runs/38946710080)
+at `2007e80` then passed with no skips, all 16 installed-system checks and clean
+shutdown. It verified combined memory/task exhaustion and synchronous cleanup.
+The source manifest SHA-256 was `7137103e9a7c9c709ec0240ea77f61aa8aca0a270c5183cf2f49e5b0fe1daa3c`.
+The [22-case rerun](https://github.com/thebigman1244/invariant-os/actions/runs/38947847587)
+at `fd968bc` includes the additional refusal and exit-code cases and is pending.
+
+The 20-case guest's 25 warm `/usr/bin/true` samples measured 104.2 ms isolated
+median / 121.5 ms p95, versus 1.0 ms plain median. The bootstrap was on the
+read-only source mount; this is not a packaged desktop-app benchmark. Performance
+acceptance remains open.
 
 A 25-run WSL warm-start sample for `/usr/bin/true` with aggregate scopes measured
 118.1 ms median and 133.7 ms p95, versus 0.7 ms median without isolation. This

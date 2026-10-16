@@ -12,7 +12,7 @@ their scope; a green source build is not a publication decision.
 | Requirement | Current evidence | Remaining acceptance work |
 | --- | --- | --- |
 | Clean, consistent UI | Home simplified; dark/light themes and project terminal exist | Review every page, desktop/panel behavior, small displays, scaling, keyboard access, contrast, copy and error states |
-| Fresh instances and default confinement | Offline console boundary with actual kernel tests; verified aggregate scopes pass local Linux checks, target VM gate pending | Target resource/OOM/teardown gate; desktop profiles; native Wayland and portals; every launch path; explicit permissions; persistence choices; no silent host fallback; cross-instance/host-service attack tests |
+| Fresh instances and default confinement | Offline console boundary and aggregate scopes pass 20 actual Debian guest cases; two additional cases in latest rerun | Current-image resource gate; desktop profiles; native Wayland and portals; every launch path; explicit permissions; persistence choices; no silent host fallback; cross-instance/host-service attack tests |
 | Useful app compatibility | Native tools, Kate, Firefox and KDE apps packaged | Isolated editor/browser/file/archive/document workflows, downloads and file sharing; accurately label privileged/host tools |
 | Measured performance | No desktop isolation baseline yet | Record native/isolated cold and warm launch p50/p95, peak memory, CPU, I/O and responsiveness on x86-64; set and meet representative app budgets |
 | Host protections | Maintained backends selected; no enforcement claim | AppArmor coverage, conservative kernel policy, host ingress firewall, signed security updates and service restrictions; inspect active state in live and installed images |

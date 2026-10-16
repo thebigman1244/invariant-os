@@ -38,8 +38,11 @@ that its cgroup has no live processes before returning.
 
 The expanded Debian guest gate caught an asynchronous descendant cleanup bug
 in the previous process-group implementation. The new scope implementation
-passes the local Linux resource/cleanup checks; the expanded Debian VM gate
-must pass again before claiming this release blocker is resolved.
+passed all 20 cases in a fresh installed Debian 13 guest at `2007e80`, including
+combined memory/task exhaustion and synchronous cleanup. Two additional
+refusal/exit-code cases pass locally and are in the latest target rerun. This
+evidence applies to the console profile, with current source mounted read-only
+into the baseline image; a complete current ISO remains untested.
 
 These mechanisms share the host kernel. They are not a virtual machine, do not
 remove kernel vulnerabilities, and do not protect an already compromised
