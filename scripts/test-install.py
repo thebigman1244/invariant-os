@@ -29,6 +29,7 @@ import zlib
 USER = 'invariant'
 PASSWORD = 'invariant-vm'
 SERIAL = 'INVARIANT_VM_TARGET'
+QEMU_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
 
 
 def preseed(port: int) -> str:
@@ -273,7 +274,7 @@ def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int
     process = None
     try:
         with (output/'disk-qemu.log').open('wb') as log:
-            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=QEMU_ENV)
             channel = connect(console, process)
             hmp = connect(monitor, process)
             with channel, hmp:
@@ -371,7 +372,7 @@ def main() -> int:
                             'console=tty0 console=ttyS0,115200n8 --- console=tty0 console=ttyS0,115200n8']
         (output/'install-command.json').write_text(json.dumps(command, indent=2)+'\n')
         with (output/'install-qemu.log').open('wb') as log:
-            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=QEMU_ENV)
             next_report = start + 30
             while process.poll() is None and time.monotonic()-start < args.timeout:
                 time.sleep(5)

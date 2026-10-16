@@ -67,6 +67,8 @@ def main() -> int:
             assert "on" in data and "jobs" in data
             assert data["permissions"] == {"contents": "read"}
             assert "pull_request_target" not in data["on"]
+            if any(job.get('permissions', {}).get('contents') == 'write' for job in data['jobs'].values()):
+                assert set(data['on']) == {'workflow_dispatch'}, 'Write-token jobs must be maintainer-dispatched'
             if path.name == "build-live.yml":
                 assert set(data["on"]) == {"workflow_dispatch"}
         print("PASS: workflow YAML and event/permission checks", flush=True)

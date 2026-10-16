@@ -24,6 +24,10 @@ name: Build Invariant OS ISO
         description: Install onto a NEW disposable VM disk instead of running diskless tests
         type: boolean
         default: false
+      test_security:
+        description: Require current sandbox tests inside the installed guest (requires test_install)
+        type: boolean
+        default: false
       install_timeout_seconds:
         description: Maximum installer seconds; software emulation can exceed 40 minutes
         type: number
@@ -58,8 +62,15 @@ jobs:
           persist-credentials: false
 
       - name: Check project layout
+        env:
+          TEST_SECURITY: ${{ inputs.test_security && 'true' || 'false' }}
+          TEST_INSTALL: ${{ inputs.test_install && 'true' || 'false' }}
         run: |
           set -Eeuo pipefail
+          if [[ "$TEST_SECURITY" == true && "$TEST_INSTALL" != true ]]; then
+            echo '::error::Security tests require test_install=true.'
+            exit 1
+          fi
           for item in Dockerfile release.json scripts/build-iso.sh scripts/check.py scripts/make-deb.py live/auto/config app packaging tests docs/LIVE-TESTING.md; do
             if [[ ! -e "$item" ]]; then
               echo "::error::Missing $item. Upload the extracted starter contents to the repository root, not the ZIP or an extra outer folder."
@@ -214,6 +225,10 @@ jobs:
           rm -f out/*.iso.part-*
           df -h .
 
+      - name: Prepare credential-free read-only security payload
+        if: inputs.test_security
+        run: python3 scripts/prepare-security-source.py /tmp/invariant-security-source
+
       - name: Install candidate and boot its virtual disk without ISO
         id: install
         if: inputs.test_install
@@ -222,13 +237,18 @@ jobs:
           CANDIDATE_TAG: ${{ inputs.candidate_tag || steps.delivery.outputs.tag }}
           INSTALL_TIMEOUT: ${{ inputs.install_timeout_seconds || 7200 }}
           EXPORT_VDI: ${{ inputs.export_vdi && 'true' || 'false' }}
+          TEST_SECURITY: ${{ inputs.test_security && 'true' || 'false' }}
         run: |
           set -Eeuo pipefail
           export_args=(--no-export)
           if [[ "$EXPORT_VDI" == true ]]; then
             export_args=()
           fi
-          python3 -u scripts/test-install.py out/*.iso --output /tmp/invariant-install --timeout "$INSTALL_TIMEOUT" "${export_args[@]}" &
+          security_args=()
+          if [[ "$TEST_SECURITY" == true ]]; then
+            security_args=(--security-source /tmp/invariant-security-source)
+          fi
+          python3 -u scripts/test-install.py out/*.iso --output /tmp/invariant-install --timeout "$INSTALL_TIMEOUT" "${export_args[@]}" "${security_args[@]}" &
           test_pid=$!
           while kill -0 "$test_pid" 2>/dev/null; do
             sleep 60

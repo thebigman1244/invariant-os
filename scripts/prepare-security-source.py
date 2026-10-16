@@ -16,6 +16,8 @@ def prepare(output: Path) -> None:
     (output/'app').mkdir()
     (output/'tests').mkdir()
     for source in sorted((ROOT/'app').glob('*.py')):
+        if source.is_symlink():
+            raise ValueError('Security payload does not follow source symlinks')
         shutil.copyfile(source, output/'app'/source.name)
     shutil.copyfile(ROOT/'tests/test_sandbox.py', output/'tests/test_sandbox.py')
     shutil.copyfile(ROOT/'scripts/guest-security-check.py', output/'guest-security-check.py')

@@ -54,8 +54,11 @@ separate from verified full tunneling, DNS/IPv6 leak prevention and a kill switc
 fresh storage, separated namespaces, blocked access to a host TCP listener,
 NoNewPrivs/capabilities, filtered syscalls and alternate ABI execution, sealed
 program snapshots, resource limits, descriptor closure and descendant cleanup.
-The dedicated Security boundaries workflow requires these tests; an unavailable
-backend or kernel boundary fails that job. Runtime cases may be skipped by
+The maintainer-dispatched image workflow with `test_install=true` and
+`test_security=true` requires these tests in an installed Debian 13 VM with
+AppArmor present. An unavailable backend or kernel boundary fails that job.
+Private draft image access stays in this manually dispatched write-token job;
+automatic PR workflows have read-only tokens. Runtime cases may be skipped by
 source-only tests on unsupported hosts; a skip is not security evidence.
 
 Implementation references: [Bubblewrap security](https://github.com/containers/bubblewrap#sandbox-security),
