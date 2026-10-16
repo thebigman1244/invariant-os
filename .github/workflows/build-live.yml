@@ -24,6 +24,14 @@ name: Build Invariant OS ISO
         description: Install onto a NEW disposable VM disk instead of running diskless tests
         type: boolean
         default: false
+      install_timeout_seconds:
+        description: Maximum installer seconds; software emulation can exceed 40 minutes
+        type: number
+        default: 7200
+      export_vdi:
+        description: Also export a successful installation as a VirtualBox VDI
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,7 +46,7 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     defaults:
       run:
         shell: bash
@@ -174,7 +182,14 @@ jobs:
       - name: Install diskless boot test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf acl
+          # This permission applies only to this disposable hosted runner user.
+          if [[ "$(uname -m)" == x86_64 && -c /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+            echo 'KVM device available to the test user.'
+          else
+            echo 'No x86 KVM device; using software emulation and its longer timeout.'
+          fi
 
       - name: Boot the ISO through BIOS and UEFI
         id: boot
@@ -199,9 +214,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_TAG: ${{ inputs.candidate_tag || steps.delivery.outputs.tag }}
+          INSTALL_TIMEOUT: ${{ inputs.install_timeout_seconds || 7200 }}
+          EXPORT_VDI: ${{ inputs.export_vdi && 'true' || 'false' }}
         run: |
           set -Eeuo pipefail
-          python3 -u scripts/test-install.py out/*.iso --output /tmp/invariant-install --timeout 2400 &
+          export_args=(--no-export)
+          if [[ "$EXPORT_VDI" == true ]]; then
+            export_args=()
+          fi
+          python3 -u scripts/test-install.py out/*.iso --output /tmp/invariant-install --timeout "$INSTALL_TIMEOUT" "${export_args[@]}" &
           test_pid=$!
           while kill -0 "$test_pid" 2>/dev/null; do
             sleep 60

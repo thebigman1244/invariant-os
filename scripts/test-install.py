@@ -260,7 +260,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('iso', type=Path)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--timeout', type=int, default=2400)
+    parser.add_argument('--timeout', type=int, default=7200, help='Maximum installer seconds (default: 7200 for software emulation)')
     parser.add_argument('--no-export', action='store_true', help='Keep QCOW2 only; skip the optional VirtualBox VDI export')
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
