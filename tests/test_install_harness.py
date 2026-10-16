@@ -5,6 +5,7 @@ import socket
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 import zlib
 from unittest.mock import MagicMock, patch
@@ -99,6 +100,42 @@ class InstallHarnessTests(unittest.TestCase):
             transcript = bytearray()
             self.assertIn(b'login:', harness.receive(reader, rb'login: *$', 1, transcript))
             self.assertEqual(transcript, b'boot\r\nexample login: ')
+
+    def test_shutdown_drains_serial_backpressure_before_waiting(self):
+        reader, writer = socket.socketpair()
+        writer.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        payload = b'shutdown progress\r\n'*32768
+        finished = threading.Event()
+        def guest():
+            try:
+                writer.sendall(payload)
+                writer.shutdown(socket.SHUT_WR)
+                finished.set()
+            finally:
+                writer.close()
+        process = MagicMock()
+        process.poll.side_effect = lambda: 0 if finished.is_set() else None
+        process.returncode = 0
+        thread = threading.Thread(target=guest, daemon=True)
+        thread.start()
+        transcript = bytearray()
+        with reader:
+            harness.wait_for_shutdown(reader, process, transcript, timeout=5)
+        thread.join(timeout=1)
+        self.assertTrue(finished.is_set())
+        self.assertEqual(transcript, payload)
+
+    def test_shutdown_timeout_and_nonzero_exit_are_failures(self):
+        reader, writer = socket.socketpair()
+        with reader, writer:
+            process = MagicMock()
+            process.poll.return_value = None
+            with self.assertRaisesRegex(TimeoutError, 'shut down cleanly'):
+                harness.wait_for_shutdown(reader, process, bytearray(), timeout=0)
+            process.poll.return_value = 1
+            process.returncode = 1
+            with self.assertRaisesRegex(RuntimeError, 'exited: 1'):
+                harness.wait_for_shutdown(reader, process, bytearray())
 
     def test_vm_check_payload_fits_canonical_tty_and_compiles(self):
         compile(harness.CHECK_SCRIPT, 'guest', 'exec')

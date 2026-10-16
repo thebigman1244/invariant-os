@@ -124,6 +124,30 @@ def monitor_command(channel: socket.socket, command: str) -> None:
             break
 
 
+def wait_for_shutdown(channel: socket.socket, process: subprocess.Popen,
+                      transcript: bytearray, timeout: int = 180) -> None:
+    # QEMU's socket serial backend can block the guest when its output is not
+    # consumed. Keep draining it while systemd and the kernel power down.
+    deadline = time.monotonic() + timeout
+    while process.poll() is None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Installed guest did not shut down cleanly')
+        if select.select([channel], [], [], min(1, remaining))[0]:
+            chunk = channel.recv(65536)
+            if chunk:
+                transcript.extend(chunk)
+            else:
+                process.wait(timeout=max(.1, deadline-time.monotonic()))
+    while select.select([channel], [], [], 0)[0]:
+        chunk = channel.recv(65536)
+        if not chunk:
+            break
+        transcript.extend(chunk)
+    if process.returncode != 0:
+        raise RuntimeError(f'Installed guest QEMU exited: {process.returncode}')
+
+
 RESULT_LINE = rb'\r?\nINVARIANT_INSTALLED_RESULT (\{[^\r\n]*\})\r?\n'
 
 
@@ -254,8 +278,10 @@ def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int
                 time.sleep(2)
                 monitor_command(hmp, f'screendump {output/"installed-greeter-ready.ppm"}')
                 # sudo -k intentionally prevents relying on an earlier timestamp.
+                result['clean_shutdown'] = False
                 channel.sendall(f"printf '%s\\n' '{PASSWORD}' | sudo -S -p '' poweroff\n".encode())
-                process.wait(timeout=180)
+                wait_for_shutdown(channel, process, transcript)
+                result['clean_shutdown'] = True
         return result['passed']
     finally:
         if process is not None and process.poll() is None:
