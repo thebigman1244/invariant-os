@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import socket
 import subprocess
@@ -45,17 +46,67 @@ def framebuffer_ready(path: Path) -> bool:
     return visible >= max(1, pixels // 200)
 
 
+def guest_diagnostics(channel: socket.socket, destination: Path) -> None:
+    """Read logs from the disposable live account after measuring the desktop."""
+    transcript = bytearray()
+
+    def receive_until(pattern: bytes, seconds: int) -> bool:
+        received = bytearray()
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if not select.select([channel], [], [], 1)[0]:
+                continue
+            data = channel.recv(65536)
+            if not data:
+                break
+            transcript.extend(data)
+            received.extend(data)
+            if re.search(pattern, received):
+                return True
+        return False
+
+    try:
+        channel.sendall(b'\n')
+        if not receive_until(rb'login: *$', 15):
+            return
+        channel.sendall(b'live\n')
+        if not receive_until(rb'Password: *$', 15):
+            return
+        # Debian live's public default password, in a fresh diskless test VM.
+        channel.sendall(b'live\n')
+        if not receive_until(rb'[$#] *$', 20):
+            return
+        command = (
+            "printf '\\nINVARIANT_DIAGNOSTICS_BEGIN\\n'; id; "
+            "loginctl list-sessions; ps -u live -o pid,stat,comm; "
+            "sudo -n journalctl -b --no-pager _UID=$(id -u) -n 400; "
+            "sudo -n journalctl -b --no-pager -u sddm -n 80; "
+            "tail -n 160 /home/live/.xsession-errors "
+            "/home/live/.local/share/sddm/xorg-session.log 2>/dev/null; "
+            "dpkg-query -W 'qml6-module-*'; "
+            "printf '\\nINVARIANT_DIAGNOSTICS_END\\n'\n"
+        )
+        channel.sendall(command.encode())
+        receive_until(rb'\r?\nINVARIANT_DIAGNOSTICS_END\r?\n', 90)
+    except (OSError, TimeoutError) as error:
+        transcript.extend(f'\nDiagnostic console error: {error}\n'.encode())
+    finally:
+        destination.write_bytes(transcript)
+
+
 def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
     serial = output / f'{firmware}-serial.log'
     emulator_log = output / f'{firmware}-qemu.log'
     with tempfile.TemporaryDirectory(prefix='invariant-qemu-') as temporary:
         scratch = Path(temporary)
         monitor = scratch / 'monitor.sock'
+        console = scratch / 'serial.sock'
         accelerated = os.access('/dev/kvm', os.R_OK | os.W_OK)
         command = ['qemu-system-x86_64', '-machine', 'q35', '-accel', 'kvm' if accelerated else 'tcg',
                    '-cpu', 'host' if accelerated else 'max', '-m', '4096', '-smp', '2',
                    '-cdrom', str(iso), '-boot', 'order=d', '-display', 'none', '-vga', 'std',
-                   '-serial', f'file:{serial}', '-monitor', f'unix:{monitor},server=on,wait=off',
+                   '-chardev', f'socket,id=console,path={console},server=on,wait=off,logfile={serial}',
+                   '-serial', 'chardev:console', '-monitor', f'unix:{monitor},server=on,wait=off',
                    '-nic', 'none', '-no-reboot']
         if firmware == 'uefi':
             code = Path('/usr/share/OVMF/OVMF_CODE_4M.fd')
@@ -71,9 +122,16 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
         with emulator_log.open('wb') as log:
             process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
             connection = None
+            channel = None
             try:
                 next_key = start + 20
                 while time.monotonic() - start < timeout:
+                    if channel is None and console.exists():
+                        channel = socket.socket(socket.AF_UNIX)
+                        channel.settimeout(1)
+                        channel.connect(str(console))
+                    if channel and select.select([channel], [], [], 0)[0]:
+                        channel.recv(65536)
                     if connection is None and monitor.exists():
                         connection = socket.socket(socket.AF_UNIX)
                         connection.settimeout(1)
@@ -98,6 +156,8 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
                     # Let the guest readiness service exit and the session settle.
                     settle_end = min(time.monotonic() + 45, start + timeout)
                     while time.monotonic() < settle_end and process.poll() is None:
+                        if channel and select.select([channel], [], [], 0)[0]:
+                            channel.recv(65536)
                         time.sleep(1)
                     if process.poll() is not None:
                         result['passed'] = False
@@ -111,7 +171,11 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int) -> dict:
                         if not result['framebuffer_nonblank']:
                             result['passed'] = False
                             result['error'] = 'Live-user checks passed but the framebuffer is still blank'
+                if channel and process.poll() is None and 'guest' in result:
+                    guest_diagnostics(channel, output / f'{firmware}-guest-diagnostics.log')
             finally:
+                if channel:
+                    channel.close()
                 if connection:
                     connection.close()
                 if process.poll() is None:
