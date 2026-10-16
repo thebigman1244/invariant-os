@@ -9,6 +9,7 @@ import subprocess
 import sys
 sys.path.insert(0, "/usr/lib/invariant")
 from package_probe import updates
+from security_baseline import flatpak_fix_report
 for package in ("python3-apt", "plasma-discover", "plasma-discover-backend-flatpak",
                 "kde-config-flatpak", "flatpak", "packagekit", "appstream",
                 "xdg-desktop-portal", "xdg-desktop-portal-kde", "user-setup"):
@@ -17,6 +18,8 @@ for package in ("python3-apt", "plasma-discover", "plasma-discover-backend-flatp
 version = json.loads(Path("/usr/lib/invariant/release.json").read_text())["version"]
 installed = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", "invariant-desktop"], text=True).strip()
 assert installed == version.replace("-", "~", 1), "Installed package and controls release metadata disagree"
+security = flatpak_fix_report()
+assert security['passed'], json.dumps(security)
 metadata = updates()
 assert metadata["status"] == "ok" and metadata["online_checked"] is False
 print("PASS: 0.4 packages and read-only local APT metadata; not an online or boot check.")
