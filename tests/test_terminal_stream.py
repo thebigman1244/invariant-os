@@ -109,3 +109,13 @@ class TerminalStreamTests(unittest.TestCase):
         self.stream.feed(b'\x1b%G')
         self.stream.feed(' 界'.encode())
         self.assertTrue(self.screen.display[0].startswith('café 界'))
+
+    def test_origin_mode_cursor_report_with_default_and_explicit_margins(self):
+        replies = []
+        self.screen.write_process_input = replies.append
+        self.stream.feed(b'\x1b[?6h\x1b[2;3H\x1b[6n')
+        self.assertEqual(replies[-1], '\x1b[2;3R')
+        self.stream.feed(b'\x1b[4;12r\x1b[2;3H\x1b[6n')
+        self.assertEqual(replies[-1], '\x1b[2;3R')
+        self.stream.feed(b'\x1b[?6l\r\nWORKS')
+        self.assertTrue(any('WORKS' in row for row in self.screen.display))

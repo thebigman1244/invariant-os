@@ -11,6 +11,17 @@ SAVED_CURSORS = 64
 
 
 class TerminalScreen(pyte.HistoryScreen):
+    def report_device_status(self, mode):
+        if mode == 6:
+            # Origin mode can use the full screen without explicit margins.
+            # pyte's default handler dereferences margins even when it is None.
+            x, y = self.cursor.x + 1, self.cursor.y + 1
+            if pyte.modes.DECOM in self.mode and self.margins is not None:
+                y -= self.margins.top
+            self.write_process_input(f'\x1b[{y};{x}R')
+        else:
+            super().report_device_status(mode)
+
     def save_cursor(self):
         # Repeated DECSC must not accumulate an unlimited host-side stack.
         super().save_cursor()

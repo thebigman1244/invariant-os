@@ -87,6 +87,19 @@ and ELF protections. The OS-owned guard and manifest are independent of app
 deployments. An actual installed-path check is added to the disposable Debian
 GUI job; full parent attestation and default app integration remain open.
 
+[Native package CI at `20dc1bf`](https://github.com/thebigman1244/invariant-os/actions/runs/38970923331)
+passed strict source/package checks and the real Debian GUI/install checks.
+The installed independent guard was root-owned, ordinary 0755, without file
+capabilities, interpreter, executable stack or writable/executable segments.
+Its installed manifest matched the actual 13,688-byte PIE's SHA-256
+`14eef8f0bf6ff75113422e3d6a0ff2fa537a4ca15860f4607007f17390c44995`.
+This is that Debian build's helper hash, not the whole local package hash.
+
+A further terminal review caught a real pyte crash when cursor reporting was
+requested in origin mode without explicit scrolling margins. The terminal now
+reports the correct full-screen-relative position; a real regression also
+checks explicit margins. All ten parser cases passed locally after this fix.
+
 The [busy-host regression run](https://github.com/thebigman1244/invariant-os/actions/runs/38957524104)
 at source `eb5a6c3` passed 23 console cases plus six native entry-guard cases,
 with no skips, all 16 installed checks and clean shutdown. It uses the saved
