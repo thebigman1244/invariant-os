@@ -53,7 +53,7 @@ d-i passwd/user-password-again password {PASSWORD}
 d-i clock-setup/utc boolean true
 d-i time/zone string America/Los_Angeles
 d-i clock-setup/ntp boolean false
-d-i preseed/early_command string (while sleep 30; do tail -n 8 /var/log/syslog > /dev/ttyS0; done) &
+d-i preseed/early_command string (while sleep 30; do tail -n 8 /var/log/syslog > /dev/ttyS0; done) >/dev/null 2>&1 &
 d-i partman/early_command string {guard} || {{ echo VM_DISK_GUARD_FAILED > /dev/ttyS0; poweroff -f; }}
 d-i partman-auto/disk string /dev/vda
 d-i partman-auto/method string regular
