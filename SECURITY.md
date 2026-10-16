@@ -43,11 +43,11 @@ that launching and forking still work while the instance cgroup cap remains.
 
 The expanded Debian guest gate caught an asynchronous descendant cleanup bug
 in the previous process-group implementation. The new scope implementation
-passed all 22 cases in a fresh installed Debian 13 guest at `fd968bc`, including
+passed all 23 console cases in a fresh installed Debian 13 guest at `eb5a6c3`, including
 combined memory/task exhaustion, synchronous cleanup, refusal of an unbudgeted
 scope and preserved application exit codes. This
 evidence applies to the console profile, with current source mounted read-only
-into the baseline image; a complete current ISO remains untested.
+into the saved alpha3 image; the alpha4 package still needs its own image gate.
 
 These mechanisms share the host kernel. They are not a virtual machine, do not
 remove kernel vulnerabilities, and do not protect an already compromised
@@ -59,7 +59,9 @@ reviewed implementation. GUI applications are not supported by this profile.
 
 ## Desktop and system work still required
 
-The compatibility desktop uses X11. Desktop-wide confinement requires Wayland,
+Alpha4 source defaults to native Wayland and offers explicitly chosen X11
+compatibility and fail-safe entries. The saved alpha3 image still defaults to
+X11; its installed Wayland desktop was tested separately. Desktop-wide confinement requires
 reviewed app permissions, portal access and tests of every launch entry point.
 Installing Flatpak does not establish that an app's permissions are narrow or
 that every app is confined. Installing AppArmor, firewall, update or VPN tools

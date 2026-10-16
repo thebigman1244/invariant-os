@@ -1,6 +1,6 @@
 # Start here
 
-The current source is **0.5.0-alpha3**, based on the newer 0.4 branch
+The current source is **0.5.0-alpha4**, based on the newer 0.4 branch
 rather than the original main-branch starter. It adds a native language/compiler
 prototype, a custom terminal and an experimental interactive live installer.
 
@@ -10,8 +10,10 @@ working disk and backup, and keep image candidates private. The user
 decides when it is ready to move toward physical dual boot and publication;
 see the [development order](docs/ROADMAP.md#development-order).
 
-The last validated ISO is alpha1. The project workflow and alpha3 isolation/UI
-work are source/package milestones, not part of that saved ISO or current Pi guest.
+The saved alpha3 ISO passed BIOS/UEFI X11 live boots, a fresh UEFI installation
+and an installed native Wayland desktop check. Alpha4 changes the normal live
+entry to Wayland and adds explicit X11 compatibility/fail-safe entries; its
+new ISO needs independent boot and install gates. The Pi guest is an older build.
 Start a project using `ivc new hello`, then `cd hello`
 and `ivc run`. See [project commands](docs/LANGUAGES.md#projects-ivc-02--os-source-alpha2).
 Use `ivc run --isolated` for a fresh offline console instance. See the full
