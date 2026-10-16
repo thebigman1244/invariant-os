@@ -128,7 +128,7 @@ class Center(QMainWindow):
         self.setWindowTitle("Invariant Center" + (" — preview" if preview else ""))
         self.setWindowIcon(QIcon.fromTheme("invariant-center", QIcon.fromTheme("preferences-system")))
         self.resize(1140, 790)
-        self.setMinimumSize(800, 590)
+        self.setMinimumSize(760, 480)
         container = QWidget()
         layout = QHBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -294,12 +294,12 @@ class Center(QMainWindow):
             grid.addWidget(choice, i // 2, i % 2)
             self.workspace_choices[key] = choice
         layout.addLayout(grid)
-        row = QHBoxLayout()
-        for title, function in (("New", self.new_workspace), ("Save selection", self.save_workspace),
-                                ("Remove", self.remove_workspace), ("Open workspace", self.open_workspace)):
+        row = QGridLayout()
+        for index, (title, function) in enumerate((("New", self.new_workspace), ("Save selection", self.save_workspace),
+                                                  ("Remove", self.remove_workspace), ("Open workspace", self.open_workspace))):
             button = QPushButton(title)
             button.clicked.connect(function)
-            row.addWidget(button)
+            row.addWidget(button, index // 2, index % 2)
         layout.addLayout(row)
         layout.addWidget(label("Stored only in this user's Center preferences. In a nonpersistent live session, saved workspaces disappear after shutdown. Opening again may open additional windows.", "muted"))
         layout.addStretch()
@@ -532,9 +532,13 @@ class Center(QMainWindow):
             box, inner = card()
             inner.addWidget(label(heading, "heading"))
             inner.addWidget(label(body, "muted"))
-            row = QHBoxLayout()
-            for key in keys:
-                row.addWidget(self.action_button(key))
+            row = QGridLayout()
+            for index, key in enumerate(keys):
+                if len(keys) == 3:
+                    position = (0, 0, 1, 2) if index == 0 else (1, index - 1, 1, 1)
+                else:
+                    position = (0, index, 1, 2 if len(keys) == 1 else 1)
+                row.addWidget(self.action_button(key), *position)
             inner.addLayout(row)
             layout.addWidget(box)
         layout.addStretch()
@@ -587,7 +591,7 @@ class Center(QMainWindow):
             self.metrics["home"].setText(format_bytes(free))
         except OSError:
             self.metrics["home"].setText("Unavailable")
-        self.metrics["session"].setText("Live / temporary" if data["live_session"] else "System storage")
+        self.metrics["session"].setText("Live / temporary" if data["live_session"] else "Standard session")
         uptime = data["uptime_seconds"]
         self.metrics["uptime"].setText(f"{uptime // 3600}h {(uptime // 60) % 60}m" if uptime is not None else "Unavailable")
         percent = round(100 * used / total) if total and used is not None else 0
