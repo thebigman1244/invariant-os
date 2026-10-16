@@ -473,7 +473,21 @@ class Center(QMainWindow):
             self.close()
 
     def system_page(self) -> QWidget:
-        widget, layout = page("System", "Hardware and diagnostic information for this system.")
+        widget, layout = page("System", "Device and session information.")
+        box, inner = card()
+        self.system_fields = {}
+        details = QGridLayout()
+        details.setColumnStretch(1, 1)
+        for index, (key, title) in enumerate((('os', 'Operating system'), ('base', 'Base system'),
+                ('cpu', 'Processor'), ('memory', 'Memory'), ('kernel', 'Kernel'), ('session', 'Session'))):
+            details.addWidget(label(title, 'muted'), index, 0, Qt.AlignmentFlag.AlignTop)
+            value = label('Unavailable')
+            value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
+                                          Qt.TextInteractionFlag.TextSelectableByKeyboard)
+            details.addWidget(value, index, 1)
+            self.system_fields[key] = value
+        inner.addLayout(details)
+        layout.addWidget(box)
         self.memory_bar = QProgressBar()
         self.memory_bar.setRange(0, 100)
         layout.addWidget(self.memory_bar)
@@ -482,6 +496,13 @@ class Center(QMainWindow):
         self.diagnostics = QPlainTextEdit()
         self.diagnostics.setReadOnly(True)
         self.diagnostics.setMinimumHeight(300)
+        disclosure = QPushButton('Show diagnostic report')
+        disclosure.setCheckable(True)
+        disclosure.toggled.connect(self.diagnostics.setVisible)
+        disclosure.toggled.connect(lambda shown: disclosure.setText(
+            'Hide diagnostic report' if shown else 'Show diagnostic report'))
+        layout.addWidget(disclosure)
+        self.diagnostics.hide()
         layout.addWidget(self.diagnostics, 1)
         refresh_button = QPushButton("Refresh diagnostic report")
         refresh_button.clicked.connect(self.refresh_report)
@@ -601,7 +622,13 @@ class Center(QMainWindow):
         for key, button in self.launch_buttons.items():
             button.setEnabled(status[key])
             button.setToolTip("Executable found; settings module still requires runtime testing." if status[key] else "Required program not installed in this session.")
-        self.health_summary.setText(f"{sum(status.values())}/{len(status)} shortcut executables found. This is not a driver, session or boot certification.")
+        self.health_summary.setText(f"{sum(status.values())} of {len(status)} app shortcuts are available.")
+        values = {'os': f"Invariant {self.release['version']}", 'base': data['base_system'],
+                  'cpu': data['cpu'], 'memory': format_bytes(total),
+                  'kernel': f"{data['kernel']} · {data['architecture']}",
+                  'session': {'wayland': 'Wayland', 'x11': 'X11'}.get(data['session_type'], 'Unavailable')}
+        for key, value in values.items():
+            self.system_fields[key].setText(value)
         report = {"invariant": self.release, "preview": self.preview, "system": data, "launch_targets": status}
         self.latest_report = json.dumps(report, indent=2)
         # Do not replace the document while the user is reading/selecting it.
