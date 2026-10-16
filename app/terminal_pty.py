@@ -42,11 +42,11 @@ class PtySession:
         if not self.closed:
             fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack('HHHH', max(1, rows), max(1, columns), 0, 0))
 
-    def read(self) -> bytes | None:
+    def read(self, maximum: int = 65536) -> bytes | None:
         if self.closed:
             return b''
         try:
-            return os.read(self.fd, 65536)
+            return os.read(self.fd, maximum)
         except BlockingIOError:
             return None
         except OSError as error:

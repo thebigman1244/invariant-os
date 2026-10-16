@@ -11,8 +11,8 @@ Readiness now requires the requested compositor, active logind session, actual
 display socket and completion of the startup splash. The terminal test requires
 the selected native Qt backend. A post-build gate inspects the actual generated
 menus, live identities and kernel/initrd paths before image delivery.
-These source changes need a new ISO and independent BIOS/UEFI gates for both
-the default and compatibility entries; older image results do not validate them.
+The resulting alpha4 ISO passed independent BIOS/UEFI gates for both the default
+and compatibility entries, as recorded below.
 
 The private alpha4 ISO is now built at `80fa531`, 2,779,578,368 bytes, SHA-256
 `b8a7ee2e1a0564b09a3f626143bfd4aeee6c6b90219a04080a33ead832533207`.
@@ -31,7 +31,52 @@ exercise. Damaged/missing chunks and incomplete checks are refused. Reruns
 [Wayland](https://github.com/thebigman1244/invariant-os/actions/runs/38963220889),
 [X11](https://github.com/thebigman1244/invariant-os/actions/runs/38963224628) and
 [fresh installation/security/native desktop](https://github.com/thebigman1244/invariant-os/actions/runs/38963227892)
-are pending at harness `d1e0530`; no complete alpha4 pass is claimed yet.
+ran at harness `d1e0530`. Both firmware paths passed for Wayland and X11,
+including verified stored readiness, native-language execution, exposed native
+Qt terminals and captured output. The installation passed all 16 disk checks,
+native Wayland GUI and clean shutdown, but its overall security gate failed an
+incorrect host positive-control object path. The failure remains retained.
+
+The corrected controller run at `d079b72` passed the guarded real Flatpak
+release and five of six controller cases. Its overall gate failed because a
+memory test expected SIGKILL from the launcher, whereas systemd 257 returned
+SIGTERM. The corrected test requires an increase in the actual hierarchical
+kernel `oom_group_kill` event counter and an empty instance scope.
+
+The [45-case installed guest run](https://github.com/thebigman1244/invariant-os/actions/runs/38967453058)
+at `f9b31bc` **passed overall**, with no skipped runtime cases: 24 console,
+nine native guard, six real Flatpak and six post-Flatpak scope-controller cases.
+All 16 installed checks, all 15 native Wayland desktop checks, both isolated
+language examples and clean shutdown passed. The exact source manifest is
+`68d76d3e8d3c441dc9958816c9793bbc595d0451ec35554d55227081f5ff5b0e`.
+The source payload is read-only and hash-verified; the ISO remains `80fa531`.
+The source-only controller and output capture changes are not retroactively
+part of that image. The Flatpak fixture uses its own temporary app-specific
+creation-time OOM drop-in and its own guard; production authorization/default
+launch integration remain open.
+
+The actual blocked Flatpak scope moved from unbounded memory/swap, 3,359 tasks
+and no CPU controller file to 128 MiB memory, zero swap, 32 tasks and a 100% CPU
+quota. Whole-group OOM was already enabled by the fixture's creation-time
+policy. Host bus positive controls worked; the sandbox could not connect to
+the host service sockets. The listener closed before approval, the executed
+probe inherited no control socket and the scope emptied afterward.
+
+Terminal source now bounds incomplete controls, combining-mark cells, saved
+cursors and pending input/device replies. Nine real pyte cases and nine
+Qt/PTY workflow cases passed locally, including byte-split UTF-8/control
+compatibility, final-output draining and a flooding tab that yields to GUI timers. These changes
+postdate both the retained ISO and the 45-case guest run; strict Debian package
+and GUI validation is separate. This is not a complete terminal compatibility
+or GUI performance certification.
+
+The subsequent complete local source pass ran 366 cases successfully, with the
+unavailable real Flatpak suite skipped once. It included all nine actual Qt
+cases. ShellCheck, desktop-file-validate and Node were unavailable locally;
+the strict CI jobs provide their separate checks. The desktop package was built
+on E: and its root-owned terminal module and scope-policy payload inspected.
+The console OOM regression now also uses a unique private parent slice's actual
+kernel event counter and empty-group check instead of assuming one signal code.
 
 The [busy-host regression run](https://github.com/thebigman1244/invariant-os/actions/runs/38957524104)
 at source `eb5a6c3` passed 23 console cases plus six native entry-guard cases,

@@ -365,6 +365,31 @@ print(json.dumps({'children':len(children),'blocked':blocked}))
                 thread.join(timeout=1)
 
     def test_combined_child_memory_exhaustion_kills_only_the_instance(self):
+        environment = isolation_scope.manager_environment()
+        slice_name = 'app-invariantoomtest' + uuid.uuid4().hex + '.slice'
+        result = isolation_scope.control(environment, 'start', slice_name)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.addCleanup(lambda: isolation_scope.control(environment, 'stop', slice_name))
+        result = isolation_scope.control(environment, 'set-property', '--runtime',
+                                        slice_name, 'MemoryAccounting=yes')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = isolation_scope.control(environment, 'show', slice_name,
+                                        '--property=ControlGroup', '--value')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        relative = result.stdout.strip()
+        self.assertTrue(relative.startswith('/') and Path(relative).name == slice_name)
+        group = isolation_scope.CGROUP_ROOT / relative.lstrip('/')
+        events = group / 'memory.events'
+        before = dict(line.split() for line in events.read_text().splitlines())
+        real_popen = subprocess.Popen
+
+        def launch_in_private_slice(command, *arguments, **options):
+            # All processes still run for real. Route only the launcher into
+            # a unique parent whose OOM events survive child-scope collection.
+            if command[0] == str(isolation_scope.SYSTEMD_RUN):
+                command = [command[0], '--slice=' + slice_name, *command[1:]]
+            return real_popen(command, *arguments, **options)
+
         code = '''import os,time
 print(os.readlink('/proc/self/ns/pid'),flush=True)
 for _ in range(3):
@@ -375,9 +400,13 @@ for _ in range(3):
         os._exit(0)
 time.sleep(30)
 '''
-        result = sandbox.run_isolated(Path('/usr/bin/python3'), ['-c', code], 5,
-            capture_output=True, budget=isolation_scope.ScopeBudget(memory=64*1024*1024))
-        self.assertEqual(result.returncode, 137, result.stderr)
+        with patch.object(isolation_scope.subprocess, 'Popen', side_effect=launch_in_private_slice):
+            result = sandbox.run_isolated(Path('/usr/bin/python3'), ['-c', code], 5,
+                capture_output=True, budget=isolation_scope.ScopeBudget(memory=64*1024*1024))
+        after = dict(line.split() for line in events.read_text().splitlines())
+        self.assertGreater(int(after['oom_group_kill']), int(before['oom_group_kill']))
+        self.assertNotIn(result.returncode, (0, 124, 125), result.stderr)
+        self.assertFalse(isolation_scope.populated(group), 'OOM instance is still populated')
         namespace = result.stdout.decode().strip()
         self.assertTrue(namespace.startswith('pid:['), result.stderr)
         for process in Path('/proc').iterdir():

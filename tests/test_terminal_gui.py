@@ -17,7 +17,7 @@ if platform.system() == 'Linux':
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtGui import QFont, QFontInfo, QFontMetricsF
         from PySide6.QtWidgets import QApplication
-        from terminal import Terminal
+        from terminal import INPUT_BYTES, REPLY_BYTES, Terminal, TerminalView
         from ivproject import create_project
         HAVE_QT = True
     except ImportError:
@@ -77,6 +77,50 @@ class TerminalGuiTests(unittest.TestCase):
         # The original shell and earlier output tabs remain independent.
         self.assertFalse(self.window.tabs.widget(0).session.closed)
         self.assertEqual(self.window.tabs.count(), 4)
+
+    def test_flooding_tab_yields_to_gui_timers_and_another_tab(self):
+        from PySide6.QtCore import QTimer
+        view = TerminalView([sys.executable, '-c',
+                             'import os\nwhile True: os.write(1, b"x" * 4096)'])
+        self.window.tabs.addTab(view, 'Noisy process')
+        ticks = []
+        timer = QTimer(self.window)
+        timer.timeout.connect(lambda: ticks.append(time.monotonic()))
+        timer.start(10)
+        try:
+            deadline = time.monotonic() + 5
+            while len(ticks) < 3 and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(.005)
+            self.assertGreaterEqual(len(ticks), 3, 'output starved GUI timers')
+            self.assertFalse(view.session.closed)
+            self.window.set_project(self.project)
+            self.assertIn('hello', self.window.windowTitle())
+        finally:
+            timer.stop()
+            view.shutdown()
+
+    def test_unread_device_replies_and_input_cannot_grow_the_host_queue(self):
+        view = self.window.tabs.widget(0)
+        with patch.object(view.session, 'write', return_value=0):
+            view.stream.feed(b'\x1b[6n' * 20000)
+            self.assertLessEqual(len(view.pending), REPLY_BYTES)
+            self.assertGreater(len(view.pending), REPLY_BYTES - 32)
+            original = bytes(view.pending)
+            self.assertFalse(view.send(b'x' * (INPUT_BYTES + 1)))
+            self.assertEqual(bytes(view.pending), original)
+            self.assertTrue(view.send(b'user input'))
+
+    def test_final_output_is_drained_and_partial_controls_cannot_hide_exit(self):
+        for tail in (b'TAIL_MARKER', b'\x1b]2;unfinished'):
+            with self.subTest(tail=tail):
+                code = 'import os; os.write(1, b"x" * 65536 + ' + repr(tail) + ')'
+                view = TerminalView([sys.executable, '-c', code])
+                self.window.tabs.addTab(view, 'Final output')
+                output = self.finish(view)
+                self.assertIn('[process exited: 0]', output)
+                if tail == b'TAIL_MARKER':
+                    self.assertIn('TAIL_MARKER', output)
 
     @unittest.skipUnless(NATIVE, 'native Linux x86-64 required')
     def test_run_menu_executes_both_languages_in_real_terminal_tabs(self):

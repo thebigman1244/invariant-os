@@ -16,7 +16,7 @@ jobs:
       - name: Install validation tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-yaml shellcheck desktop-file-utils gcc binutils
+          sudo apt-get install -y python3-yaml python3-pyte shellcheck desktop-file-utils gcc binutils
       - name: Validate source and run unit tests
         run: python3 scripts/check.py --strict-tools
       - name: Build desktop package only
@@ -50,6 +50,7 @@ jobs:
               apt-get install -y --no-install-recommends python3-pyte fonts-dejavu-core bubblewrap libseccomp2 util-linux systemd dbus-user-session live-build
               python3 app/terminal.py --smoke-test
               python3 -m unittest discover -s tests -p test_terminal_gui.py -v
+              python3 -m unittest discover -s tests -p test_terminal_stream.py -v
               python3 scripts/make-deb.py --output /tmp/invariant-package
               # Slim containers normally discard package docs; image hooks
               # check our offline guides, so preserve this package's docs.

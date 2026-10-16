@@ -40,8 +40,15 @@ Programmatic output capture has a combined 4 MiB stdout/stderr limit in the
 trusted launcher. Exceeding it terminates the whole instance, confirms cleanup
 and returns status 125 with a bounded diagnostic. This also bounds output from
 concurrent writers; a child memory limit alone would not bound the launcher's
-buffers. Streaming terminal/CLI output uses its separate path and still needs
-the terminal compatibility and untrusted-stream review in the release ledger.
+buffers. Terminal streaming uses a separate bounded parser: incomplete controls
+are limited to 4,096 characters and oversized controls are discarded through
+their terminator. Display cells retain at most 32 code points, cursor saves at
+most 64 entries, and pending input at most 1 MiB (device replies stop at 64 KiB).
+Malformed complete controls reset the parser without clearing the display.
+Each GUI read is at most 4 KiB with a bounded batch and elapsed-time budget;
+this is cooperative scheduling, not a hard CPU deadline. Broader terminal
+compatibility and fuzzing remain in the release ledger. These streaming changes
+are newer than the retained alpha4 image.
 
 Task counts are limited per instance, not with a small per-user `RLIMIT_NPROC`:
 that older limit could prevent an instance from starting when unrelated host
@@ -50,11 +57,21 @@ that launching and forking still work while the instance cgroup cap remains.
 
 The expanded Debian guest gate caught an asynchronous descendant cleanup bug
 in the previous process-group implementation. The new scope implementation
-passed all 23 console cases in a fresh installed Debian 13 guest at `eb5a6c3`, including
+passed all 24 console cases in a fresh installed Debian 13 guest at `f9b31bc`, including
 combined memory/task exhaustion, synchronous cleanup, refusal of an unbudgeted
-scope and preserved application exit codes. This
-evidence applies to the console profile, with current source mounted read-only
-into the saved alpha3 image; the alpha4 package still needs its own image gate.
+scope, bounded concurrent output and preserved application exit codes. This
+evidence uses hash-verified source mounted read-only into the saved alpha4 image;
+the retained image predates the later output/controller changes.
+
+The post-Flatpak scope controller also passed six real kernel tests and a
+guarded Flatpak execution in that guest. It verifies creation-time whole-group
+OOM policy, applies memory/swap/task/CPU limits to the exact peer's scope and
+reads the kernel controls before approval. The fixture closes its broker
+listener before executing the probe and verifies scope cleanup afterward.
+This is source/fixture evidence: the guard is still supplied by the test app,
+and the temporary per-test-app OOM policy is not evidence of a shipped global
+policy. Independently trusted guard packaging, full launch authorization and
+default desktop integration remain required.
 
 These mechanisms share the host kernel. They are not a virtual machine, do not
 remove kernel vulnerabilities, and do not protect an already compromised
@@ -66,9 +83,10 @@ reviewed implementation. GUI applications are not supported by this profile.
 
 ## Desktop and system work still required
 
-Alpha4 source defaults to native Wayland and offers explicitly chosen X11
-compatibility and fail-safe entries. The saved alpha3 image still defaults to
-X11; its installed Wayland desktop was tested separately. Desktop-wide confinement requires
+The retained alpha4 image defaults to native Wayland and offers explicitly
+chosen X11 compatibility and fail-safe entries. Default Wayland and explicit
+X11 both passed BIOS/UEFI live tests; the installed native Wayland desktop also
+passed its separate gate. Desktop-wide confinement requires
 reviewed app permissions, portal access and tests of every launch entry point.
 Installing Flatpak does not establish that an app's permissions are narrow or
 that every app is confined. Installing AppArmor, firewall, update or VPN tools

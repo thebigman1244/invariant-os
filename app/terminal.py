@@ -8,14 +8,17 @@ import subprocess
 import sys
 import time
 
-import pyte
 from wcwidth import wcswidth
 from PySide6.QtCore import QEvent, QSocketNotifier, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QFontDatabase, QFontMetricsF, QIcon, QKeySequence, QPainter
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QTabWidget, QWidget
 
 from terminal_pty import PtySession
+from terminal_stream import TerminalScreen, TerminalStream
 from ivproject import ProjectError, find_project, load_project
+
+INPUT_BYTES = 1024 * 1024
+REPLY_BYTES = 64 * 1024
 
 PALETTE = {'black': '#161a24', 'red': '#ed6a76', 'green': '#8acb88', 'brown': '#e0ba72',
            'blue': '#80aaff', 'magenta': '#c099ec', 'cyan': '#76cbd2', 'white': '#dce3ef',
@@ -34,12 +37,14 @@ class TerminalView(QWidget):
         font.setPointSize(11)
         self.setFont(font)
         self.measure_font()
-        self.screen = pyte.HistoryScreen(100, 30, history=2000)
+        self.screen = TerminalScreen(100, 30, history=2000)
         self.session = PtySession(command, cwd)
         # Device-status reports must be sent back to programs running in the PTY.
-        self.screen.write_process_input = lambda text: self.send(text.encode())
-        self.stream = pyte.ByteStream(self.screen)
+        self.screen.write_process_input = lambda text: self.send(text.encode(), reply=True)
+        self.stream = TerminalStream(self.screen)
         self.pending = bytearray()
+        self.eof = False
+        self.exit_drain_deadline = None
         self.selection_start = self.selection_end = None
         self.reader = QSocketNotifier(self.session.fd, QSocketNotifier.Type.Read, self)
         self.reader.activated.connect(self.receive)
@@ -75,12 +80,18 @@ class TerminalView(QWidget):
         self.resize_terminal()
         super().resizeEvent(event)
 
-    def send(self, data: bytes):
+    def send(self, data: bytes, *, reply=False):
         if self.session.closed:
-            return
+            return False
+        # An app can request device-status replies without reading its input.
+        # Keep room for user input and never grow an unlimited host-side queue.
+        limit = REPLY_BYTES if reply else INPUT_BYTES
+        if len(self.pending) + len(data) > limit:
+            return False
         self.selection_start = self.selection_end = None
         self.pending.extend(data)
         self.flush()
+        return True
 
     def flush(self, *_):
         if self.session.closed:
@@ -97,23 +108,34 @@ class TerminalView(QWidget):
 
     def receive(self, *_):
         # Limit work per event so a noisy process cannot freeze the UI.
-        for _ in range(16):
+        deadline = time.monotonic() + .012
+        for _ in range(4):
             try:
-                data = self.session.read()
+                data = self.session.read(4096)
             except OSError:
                 data = b''
             if data is None:
                 break
             if data == b'':
                 self.reader.setEnabled(False)
+                self.eof = True
                 break
             self.stream.feed(data)
+            if time.monotonic() >= deadline:
+                break
         self.update()
 
     def check_exit(self):
         status = self.session.poll()
         if status is not None and not self.session.closed:
+            if self.exit_drain_deadline is None:
+                self.exit_drain_deadline = time.monotonic() + .5
             self.receive()
+            # Drain final output across bounded GUI batches. A background
+            # descendant holding the slave open must not keep a dead tab alive.
+            if not self.eof and time.monotonic() < self.exit_drain_deadline:
+                return
+            self.stream.finish()
             self.stream.feed(f'\r\n[process exited: {status}]\r\n'.encode())
             self.shutdown()
             self.update()
@@ -215,7 +237,9 @@ class TerminalView(QWidget):
             answer = QMessageBox.question(self, 'Paste into terminal', 'This text contains line breaks or control characters and may execute commands. Paste it?')
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        self.send(text.encode('utf-8'))
+        if not self.send(text.encode('utf-8')):
+            QMessageBox.warning(self, 'Paste into terminal',
+                                'The terminal input buffer is full or this paste is too large. Try a smaller selection.')
 
     def shutdown(self):
         self.reader.setEnabled(False)
