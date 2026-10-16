@@ -5,8 +5,10 @@ import platform
 import select
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app'))
@@ -62,8 +64,8 @@ class PtyTests(unittest.TestCase):
             session.write(b'sleep 30\n')
             time.sleep(0.1)
             session.write(b'\x03')
-            session.write(b'printf "INTERRUPTED\\n"\nexit\n')
-            self.assertIn(b'INTERRUPTED', self.collect(session))
+            session.write(b'printf "INTERRUPT_%s\\n" DONE\nexit\n')
+            self.assertIn(b'INTERRUPT_DONE', self.collect(session))
         finally:
             session.close()
 
@@ -83,3 +85,32 @@ class PtyTests(unittest.TestCase):
         self.assertIsNotNone(session.status)
         with self.assertRaises(ChildProcessError):
             os.waitpid(session.pid, os.WNOHANG)
+
+    def test_command_owns_its_controlling_terminal_and_initial_size(self):
+        code = ('import os; print("OWNER",os.getsid(0)==os.getpid(),'
+                'os.tcgetpgrp(0)==os.getpgrp(),os.get_terminal_size(0))')
+        session = PtySession([sys.executable, '-c', code], columns=83, rows=27)
+        try:
+            output = self.collect(session)
+            self.assertIn(b'OWNER True True', output)
+            self.assertIn(b'columns=83, lines=27', output)
+        finally:
+            session.close()
+
+    def test_tabs_start_while_parent_threads_are_active(self):
+        stopped = threading.Event()
+        worker = threading.Thread(target=stopped.wait)
+        worker.start()
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter('error', DeprecationWarning)
+                for _ in range(4):
+                    session = PtySession(['/usr/bin/printf', 'THREAD_READY\n'])
+                    try:
+                        self.assertIn(b'THREAD_READY', self.collect(session))
+                    finally:
+                        session.close()
+                    self.assertEqual(session.status, 0)
+        finally:
+            stopped.set()
+            worker.join(timeout=1)

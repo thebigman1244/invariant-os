@@ -22,7 +22,7 @@ QLineEdit:focus { border: 1px solid #a5d4c6; }
 QPlainTextEdit { background: #0e1218; border: 1px solid #30343e; border-radius: 8px; padding: 12px; font-family: monospace; }
 QProgressBar { border: 1px solid #404958; border-radius: 6px; min-height: 26px; text-align: center; background: #0e1218; }
 QProgressBar::chunk { background: #4b6180; }
-QCheckBox { spacing: 9px; padding: 8px 0; }
+QCheckBox { spacing: 9px; padding: 6px 0; }
 QStatusBar { background: #0e1218; color: #9bafb9; border-top: 1px solid #2b3440; }
 QScrollBar:vertical { width: 10px; background: #11151b; }
 QScrollBar::handle:vertical { background: #414955; min-height: 28px; border-radius: 5px; }
@@ -35,5 +35,8 @@ QHeaderView::section { background: #242b34; color: #c9d7ea; padding: 9px; border
 QPushButton:disabled { background: #20242a; color: #707987; border-color: #30343e; }
 QLabel[role="warning"] { color: #e9b971; }
 QCheckBox::indicator { width: 18px; height: 18px; }
+QCheckBox::indicator:unchecked { background: #181e26; border: 1px solid #708594; border-radius: 3px; }
+QCheckBox::indicator:unchecked:hover { border-color: #a5d4c6; }
+QCheckBox:focus { color: #a5d4c6; }
 
 QListWidget#launcherResults::item { padding: 14px 12px; margin-bottom: 4px; }

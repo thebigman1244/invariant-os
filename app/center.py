@@ -282,8 +282,6 @@ class Center(QMainWindow):
         if self.workspace_error:
             layout.addWidget(label(self.workspace_error, "warning"))
         self.workspace_list = QListWidget()
-        self.workspace_list.setMinimumHeight(140)
-        self.workspace_list.setMaximumHeight(200)
         self.workspace_list.currentTextChanged.connect(self.show_workspace)
         layout.addWidget(self.workspace_list)
         self.workspace_summary = label("Select a workspace.", "muted")
@@ -311,6 +309,8 @@ class Center(QMainWindow):
     def refresh_workspaces(self, selected: str = "") -> None:
         self.workspace_list.clear()
         self.workspace_list.addItems(sorted(self.workspaces))
+        rows = min(4, max(2, self.workspace_list.count()))
+        self.workspace_list.setFixedHeight(rows * (self.workspace_list.fontMetrics().height() + 24) + 8)
         matches = self.workspace_list.findItems(selected, Qt.MatchFlag.MatchExactly)
         if matches:
             self.workspace_list.setCurrentItem(matches[0])

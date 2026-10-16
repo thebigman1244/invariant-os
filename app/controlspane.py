@@ -176,9 +176,9 @@ class SoftwarePane(ControlsPage):
     def __init__(self, launch):
         super().__init__("Software", "Browse installed apps and manage packages in Discover.", launch)
         if in_live_session():
-            self.notice("LIVE SESSION", "Installed apps are temporary in this live image unless persistence is separately configured. Large installs can fill the writable overlay; inspect Activity first.")
+            self.notice("Live session", "Installed apps are temporary unless persistence is configured. Check free space before installing large apps.")
         else:
-            self.notice("SOFTWARE CHANGES", "Applications installed through Discover use this system's configured repositories and storage.")
+            self.notice("Installed software", "Discover installs apps from your configured software sources.")
         self.actions([("Browse / install apps", "software"), ("Manage installed apps", "software-installed")])
         self.layout_box.addWidget(text("Discover handles authorization, progress, failures and dependency changes in its own window. Nothing is installed just by opening this page."))
         self.filter = QLineEdit()
@@ -213,17 +213,17 @@ class SoftwarePane(ControlsPage):
 class UpdatesPane(ControlsPage):
     def __init__(self, launch, version: str):
         super().__init__("Updates", "Check online with Discover or review cached package information.", launch)
-        self.notice("TWO DIFFERENT UPDATE PATHS", f"Running Invariant {version}. Package updates do not download a new Invariant ISO or merge your GitHub changes. New Invariant builds still use the source-and-ISO workflow.")
+        self.notice(f"Invariant {version}", "Use Discover for Debian and app updates. Invariant development images are separate downloads.")
         self.actions([("Check / install in Discover", "software-updates"), ("Open software sources", "software-sources")])
-        self.layout_box.addWidget(text("Sources opens Discover Settings. Debian sources come from the base image. Flatpak support is included, but no third-party remote is silently added. Discover shows transaction results; Center does not claim to have installed anything."))
-        self.refresh_button = QPushButton("Read local APT cache — no online refresh")
+        self.layout_box.addWidget(text("Manage Debian and Flatpak sources in Discover Settings. Review installation and update results in Discover."))
+        self.refresh_button = QPushButton("Read cached Debian updates")
         self.refresh_button.clicked.connect(self.refresh)
         self.layout_box.addWidget(self.refresh_button)
         self.table = grid_table(["Package", "Installed", "Cached candidate", "Source label"])
         self.layout_box.addWidget(self.table)
-        self.status.setText("Not checked. No current update status has been established.")
+        self.status.setText("Updates have not been checked.")
         self.layout_box.addWidget(self.status)
-        self.layout_box.addWidget(text("Cached candidates can be stale or held back by package policy. This count excludes Flatpak apps, firmware and Invariant releases. An empty list is NOT proof that the system is up to date."))
+        self.layout_box.addWidget(text("Cached information may be outdated. This table covers Debian packages only; use Discover for a current online check."))
 
     def refresh(self) -> None:
         self.table.setRowCount(0)
@@ -246,7 +246,7 @@ class UpdatesPane(ControlsPage):
 class PermissionsPane(ControlsPage):
     def __init__(self, launch):
         super().__init__("App permissions", "Review access for installed Flatpak apps.", launch)
-        self.notice("NOT A UNIVERSAL PRIVACY SWITCH", "These controls apply to Flatpak applications, not all Debian packages or all browser website permissions. Broad Flatpak permissions can weaken isolation. Portals and already-granted access have their own rules.")
+        self.notice("Flatpak access", "These settings apply to Flatpak apps. Debian apps and browser site permissions are managed separately. Review broad file and device access before granting it.")
         self.actions([("Open Flatpak permissions", "flatpak-permissions"), ("Manage software sources", "software-sources")])
         self.refresh_button = QPushButton("Read Flatpak apps and configured remotes")
         self.refresh_button.clicked.connect(self.refresh)
@@ -256,7 +256,7 @@ class PermissionsPane(ControlsPage):
         self.remotes = text("Remotes have not been inspected. No source has been added by Center.")
         self.layout_box.addWidget(self.remotes)
         self.layout_box.addWidget(self.status)
-        self.layout_box.addWidget(text("No Flatpak apps in a fresh image is normal. Add only repositories you trust in Discover. Remote names and launcher labels are not security certifications. Restart affected apps after changing permissions."))
+        self.layout_box.addWidget(text("Add trusted software sources in Discover. Restart apps after changing their permissions."))
 
     def refresh(self) -> None:
         self.table.setRowCount(0)
@@ -277,7 +277,7 @@ class StartupPane(ControlsPage):
         self.read_only = read_only
         self.rows: list[dict] = []
         backup_note = "Backups are local and temporary in this live session." if in_live_session() else "Backups are local; save important ones on another disk."
-        self.notice("NEXT LOGIN, NOT RIGHT NOW", "Disabling an entry does not stop a running app or uninstall it. This list does not control restored windows, systemd services, shell startup scripts or every background process. " + backup_note)
+        self.notice("At next sign-in", "Changes apply at your next sign-in. Running apps keep running. Session restore and background services are managed separately. " + backup_note)
         self.actions([("Open KDE startup settings", "startup")])
         row = QHBoxLayout()
         self.refresh_button = QPushButton("Read startup applications")

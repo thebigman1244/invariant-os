@@ -8,6 +8,8 @@ from pathlib import Path
 import pty
 import signal
 import struct
+import subprocess
+import sys
 import termios
 import time
 
@@ -18,19 +20,22 @@ class PtySession:
             raise ValueError('a command is required')
         self.status: int | None = None
         self.closed = False
-        self.pid, self.fd = pty.fork()
-        if self.pid == 0:
-            try:
-                if cwd is not None:
-                    os.chdir(cwd)
-                os.environ['TERM'] = 'linux'
-                os.environ['COLORTERM'] = 'truecolor'
-                os.execvp(command[0], command)
-            except OSError as error:
-                os.write(2, f'invariant-terminal: {error}\r\n'.encode())
-                os._exit(127)
+        self.fd, slave = pty.openpty()
+        try:
+            # Size exists before the command starts, including its first prompt.
+            self.resize(columns, rows)
+            environment = dict(os.environ, TERM='linux', COLORTERM='truecolor')
+            self.process = subprocess.Popen(
+                [sys.executable, '-I', str(Path(__file__).with_name('terminal_child.py').resolve()), *command],
+                cwd=cwd, stdin=slave, stdout=slave, stderr=slave,
+                env=environment, close_fds=True, start_new_session=True)
+            self.pid = self.process.pid
+        except BaseException:
+            os.close(self.fd)
+            raise
+        finally:
+            os.close(slave)
         os.set_blocking(self.fd, False)
-        self.resize(columns, rows)
 
     def resize(self, columns: int, rows: int) -> None:
         if not self.closed:
@@ -58,9 +63,7 @@ class PtySession:
 
     def poll(self) -> int | None:
         if self.status is None:
-            pid, status = os.waitpid(self.pid, os.WNOHANG)
-            if pid:
-                self.status = os.waitstatus_to_exitcode(status)
+            self.status = self.process.poll()
         return self.status
 
     def close(self) -> None:
@@ -79,8 +82,7 @@ class PtySession:
             time.sleep(0.01)
         if self.status is None:
             try:
-                os.kill(self.pid, signal.SIGKILL)
+                os.killpg(self.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            _, status = os.waitpid(self.pid, 0)
-            self.status = os.waitstatus_to_exitcode(status)
+            self.status = self.process.wait()
