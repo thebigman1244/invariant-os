@@ -1,80 +1,92 @@
 # Validation record — 0.5.0-alpha1
 
 Date: 2026-10-15. Development starts from `feature/system-0.4`, dc36aa8.
-Earlier GitHub ISO builds of that branch succeeded; those are not evidence
-for the new 0.5 candidate or physical installation.
+The candidate image is built from `36add91e9befc1cdff06d82e411f4484b8347df3`.
+The extended visible-terminal harness is `e15b5521b90bfb405b256d0d358ca74752b29886`.
 
-## Completed locally
+## Current candidate
 
-- Source syntax and workflow structure checks.
-- 252 Python tests on Linux x86-64, including execution of the new compiler's
-  ELF output for both languages, arithmetic edges, control flow, memory and
-  Linux syscalls; invalid-source diagnostics and run timeout.
-- Real PTY tests: child output/exit, UTF-8, input, terminal sizing, working
-  directory, Ctrl+C and child-process cleanup.
-- Debian package built and its payload/ownership/executable modes inspected.
-- Terminal Qt/PTY smoke test passed locally and its rendered window inspected.
-- Delivery tests cover multipart reconstruction, corrupted/missing parts,
-  conflicting output preservation and manifest path validation.
-- 300 additional generated native arithmetic expressions matched their expected
-  results. Actual Qt keyboard integration checked Ctrl+C, resizing and tab closure.
-- Tests use RAM-backed POSIX temporary storage at an E: workspace mount point;
-  repository, dependency environment and saved artifacts are on E:.
-
-## Release evidence
-
-The [source and Debian 13 GUI run for 4a0a416](https://github.com/thebigman1244/invariant-os/actions/runs/38818734345)
-passed strict source checks, package creation, the Plasma preset mock checks,
-and real Qt smoke tests for Center, launcher and terminal inside Debian 13.
-
-The exact candidate build must separately record Debian 13 Qt smoke tests,
-package creation, live-build completion, checksums and BIOS/UEFI boot results.
-The build workflow uploads ISO/package/provenance and separate boot evidence.
-Do not treat this document as a substitute for a particular run's result.
-
-The [first 0.5 ISO build](https://github.com/thebigman1244/invariant-os/actions/runs/38818954896)
-completed live-build and verified the 2.4 GiB image and Debian package checksums.
-Upload failed because the account's Actions artifact storage quota was full;
-the original step ordering then skipped boot tests. No candidate was retained
-from that ephemeral runner. The workflow now makes Actions uploads optional,
-runs boot checks independently of them, and retains split ISO assets plus
-evidence in a private draft release.
-
-The [retained candidate build](https://github.com/thebigman1244/invariant-os/actions/runs/38824099710)
-completed and saved its ISO and supporting files before boot tests. The image's
-source is `944147d31779bb002a70b6e63b95111f921b70de`. Its reconstructed ISO is
-2,774,138,880 bytes, with SHA-256:
+Private draft: `candidate-0.5.0-alpha1-36add91-38831496234-1`.
+Image: `invariant-os-0.5.0-alpha1-amd64.iso`, 2,774,138,880 bytes.
+Both downloaded parts and the complete reconstruction were hash-verified on E:.
 
 ```text
-d0fb177b565aea53ca65bf7dbac00bec654323b4fd02ae9807398c3378ba34f6
+SHA256 1547c9b67107ee0b7071d7083b21d36c4e1eb4155cd139a40258861d14bceb8f
 ```
 
-Both firmware paths reached the live user and ran both native language examples.
-The original process-based check passed, but visual inspection found black
-screens with a pointer. Stronger [UEFI](https://github.com/thebigman1244/invariant-os/actions/runs/38826795602)
-and [BIOS](https://github.com/thebigman1244/invariant-os/actions/runs/38826830690)
-checks at harness `f3648b1` correctly rejected those blank screens after waiting
-45 seconds. This image is retained for diagnosis; those results do **not**
-establish a usable graphical desktop. The draft contains per-run boot evidence
-and records image/harness commits separately.
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Source validation and 253 Python tests | Passed | [Source CI](https://github.com/thebigman1244/invariant-os/actions/runs/38834004164) |
+| Debian 13 package and Center/launcher/terminal Qt smoke tests | Passed | Same source CI run |
+| ISO build, checksums and private draft delivery | Passed | [Image run](https://github.com/thebigman1244/invariant-os/actions/runs/38831496234) |
+| BIOS live boot, X11, native examples and framebuffer | Passed | Image run |
+| UEFI live boot, X11, native examples and framebuffer | Passed | Image run |
+| Exposed GUI terminal running both native examples, UEFI | Passed; capture visually reviewed | [Extended test](https://github.com/thebigman1244/invariant-os/actions/runs/38833999059) |
+| Normal/failsafe live account and session flags | Passed generated-config inspection | GRUB and isolinux files read from the reconstructed ISO |
 
-[Guest serial diagnostics](https://github.com/thebigman1244/invariant-os/actions/runs/38827801289)
-identified the unexpected Wayland session and DRM framebuffer failures.
-live-config 11's SDDM component maps `startplasma-x11` to `plasma.desktop`,
-which is now the Wayland entry; its `/etc/sddm.conf` overrides drop-ins.
-The fix disables that component and the alternate xinit path while Invariant's
-live-only runtime service selects the correct X11 entry. A rebuilt UEFI test
-confirmed X11 and a rendered panel. Both examples also ran inside the actual
-terminal, but a shell control sequence hid its success marker from the host
-parser. Regression tests now cover that observed serial output. The final
-rebuild also gives the failsafe boot entry the same live identity/session flags.
-Full BIOS/UEFI results and visual review are still required for that image.
+Per-run `boot-evidence-RUN-ATTEMPT.zip` files contain serial output, guest
+session logs, JSON results, emulator logs and PPM captures. The provenance
+records the image commit and harness commit separately. Captures need visual
+review; nonblank pixels alone do not establish a usable desktop.
+
+Manual review of the final image's primary UEFI session capture confirmed the
+rendered Center, Invariant Field wallpaper and branded panel. The extended
+terminal capture visibly shows `Hello from Invariant OS`, `42`, and
+`Hello from Invariant Low` in the exposed Invariant Terminal window. That
+window remains open until the host acknowledges its capture.
+
+Capture timing still has limits under TCG: the primary BIOS session frame
+caught Center during its first paint, and one later extended-session frame is
+dim. Those frames are retained rather than treated as complete UI validation.
+Interactive paint/idle behavior and daily-use reliability need further testing.
+
+## What the software checks cover
+
+- Native ELF execution for both languages, arithmetic edges, control flow,
+  memory and Linux syscalls; invalid-source diagnostics and run timeout.
+- Real Linux PTY output/exit, UTF-8, input, resizing, working directory,
+  Ctrl+C and child-process cleanup. Local Qt integration additionally checked
+  actual keyboard events, resizing and independent tab closure.
+- An additional 300 generated native arithmetic expressions matched expected
+  results. ELF RX/RW segments and non-executable stack were inspected.
+- Debian package creation, payload ownership/modes and image hooks that execute
+  both packaged native-language examples and construct the native Qt apps.
+- Multipart reconstruction, damaged/missing parts, conflicting output
+  preservation, filename normalization and manifest path validation.
+- Serial login-prompt/control-sequence parsing and blank-frame rejection.
+- Tests used RAM-backed POSIX temporary storage at an E: workspace mount point;
+  source, dependencies and saved artifacts are on E:.
+
+The live boot VMs use 4 GiB RAM, two virtual CPUs, software TCG emulation,
+SeaBIOS or OVMF, no network adapter and no hard disks. These timings are not
+measurements of the physical PC's performance. Secure Boot is not enabled.
+
+## Regression found during real ISO testing
+
+The first retained candidate reached the live account and ran both languages,
+but visual inspection found a black frame with a pointer. The strengthened
+framebuffer gate correctly rejected it. [Serial diagnostics](https://github.com/thebigman1244/invariant-os/actions/runs/38827801289)
+identified an unexpected Wayland session and DRM framebuffer failures.
+
+live-config 11 maps `startplasma-x11` to `plasma.desktop`, now the Wayland entry,
+and writes the higher-priority `/etc/sddm.conf`. Invariant now disables that
+component and alternate xinit setup, while its live-only runtime service selects
+`plasmax11.desktop`. Both normal and failsafe entries keep the same live identity.
+
+The intermediate image passed [both firmware paths](https://github.com/thebigman1244/invariant-os/actions/runs/38828864778).
+A later test showed the branded Center and wallpaper and ran both examples in
+its terminal. The final image also corrects the generated failsafe parameters.
+Actions artifact storage was unavailable; private draft multipart delivery was
+verified instead, with ISO retention before boot tests.
 
 ## Still outside these checks
 
-Physical boot, Secure Boot, hardware/driver certification, installer execution,
-installed-system reboot, Windows/EFI preservation, encryption compatibility,
-update/recovery and long-term daily use. See [INSTALLATION.md](INSTALLATION.md).
+Installer execution, installed-system reboot/login, Windows/EFI preservation,
+cancel/recovery behavior, encryption compatibility, Secure Boot, actual PC
+drivers/displays/audio/networking/suspend, updates and long-term daily use.
+Failsafe parameters were inspected, but that alternate entry has not been boot-tested.
+Complete the [installation matrix](INSTALLATION.md) before a physical install.
+The languages and terminal remain early implementations with documented limits.
 
 No physical disk partitions, Windows boot entries or firmware settings have
-been changed. The automated live boot harness attaches no hard disks.
+been changed. QEMU firmware variables are disposable files inside the test job.

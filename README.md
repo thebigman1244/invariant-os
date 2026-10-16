@@ -73,7 +73,10 @@ python3 scripts/test-boot.py out/*.iso --output out/boot-tests
 ```
 
 QEMU boot checks require qemu-system-x86 and ovmf. Local Windows/WSL live-build
-is not validated. The container never receives host disks. The ISO includes an
+is not validated. The privileged build needs a disposable Linux machine; the
+build script does not target host partitions, but container privileges are not
+a disk-isolation guarantee. The diskless QEMU tests attach no hard disks.
+The ISO includes an
 interactive Debian live installer in a separate boot-menu entry, with no
 unattended partition answers. [Installation acceptance matrix](docs/INSTALLATION.md).
 
