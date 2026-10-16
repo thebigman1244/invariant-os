@@ -46,8 +46,12 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT / "docs/DESKTOP-0.3.md", documentation / "DESKTOP-0.3.md")
         shutil.copyfile(ROOT / "docs/CONTROLS-0.4.md", documentation / "CONTROLS-0.4.md")
         for name in ("LANGUAGES.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md", "RELEASE-READINESS.md"):
-            shutil.copyfile(ROOT / "docs" / name, documentation / name)
-        shutil.copyfile(ROOT / "SECURITY.md", documentation / "SECURITY.md")
+            content = (ROOT / "docs" / name).read_text(encoding="utf-8")
+            content = content.replace("(../SECURITY.md)", "(SECURITY.md)")
+            (documentation / name).write_text(content, encoding="utf-8")
+        content = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+        content = content.replace("(docs/RELEASE-READINESS.md)", "(RELEASE-READINESS.md)")
+        (documentation / "SECURITY.md").write_text(content, encoding="utf-8")
         changelog = (
             f"invariant-desktop ({debian_version}) unstable; urgency=low\n\n"
             "  * Add Invariant projects and terminal check/build/run/editor actions.\n"

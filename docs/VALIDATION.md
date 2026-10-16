@@ -34,8 +34,8 @@ runner denied loopback setup, and automatic read-only jobs could not access a
 private draft image. The required target-system test therefore uses the
 maintainer-only image workflow, with no change to host AppArmor policy.
 
-A 25-run WSL warm-start sample for `/usr/bin/true` measured 7.2 ms median and
-8.0 ms p95 with isolation, versus 0.6 ms median without it. Later samples vary.
+A 25-run WSL warm-start sample for `/usr/bin/true` measured 7.8 ms median and
+10.7 ms p95 with isolation, versus 0.7 ms median without it. Samples vary.
 This measures console startup only, not real desktop application performance.
 
 ## Source milestone: 0.5.0-alpha2

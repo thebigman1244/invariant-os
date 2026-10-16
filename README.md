@@ -19,9 +19,9 @@ for completed checks and [installation status](docs/INSTALLATION.md) before
 considering an install. The installer and new developer features are alpha.
 Development continues on E: with Windows/WSL and x86-64 CI. The Pi's PC
 emulation proved too slow for regular interactive work; its disk and backup
-remain available. Alpha2 adds `ivc new`, manifest-based builds and terminal
-project/editor actions. The last validated ISO is alpha1; these alpha2 changes
-have not yet been rebuilt into an ISO.
+remain available. Current source includes `ivc new`, manifest-based builds,
+terminal project actions and isolated execution. The last validated ISO is
+alpha1; current source changes have not yet been rebuilt into an ISO.
 
 The existing Pi VM passed installed-disk development checks after an APT
 source repair, and supports private graphical access from Windows through Pi
