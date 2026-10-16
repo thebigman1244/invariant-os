@@ -33,13 +33,13 @@ This is a proposed layout, not an installation that has been performed.
 
 | Scenario | Required result | Status |
 | --- | --- | --- |
-| Blank virtual disk, UEFI/GPT | Install, create user, reboot without ISO, login, native compiler and terminal work | Disk boot/development checks passed on Pi-hosted VM; APT required repair; graphical login separate |
+| Blank virtual disk, UEFI/GPT | Install, create user, reboot without ISO, login, native compiler and terminal work | Disk boot/development checks and X11 password login passed on Pi-hosted VM; APT required repair |
 | Blank virtual disk, BIOS | Install and boot from disk | Pending |
 | Two virtual disks | Install onto the chosen disk; other disk unchanged | Pending |
 | Existing Windows/EFI | Preserve Windows, EFI files and bootability; both systems boot | Pending |
 | Existing BitLocker/device encryption | Document recovery-key handling and Windows access | Pending |
 | Cancel before write confirmation | Disks unchanged | Pending |
-| Installed login | No temporary live auto-login; new user and sudo work | Passed serial login, sudo and live-account removal |
+| Installed login | No temporary live auto-login; new user and sudo work | Passed serial/X11 password login, sudo and live-account removal |
 | Recovery | Existing OS and EFI recover after interrupted installation | Pending |
 | Actual PC | Graphics, network, audio, displays, suspend and updates pass | Pending |
 | Secure Boot | Boot and installed driver signing verified separately | Pending |

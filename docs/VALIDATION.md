@@ -17,8 +17,9 @@ SHA256 1547c9b67107ee0b7071d7083b21d36c4e1eb4155cd139a40258861d14bceb8f
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Source validation and 270 Python tests | Passed | [Source CI](https://github.com/thebigman1244/invariant-os/actions/runs/38861780929) |
+| Source validation and 270 Python tests | Passed | [Source CI](https://github.com/thebigman1244/invariant-os/actions/runs/38862642067) |
 | Debian 13 package and Center/launcher/terminal Qt smoke tests | Passed | Same source CI run |
+| Mirror setup against actual Debian 13 live-build data | Passed in disposable container | Same source CI run |
 | ISO build, checksums and private draft delivery | Passed | [Image run](https://github.com/thebigman1244/invariant-os/actions/runs/38831496234) |
 | BIOS live boot, X11, native examples and framebuffer | Passed | Image run |
 | UEFI live boot, X11, native examples and framebuffer | Passed | Image run |
@@ -72,8 +73,11 @@ a fresh build and installation still need to validate the automatic setup.
 
 An early installed greeter frame was black with a pointer. A later awakened
 capture showed Breeze, the VM user and the desktop-session selector: the
-30-second capture was too early under emulation. Graphical authentication is
-tracked separately from serial login and the offscreen Qt test.
+30-second capture was too early under emulation. The VM's remembered session
+was set to `plasmax11.desktop`, then normal password authentication succeeded
+through SDDM. Session 6 is the ordinary user on seat0/tty2; the user environment
+reports KDE, `XDG_SESSION_TYPE=x11` and `DISPLAY=:0`. Desktop painting and
+interactive application checks are separate from authentication.
 
 Raw evidence is retained on the Pi in `~/invariant-os-vm/install-20261016-055345`
 and `~/invariant-os-vm/runtime-20261016-072020`, including commands, serial logs,
@@ -124,7 +128,7 @@ verified instead, with ISO retention before boot tests.
 
 ## Still outside these checks
 
-Fresh installation of the mirror-component fix, graphical-login acceptance,
+Fresh installation of the mirror-component fix, installed-desktop daily use,
 Windows/EFI preservation, cancel/recovery behavior, encryption compatibility,
 Secure Boot, actual PC drivers/displays/audio/networking/suspend, system
 upgrades and long-term daily use.
