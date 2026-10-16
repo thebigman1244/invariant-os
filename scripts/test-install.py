@@ -11,6 +11,7 @@ import argparse
 import base64
 from functools import partial
 import hashlib
+import inspect
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -23,6 +24,7 @@ import socket
 import subprocess
 import threading
 import time
+import zlib
 
 USER = 'invariant'
 PASSWORD = 'invariant-vm'
@@ -138,7 +140,12 @@ def installed_record(contents: bytes) -> dict | None:
     return None
 
 
-CHECK_SCRIPT = r'''
+def valid_apt_repositories(sources, identifiers: str) -> bool:
+    suites = {suite for uri, suite in sources if uri.startswith(('http://', 'https://'))}
+    return {'trixie', 'trixie-updates', 'trixie-security'} <= suites and 'Packages' in identifiers.splitlines()
+
+
+CHECK_SCRIPT = inspect.getsource(valid_apt_repositories) + r'''
 import json, os, shutil, subprocess, tempfile
 from pathlib import Path
 checks = {}
@@ -165,12 +172,24 @@ with tempfile.TemporaryDirectory() as temporary:
     checks['python_venv'] = run(['python3', '-m', 'venv', str(path/'venv')]).returncode == 0
 update = run(['sudo', '-S', '-p', '', 'apt-get', 'update', '-o', 'APT::Update::Error-Mode=any'], input='invariant-vm\n', timeout=600)
 checks['apt_update'] = update.returncode == 0
+import apt_pkg
+apt_pkg.init()
+sources = apt_pkg.SourceList()
+sources.read_main_list()
+network_sources = [(entry.uri,entry.dist) for entry in sources.list]
+indices = run(['apt-get','indextargets','--format','$(IDENTIFIER)']).stdout
+checks['apt_repositories'] = valid_apt_repositories(network_sources, indices)
 checks['uefi'] = Path('/sys/firmware/efi').is_dir()
 checks['gpt'] = run(['lsblk', '-dno', 'PTTYPE', '/dev/vda']).stdout.strip() == 'gpt'
-report = {'checks': checks, 'root': root, 'cmdline': cmdline, 'apt_output': update.stdout[-3000:] + update.stderr[-3000:]}
+report = {'checks': checks, 'root': root, 'cmdline': cmdline, 'apt_sources': network_sources, 'apt_output': update.stdout[-3000:] + update.stderr[-3000:]}
 report['passed'] = all(checks.values())
 print('\nINVARIANT_INSTALLED_RESULT ' + json.dumps(report), flush=True)
 '''
+
+
+def guest_check_command() -> str:
+    payload = base64.b64encode(zlib.compress(CHECK_SCRIPT.encode())).decode()
+    return f'python3 -u -c "import base64,zlib; exec(zlib.decompress(base64.b64decode(\'{payload}\')))"\n'
 
 
 def qemu_base(output: Path) -> list[str]:
@@ -210,8 +229,7 @@ def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int
                 channel.sendall((PASSWORD+'\n').encode())
                 receive(channel, rb'[$] *$', 120, transcript)
                 result['boot_without_iso'] = True
-                payload = base64.b64encode(CHECK_SCRIPT.encode()).decode()
-                channel.sendall(f'python3 -u -c "import base64; exec(base64.b64decode(\'{payload}\'))"\n'.encode())
+                channel.sendall(guest_check_command().encode())
                 response = receive(channel, RESULT_LINE, 1200, transcript)
                 report = installed_record(response)
                 if report is None:

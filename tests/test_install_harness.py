@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,6 +82,19 @@ class InstallHarnessTests(unittest.TestCase):
 
     def test_vm_check_payload_fits_canonical_tty_and_compiles(self):
         compile(harness.CHECK_SCRIPT, 'guest', 'exec')
-        command = 'python3 -u -c "import base64; exec(base64.b64decode(\''
-        command += base64.b64encode(harness.CHECK_SCRIPT.encode()).decode()+"'))\"\n"
+        command = harness.guest_check_command()
         self.assertLess(len(command.encode()), 4000)
+        payload = command.split("'")[1]
+        self.assertEqual(zlib.decompress(base64.b64decode(payload)).decode(), harness.CHECK_SCRIPT)
+
+    def test_empty_or_cdrom_only_apt_sources_cannot_pass(self):
+        self.assertFalse(harness.valid_apt_repositories([], 'Packages\n'))
+        self.assertFalse(harness.valid_apt_repositories([('cdrom:live', 'trixie')], 'Packages\n'))
+
+    def test_main_repository_alone_does_not_cover_security_and_updates(self):
+        self.assertFalse(harness.valid_apt_repositories([('https://deb.debian.org/debian/', 'trixie')], 'Packages\n'))
+
+    def test_network_suites_require_binary_package_indexes(self):
+        sources = [('https://deb.debian.org/', suite) for suite in ('trixie','trixie-updates','trixie-security')]
+        self.assertFalse(harness.valid_apt_repositories(sources, 'Sources\n'))
+        self.assertTrue(harness.valid_apt_repositories(sources, 'Packages\nTranslations\n'))

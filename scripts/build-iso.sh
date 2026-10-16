@@ -29,6 +29,9 @@ exec > >(tee /out/build.log) 2>&1
 
 cd /src
 python3 scripts/check.py --strict-tools
+# live-build excludes this udeb by default, leaving installed live copies with
+# only disabled CD-ROM sources. Include it and ask anna to load it normally.
+python3 scripts/prepare-installer.py /usr/share/live/build/data/debian-cd/trixie
 python3 scripts/make-deb.py --output /build/package
 cp -a /src/live/. /build/live/
 mkdir -p /build/live/config/packages.chroot
@@ -39,6 +42,13 @@ find /build/live/config/hooks -type f -name '*.hook.*' -exec chmod +x '{}' +
 cd /build/live
 lb config
 lb build
+# A package-list edit alone is insufficient: verify both the installer payload
+# and anna's load list in the generated image tree before delivering an ISO.
+mapfile -t mirror_udebs < <(find binary/pool-udeb -type f -name 'apt-mirror-setup_*.udeb')
+if [[ "${#mirror_udebs[@]}" -ne 1 ]] || ! grep -qxF apt-mirror-setup binary/.disk/udeb_include; then
+    echo "The generated installer is missing network-mirror setup." >&2
+    exit 1
+fi
 
 mapfile -t images < <(find /build/live -maxdepth 1 -type f -name '*.iso')
 if [[ "${#images[@]}" -ne 1 ]]; then
