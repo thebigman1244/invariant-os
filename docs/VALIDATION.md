@@ -34,6 +34,39 @@ requires an exact tmpfs mount with a device absent from every host mount,
 plus no host inode sharing, symlinks or directory contents. This passed the
 subsequent 56-case gate above. All earlier failed reports remain retained.
 
+## Filtered preparation — corrected installed gate passed
+
+The [corrected filtered-input gate at905bb01](https://github.com/thebigman1244/invariant-os/actions/runs/38992405566)
+passed all16 installation checks, **68 actual runtime cases without skips**,
+all18 native Wayland desktop checks and clean shutdown. The actual555-package
+signed-APT runtime completed both original Editor edit/save/PTY-run workflows,
+C and Git. The private preparation device fix and journal/font/icon/channel
+probes passed, including host positive controls. The private compositor context
+and kernel limits were checked before approval; the app scope was empty afterward.
+
+The separately installed source package SHA-256 is
+`4fe79c3f7deb5aecdf9544baac745e014014c9dedc02aff7ee4468aac7404def`;
+the read-only payload manifest SHA-256 is
+`9fd50556bdd2d9da907c8735e7ae9769c09d3508d1e7ea07d0e9c61e874c55e1`.
+Both actual private-app PNGs were checksum-verified and visually reviewed:
+
+- Terminal:73,866 bytes, SHA-256
+  `1da86b2820aae7f848b17fd8a0fe5bd8ce987f7db76f3536c121e269ef76a272`.
+- Editor:18,132 bytes, SHA-256
+  `f43c84fc40690ce700b7333a2e4a4922cf30e14a4a8dac6fcfc5302bb115a91b`.
+
+The full harness took520 seconds, not a hardware or boot-performance measure.
+The retained ISO remains d03ad84. This pass predates the newer ivc0.3 static
+position-independent emitter; its own installed acceptance is still required.
+Local compiler checks passed19 native cases, including repeated actual code/data
+mapping tests for both languages. Full local source checks passed449 cases with26
+expected environment skips. Both strict source/package and actual Debian GUI
+CI runs38993060631/38993064128 passed atad3ca45. A prior c0aa3f5 PR run failed
+the PTY Ctrl+C readiness test;150 local repetitions did not reproduce it.
+The strengthened test waits for the foreground program's signal-ready marker
+and pins its process before verifying Ctrl+C;200 repetitions and all9 PTY cases
+passed. The original failure remains recorded, without claiming its cause proved.
+
 ## Filtered preparation — first installed gate rejected
 
 The [first filtered-input gate at5702107](https://github.com/thebigman1244/invariant-os/actions/runs/38991536595)

@@ -55,12 +55,12 @@ including in sandbox mode. A read-only socket mount still permits socket
 messages. Font/icon and limited system-configuration mounts also need review.
 The current profile result therefore names its checked bus/device paths rather
 than claiming that every host service is absent. The source now adds the
-filtered preparation below; installed acceptance is pending. Default confinement
+filtered preparation below; its installed acceptance passed at905bb01. Default confinement
 still requires every launch route and useful file/persistence permissions,
 plus actual cross-instance/host-service attack tests. See the
 [upstream socket setup](https://github.com/flatpak/flatpak/blob/1.16.6/common/flatpak-run-sockets.c#L209).
 
-## Filtered preparation source — installed acceptance pending
+## Filtered preparation — installed acceptance passed at905bb01
 
 Before Flatpak starts, a second OS-owned native guard blocks in a separate
 user/mount view. The parent verifies its exact executable, owned wrapper/child
@@ -91,7 +91,10 @@ root bind in the new user namespace made inherited device mounts `nodev` even
 though the character nodes retained their correct 0666 modes. The preparer
 now supplies bubblewrap's private minimal `/dev`; both the parent and app
 check real opens of null/zero/random/urandom. It does not bind the host's full
-device directory. This correction requires a new installed acceptance run.
+device directory. The [corrected installed run](https://github.com/thebigman1244/invariant-os/actions/runs/38992405566)
+passed all68 runtime cases without skips,18 native desktop checks,16 disk checks
+and clean shutdown. Both actual private Editor/Terminal PNGs were hash-verified
+and visually reviewed. This pass predates the ivc0.3 position-independent emitter.
 
 This route uses kernel mount isolation rather than assuming fine-grained Unix
 socket policy support: [Debian's AppArmor reference](https://manpages.debian.org/trixie/apparmor/apparmor.d.5.en.html)
