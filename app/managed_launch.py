@@ -371,6 +371,7 @@ def main() -> int:
             if args.project is not None:
                 parser.error('choose a project with the picker or --project')
             from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+            from PySide6.QtCore import Qt
             application = QApplication([sys.argv[0]])
             application.setApplicationName('Invariant Projects')
             directory = QFileDialog.getExistingDirectory(None, 'Open project', str(Path.home()))
@@ -378,7 +379,8 @@ def main() -> int:
                 return 0
             choice = QMessageBox(QMessageBox.Icon.Question, 'Open project',
                 'Open '+Path(directory).name+' in a fresh programming session.\n\n'
-                'Editor saves can change files in this folder. Other session changes are temporary.')
+                'Editor saves and reviewed terminal changes can change files in this folder. Other changes stay in this session.')
+            choice.setTextFormat(Qt.TextFormat.PlainText)
             edit = choice.addButton('Open for editing', QMessageBox.ButtonRole.AcceptRole)
             read = choice.addButton('Read only', QMessageBox.ButtonRole.ActionRole)
             choice.addButton(QMessageBox.StandardButton.Cancel)

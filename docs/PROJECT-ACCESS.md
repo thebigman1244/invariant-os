@@ -5,16 +5,17 @@ a private working copy; Editor Save requests a durable host save through its
 authenticated service. Open Project provides a trusted folder picker with
 editing/read-only choices. The command line also accepts
 `invariant-run terminal --project /absolute/folder --edit`.
-This route and retained-copy recovery passed
-[installed native desktop acceptance](https://github.com/thebigman1244/invariant-os/actions/runs/39043862598)
-at `9aedc5e`: 169 runtime cases without skips, 26 native desktop checks,
+The editor, recovery and live terminal-review routes passed
+[installed native desktop acceptance](https://github.com/thebigman1244/invariant-os/actions/runs/39047941802)
+at `c2a24aa`: 200 runtime cases without skips, 27 native desktop checks,
 16 disk checks and clean shutdown. High/low and C/Git projects each reopened
-in fresh native Wayland and offscreen sessions: 12 app sessions and 24 durable
-saves. All three actual Terminal, Editor and Recovery frames were checksum-verified
-and reviewed. The 622.7-second whole harness duration is not a startup benchmark.
+in fresh native Wayland and offscreen sessions: 12 app sessions, 36 durable
+file saves and 24 durable folder/removal operations. All four actual Terminal,
+Editor, Review and Recovery frames were checksum-verified and reviewed.
+The 611.1-second whole harness duration is not a startup benchmark.
 These source changes still need a new ISO.
-The source now also provides **Project > Review changes** for terminal-created
-work, as described below; its expanded installed acceptance is pending. Ordinary desktop
+**Project > Review changes** keeps selected terminal-created work as described
+below. Ordinary desktop
 tools still have normal user access; default confinement remains open work.
 
 ## Implemented storage core
@@ -57,8 +58,8 @@ a persistent desktop workflow.
 The core does not provide automatic retention/pruning, durable replay across broker restarts or automatic shell-file
 sync. A trusted launcher must separately
 attest the destination namespace/mount; a different filesystem alone is not
-that proof. The tests do not establish default
-confinement or useful persistent desktop acceptance.
+that proof. Storage-only tests do not establish default confinement; the
+separate desktop acceptance above covers the managed programming route.
 
 ## Keeping terminal work
 
@@ -92,8 +93,13 @@ A review in progress must finish or cancel before the saving connection closes.
 This is not a final automatic close checkpoint: detached commands can still
 change the private workspace during a live review, so a trusted quiesce barrier
 and unsaved-draft autosave remain open. The expanded local cases include actual
-PTY-created nested files/binaries/renames/deletions and authenticated Qt saves;
-installed native/fresh-session acceptance for this new route is pending.
+PTY-created nested files/binaries/renames/deletions and authenticated Qt saves.
+Installed acceptance includes 12 workspace-review cases, 10 tree-storage/worker
+cases, 17 transport cases and 12 Editor/review cases. Each first managed instance
+kept a nested binary, renamed a file with executable bits, removed a file and an
+empty folder; each second instance reopened that actual kept tree. Build outputs
+were deliberately left unselected and stayed private. Outside files stayed
+unchanged, and both worker and app scopes were confirmed empty.
 
 ## Recovering a retained copy
 
