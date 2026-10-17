@@ -1,11 +1,30 @@
 # Managed programming session — experimental
 
-The current source adds a maintained-runtime path for a fresh offline Terminal.
-It is not yet the default desktop launcher. Project grants, persistence,
-networking, update UI and wider application compatibility remain open.
+Managed Open Project sessions use a fresh offline Terminal and Editor, a private
+working copy and an authenticated durable-save service. Review changes keeps
+selected terminal work; Review and close stops commands before the final scan.
+Recover Files previews sealed retained copies and unsaved Editor drafts, then
+exports under a new name. See [project access](PROJECT-ACCESS.md) for the complete
+workflow and limits. Ordinary desktop launch routes still have normal user access;
+default confinement, networking, update UI and wider compatibility remain open.
+
+The [installed draft gate](https://github.com/thebigman1244/invariant-os/actions/runs/39056120084)
+passed at `c23e7c7`, attempt 2: 234 runtime tests without skips, 35 native checks,
+16 disk checks and clean shutdown. It covers real frontend SIGKILL and kernel
+group-OOM, exact draft export, unchanged source and fresh-instance state in native
+Wayland and offscreen modes. All six actual desktop frames were checksum-verified
+and viewed. This tests a current package inside the older installed alpha5 image.
+
+Alpha6 source builds the runtime into a new image, pins its exact generation in
+`/usr/share/invariant/managed-image.json` and requires an ordinary-user
+`invariant-runtime check --image` during live readiness. Installed acceptance
+turns the virtual NIC off before checking the image's original environment,
+without APT or replacement test packages. Actual new-image and offline installed
+acceptance are pending; see [validation](VALIDATION.md).
 
 An administrator runs `sudo invariant-runtime refresh` **inside Invariant OS**.
-The command creates a new Debian 13 root using mmdebstrap and APT, with main,
+The image builder uses the same fixed refresh operation before packaging. The
+command creates a new Debian 13 root using mmdebstrap and APT, with main,
 updates and security repositories and the Debian archive keyring. Signature and
 release-expiry verification remain enabled. Package downloads have up to three
 retries for transient transport failures. It imports neither the host's `/usr`
@@ -38,9 +57,8 @@ Flatpak executes: journal and host font/icon/cache directories become empty
 read-only mounts, while preparatory home/config/data/cache use private tmpfs.
 An independently authenticated OS guard checks this view before releasing the
 trusted Flatpak client. The app guard then checks the final profile, absence
-of those integrations and resource budget. This expanded route still needs its
-new installed VM gate; the successful b09a1e0 gate below predates it. Limited
-system identity/network configuration remains a separate privacy review.
+of those integrations and resource budget. The current installed acceptance exercises both preparation and final app views.
+Limited system identity/network configuration remains a separate privacy review.
 
 The root registration is published atomically after successful construction.
 Preflight reads fixed OS paths, rejects writable/non-root paths and symlinks,
@@ -74,8 +92,10 @@ the guard closes its accepted channel before executing the app. The parent
 rechecks registration immediately before approval and owns cleanup through exit.
 Failures do not retry on the host.
 
-This first session has no host project grant, network, X11, raw host bus or GPU
-device access. Its private files disappear at exit. The Terminal can create and
+A session without an explicitly selected project has no host project grant. The
+managed profile has no network, X11, raw host bus or GPU-device access. Its private
+files disappear at exit; editable project sessions keep only acknowledged saves
+and retained recovery copies through their separate confined workers. The Terminal can create and
 build temporary projects. Its built-in Invariant Editor shares the programming
 session and needs no host session bus. The expanded programming gate opens,
 edits, saves and runs a private project in each original language through the
@@ -93,6 +113,11 @@ ISO does not retroactively contain these changes. Root-owned fixture tests cover
 stale inputs, replacement, unsafe permissions, traversal/duplicate records,
 search injection and preservation of the previous registration after failure.
 Fixture passes alone do not establish the actual APT/runtime/GUI gate.
+
+## Earlier acceptance stages
+
+The following records describe earlier source stages; their pending references
+are superseded by the current installed acceptance above.
 
 The first expanded VM run built the actual 1.3 GB runtime from signed APT inputs
 and ran the managed offscreen programming check successfully. Its overall gate
