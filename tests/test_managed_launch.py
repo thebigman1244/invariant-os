@@ -78,3 +78,11 @@ class ManagedLaunchTests(unittest.TestCase):
                 patch('managed_launch.subprocess.Popen', side_effect=AssertionError('started stale app')):
             with self.assertRaisesRegex(ManagedRuntimeError, 'stale runtime'):
                 run_terminal(smoke=True)
+
+    def test_persistent_editor_high_low_and_c_git_reopen_in_fresh_instances(self):
+        from project_flow import exercise_persistent_projects
+        proof = exercise_persistent_projects()
+        self.assertTrue(proof['passed'])
+        self.assertEqual(len(proof['sessions']), 6)
+        if output := os.environ.get('INVARIANT_FLATPAK_EVIDENCE'):
+            (Path(output)/'persistent-projects.json').write_text(json.dumps(proof, indent=2))

@@ -18,6 +18,7 @@ import sys
 from flatpak_scope import scope_name
 from guard_identity import SystemGuard
 from launch_peer import LaunchPeer
+from workspace_grant import ProjectWorkspace
 
 
 class InstanceProfileError(ValueError):
@@ -109,7 +110,8 @@ def _read(path: Path, maximum: int) -> bytes:
 class OfflineInstance:
     """Hold approved deployment directories and the one launch socket identity."""
     def __init__(self, expected: ExpectedDeployment, endpoint: Path, *, wayland: Path | None = None,
-                 private_home: Path | None = None, require_filtered_host: bool = False):
+                 private_home: Path | None = None, require_filtered_host: bool = False,
+                 workspace: ProjectWorkspace | None = None, project_endpoint: Path | None = None):
         if sys.platform != 'linux':
             raise InstanceProfileError('isolated app instances require Linux')
         if type(expected) is not ExpectedDeployment:
@@ -123,6 +125,24 @@ class OfflineInstance:
             raise InstanceProfileError('the instance launch endpoint is not private')
         self.expected, self.endpoint = expected, endpoint
         self._socket_identity = info.st_dev, info.st_ino
+        self.workspace, self.project_endpoint = workspace, project_endpoint
+        self._project_socket_identity = None
+        if (workspace is None) != (project_endpoint is None):
+            raise InstanceProfileError('Project sessions require both the workspace and service grant.')
+        if workspace is not None:
+            if type(workspace) is not ProjectWorkspace:
+                raise InstanceProfileError('An attested private project workspace is required.')
+            if private_home is None or workspace.path.parent != private_home.parent or not require_filtered_host:
+                raise InstanceProfileError('The project workspace belongs to another preparation session.')
+            workspace.assert_current()
+            if (project_endpoint.parent != runtime or project_endpoint == endpoint
+                    or not re.fullmatch(r'invariant-gate-[0-9a-f]{16}', project_endpoint.name)):
+                raise InstanceProfileError('The project service endpoint is invalid.')
+            service = project_endpoint.lstat()
+            if (not stat.S_ISSOCK(service.st_mode) or service.st_uid != os.getuid()
+                    or stat.S_IMODE(service.st_mode) != 0o600):
+                raise InstanceProfileError('The project service endpoint is not private.')
+            self._project_socket_identity = service.st_dev, service.st_ino
         self.private_home = private_home
         if type(require_filtered_host) is not bool:
             raise InstanceProfileError('the implicit host integration policy is invalid')
@@ -218,8 +238,11 @@ class OfflineInstance:
         grants = context.get('filesystems', '').split(';')
         grants = grants[:-1] if grants and grants[-1] == '' else grants
         allowed = {'xdg-run/'+self.endpoint.name+':ro', str(guard.path.parent)+':ro'}
+        if self.workspace is not None:
+            self.workspace.assert_current()
+            allowed |= {str(self.workspace.path), 'xdg-run/'+self.project_endpoint.name+':ro'}
         permissions = {'filesystems'} if self.wayland is None else {'filesystems', 'sockets'}
-        if (set(context) != permissions or len(grants) != 2 or set(grants) != allowed
+        if (set(context) != permissions or len(grants) != len(allowed) or set(grants) != allowed
                 or (self.wayland is not None and context.get('sockets') != 'wayland;')):
             raise InstanceProfileError('the offline instance has unexpected filesystem or socket permissions')
         root = proc/'root'
@@ -237,6 +260,17 @@ class OfflineInstance:
                 or _identity(root/guard.path.relative_to('/')) != _identity(guard.path)
                 or not os.statvfs(root/guard.path.parent.relative_to('/')).f_flag & os.ST_RDONLY):
             raise InstanceProfileError('the launch-only OS helper/socket bindings are not the expected read-only mounts')
+        if self.workspace is not None:
+            workspace = root/self.workspace.path.relative_to('/')
+            info = workspace.lstat()
+            service = root/self.project_endpoint.relative_to('/')
+            if (not stat.S_ISDIR(info.st_mode) or (info.st_dev, info.st_ino) != self.workspace.identity
+                    or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700
+                    or os.statvfs(workspace).f_flag & os.ST_RDONLY
+                    or _identity(service) != self._project_socket_identity
+                    or _identity(self.project_endpoint) != self._project_socket_identity
+                    or not os.statvfs(service).f_flag & os.ST_RDONLY):
+                raise InstanceProfileError('The project workspace or service differs from its exact grant.')
         wayland_binding = None
         if self.wayland is not None:
             from wayland_binding import verify_binding
@@ -245,11 +279,15 @@ class OfflineInstance:
         import pwd
         home = self.private_home or Path(pwd.getpwuid(os.getuid()).pw_dir)
         runtime = self.endpoint.parent
-        for original in (home, Path('/tmp'), runtime):
+        directory_filesystems = {}
+        for name, original in (('home', home), ('tmp', Path('/tmp')), ('runtime', runtime)):
             private = root/original.relative_to('/')
             if (private.stat().st_dev in (original.stat().st_dev, preparation_filesystem)
                     or os.statvfs(private).f_flag & os.ST_RDONLY):
                 raise InstanceProfileError('the offline instance does not have fresh writable private directories')
+            directory_filesystems[name] = private.stat().st_dev
+        if self.workspace is not None and self.workspace.identity[0] in directory_filesystems.values():
+            raise InstanceProfileError('The project workspace shares application home, cache or runtime storage.')
         if _identity(root/'dev') == _identity(Path('/dev')):
             raise InstanceProfileError('the offline instance shares the host device directory')
         forbidden = ['run/dbus/system_bus_socket', str(runtime.relative_to('/')/'bus')]
@@ -294,4 +332,6 @@ class OfflineInstance:
                 'filtered_host_integrations_required': self.require_filtered_host,
                 'preparation_state_not_shared': self.require_filtered_host,
                 'filtered_integrations': filtered_integrations,
-                'private_empty_paths': private_empty_paths}
+                'private_empty_paths': private_empty_paths,
+                'private_directory_filesystems': directory_filesystems,
+                'project_workspace_granted': self.workspace is not None}

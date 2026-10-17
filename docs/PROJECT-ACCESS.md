@@ -1,11 +1,16 @@
-# Project access and persistence — design, not shipped behavior
+# Project access and persistence — experimental programming sessions
 
-The managed Terminal currently starts without host projects or persistence.
-Its in-session Editor Save works in private storage. Ordinary desktop tools
-still have normal user access. This document describes the next product work;
-it does not grant access or establish default confinement.
+The managed Terminal can now take an explicitly selected project. The app gets
+a private working copy; Editor Save requests a durable host save through its
+authenticated service. Open Project provides a trusted folder picker with
+editing/read-only choices. The command line also accepts
+`invariant-run terminal --project /absolute/folder --edit`.
+This route is implemented in source and its Qt/file-worker integration passes
+locally; installed native desktop acceptance of the complete route is pending.
+Other shell-created changes remain private to the session. Ordinary desktop
+tools still have normal user access; default confinement remains open work.
 
-## Implemented storage core — not connected to desktop sessions
+## Implemented storage core
 
 The source now has `project_store.py`, an ordinary-user storage core with pinned
 directory descriptors, bounded regular-file reads, mount-identity checks,
@@ -42,15 +47,14 @@ passed all 114 runtime cases without skips, including all 27 storage cases,
 alongside 19 native desktop checks and clean shutdown. It still does not prove
 a persistent desktop workflow.
 
-The core is not yet an authenticated file service or a user-facing persistence
-flow. It does not provide rename/delete operations, recovery selection,
+The core does not provide rename/delete operations, recovery selection,
 retention/pruning, durable replay across broker restarts or automatic shell-file
 sync. A trusted launcher must separately
 attest the destination namespace/mount; a different filesystem alone is not
 that proof. The tests do not establish default
 confinement or useful persistent desktop acceptance.
 
-## Implemented private worker — not connected to the editor
+## Isolated worker and persistent editor route
 
 `project_worker_host.py` now owns a separate project IO worker. Its code is
 snapshotted from fixed, root-owned OS modules into read-only mounts; project
@@ -83,10 +87,8 @@ special-file rejection, enforced syscall restrictions, wrong namespace and
 writable-root refusal before project access, and deadline cleanup. This is
 worker acceptance on the development Linux host, not installed Debian or
 desktop editor acceptance. The installed payload now requires the actual
-OS-owned worker modules to match source and runs these tests without skips;
-that new installed gate has not been run yet. Frontend anti-injection, the
-app's workspace/service grants and asynchronous editor Save are still required
-before enabling persistent desktop access.
+OS-owned worker modules to match source and runs these tests without skips.
+The complete installed route has not passed its new gate yet.
 
 The preparation view now supports a separate empty, private 128 MiB workspace
 filesystem. Its identity, access and capacity are checked while the guard is
@@ -95,7 +97,7 @@ the worker can copy and save through that context without exposing the selected
 host folder to the app. A local integration check actually copied selected
 source into this attested workspace, saved a new host version, stopped the
 worker and preparation process, and retained the acknowledged source. This
-still precedes the frontend service and persistent Editor workflow.
+is followed by the new frontend service and persistent Editor route described below.
 
 Namespace context is needed because bubblewrap canonicalizes bind-fd paths;
 a private preparation mount is absent from the host view. In a fresh owned
@@ -116,6 +118,23 @@ can still inspect a protected frontend in its child user namespace. These
 checks cover this process relationship, not arbitrary privileged attackers or
 default desktop confinement. Exact frontend authentication and approved scope
 ownership remain necessary before giving any editor save authority.
+
+The managed launcher now verifies the exact workspace and read-only service
+socket bindings alongside the app's ordinary profile. Its sole frontend
+connection must authenticate the pinned process, fixed interpreter/arguments
+and live resource scope before any shell children start. The listener then
+closes. Every request still checks its actual kernel sender and scope; children
+never receive the saving connection through execution.
+
+The Editor writes its private draft and queues a bounded asynchronous save.
+It clears the modified indicator only after a matching durable receipt. New
+edits typed during a save stay modified; closing waits for completion. Outside
+changes keep the host version and private draft, with instructions to save under a new name.
+An invalid or missing receipt leaves the save unconfirmed. Four real Qt/worker
+checks cover those states, including a published save with a mismatched
+receipt. Installed acceptance now also exercises high/low and C/Git projects
+through two fresh app instances each, checking persistent sources, fresh caches,
+private build outputs, denied child authority and owned cleanup.
 
 ## User workflow
 

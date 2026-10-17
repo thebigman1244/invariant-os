@@ -169,6 +169,18 @@ class ProjectChannelTests(unittest.TestCase):
             self.assertEqual(request.descriptor,-1)
         self.finish(connection,process)
 
+    def test_ready_handshake_is_explicit_and_cannot_be_used_as_a_file_operation(self):
+        metadata = json.dumps({'v': 1, 'op': 'ready', 'id': self.identity})
+        connection, peer, process = self.connect('revision', metadata)
+        with receive_request(connection, peer, ready=True) as request:
+            self.assertEqual((request.operation, request.path, request.request_id), ('ready', '', self.identity))
+            self.assertEqual(request.descriptor, -1)
+        self.finish(connection, process)
+        connection, peer, process = self.connect('revision', metadata)
+        with self.assertRaises(ProjectChannelError):
+            receive_request(connection, peer)
+        self.finish(connection, process)
+
     def test_fully_sealed_contents_are_received_with_close_on_exec(self):
         connection,peer,process = self.connect('sealed')
         with receive_request(connection,peer) as request:

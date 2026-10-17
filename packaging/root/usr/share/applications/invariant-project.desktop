@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Open Project
+Comment=Open a project in a fresh programming session
+Exec=invariant-run terminal --choose-project
+Icon=applications-development
+Terminal=false
+Categories=Development;
+StartupNotify=true

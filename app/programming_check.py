@@ -11,7 +11,7 @@ import tempfile
 import time
 
 
-def check_host_integrations() -> None:
+def check_host_integrations(*, project_session: bool = False) -> None:
     """Attempt real host-service connections from the approved app instance."""
     for name, minor in (('null', 3), ('zero', 5), ('random', 8), ('urandom', 9)):
         descriptor = os.open('/dev/'+name, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
@@ -48,17 +48,18 @@ def check_host_integrations() -> None:
             raise RuntimeError('host font/icon data is exposed in the managed session')
     runtime = Path('/run/user')/str(os.getuid())
     endpoints = list(runtime.glob('invariant-gate-*'))
-    if len(endpoints) != 1:
+    if len(endpoints) != (2 if project_session else 1):
         raise RuntimeError('the managed session exposes unexpected preparation channels')
-    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as connection:
-        connection.settimeout(1)
-        try:
-            connection.connect(str(endpoints[0]))
-        except OSError as error:
-            if error.errno not in (errno.ENOENT, errno.ECONNREFUSED):
-                raise
-        else:
-            raise RuntimeError('the launch approval channel remained reachable')
+    for endpoint in endpoints:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as connection:
+            connection.settimeout(1)
+            try:
+                connection.connect(str(endpoint))
+            except OSError as error:
+                if error.errno not in (errno.ENOENT, errno.ECONNREFUSED):
+                    raise
+            else:
+                raise RuntimeError('an initial frontend or launch approval listener remained reachable')
     print('Host integration isolation checks passed.', flush=True)
 
 
@@ -153,9 +154,101 @@ def check_editor(window, screenshot: Path | None = None) -> None:
     print('Invariant Editor edit/save/run workflow passed for both languages.', flush=True)
 
 
+def persistent_source(language: str) -> str:
+    if language == 'high':
+        return '// Saved from Invariant Editor\nprint("Saved café");\nprint(4242);\n'
+    if language == 'low':
+        return '# Saved from Invariant Editor\npush 4242\nprint\npush 0\nexit\n'
+    if language == 'c':
+        return '// Saved from Invariant Editor\n#include <stdio.h>\nint main(void) { puts("4242"); return 0; }\n'
+    raise ValueError('Unknown persistent editor test language')
+
+
+def check_project_editor(window, screenshot: Path | None = None) -> None:
+    """Mutate only an explicitly opted-in, disposable host test project."""
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    from PySide6.QtGui import QTextCursor
+    app = QApplication.instance()
+    project = window.project
+    language = project.language if project is not None else 'c'
+    source_path = project.source if project is not None else window.project_client.root/'main.c'
+    editor = window.open_editor(source_path)
+    old_warning = QMessageBox.warning
+    def unexpected_warning(*args):
+        raise RuntimeError('Persistent editor warning: '+str(args[2]))
+    QMessageBox.warning = unexpected_warning
+    try:
+        source = persistent_source(language)
+        editor.text.selectAll()
+        editor.text.insertPlainText(source)
+        editor.save_action.trigger()
+        if not editor.saving or not editor.text.document().isModified():
+            raise RuntimeError('The editor acknowledged a save before the host receipt.')
+        # Keep typing before the first asynchronous receipt. It must not clear
+        # the newer edit's modified state or close the editor over that edit.
+        addition = '# New edit while saving\n' if language == 'low' else '// New edit while saving\n'
+        editor.text.moveCursor(QTextCursor.MoveOperation.End)
+        editor.text.insertPlainText(addition)
+        deadline = time.monotonic()+15
+        while editor.saving and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(.01)
+        if editor.saving or not editor.text.document().isModified():
+            raise RuntimeError('The first receipt lost or acknowledged the newer edit.')
+        editor.save_action.trigger()
+        deadline = time.monotonic()+15
+        while editor.saving and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(.01)
+        if editor.saving or editor.text.document().isModified() or source_path.read_text() != source+addition:
+            raise RuntimeError('The persistent Editor did not receive the final durable save acknowledgment.')
+        if project is not None:
+            window.project_actions['run'].trigger()
+        else:
+            code = ('import subprocess; subprocess.run(["/usr/bin/cc","-Wall","-Wextra","-Werror",'
+                    '"main.c","-o","c-program"],check=True); subprocess.run(["./c-program"],check=True);'
+                    'subprocess.run(["/usr/bin/git","status","--short"],check=True)')
+            window.new_tab(['/usr/bin/python3', '-I', '-c', code], 'C and Git')
+        view = window.tabs.currentWidget()
+        deadline = time.monotonic()+10
+        while not view.session.closed and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(.01)
+        if not view.session.closed or view.session.status != 0 or '4242' not in '\n'.join(view.screen.display):
+            raise RuntimeError('The persistently saved project did not run in the real PTY.')
+        if screenshot is not None:
+            app.processEvents()
+            if app.platformName() == 'wayland' and not editor.windowHandle().isExposed():
+                raise RuntimeError('The persistent native editor was not exposed.')
+            if not editor.grab().save(str(screenshot)):
+                raise RuntimeError('The persistent editor frame could not be captured.')
+        if (window.project_client.root/'.invariant-recovery').exists():
+            raise RuntimeError('Host project recovery data was exposed to the app.')
+        editor.close()
+        print('Persistent Editor durable save/new-edit/PTY workflow passed: '+language, flush=True)
+    finally:
+        QMessageBox.warning = old_warning
+
+
 def main() -> int:
     if '--isolation-test' in sys.argv[1:]:
-        check_host_integrations()
+        check_host_integrations(project_session='--project-session' in sys.argv[1:])
+    if '--project-session' in sys.argv[1:]:
+        import ctypes
+        pid = int(sys.argv[sys.argv.index('--frontend-pid')+1])
+        inode = int(sys.argv[sys.argv.index('--frontend-channel-inode')+1])
+        for descriptor in Path('/proc/self/fd').iterdir():
+            try:
+                if os.readlink(descriptor) == 'socket:['+str(inode)+']':
+                    raise RuntimeError('The editor saving connection leaked into its untrusted child.')
+            except FileNotFoundError:
+                pass
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.ptrace.restype = ctypes.c_long
+        ctypes.set_errno(0)
+        if libc.ptrace(16, pid, 0, 0) != -1 or ctypes.get_errno() != errno.EPERM:
+            raise RuntimeError('An app child could attach to the protected saving frontend.')
+        print('Project child authority checks passed.', flush=True)
     compiler = Path(__file__).with_name('ivcompiler.py')
     print('Invariant Terminal\nPTY + UTF-8: café', flush=True)
     with tempfile.TemporaryDirectory(prefix='invariant-programming-') as temporary:

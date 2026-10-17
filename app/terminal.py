@@ -251,12 +251,14 @@ class TerminalView(QWidget):
 
 
 class Terminal(QMainWindow):
-    def __init__(self, cwd=None, command=None):
+    def __init__(self, cwd=None, command=None, *, project_client=None):
         super().__init__()
         self.setWindowTitle('Invariant Terminal')
         self.setWindowIcon(QIcon.fromTheme('utilities-terminal'))
         self.resize(1050, 680)
         self.cwd = cwd
+        self.project_client = project_client
+        self._close_after_save = False
         self.project = None
         self.editors = []
         self.command = command or ['/bin/bash', '-i']
@@ -274,6 +276,9 @@ class Terminal(QMainWindow):
             action.triggered.connect(callback)
             self.terminal_menu.addAction(action)
         self.project_menu = self.menuBar().addMenu('Project')
+        source_action = self.project_menu.addAction('Open source…')
+        source_action.setShortcut(QKeySequence('Ctrl+O'))
+        source_action.triggered.connect(self.choose_source)
         open_action = self.project_menu.addAction('Open project…')
         open_action.setShortcut(QKeySequence('Ctrl+Shift+O'))
         open_action.triggered.connect(self.choose_project)
@@ -288,6 +293,10 @@ class Terminal(QMainWindow):
             action.triggered.connect(lambda checked=False, key=key: self.project_action(key))
             self.project_actions[key] = action
         self.statusBar().showMessage('Invariant Terminal alpha · Bash · Ctrl+Shift+T new tab · Shift+PageUp scrollback')
+        if self.project_client is not None:
+            self.setWindowTitle(self.project_client.name+' — Invariant Terminal')
+            self.statusBar().showMessage('Editor saves are kept. Other session changes are temporary.'
+                if self.project_client.connection.editable else 'Read-only project. Session changes are temporary.')
         if cwd is not None:
             try:
                 self.set_project(find_project(Path(cwd)))
@@ -302,16 +311,44 @@ class Terminal(QMainWindow):
             action.setEnabled(True)
         self.setWindowTitle(f'{project.name} — Invariant Terminal')
         self.statusBar().showMessage(f'{project.name} · {project.language} · Ctrl+Shift+B build · Ctrl+Shift+R run')
+        if self.project_client is not None:
+            self.statusBar().showMessage(project.name+' · '+('Editor saves are kept; other session changes are temporary.'
+                if self.project_client.connection.editable else 'Read-only project; session changes are temporary.'))
 
     def choose_project(self):
         directory = QFileDialog.getExistingDirectory(self, 'Open Invariant project', str(self.cwd or Path.home()))
         if not directory:
             return
         try:
+            if self.project_client is not None and not Path(directory).resolve().is_relative_to(self.project_client.root):
+                raise ProjectError('Choose a folder inside this project workspace.')
             self.set_project(load_project(Path(directory)))
             self.new_tab()
         except (ProjectError, OSError, UnicodeError) as error:
             QMessageBox.warning(self, 'Open project', str(error))
+
+    def choose_source(self):
+        path, _ = QFileDialog.getOpenFileName(self, 'Open source', str(self.cwd or Path.home()))
+        if path:
+            try:
+                self.open_editor(Path(path))
+            except (OSError, DocumentError, ValueError) as error:
+                QMessageBox.warning(self, 'Open source', str(error))
+
+    def open_editor(self, path):
+        path = path.resolve()
+        if self.project_client is not None:
+            self.project_client.connection.relative(path)
+        editor = next((item for item in self.editors if item.path == path), None)
+        if editor is None:
+            editor = Editor(path, self, project_client=self.project_client)
+            self.editors.append(editor)
+            editor.closed.connect(lambda item=editor: self.close_editor(item))
+            editor.save_finished.connect(self.resume_close)
+        editor.show()
+        editor.raise_()
+        editor.activateWindow()
+        return editor
 
     def project_action(self, command):
         if self.project is None:
@@ -320,22 +357,14 @@ class Terminal(QMainWindow):
             project = load_project(self.project.root)
             self.set_project(project)
             if command == 'edit':
-                path = project.source.resolve()
-                editor = next((item for item in self.editors if item.path == path), None)
-                if editor is None:
-                    editor = Editor(path, self)
-                    self.editors.append(editor)
-                    editor.closed.connect(lambda item=editor: self.close_editor(item))
-                editor.show()
-                editor.raise_()
-                editor.activateWindow()
+                self.open_editor(project.source)
             elif command in ('check', 'build', 'run', 'isolated'):
                 # A fresh PTY preserves diagnostics without injecting a command
                 # into whatever the user is already doing in another shell.
                 arguments = ['run', str(project.root), '--isolated'] if command == 'isolated' else [command, str(project.root)]
                 self.new_tab([sys.executable, str(Path(__file__).with_name('ivcompiler.py')), *arguments],
                              'Isolated run' if command == 'isolated' else command.title())
-        except (ProjectError, DocumentError, OSError, UnicodeError) as error:
+        except (ValueError, OSError) as error:
             QMessageBox.warning(self, 'Project', str(error))
 
     def new_tab(self, command=None, title='Terminal'):
@@ -363,17 +392,32 @@ class Terminal(QMainWindow):
     def closeEvent(self, event):
         for editor in list(self.editors):
             if not editor.close():
+                self._close_after_save = editor.saving
                 event.ignore()
                 return
+        if self.project_client is not None and not self.project_client.close():
+            QMessageBox.warning(self, 'Close project', 'The saving connection is still stopping. Keep this window open and try again.')
+            event.ignore()
+            return
         for index in range(self.tabs.count()):
             self.tabs.widget(index).shutdown()
         event.accept()
+
+    def resume_close(self, clean):
+        close, self._close_after_save = self._close_after_save and clean, False
+        if close:
+            QTimer.singleShot(0, self.close)
 
 
 def main():
     harden_frontend()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path)
+    parser.add_argument('--project-endpoint', type=Path)
+    parser.add_argument('--project-token')
+    parser.add_argument('--project-name')
+    parser.add_argument('--project-editable', choices=('0', '1'))
+    parser.add_argument('--project-test', action='store_true')
     parser.add_argument('--smoke-test', action='store_true')
     parser.add_argument('--screenshot', type=Path)
     parser.add_argument('--hold-seconds', type=float, default=0,
@@ -389,15 +433,33 @@ def main():
         parser.error('--programming-test requires --smoke-test')
     if args.isolation_test and not args.programming_test:
         parser.error('--isolation-test requires --smoke-test --programming-test')
+    connection = None
+    project_values = (args.project_endpoint, args.project_token, args.project_name, args.project_editable)
+    if any(value is not None for value in project_values):
+        if any(value is None for value in project_values) or args.directory is None:
+            parser.error('project sessions require the complete trusted launch context')
+        from project_client import ProjectConnection
+        connection = ProjectConnection(args.project_endpoint, args.project_token, args.directory,
+                                       args.project_name, args.project_editable == '1')
+    if args.project_test and (connection is None or not args.smoke_test or not connection.editable):
+        parser.error('--project-test requires an editable development project session')
     app = QApplication([sys.argv[0]])
     app.setApplicationName('Invariant Terminal')
     app.setDesktopFileName('invariant-terminal')
+    client = None
+    if connection is not None:
+        from project_client import ProjectClient
+        client = ProjectClient(connection)
     command = ['/bin/sh', '-c', "printf '\033[32mInvariant Terminal\033[0m\\nPTY + UTF-8: café\\n'; sleep 0.2"] if args.smoke_test else None
     if args.programming_test:
         command = [sys.executable, str(Path(__file__).with_name('programming_check.py'))]
         if args.isolation_test:
             command.append('--isolation-test')
-    window = Terminal(args.directory, command)
+        if connection is not None:
+            import os
+            command += ['--project-session', '--frontend-pid', str(os.getpid()),
+                        '--frontend-channel-inode', str(os.fstat(connection.socket.fileno()).st_ino)]
+    window = Terminal(args.directory, command, project_client=client)
     window.show()
     if args.smoke_test:
         deadline = time.monotonic() + (20 if args.programming_test else 5)
@@ -417,9 +479,12 @@ def main():
             if args.isolation_test:
                 assert 'Host integration isolation checks passed.' in '\n'.join(view.screen.display), 'Host integration probe missing'
                 print('Managed host integration isolation checks passed.', flush=True)
-            from programming_check import check_editor
+            from programming_check import check_editor, check_project_editor
             editor_frame = args.screenshot.with_name('invariant-editor-proof.png') if args.screenshot else None
-            check_editor(window, editor_frame)
+            if args.project_test:
+                check_project_editor(window, editor_frame)
+            elif connection is None:
+                check_editor(window, editor_frame)
         if app.platformName() == 'wayland':
             assert window.windowHandle().isExposed(), 'Native Wayland window was not exposed'
         if args.screenshot:

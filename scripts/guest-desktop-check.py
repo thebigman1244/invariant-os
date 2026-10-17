@@ -224,6 +224,21 @@ def main() -> dict:
             and '/run/systemd/journal' in managed.evidence['preparation']['filtered_directories'])
         report['checks']['managed_native_compiler_layout'] = (managed.returncode == 0
             and b'Managed native compiler layout checks passed.' in managed.stdout)
+        sys.path.insert(0, str(Path(__file__).resolve().parent/'tests'))
+        from project_flow import exercise_persistent_projects
+        projects = exercise_persistent_projects(wayland=display, capture=True)
+        report['persistent_projects'] = projects['sessions']
+        report['checks']['managed_project_durable_reopen'] = projects['passed']
+        report['checks']['managed_project_fresh_instances'] = (len(projects['sessions']) == 6
+            and all(item['fresh_cache'] and item['scope_empty_after_exit'] and item['native_wayland']
+                    for item in projects['sessions']))
+        # Retain the earlier baseline hashes, but export the actual persistent
+        # Editor/Terminal windows as the primary frames for visual review.
+        baseline = report['managed_terminal']
+        for key in ('frame', 'editor_frame'):
+            baseline[key] = {'sha256': baseline[key]['sha256']}
+        report['managed_baseline'] = baseline
+        report['managed_terminal'] = projects['native_high']
         scratch = Path(tempfile.mkdtemp(prefix='invariant-wayland-check-'))
         script = scratch/'probe.py'
         script.write_text(GUI_PROBE)

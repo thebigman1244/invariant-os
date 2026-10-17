@@ -1,18 +1,21 @@
 """Run the registered Terminal with preflight, attestation and owned cleanup.
 
-This is an experimental offline programming session. Host projects, persistence,
-GPU devices, network and host services are not granted by this entry point.
+Experimental offline programming sessions, optionally with a selected project.
+Only a copied workspace and a pinned frontend save service enter the app.
 """
 from __future__ import annotations
 
 import argparse
 import base64
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 import hashlib
+import hmac
+import json
 import os
 from pathlib import Path
 import secrets
+import select
 import signal
 import stat
 import subprocess
@@ -22,9 +25,9 @@ import time
 
 from flatpak_scope import apply_budget
 from guard_identity import open_system_guard
-from instance_profile import OfflineInstance
+from instance_profile import OfflineInstance, _read
 from isolation_scope import _CapturedPipes, _OutputLimit
-from launch_peer import open_launch_listener, receive_peer
+from launch_peer import LaunchPeerError, open_launch_listener, receive_peer
 from managed_runtime import ManagedRuntimeError, launch_environment, open_registered_runtime
 from security_baseline import flatpak_fix_report
 from preparation_view import PreparationView
@@ -36,6 +39,13 @@ class ManagedRun:
     stdout: bytes
     stderr: bytes
     evidence: dict
+
+
+@contextmanager
+def _project_worker(resource, evidence):
+    with resource as worker:
+        yield worker
+    evidence['project']['worker_scope_empty_after_exit'] = True
 
 
 def _finish_owned_launch(process, scope, captured, peers) -> None:
@@ -79,7 +89,7 @@ def _finish_owned_launch(process, scope, captured, peers) -> None:
         raise ManagedRuntimeError('could not confirm complete managed launch cleanup') from errors[0]
 
 
-def _capture_smoke_frame(peer, filename: str = 'invariant-terminal-proof.png') -> dict:
+def _capture_smoke_frame(peer, filename: str = 'invariant-terminal-proof.png', *, directory_fd: int | None = None) -> dict:
     """Export only the known private test frame; grant no host write access."""
     if filename not in ('invariant-terminal-proof.png', 'invariant-editor-proof.png'):
         raise ManagedRuntimeError('unknown private programming test frame')
@@ -87,11 +97,14 @@ def _capture_smoke_frame(peer, filename: str = 'invariant-terminal-proof.png') -
     while time.monotonic() < deadline:
         directory = image_fd = -1
         try:
-            root = os.open(peer.proc/'root', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-            try:
-                directory = os.open('tmp', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=root)
-            finally:
-                os.close(root)
+            if directory_fd is not None:
+                directory = os.dup(directory_fd)
+            else:
+                root = os.open(peer.proc/'root', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+                try:
+                    directory = os.open('tmp', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=root)
+                finally:
+                    os.close(root)
             image_fd = os.open(filename,
                 os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=directory)
             info = os.fstat(image_fd)
@@ -119,13 +132,19 @@ def _capture_smoke_frame(peer, filename: str = 'invariant-terminal-proof.png') -
 
 
 def run_terminal(*, smoke: bool = False, wayland: str | None = None,
-                 hold_seconds: float = 0, smoke_capture: bool = False, on_started=None) -> ManagedRun:
+                 hold_seconds: float = 0, smoke_capture: bool = False, on_started=None,
+                 project: Path | None = None, editable: bool = False, project_test: bool = False) -> ManagedRun:
     if sys.platform != 'linux' or os.getuid() == 0 or (wayland is None and not smoke):
         raise ManagedRuntimeError('use an ordinary native Wayland desktop session')
     if not 0 <= hold_seconds <= 10 or (hold_seconds and not smoke):
         raise ManagedRuntimeError('invalid development capture duration')
     if smoke_capture and not smoke:
         raise ManagedRuntimeError('a private frame capture requires the development check')
+    if (type(editable) is not bool or type(project_test) is not bool
+            or (project is None and (editable or project_test))
+            or (project is not None and (not isinstance(project, Path) or not project.is_absolute()))
+            or (project_test and (not smoke or not editable))):
+        raise ManagedRuntimeError('Select an absolute project folder and explicit access.')
     registration = open_registered_runtime()
     if not flatpak_fix_report()['passed']:
         raise ManagedRuntimeError('the reviewed Flatpak security fixes are required')
@@ -141,27 +160,51 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
         if wayland is None:
             environment['QT_QPA_PLATFORM'] = 'offscreen'
         display = runtime/wayland if wayland is not None else None
-        with OfflineInstance(registration.expected, endpoint, wayland=display,
-                             private_home=Path(environment['HOME']), require_filtered_host=True) as profile:
+        with ExitStack() as resources:
+            worker = workspace = project_connection = project_listener = None
+            project_endpoint = None
+            project_token = secrets.token_hex(32)
+            private_tmp = None
             try:
                 registration.assert_current()
+                if project is not None:
+                    from project_worker_host import ProjectWorker
+                    from project_channel import receive_request, ProjectChannelClosed
+                    selected = os.open(project, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+                    resources.callback(os.close, selected)
+                    project_listener, project_endpoint = resources.enter_context(open_launch_listener(sender_credentials=True))
+                    project_listener.settimeout(15)
                 arguments = ['/usr/bin/flatpak', 'run', '--system', '--sandbox', '--die-with-parent',
-                    '--cwd='+environment['HOME'],
+                    '--cwd='+str(Path(temporary)/'workspace' if project is not None else environment['HOME']),
                     '--no-documents-portal', '--commit='+registration.expected.app_commit,
                     '--runtime-commit='+registration.expected.runtime_commit,
                     '--filesystem=xdg-run/'+endpoint.name+':ro',
                     '--filesystem='+str(guard.path.parent)+':ro']
+                if project is not None:
+                    arguments += ['--filesystem='+str(Path(temporary)/'workspace'),
+                                  '--filesystem=xdg-run/'+project_endpoint.name+':ro']
                 if display is not None:
                     arguments.append('--socket=wayland')
                 arguments += ['--command='+str(guard.path),
                     'app/'+registration.expected.application+'/x86_64/'+registration.expected.branch,
                     str(endpoint), token, '/usr/bin/python3', '/app/lib/invariant/terminal.py']
+                frontend_arguments = ['/usr/bin/python3', '/app/lib/invariant/terminal.py']
+                app_arguments = []
+                if project is not None:
+                    label = ''.join(character if ord(character) >= 32 and ord(character) != 127 else ' ' for character in project.name) or 'Project'
+                    app_arguments += ['--directory', str(Path(temporary)/'workspace'),
+                        '--project-endpoint', str(project_endpoint), '--project-token', project_token,
+                        '--project-name', label, '--project-editable', '1' if editable else '0']
                 if smoke:
-                    arguments += ['--smoke-test', '--programming-test', '--isolation-test', '--hold-seconds', str(hold_seconds)]
+                    app_arguments += ['--smoke-test', '--programming-test', '--isolation-test', '--hold-seconds', str(hold_seconds)]
+                    if project_test:
+                        app_arguments += ['--project-test']
                     if smoke_capture:
-                        arguments += ['--screenshot', '/tmp/invariant-terminal-proof.png']
+                        app_arguments += ['--screenshot', '/tmp/invariant-terminal-proof.png']
+                arguments += app_arguments
+                frontend_arguments += app_arguments
                 preparation = PreparationView(guard, preparation_endpoint, secrets.token_hex(32),
-                                               arguments, environment)
+                                               arguments, environment, workspace=project is not None)
                 process = subprocess.Popen(preparation.command(), env=environment, stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True, start_new_session=True,
                     umask=0o077)
@@ -169,9 +212,19 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                     connection.settimeout(3)
                     preparation_peer = peers.enter_context(receive_peer(connection, preparation.guard_arguments[2]))
                     evidence['preparation'] = preparation.verify(preparation_peer, guard, process)
+                    if project is not None:
+                        workspace = resources.enter_context(preparation.pin_workspace(preparation_peer, guard, process))
+                        worker = resources.enter_context(_project_worker(ProjectWorker(selected, workspace.descriptor,
+                            editable=editable, workspace_context=workspace), evidence))
+                        copied = worker.copy()
+                        evidence['project'] = {'files': copied.files, 'bytes': copied.bytes,
+                            'editable': editable, 'durable_saves': 0, 'workspace_identity': list(workspace.identity)}
                     preparation_listener.close()
                     registration.assert_current()
                     connection.send(b'G')
+                profile = resources.enter_context(OfflineInstance(registration.expected, endpoint, wayland=display,
+                    private_home=Path(environment['HOME']), require_filtered_host=True,
+                    workspace=workspace, project_endpoint=project_endpoint))
                 with listener.accept()[0] as connection:
                     connection.settimeout(3)
                     app_peer = peers.enter_context(receive_peer(connection, token))
@@ -187,18 +240,60 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                     evidence['kernel_limits'] = {name: (scope.group/name).read_text().strip() for name in
                         ('memory.max', 'memory.swap.max', 'pids.max', 'cpu.max', 'memory.oom.group')}
                     evidence['guard_sha256'] = guard.sha256
+                    if smoke_capture:
+                        private_tmp = os.open(app_peer.proc/'root/tmp', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
+                        resources.callback(os.close, private_tmp)
                     connection.send(b'G')
                     evidence['released'] = True
-                    if smoke_capture:
-                        evidence['frame'] = _capture_smoke_frame(app_peer)
-                        evidence['editor_frame'] = _capture_smoke_frame(app_peer, 'invariant-editor-proof.png')
+                    if project is not None:
+                        project_connection = resources.enter_context(project_listener.accept()[0])
+                        project_connection.settimeout(2)
+                        with receive_request(project_connection, app_peer, ready=True) as ready:
+                            if not hmac.compare_digest(ready.request_id, project_token):
+                                raise ManagedRuntimeError('The project frontend token did not match this launch.')
+                        scope.verify(app_peer)
+                        executable = os.stat(app_peer.proc/'exe')
+                        interpreter = os.stat(app_peer.proc/'root/usr/bin/python3')
+                        if (_read(app_peer.proc/'cmdline', 32768).split(b'\0')
+                                != [*(os.fsencode(value) for value in frontend_arguments), b'']
+                                or (executable.st_dev, executable.st_ino) != (interpreter.st_dev, interpreter.st_ino)):
+                            raise ManagedRuntimeError('The project sender is not the approved programming frontend.')
+                        project_listener.close()
+                        project_connection.send(b'G')
+                        evidence['project']['frontend_approved'] = True
                     if on_started is not None:
                         on_started(app_peer, process)
                 captured = _CapturedPipes(process)
                 deadline = time.monotonic()+30 if smoke else None
                 while True:
+                    if select.select([app_peer.descriptor], [], [], 0)[0]:
+                        scope.finish()
+                        if project_connection is not None:
+                            project_connection.close()
+                            project_connection = None
+                    if project_connection is not None and select.select([project_connection], [], [], 0)[0]:
+                        try:
+                            scope.verify(app_peer)
+                            with receive_request(project_connection, app_peer) as request:
+                                try:
+                                    reply = worker.request(request)
+                                except (OSError, ValueError):
+                                    reply = {'v': 1, 'id': request.request_id, 'ok': False, 'error': 'unavailable'}
+                                if reply['ok'] and request.operation == 'save':
+                                    evidence['project']['durable_saves'] += 1
+                                data = json.dumps(reply, separators=(',', ':')).encode('utf-8')
+                                if project_connection.send(data) != len(data):
+                                    raise ManagedRuntimeError('The project acknowledgment was incomplete.')
+                        except ProjectChannelClosed:
+                            project_connection.close()
+                            project_connection = None
+                        except (OSError, LaunchPeerError):
+                            if not select.select([app_peer.descriptor], [], [], 0)[0]:
+                                raise
+                            project_connection.close()
+                            project_connection = None
                     try:
-                        captured.pump(.5)
+                        captured.pump(.05 if project is not None else .5)
                         break
                     except subprocess.TimeoutExpired:
                         if deadline is not None and time.monotonic() >= deadline:
@@ -210,6 +305,9 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                 scope.finish()
                 evidence['scope_empty_after_exit'] = True
                 output, errors = captured.output()
+                if smoke_capture:
+                    evidence['frame'] = _capture_smoke_frame(app_peer, directory_fd=private_tmp)
+                    evidence['editor_frame'] = _capture_smoke_frame(app_peer, 'invariant-editor-proof.png', directory_fd=private_tmp)
                 return ManagedRun(process.returncode, output, errors, evidence)
             except _OutputLimit as error:
                 raise ManagedRuntimeError('the managed app exceeded its output limit') from error
@@ -224,13 +322,42 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('application', choices=('terminal',))
-    parser.parse_args()
+    parser.add_argument('--project', type=Path)
+    parser.add_argument('--edit', action='store_true')
+    parser.add_argument('--choose-project', action='store_true')
+    args = parser.parse_args()
+    application = None
     try:
-        result = run_terminal(wayland=os.environ.get('WAYLAND_DISPLAY'))
+        from frontend_guard import harden_frontend
+        harden_frontend()
+        if args.choose_project:
+            if args.project is not None:
+                parser.error('choose a project with the picker or --project')
+            from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+            application = QApplication([sys.argv[0]])
+            application.setApplicationName('Invariant Projects')
+            directory = QFileDialog.getExistingDirectory(None, 'Open project', str(Path.home()))
+            if not directory:
+                return 0
+            choice = QMessageBox(QMessageBox.Icon.Question, 'Open project',
+                'Open '+Path(directory).name+' in a fresh programming session.\n\n'
+                'Editor saves can change files in this folder. Other session changes are temporary.')
+            edit = choice.addButton('Open for editing', QMessageBox.ButtonRole.AcceptRole)
+            read = choice.addButton('Read only', QMessageBox.ButtonRole.ActionRole)
+            choice.addButton(QMessageBox.StandardButton.Cancel)
+            choice.exec()
+            if choice.clickedButton() not in (edit, read):
+                return 0
+            args.project, args.edit = Path(directory), choice.clickedButton() == edit
+        result = run_terminal(wayland=os.environ.get('WAYLAND_DISPLAY'),
+            project=args.project.absolute() if args.project else None, editable=args.edit)
         sys.stdout.buffer.write(result.stdout)
         sys.stderr.buffer.write(result.stderr)
         return result.returncode
     except ManagedRuntimeError as error:
+        if application is not None:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(None, 'Open project', str(error))
         print('Invariant isolated session: '+str(error), file=sys.stderr)
         return 125
 

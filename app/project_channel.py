@@ -28,6 +28,10 @@ class ProjectChannelError(ValueError):
     pass
 
 
+class ProjectChannelClosed(ProjectChannelError):
+    pass
+
+
 @dataclass
 class ProjectRequest:
     operation: str
@@ -89,7 +93,7 @@ def _constant(_value):
     raise ProjectChannelError('Non-finite JSON values are not project metadata.')
 
 
-def _header(data: bytes, maximum: int) -> dict:
+def _header(data: bytes, maximum: int, *, ready: bool = False) -> dict:
     try:
         request = json.loads(data.decode('utf-8'), object_pairs_hook=_unique,
                              parse_constant=_constant)
@@ -97,6 +101,11 @@ def _header(data: bytes, maximum: int) -> dict:
         raise ProjectChannelError('The project message is not valid bounded JSON.') from error
     if not isinstance(request, dict) or type(request.get('v')) is not int or request['v'] != 1:
         raise ProjectChannelError('The project message version is invalid.')
+    if ready:
+        if (set(request) != {'v', 'op', 'id'} or request['op'] != 'ready'
+                or not isinstance(request['id'], str) or not re.fullmatch('[0-9a-f]{64}', request['id'])):
+            raise ProjectChannelError('The project frontend handshake is invalid.')
+        return request
     operation = request.get('op')
     expected = {'v', 'op', 'path', 'id'}
     if operation == 'save':
@@ -136,7 +145,7 @@ def _assert_frontend(frontend: LaunchPeer) -> None:
 
 
 def receive_request(connection: socket.socket, frontend: LaunchPeer,
-                    *, maximum: int = MAX_CONTENTS) -> ProjectRequest:
+                    *, maximum: int = MAX_CONTENTS, ready: bool = False) -> ProjectRequest:
     """Check connection AND per-message credentials before inspecting contents.
 
     SO_PEERCRED alone authenticates the original connection, including after
@@ -172,11 +181,13 @@ def receive_request(connection: socket.socket, frontend: LaunchPeer,
                     credentials.append(struct.unpack('=iII', body))
             else:
                 unexpected = True
+        if not data and not ancillary and not (flags & ~socket.MSG_CMSG_CLOEXEC):
+            raise ProjectChannelClosed('The project frontend closed its connection.')
         if (not data or flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC) or unexpected
                 or credentials != [expected]):
             raise ProjectChannelError('The project message was truncated or sent by another process.')
         _assert_frontend(frontend)
-        request = _header(data, maximum)
+        request = _header(data, maximum, ready=ready)
         required = 1 if request['op'] == 'save' else 0
         if len(descriptors) != required:
             raise ProjectChannelError('The project message has unexpected file descriptors.')
@@ -186,7 +197,7 @@ def receive_request(connection: socket.socket, frontend: LaunchPeer,
                 raise ProjectChannelError('The project descriptor can leak into another program.')
             _check_contents(descriptor, request['size'], maximum)
         _assert_frontend(frontend)
-        return ProjectRequest(request['op'], request['path'], request['id'], request.get('revision'),
+        return ProjectRequest(request['op'], request.get('path', ''), request['id'], request.get('revision'),
                               request.get('size', 0), descriptors.pop() if required else -1)
     finally:
         for descriptor in descriptors:

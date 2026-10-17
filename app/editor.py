@@ -39,9 +39,12 @@ class SourceHighlight(QSyntaxHighlighter):
 
 class Editor(QMainWindow):
     closed = Signal()
+    save_finished = Signal(bool)
 
-    def __init__(self, path: Path | None = None, parent=None):
+    def __init__(self, path: Path | None = None, parent=None, *, project_client=None):
         super().__init__(parent, Qt.WindowType.Window)
+        self.project_client = project_client
+        self.saving = self._close_after_save = False
         self.path = self.snapshot = None
         self.line_ending = '\n'
         self.resize(940, 640)
@@ -51,6 +54,8 @@ class Editor(QMainWindow):
         font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         font.setPointSize(11)
         self.text.setFont(font)
+        if project_client is not None and not project_client.connection.editable:
+            self.text.setReadOnly(True)
         self.text.setTabStopDistance(self.text.fontMetrics().horizontalAdvance(' ') * 4)
         self.text.setStyleSheet('QPlainTextEdit { background: #161a24; color: #dce3ef; border: none; padding: 12px; selection-background-color: #345686; }')
         self.setCentralWidget(self.text)
@@ -149,6 +154,11 @@ class Editor(QMainWindow):
         cursor = self.text.textCursor()
         language = 'Invariant Low' if self.path and self.path.suffix == '.ivl' else 'Invariant' if self.path and self.path.suffix == '.iv' else 'Text'
         location = str(self.path) if self.path else 'Not saved'
+        if self.project_client is not None:
+            try:
+                location = self.project_client.name+' / '+self.project_client.connection.relative(self.path) if self.path else self.project_client.name
+            except ValueError:
+                location = 'Outside this project'
         ending = 'CRLF' if self.line_ending == '\r\n' else 'LF'
         self.statusBar().showMessage(f'{language} · UTF-8 · {ending} · {cursor.blockNumber()+1}:{cursor.positionInBlock()+1} · {location}')
 
@@ -164,17 +174,24 @@ class Editor(QMainWindow):
         self.update_status()
 
     def confirm_close(self):
+        if self.saving:
+            self.statusBar().showMessage('Saving this file. Wait for confirmation before closing.')
+            return False
         if not self.text.document().isModified():
             return True
         choice = QMessageBox.question(self, 'Unsaved changes', 'Save your changes before closing this file?',
             QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Save)
         if choice == QMessageBox.StandardButton.Save:
-            return self.save()
+            result = self.save()
+            if self.saving:
+                self._close_after_save = True
+            return result
         return choice == QMessageBox.StandardButton.Discard
 
     def choose_open(self):
-        path, _filter = QFileDialog.getOpenFileName(self, 'Open source', str(self.path.parent if self.path else Path.home()))
+        home = self.project_client.root if self.project_client is not None else Path.home()
+        path, _filter = QFileDialog.getOpenFileName(self, 'Open source', str(self.path.parent if self.path else home))
         if path and self.confirm_close():
             try:
                 self.open_path(Path(path))
@@ -182,8 +199,12 @@ class Editor(QMainWindow):
                 QMessageBox.warning(self, 'Open source', str(error))
 
     def save(self):
+        if self.saving:
+            return False
         if self.path is None:
             return self.save_as()
+        if self.project_client is not None:
+            return self._save_project(self.path, self.snapshot)
         try:
             self.snapshot = save_document(self.path, self.text.toPlainText().replace('\n', self.line_ending), self.snapshot)
         except (OSError, DocumentError, UnicodeError) as error:
@@ -193,8 +214,56 @@ class Editor(QMainWindow):
         self.update_title()
         return True
 
+    def _save_project(self, target, expected):
+        try:
+            target = target.absolute().parent.resolve()/target.name
+            self.project_client.connection.relative(target)
+            content = self.text.toPlainText().replace('\n', self.line_ending)
+            data = content.encode('utf-8')
+            if not self.project_client.connection.editable:
+                raise DocumentError('This project was opened for reading only.')
+            snapshot = save_document(target, content, expected)
+            self.path, self.snapshot = target, snapshot
+            self.highlighter.enabled = target.suffix in ('.iv', '.ivl')
+            self.highlighter.rehighlight()
+            self.text.document().setModified(True)
+            generation = self.text.document().revision()
+            self.saving = True
+            self.save_action.setEnabled(False)
+            self.project_client.save(target, data, lambda reply: self._project_saved(reply, generation))
+        except (OSError, ValueError, UnicodeError) as error:
+            self.saving = False
+            self.save_action.setEnabled(True)
+            QMessageBox.warning(self, 'Save source', str(error))
+            return False
+        self.update_title()
+        self.statusBar().showMessage('Saving '+target.name+'…')
+        return False  # An asynchronous request is not a durable acknowledgment.
+
+    def _project_saved(self, reply, generation):
+        self.saving = False
+        self.save_action.setEnabled(True)
+        clean = bool(reply['ok']) and self.text.document().revision() == generation
+        if clean:
+            self.text.document().setModified(False)
+        self.update_title()
+        if reply['ok']:
+            self.statusBar().showMessage('Saved.' if clean else 'Saved the earlier version. Your new edits are still unsaved.')
+        else:
+            message = ('Another program changed this file. Your edit is kept in this session. '
+                       'Save it under a new name to keep both versions.' if reply.get('error') == 'conflict' else
+                       'The save was not confirmed. Your edit is kept in this session; keep this window open until you have saved or copied it.')
+            QMessageBox.warning(self, 'Save not confirmed', message)
+        close, self._close_after_save = self._close_after_save and clean, False
+        self.save_finished.emit(clean)
+        if close:
+            self.close()
+
     def save_as(self):
-        path, _filter = QFileDialog.getSaveFileName(self, 'Save source as', str(self.path or Path.home()/'untitled.iv'))
+        if self.saving:
+            return False
+        home = self.project_client.root if self.project_client is not None else Path.home()
+        path, _filter = QFileDialog.getSaveFileName(self, 'Save source as', str(self.path or home/'untitled.iv'))
         if not path:
             return False
         target = Path(path)
@@ -202,6 +271,8 @@ class Editor(QMainWindow):
         # subsequent outside edit is still refused by save_document.
         try:
             expected = read_document(target)[2] if target.exists() else None
+            if self.project_client is not None:
+                return self._save_project(target, expected)
             snapshot = save_document(target, self.text.toPlainText().replace('\n', self.line_ending), expected)
         except (OSError, DocumentError, UnicodeError) as error:
             QMessageBox.warning(self, 'Save source as', str(error))

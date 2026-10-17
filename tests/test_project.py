@@ -1,4 +1,5 @@
 import configparser
+import shlex
 from pathlib import Path
 import unittest
 
@@ -19,7 +20,7 @@ class ProjectTests(unittest.TestCase):
 
     def test_desktop_entries(self):
         entries = list((ROOT / "packaging/root").rglob("*.desktop"))
-        self.assertEqual(len(entries), 5)
+        self.assertEqual(len(entries), 6)
         for path in entries:
             config = configparser.ConfigParser(interpolation=None)
             config.read(path)
@@ -27,6 +28,8 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(entry["Type"], "Application")
             self.assertTrue(entry["Exec"].startswith("invariant-"))
             self.assertEqual(entry["Terminal"], "false")
+            command = shlex.split(entry['Exec'])[0]
+            self.assertTrue((ROOT/'packaging/root/usr/bin'/command).is_file(), path.name)
 
     def test_no_partition_commands_in_build_scripts(self):
         forbidden = ("mkfs.", "wipefs", "sgdisk", "parted ", "grub-install ", "dd if=")

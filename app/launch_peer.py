@@ -26,9 +26,9 @@ class LaunchPeerError(ValueError):
 
 
 @contextmanager
-def open_launch_listener():
+def open_launch_listener(*, sender_credentials: bool = False):
     """Bind a private one-launch endpoint independently of the login umask."""
-    if sys.platform != 'linux' or os.getuid() == 0:
+    if sys.platform != 'linux' or os.getuid() == 0 or type(sender_credentials) is not bool:
         raise LaunchPeerError('an ordinary user is required for app launches')
     runtime = Path('/run/user')/str(os.getuid())
     info = runtime.lstat()
@@ -37,6 +37,8 @@ def open_launch_listener():
     endpoint = runtime/('invariant-gate-'+secrets.token_hex(8))
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     listener.set_inheritable(False)
+    if sender_credentials:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
     identity = None
     try:
         listener.bind(str(endpoint))

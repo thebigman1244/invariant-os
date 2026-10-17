@@ -47,7 +47,7 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT/'app/project_channel.py', library/'project_channel.py')
         for name in ('scope_lease.py', 'project_worker.py', 'project_worker_host.py', 'workspace_grant.py', 'frontend_guard.py'):
             shutil.copyfile(ROOT/'app'/name, library/name)
-        for name in ('editor.py', 'editor_files.py'):
+        for name in ('editor.py', 'editor_files.py', 'project_client.py'):
             shutil.copyfile(ROOT/'app'/name, library/name)
         # It is ordinary executable code, with no setuid bit or capabilities.
         spec = importlib.util.spec_from_file_location('package_guard_builder', ROOT / 'scripts/build-launch-guard.py')
