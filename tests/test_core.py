@@ -75,9 +75,12 @@ class CoreTests(unittest.TestCase):
     def test_unique_catalog(self):
         self.assertEqual(len(core.ACTIONS), len({action.key for action in core.ACTIONS}))
 
-    @patch("core.shutil.which", return_value="/usr/bin/konsole")
+    @patch("core.shutil.which", side_effect=lambda name: "/usr/bin/"+name)
     def test_action_arguments(self, _which):
-        self.assertEqual(core.resolve_action("terminal"), ["/usr/bin/konsole"])
+        self.assertEqual(core.resolve_action("terminal"), ["/usr/bin/invariant-terminal"])
+        self.assertEqual(core.resolve_action("editor"), ["/usr/bin/invariant-terminal", "--editor"])
+        self.assertEqual(core.resolve_action("system-terminal"), ["/usr/bin/invariant-system-terminal"])
+        self.assertEqual(core.resolve_action("system-editor"), ["/usr/bin/kate"])
 
     def test_reject_unknown_action(self):
         with self.assertRaises(ValueError):

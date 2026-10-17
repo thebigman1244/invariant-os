@@ -1,5 +1,14 @@
 # Project access and persistence — experimental programming sessions
 
+In the current source, the ordinary Invariant Terminal and Invariant Editor
+launchers use the private project route. Bare invariant-terminal opens the
+folder/access picker; its --editor option opens the chosen project's source
+in the Editor. Explicit command-line selection accepts --project or --directory,
+with read-only access unless --edit is supplied. The separate
+invariant-system-terminal is a host maintenance tool. Private launches require
+native Wayland and refuse unavailable confinement. The panel preset changes
+only fresh profiles; existing custom panels remain.
+
 The managed Terminal can now take an explicitly selected project. The app gets
 a private working copy; Editor Save requests a durable host save through its
 authenticated service. Open Project provides a trusted folder picker with

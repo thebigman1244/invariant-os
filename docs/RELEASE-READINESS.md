@@ -25,6 +25,13 @@ their scope; a green source build is not a publication decision.
 
 ## Implementation order
 
+Current source additionally converts the owned Terminal/Editor launchers,
+launcher catalog and fresh-profile panel pins to private project sessions.
+Separate labelled System Terminal/Editor routes retain host maintenance access.
+Actual installed desktop-entry execution is being added to offscreen and native
+Wayland acceptance; alpha8's original image predates this change. Konsole's
+keyboard shortcut, MIME handlers and other activation routes remain open.
+
 1. Establish and attack-test isolated execution, then add aggregate containment
    before treating it as a robust defense against resource-exhausting code.
 2. Build the desktop permission/session model on maintained Flatpak/Linux

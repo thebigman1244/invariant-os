@@ -85,7 +85,8 @@ jobs:
               ivc new /tmp/packaged-low --language low
               ivc check /tmp/packaged-low
               ivc run /tmp/packaged-low
-              runuser -u invariant-guard-test -- invariant-terminal --smoke-test
+              runuser -u invariant-guard-test -- invariant-system-terminal --smoke-test
+              runuser -u invariant-guard-test -- env INVARIANT_REQUIRE_INSTALLED_ENTRY_TESTS=1 python3 -m unittest discover -s tests -p test_default_programming.py -v
               python3 scripts/prepare-installer.py /usr/share/live/build/data/debian-cd/trixie
               ! grep -qxF apt-mirror-setup /usr/share/live/build/data/debian-cd/trixie/udeb_exclude
               grep -qxF apt-mirror-setup /usr/share/live/build/data/debian-cd/trixie/amd64_netinst_udeb_include

@@ -24,7 +24,7 @@
         }
         if (w.type === "org.kde.plasma.icontasks" || w.type === "org.kde.plasma.taskmanager") {
             w.currentConfigGroup = ["General"];
-            w.writeConfig("launchers", "applications:invariant-center.desktop,applications:invariant-launcher.desktop,applications:firefox-esr.desktop,applications:org.kde.dolphin.desktop,applications:org.kde.konsole.desktop,applications:org.kde.kate.desktop");
+            w.writeConfig("launchers", "applications:invariant-center.desktop,applications:invariant-launcher.desktop,applications:firefox-esr.desktop,applications:org.kde.dolphin.desktop,applications:invariant-terminal.desktop,applications:invariant-editor.desktop");
         }
     }
     print("INVARIANT_PRESET_OK");

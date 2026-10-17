@@ -38,6 +38,14 @@ class ManagedLaunchTests(unittest.TestCase):
             self.assertIn(package, packages)
         self.assertFalse((self.registered.expected.runtime_files/'local').exists())
 
+    def test_actual_default_terminal_and_editor_desktop_entries_open_fresh_private_projects(self):
+        from default_entry_flow import exercise_default_entries
+        proof = exercise_default_entries()
+        self.assertTrue(proof['passed'])
+        self.assertEqual(len(proof['sessions']), 2)
+        if output := os.environ.get('INVARIANT_FLATPAK_EVIDENCE'):
+            (Path(output)/'default-programming-entries.json').write_text(json.dumps(proof, indent=2))
+
     def test_real_terminal_runs_with_no_host_environment_and_verified_kernel_budget(self):
         from managed_launch import run_terminal
         # Positive controls on the real disposable host: these are active,

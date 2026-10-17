@@ -149,6 +149,24 @@ class TerminalGuiTests(unittest.TestCase):
         for field in ('self_cpu_ms','waited_child_cpu_ms','self_max_rss_kib','waited_child_max_rss_kib'):
             self.assertGreater(report[field],0)
 
+    def test_explicit_editor_startup_opens_existing_source_and_preserves_it(self):
+        before = self.project.source.read_bytes()
+        result = subprocess.run([sys.executable, str(ROOT/'app/terminal.py'),
+            '--directory', str(self.project.root), '--open-editor', '--smoke-test'],
+            capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
+        self.assertIn(b'Invariant Editor startup opened.', result.stdout)
+        self.assertEqual(self.project.source.read_bytes(), before)
+
+    def test_maintenance_role_stays_visible_after_switching_projects(self):
+        window = Terminal(self.project.root, ['/bin/sh', '-c', 'sleep 30'], system_session=True)
+        try:
+            self.assertIn('System Terminal', window.windowTitle())
+            window.set_project(create_project(Path(self.temporary.name)/'second', name='second'))
+            self.assertIn('System Terminal', window.windowTitle())
+        finally:
+            window.close()
+
     def test_editor_opens_edits_saves_and_reuses_the_project_source_window(self):
         self.window.project_actions['edit'].trigger()
         self.app.processEvents()

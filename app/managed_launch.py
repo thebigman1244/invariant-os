@@ -169,7 +169,7 @@ def _capture_smoke_frame(peer, filename: str = 'invariant-terminal-proof.png', *
 def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                  hold_seconds: float = 0, smoke_capture: bool = False, on_started=None,
                  project: Path | None = None, editable: bool = False, project_test: bool = False,
-                 draft_test: str | None = None) -> ManagedRun:
+                 draft_test: str | None = None, start_editor: bool = False) -> ManagedRun:
     if sys.platform != 'linux' or os.getuid() == 0 or (wayland is None and not smoke):
         raise ManagedRuntimeError('use an ordinary native Wayland desktop session')
     if not 0 <= hold_seconds <= 10 or (hold_seconds and not smoke):
@@ -184,6 +184,8 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
     if (draft_test not in (None,'kill','oom') or (draft_test is not None
             and (not smoke or not editable or project is None or project_test))):
         raise ManagedRuntimeError('Draft termination checks require a separate editable development fixture.')
+    if type(start_editor) is not bool or (start_editor and project is None):
+        raise ManagedRuntimeError('Choose a project folder before opening the private Editor.')
     measurement_started=time.perf_counter()
     registration = open_registered_runtime()
     if not flatpak_fix_report()['passed']:
@@ -231,6 +233,8 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                     str(endpoint), token, '/usr/bin/python3', '/app/lib/invariant/terminal.py']
                 frontend_arguments = ['/usr/bin/python3', '/app/lib/invariant/terminal.py']
                 app_arguments = []
+                if start_editor:
+                    app_arguments.append('--open-editor')
                 if project is not None:
                     label = ''.join(character if ord(character) >= 32 and ord(character) != 127 else ' ' for character in project.name) or 'Project'
                     app_arguments += ['--directory', str(Path(temporary)/'workspace'),
@@ -367,6 +371,10 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                 evidence['scope_empty_after_exit'] = True
                 evidence['timings_ms']['scope_empty']=(time.perf_counter()-measurement_started)*1000
                 output, errors = captured.output()
+                if smoke and start_editor:
+                    evidence['startup_editor_opened'] = b'Invariant Editor startup opened.' in output
+                    if not evidence['startup_editor_opened']:
+                        raise ManagedRuntimeError('The private Editor did not open its project.')
                 if smoke_capture:
                     evidence['frame'] = _capture_smoke_frame(app_peer, directory_fd=private_tmp)
                     evidence['editor_frame'] = _capture_smoke_frame(app_peer, 'invariant-editor-proof.png', directory_fd=private_tmp)
@@ -387,21 +395,29 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('application', choices=('terminal',))
-    parser.add_argument('--project', type=Path)
+    parser.add_argument('--project', '--directory', dest='project', type=Path)
     parser.add_argument('--edit', action='store_true')
     parser.add_argument('--choose-project', action='store_true')
+    parser.add_argument('--editor', action='store_true', help='Open the project in Invariant Editor and Terminal')
+    parser.add_argument('--smoke-test', action='store_true', help='Run the private programming development check')
     args = parser.parse_args()
     application = None
     try:
-        from frontend_guard import harden_frontend
+        from frontend_guard import FrontendGuardError, harden_frontend
         harden_frontend()
-        if args.choose_project:
+        if args.choose_project or (args.project is None and not args.smoke_test):
             if args.project is not None:
                 parser.error('choose a project with the picker or --project')
+            if not (os.environ.get('WAYLAND_DISPLAY') or os.environ.get('DISPLAY')):
+                raise ManagedRuntimeError('Open a private project from the Wayland desktop, or provide --project for a development check.')
             from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
             from PySide6.QtCore import Qt
             application = QApplication([sys.argv[0]])
             application.setApplicationName('Invariant Projects')
+            from programming_style import apply_programming_style
+            apply_programming_style(application)
+            if application.platformName()!='wayland':
+                raise ManagedRuntimeError('Private projects require the Wayland desktop session. System Terminal is available for maintenance.')
             directory = QFileDialog.getExistingDirectory(None, 'Open project', str(Path.home()))
             if not directory:
                 return 0
@@ -417,11 +433,24 @@ def main() -> int:
                 return 0
             args.project, args.edit = Path(directory), choice.clickedButton() == edit
         result = run_terminal(wayland=os.environ.get('WAYLAND_DISPLAY'),
-            project=args.project.absolute() if args.project else None, editable=args.edit)
+            project=args.project.absolute() if args.project else None, editable=args.edit,
+            smoke=args.smoke_test, start_editor=args.editor)
         sys.stdout.buffer.write(result.stdout)
         sys.stderr.buffer.write(result.stderr)
+        if args.smoke_test:
+            sys.stdout.buffer.flush()
+            proof=result.evidence
+            print('INVARIANT_SESSION_RESULT '+json.dumps({
+                'passed':result.returncode==0 and proof.get('scope_empty_after_exit') is True,
+                'generation':proof['generation'],'scope_empty_after_exit':proof.get('scope_empty_after_exit'),
+                'private_state':proof['preparation']['private_state'],
+                'private_state_filesystem':proof['preparation']['private_state_filesystem'],
+                'instance_id':proof['profile']['instance_id'],
+                'native_wayland':proof['profile']['native_wayland'],
+                'startup_editor_opened':proof.get('startup_editor_opened',False),
+                'kernel_limits':proof['kernel_limits'],'project':proof.get('project')}),flush=True)
         return result.returncode
-    except ManagedRuntimeError as error:
+    except (ManagedRuntimeError,FrontendGuardError) as error:
         if application is not None:
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.warning(None, 'Open project', str(error))

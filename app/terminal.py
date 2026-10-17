@@ -253,9 +253,10 @@ class TerminalView(QWidget):
 
 
 class Terminal(QMainWindow):
-    def __init__(self, cwd=None, command=None, *, project_client=None):
+    def __init__(self, cwd=None, command=None, *, project_client=None, system_session=False):
         super().__init__()
-        self.setWindowTitle('Invariant Terminal')
+        self.application_title = 'System Terminal' if system_session else 'Invariant Terminal'
+        self.setWindowTitle(self.application_title)
         self.setWindowIcon(QIcon.fromTheme('utilities-terminal'))
         self.resize(1050, 680)
         self.cwd = cwd
@@ -300,8 +301,10 @@ class Terminal(QMainWindow):
             action.triggered.connect(lambda checked=False, key=key: self.project_action(key))
             self.project_actions[key] = action
         self.statusBar().showMessage('Invariant Terminal alpha · Bash · Ctrl+Shift+T new tab · Shift+PageUp scrollback')
+        if system_session:
+            self.statusBar().showMessage('System session · Commands have access to your normal account and files.')
         if self.project_client is not None:
-            self.setWindowTitle(self.project_client.name+' — Invariant Terminal')
+            self.setWindowTitle(self.project_client.name+' — '+self.application_title)
             self.statusBar().showMessage('Editor saves are kept. Use Project > Review changes to keep terminal work.'
                 if self.project_client.connection.editable else 'Read-only project. Session changes are temporary.')
         if cwd is not None:
@@ -316,7 +319,7 @@ class Terminal(QMainWindow):
         self.cwd = project.root
         for action in self.project_actions.values():
             action.setEnabled(True)
-        self.setWindowTitle(f'{project.name} — Invariant Terminal')
+        self.setWindowTitle(f'{project.name} — {self.application_title}')
         self.statusBar().showMessage(f'{project.name} · {project.language} · Ctrl+Shift+B build · Ctrl+Shift+R run')
         if self.project_client is not None:
             self.statusBar().showMessage(project.name+' · '+('Editor saves are kept; review terminal changes before closing.'
@@ -354,10 +357,10 @@ class Terminal(QMainWindow):
                 QMessageBox.warning(self, 'Open source', str(error))
 
     def open_editor(self, path):
-        path = path.resolve()
-        if self.project_client is not None:
+        path = path.resolve() if path is not None else None
+        if self.project_client is not None and path is not None:
             self.project_client.connection.relative(path)
-        editor = next((item for item in self.editors if item.path == path), None)
+        editor = next((item for item in self.editors if path is not None and item.path == path), None)
         if editor is None:
             editor = Editor(path, self, project_client=self.project_client)
             self.editors.append(editor)
@@ -499,6 +502,9 @@ def main():
     parser.add_argument('--project-name')
     parser.add_argument('--project-editable', choices=('0', '1'))
     parser.add_argument('--project-test', action='store_true')
+    parser.add_argument('--open-editor', action='store_true')
+    parser.add_argument('--system-session', action='store_true',
+                        help='Label the explicit host maintenance terminal')
     parser.add_argument('--draft-test',choices=('kill','oom'))
     parser.add_argument('--smoke-test', action='store_true')
     parser.add_argument('--screenshot', type=Path)
@@ -530,8 +536,8 @@ def main():
     app = QApplication([sys.argv[0]])
     from programming_style import apply_programming_style
     apply_programming_style(app)
-    app.setApplicationName('Invariant Terminal')
-    app.setDesktopFileName('invariant-terminal')
+    app.setApplicationName('System Terminal' if args.system_session else 'Invariant Terminal')
+    app.setDesktopFileName('invariant-system-terminal' if args.system_session else 'invariant-terminal')
     client = None
     if connection is not None:
         from project_client import ProjectClient
@@ -545,9 +551,18 @@ def main():
             import os
             command += ['--project-session', '--frontend-pid', str(os.getpid()),
                         '--frontend-channel-inode', str(os.fstat(connection.socket.fileno()).st_ino)]
-    window = Terminal(args.directory, command, project_client=client)
+    window = Terminal(args.directory, command, project_client=client, system_session=args.system_session)
     window.development_close = args.smoke_test
     window.show()
+    if args.open_editor:
+        editor=window.open_editor(window.project.source if window.project is not None else None)
+        if args.smoke_test:
+            deadline=time.monotonic()+8
+            while editor._opening and time.monotonic()<deadline:
+                app.processEvents()
+                time.sleep(.005)
+            assert not editor._opening and editor.isVisible(), 'The initial Editor did not open'
+            print('Invariant Editor startup opened.',flush=True)
     if args.smoke_test:
         deadline = time.monotonic() + (20 if args.programming_test else 5)
         view = window.tabs.currentWidget()

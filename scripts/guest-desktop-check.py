@@ -256,6 +256,11 @@ def main() -> dict:
         report['managed_baseline'] = baseline
         report['managed_terminal'] = projects['native_high']
         scratch = Path(tempfile.mkdtemp(prefix='invariant-wayland-check-'))
+        from default_entry_flow import exercise_default_entries
+        default_entries = exercise_default_entries(wayland=display)
+        report['default_programming_entries'] = default_entries
+        report['checks']['default_terminal_private'] = default_entries['sessions'][0]['passed']
+        report['checks']['default_editor_private'] = default_entries['sessions'][1]['passed']
         from draft_flow import exercise_draft_termination
         draft_proof=exercise_draft_termination(wayland=display,capture=True,directory=scratch/'draft-check')
         report['draft_termination']=draft_proof

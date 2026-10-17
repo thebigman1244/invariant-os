@@ -115,7 +115,7 @@ def build(output: Path) -> Path:
         package.chmod(0o755)
         for name in ("invariant", "invariant-center", "invariant-launcher", "invariant-desktop-init"):
             (package / "usr/bin" / name).chmod(0o755)
-        for name in ("ivc", "invariant-terminal", "invariant-runtime", "invariant-run", "invariant-recover"):
+        for name in ("ivc", "invariant-terminal", "invariant-system-terminal", "invariant-runtime", "invariant-run", "invariant-recover"):
             (package / "usr/bin" / name).chmod(0o755)
         guard.chmod(0o755)
         subprocess.run(["dpkg-deb", "--root-owner-group", "--build", str(package), str(destination)], check=True)

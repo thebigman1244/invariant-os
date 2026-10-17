@@ -8,6 +8,21 @@ exports under a new name. See [project access](PROJECT-ACCESS.md) for the comple
 workflow and limits. Ordinary desktop launch routes still have normal user access;
 default confinement, networking, update UI and wider compatibility remain open.
 
+The current source routes Invariant Terminal, Invariant Editor and the fresh
+profile's programming panel pins through the project picker and managed launch.
+Choose an existing folder, then editing or read-only access. The Editor opens
+the Invariant project's source automatically; other folders open an untitled
+document. Editor Save and Review changes use the same project service.
+Cancellation starts no private session. Missing or stale registration refuses
+the launch without opening a host terminal.
+
+System Terminal is a separate maintenance entry, visibly labelled in its window.
+System Editor (Kate) remains a separate host tool in the launcher. The Debian
+Konsole/Kate menu entries, terminal keyboard shortcut, MIME handlers, browsers,
+and other applications still need route and policy work. This source change
+does not establish whole-desktop confinement. Alpha8 at b291faf predates this
+default-entry conversion; tests of a later package must be recorded separately.
+
 The [installed draft gate](https://github.com/thebigman1244/invariant-os/actions/runs/39056120084)
 passed at `c23e7c7`, attempt 2: 234 runtime tests without skips, 35 native checks,
 16 disk checks and clean shutdown. It covers real frontend SIGKILL and kernel

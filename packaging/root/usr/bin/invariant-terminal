@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /usr/bin/python3 /usr/lib/invariant/terminal.py "$@"
+exec /usr/bin/invariant-run terminal "$@"

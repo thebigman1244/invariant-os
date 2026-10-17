@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Invariant Terminal
-Comment=Tabbed terminal with a Linux PTY and Bash shell
+Comment=Choose a project for a fresh private Terminal session
 Exec=invariant-terminal
 Icon=utilities-terminal
 Terminal=false
-Categories=System;TerminalEmulator;Development;
+Categories=TerminalEmulator;Development;
 Keywords=shell;console;programming;ivc;
