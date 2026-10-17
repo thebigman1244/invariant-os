@@ -135,11 +135,23 @@ child CPU and RSS counters have different wrapper-tree coverage and must not be
 presented as a comparable application CPU/memory result. Alpha7 adds the actual
 application report and launch phases before further optimization.
 
-X11 run `39061732708` and fail-safe run `39061734598` both failed before
-authoritative readiness readback. Their serial streams contain the readiness
-prefix with damaged JSON; retests with the corrected readback remain open.
-New image, offline first use, performance improvements, remaining
-graphics gates and hardware/publication acceptance remain open.
+The original X11 run `39061732708` and fail-safe run `39061734598` failed
+before authoritative readiness readback, with damaged serial JSON. Corrected
+[X11 BIOS/UEFI](https://github.com/thebigman1244/invariant-os/actions/runs/39065111919)
+now passes in 310.6/342.0 seconds, and
+[fail-safe BIOS/UEFI](https://github.com/thebigman1244/invariant-os/actions/runs/39065113819)
+passes in 346.3/407.9 seconds. Both recover the damaged serial stream through
+the checksum-framed root-owned report. Fail-safe acceptance verifies every
+required option from the running kernel and the actual X11 session. X11 uses
+the expected offscreen managed check plus a separate actual X11 Terminal.
+
+All six live entry/firmware pairs now have 18 checksum-verified, visually
+reviewed Center/desktop/Terminal frames, with the exact bundled generation.
+The local live-matrix proof keeps the original installed-offline result false
+and does not override the earlier combined run's failure. A new alpha7 image,
+offline first use, performance improvements and hardware/publication acceptance
+remain open. Alpha7 image run `39065333846` is building at `e28be5d`; current
+source, package, Debian GUI and backend CI pass at `95a6971`.
 
 The earlier alpha6 build `39058266760` failed after writing its ISO because the
 post-build verifier inspected live-build's mutable outer root. It delivered no
