@@ -219,6 +219,7 @@ def main() -> dict:
         report['checks']['managed_host_integrations_filtered'] = (managed.returncode == 0
             and b'Managed host integration isolation checks passed.' in managed.stdout
             and managed.evidence['preparation']['private_state'] is True
+            and managed.evidence['preparation']['private_pseudo_devices'] is True
             and managed.evidence['profile']['filtered_host_integrations_required'] is True
             and '/run/systemd/journal' in managed.evidence['preparation']['filtered_directories'])
         scratch = Path(tempfile.mkdtemp(prefix='invariant-wayland-check-'))

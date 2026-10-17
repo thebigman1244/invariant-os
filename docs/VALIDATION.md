@@ -34,6 +34,28 @@ requires an exact tmpfs mount with a device absent from every host mount,
 plus no host inode sharing, symlinks or directory contents. This passed the
 subsequent 56-case gate above. All earlier failed reports remain retained.
 
+## Filtered preparation — first installed gate rejected
+
+The [first filtered-input gate at5702107](https://github.com/thebigman1244/invariant-os/actions/runs/38991536595)
+passed all16 installation checks, built the signed-APT555-package runtime and
+ran all67 runtime cases without skips. It failed one managed programming case:
+the inherited device mount refused `/dev/null`. The app-side journal/font/icon
+checks completed first and passed. All eight preparation cases passed. Native
+acceptance also failed; no successful app captures are claimed. The disposable
+system shut down cleanly; the complete failed report and provenance remain on E:.
+
+The source package SHA-256 is
+`7f8ca72f9cc774cbab86a6a5ed604c7db5d78a611498edc81e6088066edb9ca9`;
+the payload manifest SHA-256 is
+`4dc685bf6cd02b7820429e43b10027f2dcca599b7944147a0f7e5fabfb379c89`.
+The entire harness took420.1 seconds. A real local nested-namespace reproduction
+confirmed that a plain root bind made device mounts `nodev` despite correct
+0666 character-node permissions. The correction creates bubblewrap's minimal
+private `/dev`, verifies actual opens of the expected pseudo-devices before
+approval, and repeats those opens inside the app. A ninth real preparation
+case reproduces and rejects the old mount. Full corrected installed acceptance
+remains pending; the earlier Editor pass does not establish this new policy.
+
 ## Managed programming runtime and editor — installed gate passed
 
 The [expanded installed gate at b09a1e0](https://github.com/thebigman1244/invariant-os/actions/runs/38987846598)

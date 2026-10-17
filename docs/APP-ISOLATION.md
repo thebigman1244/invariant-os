@@ -75,13 +75,21 @@ state to be separate from both host and preparer state. Fonts already supplied
 by the maintained runtime remain available. The owned Flatpak process from the
 first handshake also identifies the compositor context listener.
 
-Eight real local process cases passed: verified real Flatpak startup, altered
+Nine real local process cases cover verified real Flatpak startup, altered
 arguments/environment, unrelated wrappers, missing private/filter mounts,
-unfiltered guards and cleanup despite an injected manager failure. These
+unfiltered guards, unusable plain-bind devices and cleanup despite an injected manager failure. These
 primitive tests used the local Ubuntu Flatpak client; they do not establish
 the maintained Debian application gate. The expanded VM gate requires these
 cases and real app-side journal/font/channel refusal probes, with positive
 host journal connection controls, both native editor workflows and no skips.
+
+The first installed filtered-preparation gate ran all 67 cases without skips:
+66 passed, but the programming workflow failed opening `/dev/null`. A plain
+root bind in the new user namespace made inherited device mounts `nodev` even
+though the character nodes retained their correct 0666 modes. The preparer
+now supplies bubblewrap's private minimal `/dev`; both the parent and app
+check real opens of null/zero/random/urandom. It does not bind the host's full
+device directory. This correction requires a new installed acceptance run.
 
 This route uses kernel mount isolation rather than assuming fine-grained Unix
 socket policy support: [Debian's AppArmor reference](https://manpages.debian.org/trixie/apparmor/apparmor.d.5.en.html)

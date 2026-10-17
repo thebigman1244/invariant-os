@@ -62,7 +62,7 @@ class PreparationView:
             self.hidden[path] = info.st_dev, info.st_ino
 
     def command(self) -> list[str]:
-        arguments = [str(BWRAP), '--bind', '/', '/', '--unshare-user',
+        arguments = [str(BWRAP), '--bind', '/', '/', '--dev', '/dev', '--unshare-user',
             '--uid', str(os.getuid()), '--gid', str(os.getgid()), '--cap-drop', 'ALL',
             '--die-with-parent', '--perms', '0700', '--size', str(PRIVATE_BYTES),
             '--tmpfs', str(self.scratch)]
@@ -106,6 +106,23 @@ class PreparationView:
             raise PreparationError('the preparation view has incorrect namespaces')
         private_mounts = _private_tmpfs_mounts(proc)
         root = proc/'root'
+        devices = root/'dev'
+        device_info = devices.lstat()
+        if (not stat.S_ISDIR(device_info.st_mode) or ('/dev', device_info.st_dev) not in private_mounts
+                or device_info.st_dev == Path('/dev').stat().st_dev):
+            raise PreparationError('the preparation device directory is not private')
+        # A plain root bind is nodev in a user namespace. Passing those device
+        # mounts through to the later Flatpak breaks /dev/null even though its
+        # inode and 0666 mode look correct. Supply only bwrap's minimal devices,
+        # and check the actual mount permits opening the expected character nodes.
+        for name, minor in (('null', 3), ('zero', 5), ('random', 8), ('urandom', 9)):
+            path = devices/name
+            info = path.lstat()
+            if (not stat.S_ISCHR(info.st_mode) or info.st_rdev != os.makedev(1, minor)
+                    or stat.S_IMODE(info.st_mode) != 0o666):
+                raise PreparationError('an expected preparation pseudo-device is invalid: '+name)
+            descriptor = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+            os.close(descriptor)
         scratch = root/self.scratch.relative_to('/')
         info = scratch.lstat()
         if (not stat.S_ISDIR(info.st_mode) or (str(self.scratch), info.st_dev) not in private_mounts
@@ -137,4 +154,5 @@ class PreparationView:
         guard.assert_peer(peer)
         return {'preparer_pid': peer.pid, 'owned_wrapper_pid': process.pid,
                 'private_state': True, 'private_state_filesystem': scratch.stat().st_dev,
+                'private_pseudo_devices': True,
                 'filtered_directories': hidden}

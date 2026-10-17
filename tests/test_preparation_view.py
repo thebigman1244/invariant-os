@@ -85,6 +85,7 @@ class PreparationViewTests(unittest.TestCase):
         connection = self.start()
         evidence = self.view.verify(self.peer, self.guard, self.process)
         self.assertTrue(evidence['private_state'])
+        self.assertTrue(evidence['private_pseudo_devices'])
         self.assertEqual(evidence['preparer_pid'], self.peer.pid)
         self.assertFalse((self.peer.proc/'root'/marker.relative_to('/')).exists())
         self.assertTrue(marker.is_file())
@@ -94,6 +95,22 @@ class PreparationViewTests(unittest.TestCase):
         self.assertEqual(self.process.returncode, 0, errors)
         self.assertIn(b'Flatpak ', output)
         self.assertEqual(marker.read_text(), 'host state must not be imported')
+
+    def test_plain_root_bind_devices_are_refused_even_with_correct_modes(self):
+        command = self.view.command()
+        position = command.index('--dev')
+        del command[position:position+2]
+        connection = self.start(command)
+        with self.assertRaisesRegex(PreparationError, 'device directory is not private'):
+            self.view.verify(self.peer, self.guard, self.process)
+        # Reproduce the actual nested-sandbox failure: looking only at the
+        # character inode and access bits would have accepted an unusable node.
+        device = self.peer.proc/'root/dev/null'
+        self.assertEqual(device.stat().st_mode & 0o777, 0o666)
+        with self.assertRaises(PermissionError):
+            descriptor = os.open(device, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+            os.close(descriptor)
+        self.refuse(connection)
 
     def test_unfiltered_host_guard_is_refused(self):
         connection = self.start(self.view.guard_arguments)

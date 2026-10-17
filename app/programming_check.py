@@ -12,6 +12,14 @@ import time
 
 def check_host_integrations() -> None:
     """Attempt real host-service connections from the approved app instance."""
+    for name, minor in (('null', 3), ('zero', 5), ('random', 8), ('urandom', 9)):
+        descriptor = os.open('/dev/'+name, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISCHR(info.st_mode) or info.st_rdev != os.makedev(1, minor):
+                raise RuntimeError('an expected private pseudo-device is invalid')
+        finally:
+            os.close(descriptor)
     for path, kind in (('/run/systemd/journal/socket', socket.SOCK_DGRAM),
                        ('/run/systemd/journal/stdout', socket.SOCK_STREAM),
                        ('/run/systemd/journal/dev-log', socket.SOCK_DGRAM),

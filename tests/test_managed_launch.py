@@ -57,6 +57,7 @@ class ManagedLaunchTests(unittest.TestCase):
         self.assertIn(b'Invariant Editor edit/save/run workflow passed for both languages.', result.stdout)
         self.assertIn(b'Managed host integration isolation checks passed.', result.stdout)
         self.assertTrue(result.evidence['preparation']['private_state'])
+        self.assertTrue(result.evidence['preparation']['private_pseudo_devices'])
         self.assertIn('/run/systemd/journal', result.evidence['preparation']['filtered_directories'])
         self.assertTrue(result.evidence['profile']['filtered_host_integrations_required'])
         self.assertTrue(result.evidence['released'])
