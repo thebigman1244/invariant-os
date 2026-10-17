@@ -5,7 +5,6 @@ import struct
 
 from ivsyntax import Program
 
-BASE = 0x400000
 CODE_OFFSET = 0x1000
 
 
@@ -13,7 +12,7 @@ class Machine:
     def __init__(self):
         self.code = bytearray()
         self.labels: dict[str, int] = {}
-        self.fixups: list[tuple[int, str, bool]] = []
+        self.fixups: list[tuple[int, str]] = []
 
     def emit(self, hex_bytes: str) -> None:
         self.code.extend(bytes.fromhex(hex_bytes))
@@ -25,19 +24,18 @@ class Machine:
         self.emit('48 b8')  # movabs rax, imm64
         self.code.extend(struct.pack('<Q', value & (2**64 - 1)))
 
-    def reference(self, instruction: str, label: str, absolute: bool = False) -> None:
+    def reference(self, instruction: str, label: str) -> None:
         self.emit(instruction)
-        self.fixups.append((len(self.code), label, absolute))
-        self.code.extend(b'\0' * (8 if absolute else 4))
+        self.fixups.append((len(self.code), label))
+        self.code.extend(b'\0' * 4)
 
     def finish(self, data_labels: dict[str, int]) -> bytes:
-        for offset, name, absolute in self.fixups:
-            target = data_labels[name] if name in data_labels else BASE + CODE_OFFSET + self.labels[name]
-            if absolute:
-                struct.pack_into('<Q', self.code, offset, target)
-            else:
-                displacement = target - (BASE + CODE_OFFSET + offset + 4)
-                struct.pack_into('<i', self.code, offset, displacement)
+        for offset, name in self.fixups:
+            target = data_labels[name] if name in data_labels else CODE_OFFSET + self.labels[name]
+            # Branches, calls, strings and variable addresses are all relative
+            # to RIP. No absolute link-time virtual address needs relocation.
+            displacement = target - (CODE_OFFSET + offset + 4)
+            struct.pack_into('<i', self.code, offset, displacement)
         return bytes(self.code)
 
 
@@ -145,17 +143,18 @@ def emit_elf(program: Program) -> bytes:
         m.code.extend(data)
     code_size = len(m.code)
     data_offset = (CODE_OFFSET + code_size + 4095) & ~4095
-    data_labels = {'data:' + name: BASE + data_offset + i * 8 for i, name in enumerate(program.variables)}
+    data_labels = {'data:' + name: data_offset + i * 8 for i, name in enumerate(program.variables)}
     code = m.finish(data_labels)
     data = b'\0' * max(8, len(program.variables) * 8)
-    # ELF64, little-endian, ET_EXEC, EM_X86_64, three program headers, no sections.
+    # Static position-independent ELF64: ET_DYN, EM_X86_64, no interpreter,
+    # dynamic loader, relocations or sections. Linux selects the load address.
     ident = b'\x7fELF\x02\x01\x01' + b'\0' * 9
-    header = struct.pack('<16sHHIQQQIHHHHHH', ident, 2, 62, 1, BASE + CODE_OFFSET,
+    header = struct.pack('<16sHHIQQQIHHHHHH', ident, 3, 62, 1, CODE_OFFSET,
                          64, 0, 0, 64, 56, 3, 0, 0, 0)
-    executable = struct.pack('<IIQQQQQQ', 1, 5, CODE_OFFSET, BASE + CODE_OFFSET,
-                             BASE + CODE_OFFSET, len(code), len(code), 4096)
-    writable = struct.pack('<IIQQQQQQ', 1, 6, data_offset, BASE + data_offset,
-                           BASE + data_offset, len(data), len(data), 4096)
+    executable = struct.pack('<IIQQQQQQ', 1, 5, 0, 0,
+                             0, CODE_OFFSET+len(code), CODE_OFFSET+len(code), 4096)
+    writable = struct.pack('<IIQQQQQQ', 1, 6, data_offset, data_offset,
+                           data_offset, len(data), len(data), 4096)
     stack = struct.pack('<IIQQQQQQ', 0x6474e551, 6, 0, 0, 0, 0, 0, 16)
     prefix = (header + executable + writable + stack).ljust(CODE_OFFSET, b'\0')
     return (prefix + code).ljust(data_offset, b'\0') + data

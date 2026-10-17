@@ -222,6 +222,8 @@ def main() -> dict:
             and managed.evidence['preparation']['private_pseudo_devices'] is True
             and managed.evidence['profile']['filtered_host_integrations_required'] is True
             and '/run/systemd/journal' in managed.evidence['preparation']['filtered_directories'])
+        report['checks']['managed_native_compiler_layout'] = (managed.returncode == 0
+            and b'Managed native compiler layout checks passed.' in managed.stdout)
         scratch = Path(tempfile.mkdtemp(prefix='invariant-wayland-check-'))
         script = scratch/'probe.py'
         script.write_text(GUI_PROBE)

@@ -410,6 +410,8 @@ def main():
         assert 'café' in '\n'.join(view.screen.display), 'UTF-8 output missing'
         if args.programming_test:
             assert 'Managed programming checks passed.' in '\n'.join(view.screen.display), 'Programming workflow failed'
+            assert 'Native compiler layout checks passed.' in '\n'.join(view.screen.display), 'Native compiler layout probe missing'
+            print('Managed native compiler layout checks passed.', flush=True)
             if args.isolation_test:
                 assert 'Host integration isolation checks passed.' in '\n'.join(view.screen.display), 'Host integration probe missing'
                 print('Managed host integration isolation checks passed.', flush=True)

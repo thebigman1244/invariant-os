@@ -1,8 +1,10 @@
 """Execute compiled ELF files on Linux, exercising both language frontends."""
 import contextlib
 import io
+import os
 from pathlib import Path
 import platform
+import selectors
 import struct
 import subprocess
 import sys
@@ -96,10 +98,56 @@ class CompilerTests(unittest.TestCase):
     def test_elf_permissions_and_header(self):
         binary = compile_source('print(42);')
         self.assertEqual(binary[:7], b'\x7fELF\x02\x01\x01')
+        self.assertEqual(struct.unpack_from('<H', binary, 16)[0], 3)  # ET_DYN
         self.assertEqual(struct.unpack_from('<H', binary, 18)[0], 62)
+        self.assertEqual(struct.unpack_from('<Q', binary, 24)[0], 4096)
+        headers = [struct.unpack_from('<IIQQQQQQ', binary, 64+i*56) for i in range(3)]
+        self.assertEqual([row[0] for row in headers], [1, 1, 0x6474e551])
+        self.assertEqual(headers[0][2:5], (0, 0, 0))
+        self.assertGreaterEqual(headers[0][5], 4096)
+        self.assertLessEqual(headers[0][2]+headers[0][5], headers[1][2])
+        self.assertEqual(headers[1][2], headers[1][3])
         self.assertEqual([struct.unpack_from('<I', binary, 64 + i*56 + 4)[0] for i in range(3)], [5, 6, 6])
         # Separate executable/read-only and writable/non-executable mappings.
         self.assertNotIn(7, [struct.unpack_from('<I', binary, 64 + i*56 + 4)[0] for i in range(3)])
+
+    @unittest.skipUnless(NATIVE, 'native Linux x86-64 mappings required')
+    def test_real_code_and_data_mappings_randomize_without_a_loader(self):
+        if int(Path('/proc/sys/kernel/randomize_va_space').read_text()) == 0:
+            self.skipTest('the test host has address randomization disabled')
+        sources = {'high': 'let anchor=42; print(anchor); while 1 {}',
+                   'low': 'slot anchor\naddr anchor\nprint\nagain:\njmp again'}
+        with tempfile.TemporaryDirectory() as temporary:
+            executable = Path(temporary)/'native aslr proof'
+            for language, source in sources.items():
+                binary = compile_source(source, language)
+                write_executable(executable, binary)
+                info = executable.stat()
+                data_offset = struct.unpack_from('<Q', binary, 64+56+16)[0]
+                addresses = set()
+                for _ in range(6):
+                    process = subprocess.Popen([str(executable)], stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                    try:
+                        with selectors.DefaultSelector() as selector:
+                            selector.register(process.stdout, selectors.EVENT_READ)
+                            self.assertTrue(selector.select(3), 'the native program did not start')
+                        output = process.stdout.readline()
+                        rows = [line.split(maxsplit=5) for line in Path(f'/proc/{process.pid}/maps').read_text().splitlines()]
+                        mappings = [row for row in rows if int(row[4]) == info.st_ino
+                            and tuple(int(value,16) for value in row[3].split(':')) == (os.major(info.st_dev),os.minor(info.st_dev))]
+                        self.assertEqual(len(mappings), 2)
+                        self.assertEqual([row[1] for row in mappings], ['r-xp','rw-p'])
+                        code, data = [int(row[0].split('-')[0],16) for row in mappings]
+                        self.assertEqual(data-code, data_offset)
+                        self.assertEqual(output, b'42\n' if language == 'high' else str(data).encode()+b'\n')
+                        self.assertTrue(all('x' not in row[1] for row in rows if len(row)>5 and row[5]=='[stack]'))
+                        self.assertTrue(all(row in mappings for row in rows if int(row[4]) != 0))
+                        addresses.add(code)
+                    finally:
+                        process.kill()
+                        process.communicate(timeout=3)
+                self.assertGreater(len(addresses), 1, language+' kept a fixed load address')
 
     def test_compile_failure_preserves_previous_binary(self):
         with tempfile.TemporaryDirectory() as temporary:

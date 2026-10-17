@@ -4,6 +4,7 @@ import errno
 import os
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -59,6 +60,35 @@ def check_host_integrations() -> None:
         else:
             raise RuntimeError('the launch approval channel remained reachable')
     print('Host integration isolation checks passed.', flush=True)
+
+
+def check_native_layout(compiler: Path, root: Path) -> None:
+    """Check the actual app's emitted binaries, not a host compiler fixture."""
+    for language in ('high', 'low'):
+        with (root/language/'build'/language).open('rb') as stream:
+            header = stream.read(232)
+        if (len(header) != 232 or header[:7] != b'\x7fELF\x02\x01\x01'
+                or struct.unpack_from('<H', header, 16)[0] != 3
+                or [struct.unpack_from('<I', header, 64+index*56)[0] for index in range(3)]
+                   != [1, 1, 0x6474e551]
+                or [struct.unpack_from('<I', header, 68+index*56)[0] for index in range(3)]
+                   != [5, 6, 6]):
+            raise RuntimeError('the app compiler did not emit the expected static position-independent ELF')
+    source, output = root/'layout.ivl', root/'layout-proof'
+    source.write_text('slot anchor\naddr anchor\nprint\npush 0\nexit\n')
+    subprocess.run([sys.executable, str(compiler), 'build', str(source), '-o', str(output)],
+                   stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=True)
+    addresses = set()
+    for _ in range(6):
+        result = subprocess.run([str(output)], stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=3, check=True)
+        address = int(result.stdout.strip())
+        if address <= 4096 or address % 4096:
+            raise RuntimeError('the app compiler returned an invalid data address')
+        addresses.add(address)
+    if len(addresses) < 2:
+        raise RuntimeError('the actual native app programs retained a fixed data address')
+    print('Native compiler layout checks passed.', flush=True)
 
 
 def check_editor(window, screenshot: Path | None = None) -> None:
@@ -141,6 +171,7 @@ def main() -> int:
                     greeting = 'Hello from Invariant' if language == 'high' else 'Hello from Invariant Low'
                     if result.stdout != greeting+'\n42\n':
                         raise RuntimeError('the native language program output is missing')
+        check_native_layout(compiler, root)
         source = root/'main.c'
         source.write_text('#include <stdio.h>\nint main(void) { puts("C toolchain: 42"); return 0; }\n')
         subprocess.run(['/usr/bin/cc', '-Wall', '-Wextra', '-Werror', '-o', str(root/'c-program'), str(source)],

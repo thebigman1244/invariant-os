@@ -48,8 +48,14 @@ Falling off the end exits 0. `print` always appends a newline.
 
 Functions, imports, arrays, structs, heap allocation, concurrency, a standard
 library, optimization, debug symbols, and self-hosting remain future work.
-The output is currently fixed-address ET_EXEC, not position-independent code.
-The ELF has separate RX code and RW data segments and a non-executable stack.
+Starting with ivc 0.3, both languages emit static position-independent ET_DYN executables: all
+code/data references are relative to the instruction pointer, with no dynamic
+loader or runtime relocations. Linux can randomize their load addresses when
+[address randomization is enabled](https://docs.kernel.org/admin-guide/sysctl/kernel.html#randomize-va-space).
+Real-process tests check changing code/data mappings in repeated runs of both
+languages, alongside native arithmetic, control flow, memory and syscall tests.
+The ELF retains separate RX code and RW data segments and a non-executable stack.
+This hardening does not add memory safety or replace an app's confinement.
 High-level variables use static storage; there is no recursion or call stack yet.
 Output syscalls are minimal and do not retry short writes or interrupted writes.
 

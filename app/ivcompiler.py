@@ -36,7 +36,7 @@ def write_executable(destination: Path, binary: bytes) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='ivc', description=__doc__)
-    parser.add_argument('--version', action='version', version='ivc 0.2 (Linux x86-64 native backend)')
+    parser.add_argument('--version', action='version', version='ivc 0.3 (Linux x86-64 static PIE backend)')
     commands = parser.add_subparsers(dest='command', required=True)
     new = commands.add_parser('new', help='Create a new high- or low-level project')
     new.add_argument('directory', type=Path)
