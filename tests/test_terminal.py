@@ -59,15 +59,41 @@ class PtyTests(unittest.TestCase):
                 session.close()
 
     def test_control_c_interrupts_foreground_program(self):
-        session = PtySession(['/bin/bash', '--noprofile', '--norc', '-i'])
-        try:
-            session.write(b'sleep 30\n')
-            time.sleep(0.1)
-            session.write(b'\x03')
-            session.write(b'printf "INTERRUPT_%s\\n" DONE\nexit\n')
-            self.assertIn(b'INTERRUPT_DONE', self.collect(session))
-        finally:
-            session.close()
+        with tempfile.TemporaryDirectory() as temporary:
+            rc = Path(temporary)/'bashrc'
+            rc.write_text("PS1='INVARIANT_INTERRUPT_READY> '\nPROMPT_COMMAND=()\nHISTFILE=/dev/null\n")
+            session = PtySession(['/bin/bash', '--noprofile', '--rcfile', str(rc), '-i'])
+            def wait_prompt():
+                output = bytearray()
+                deadline = time.monotonic()+5
+                while time.monotonic() < deadline:
+                    select.select([session.fd], [], [], .02)
+                    data = session.read()
+                    if data:
+                        output.extend(data)
+                    if b'INVARIANT_INTERRUPT_READY> ' in output:
+                        return
+                self.fail('The shell did not become ready: '+repr(bytes(output)))
+            try:
+                wait_prompt()
+                session.write(b'sleep 30\n')
+                deadline = time.monotonic()+5
+                while time.monotonic() < deadline:
+                    if os.tcgetpgrp(session.fd) not in (0, session.pid):
+                        break
+                    select.select([session.fd], [], [], .01)
+                    session.read()
+                else:
+                    self.fail('Sleep did not acquire the terminal foreground process group')
+                session.write(b'\x03')
+                # SIGINT flushes input. A following command must wait for the
+                # actual new prompt, not race the shell's interrupt handler.
+                wait_prompt()
+                session.write(b'printf "INTERRUPT_%s\\n" DONE\nexit\n')
+                self.assertIn(b'INTERRUPT_DONE', self.collect(session))
+            finally:
+                session.close()
+            self.assertEqual(session.status, 0)
 
     def test_missing_command_and_repeat_close(self):
         session = PtySession(['/no/such/program'])
