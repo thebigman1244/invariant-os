@@ -11,6 +11,10 @@ name: Build Invariant OS ISO
         description: Existing draft candidate to boot-test again; leave empty to build a new ISO
         type: string
         default: ''
+      require_managed_runtime:
+        description: Require the image's bundled programming environment (always required for a new build)
+        type: boolean
+        default: false
       boot_firmware:
         description: Firmware path to test
         type: choice
@@ -187,6 +191,8 @@ jobs:
             out/packages.tsv
             out/release.json
             out/build-info.json
+            out/managed-image.json
+            out/managed-runtime-provenance.json
             out/LIVE-TESTING.md
           compression-level: 0
           retention-days: 3
@@ -230,7 +236,13 @@ jobs:
           BOOT_FIRMWARE: ${{ inputs.boot_firmware || 'all' }}
           BOOT_TIMEOUT: ${{ inputs.boot_timeout_seconds || 600 }}
           LIVE_SESSION: ${{ inputs.live_session || 'wayland' }}
-        run: python3 scripts/test-boot.py out/*.iso --firmware "$BOOT_FIRMWARE" --session "$LIVE_SESSION" --timeout "$BOOT_TIMEOUT" --output out/boot-tests
+          REQUIRE_MANAGED_RUNTIME: ${{ (inputs.candidate_tag == '' || inputs.require_managed_runtime) && 'true' || 'false' }}
+        run: |
+          managed_args=()
+          if [[ "$REQUIRE_MANAGED_RUNTIME" == true ]]; then
+            managed_args=(--require-managed-runtime)
+          fi
+          python3 scripts/test-boot.py out/*.iso --firmware "$BOOT_FIRMWARE" --session "$LIVE_SESSION" --timeout "$BOOT_TIMEOUT" --output out/boot-tests "${managed_args[@]}"
 
       - name: Prepare disposable installation test
         if: inputs.test_install
@@ -255,6 +267,7 @@ jobs:
           EXPORT_VDI: ${{ inputs.export_vdi && 'true' || 'false' }}
           TEST_SECURITY: ${{ inputs.test_security && 'true' || 'false' }}
           DESKTOP_SESSION: ${{ inputs.desktop_session || 'none' }}
+          REQUIRE_MANAGED_RUNTIME: ${{ (inputs.candidate_tag == '' || inputs.require_managed_runtime) && 'true' || 'false' }}
         run: |
           set -Eeuo pipefail
           export_args=(--no-export)
@@ -265,7 +278,11 @@ jobs:
           if [[ "$TEST_SECURITY" == true ]]; then
             security_args=(--security-source /tmp/invariant-security-source)
           fi
-          python3 -u scripts/test-install.py out/*.iso --output /tmp/invariant-install --timeout "$INSTALL_TIMEOUT" --desktop-session "$DESKTOP_SESSION" "${export_args[@]}" "${security_args[@]}" &
+          managed_args=()
+          if [[ "$REQUIRE_MANAGED_RUNTIME" == true ]]; then
+            managed_args=(--require-managed-runtime)
+          fi
+          python3 -u scripts/test-install.py out/*.iso --output /tmp/invariant-install --timeout "$INSTALL_TIMEOUT" --desktop-session "$DESKTOP_SESSION" "${export_args[@]}" "${security_args[@]}" "${managed_args[@]}" &
           test_pid=$!
           while kill -0 "$test_pid" 2>/dev/null; do
             sleep 60

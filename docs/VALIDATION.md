@@ -2,64 +2,87 @@
 
 Updated: 2026-10-17. Development starts from `feature/system-0.4`, dc36aa8.
 
-## Unsaved drafts — source checks, installed crash acceptance pending
+## Alpha6 image — bundled programming runtime, acceptance pending
 
-The expanded terminating-app gate is now implemented. An explicit disposable
-development mode types through the real Editor, waits for a matching recovery
-receipt while the document remains modified, and produces private readiness and
-frame records. A bounded host observer pins that exact frontend and sends SIGKILL
-only after the matching record. A second run allocates beyond the verified 1 GiB
-app limit and requires a real kernel group-OOM event. Separate recovery/export
-workers check exact bytes and refusal of an existing destination, followed by a
-fresh app that must import only the saved source and fresh private state.
+Current source builds the root-maintained managed runtime inside the ISO from
+signed Debian archives. A root-owned image record pins its generation, exact app
+and runtime commits, and registration digest. Verification retains the existing
+package/input hashes, ownership checks and maintained-backend requirements.
+An ordinary-user `invariant-runtime check --image` exercises both native
+languages, C/Git, Editor and PTY work through the normal managed launcher.
 
-Current expanded source checks complete **582 tests with 27 expected environment
-skips** in 41.550 seconds. Two real namespace/pidfd observer cases confirm the
-readiness barrier and nonblocking FIFO refusal; the actual recovery-window helper
-also runs locally. The maintained managed-runtime termination cases are reserved
-for the installed gate and are not claimed from these local checks.
+New-image live readiness requires this bundled check in the requested backend.
+Installed acceptance first disconnects the disposable VM's virtual network,
+verifies the link is down and runs the image's original programming environment
+before APT, test-source mounting or desktop-package replacement. Existing older
+candidates keep their explicit legacy harness mode. The current image work has
+not yet passed a real ISO build, live boot or offline installed check. The
+retained alpha5 image below does not establish this new behavior.
 
-The [first installed draft run](https://github.com/thebigman1244/invariant-os/actions/runs/39054940274)
-at `0ff6594` passed the real SIGKILL/group-OOM/recovery/fresh-instance workflow in
-both offscreen and native Wayland sessions, all 35 native checks, all 16 disk
-checks and clean shutdown. It nevertheless **failed overall**: two of 234 runtime
-cases failed their auxiliary observer setup, with no skipped cases. Their socket
-was created under the system temporary directory, which their own private `/tmp`
-mount hid. The fixture now binds only that control socket into the private mount;
-the actual readiness, credential/pidfd, FIFO refusal and signal assertions remain.
-All 12 draft-store/observer cases pass with the system `/tmp` layout after the fix.
-Failed evidence is retained and full installed acceptance still needs a clean run.
-The actual unsaved Editor and draft Recovery frames from the partial native result
-were checksum-verified and reviewed; this does not turn that run into acceptance.
+Local alpha6 source checks pass **585 tests with 29 expected environment skips**
+on target Qt 6.8.2.1 in 40.735 seconds. The root-owned runtime fixture passes
+17 cases with one expected ordinary-user environment skip. The live/installation
+harness checks pass 17 and 20 cases, and candidate packaging passes six cases.
+Shell syntax checks pass; strict tool checks remain assigned to Debian CI.
 
-Current source completes **579 tests with 27 expected environment skips** in
-39.581 seconds using the OS's pinned Qt 6.8.2.1 environment. Ten new draft cases
-exercise actual coalesced storage, independent namespaces after reopen, replay/
-sequence/size/quota refusal, unsafe entries, displaced-file races and write/sync
-failures. The actual confined writer, separate read-only recovery worker and
-separate export worker preserve source files and export exact sealed bytes.
+## Unsaved drafts — installed crash acceptance passed
 
-Nineteen current Editor/service cases include six draft behaviors: automatic
-debounce, modified-state/baseline preservation, typing during a delayed receipt,
-explicit Save priority, close during a pending draft and unknown-completion
-refusal without automatic retry. The 19-case focused run also passed on the
-pinned environment. Transport now has 19 cases, including draft metadata,
-sealed-FD and actual-sender refusal. Thirteen recovery cases include the actual
-Qt unsaved-draft label, preview and Save-a-copy path.
+The [corrected installed draft gate](https://github.com/thebigman1244/invariant-os/actions/runs/39056120084)
+passed on attempt 2 at `c23e7c767a92fc8dd04a62cee7fdbbf147921cfb`:
+**234 runtime cases with zero skips, 35 native desktop checks, 16 disk checks
+and clean shutdown**. Only a disposable virtual disk was attached. The complete
+harness took 538.2 seconds; this is not a startup performance measurement.
 
-A newer local Qt 6.12.0 run initially completed all 13 recovery cases, then exited
-with a bus error during shutdown. The expanded 14-case suite reproduced it. A
-native debugger located the failure in the Qt application cleanup visitor while
-destroying closed widgets; the actual standalone recovery entry point exited
-cleanly. Explicitly disposing owned test/helper windows after worker cleanup and
-before application destruction removes the failure: all 14 cases now exit cleanly
-on Qt 6.12.0 and Qt 6.8.2.1. The full pinned suite also passes 582 tests with 27
-expected skips in 40.706 seconds after that harness cleanup. The failed runs are
-retained as diagnosis evidence. Shipped app behavior is unchanged by this fix.
+Both native Wayland and offscreen flows typed unsaved Unicode source through
+the real Editor and waited for its matching durable recovery acknowledgment
+while the document stayed modified. The host sent SIGKILL through the pinned
+frontend's pidfd only after that barrier. Another app allocated beyond its
+verified 1 GiB scope limit; the kernel reported a positive `oom_group_kill`
+delta. Neither terminating app saved the original project. Separate recovery
+and export workers returned the exact sealed draft, refused an existing
+destination and preserved the source. A fresh app imported only saved source
+and fresh private state, leaving older drafts retained. App and worker scopes
+emptied. The actual native recovery window previewed and exported the killed
+app's draft.
 
-Actual managed frontend SIGKILL/OOM, fresh-instance recovery and native desktop
-captures for the draft service still need installed acceptance. The accepted
-212-case checkpoint below predates these draft changes. No new ISO is claimed.
+The gate covered 18 app instances: 12 normal high/low/C+Git sessions and six
+termination/fresh-instance sessions. It confirmed 42 normal durable saves,
+24 durable tree operations, six final checkpoints and four independent draft
+acknowledgments. All six actual Terminal, Editor, final Review, retained-copy
+Recovery, unsaved Editor and unsaved-draft Recovery PNGs were decoded,
+checksum-verified and visually reviewed. The source package SHA-256 is
+`c4317a10c0eecd27f980ac0bacafc1820baa6cb3a612890c1d9451c9195b7d86`;
+the read-only source manifest SHA-256 is
+`20452710a4100d0267f1180654fd2efba785ff43ae3f2e6671295cb00b5f8c86`.
+These are current-package tests in the older installed `d03ad84` image;
+they do not prove the source is already embedded in a new ISO.
+
+The [first draft run](https://github.com/thebigman1244/invariant-os/actions/runs/39054940274)
+at `0ff6594` passed the actual crash/OOM workflows and native/disk/shutdown
+checks but **failed overall**: two of 234 runtime cases could not reach an
+auxiliary socket hidden by their own private `/tmp`. No cases were skipped.
+The fix binds only that control socket; readiness, credentials, pidfds, FIFO
+refusal and signals remain checked. All 12 focused draft/observer cases also
+pass with the system temporary-directory layout. Attempt 1 of the corrected
+run stopped before runtime tests because a signed-APT package download was
+reset by the Debian server. The same pinned job passed on retry without
+relaxing TLS or signature checks. Both failed evidence sets remain retained.
+
+Source/package/Debian GUI CI and security CI pass at `c23e7c7`. Its local source
+suite completed 582 cases with 27 expected environment skips. Draft checks
+exercise coalescing, independent launch namespaces, exact replay/sequence/size/
+quota refusal, unsafe entries, displaced-file races, write/sync failure, actual
+confined workers and sealed export. Nineteen Editor/service cases cover debounce,
+newer edits during delayed receipts, Save priority, modified/baseline preservation,
+pending close and refusal of automatic retries after uncertain completion.
+
+A newer local Qt 6.12 harness originally finished its recovery cases and then
+crashed in Qt's final widget cleanup visitor. The standalone recovery entry
+point exited cleanly. Explicit disposal of owned test/helper windows after IO
+cleanup fixes the harness: all 14 recovery cases exit cleanly on both Qt 6.12
+and the target Qt 6.8.2.1. Shipped app behavior is unchanged by that fixture fix.
+Power-loss certification, pruning/history controls, folder restoration and
+durable replay across worker restarts remain open.
 
 ## Final close checkpoint — installed acceptance
 
@@ -103,7 +126,8 @@ Authenticated transport refuses checkpoint target fields, transferred handles
 and child senders. The narrow file worker refuses process control. The real Qt
 adapter confirms a refused checkpoint cannot scan, keep, acknowledge a baseline
 change or close the project. The installed workflow exercises the real successful
-path alongside those refusal checks. Unsaved-draft autosave remains open.
+path alongside those refusal checks. The newer unsaved-draft acceptance above
+supersedes this earlier checkpoint.
 
 ## Persistent project sessions — current source acceptance
 

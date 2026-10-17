@@ -47,6 +47,18 @@ class ReadinessTests(unittest.TestCase):
         # Never rename or infer the damaged plain-serial field.
         self.assertFalse(harness.readiness_record('INVARIANT_LIVE_CHECK_PASS {"ppassed": true}')[0])
 
+    def test_new_image_requires_an_actual_bundled_runtime_check_and_selected_backend(self):
+        report={'passed':True,'native_high':True,'native_low':True,'session_requested':'wayland',
+            'errors':[],'desktop_checks':dict.fromkeys(('plasma_login','compositor','splash_finished',
+                'session_environment','display_socket','login_session'),True)}
+        self.assertFalse(harness.ready_report(report,'wayland',True))
+        report['managed_runtime']={'passed':True,'image_verified':True,'scope_empty_after_exit':True,'native_wayland':True}
+        self.assertTrue(harness.ready_report(report,'wayland',True))
+        for field in ('passed','image_verified','scope_empty_after_exit','native_wayland'):
+            report['managed_runtime'][field]=False
+            self.assertFalse(harness.ready_report(report,'wayland',True))
+            report['managed_runtime'][field]=True
+
     def test_terminal_probe_requires_the_selected_native_backend(self):
         for session in ('wayland', 'x11'):
             probe = harness.terminal_probe(session)

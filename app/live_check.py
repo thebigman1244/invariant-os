@@ -86,9 +86,32 @@ def main():
         time.sleep(2)
     if not report['desktop_checks'] or not all(report['desktop_checks'].values()):
         errors.append(last_error or 'The requested desktop did not become ready')
+    report['managed_runtime']={'passed':False}
+    try:
+        display=None
+        if expected=='wayland':
+            pid=int(subprocess.check_output(['pgrep','-u','live','-x','plasmashell'],text=True,timeout=5).split()[0])
+            environment=dict(item.split(b'=',1) for item in Path(f'/proc/{pid}/environ').read_bytes().split(b'\0') if b'=' in item)
+            display=environment.get(b'WAYLAND_DISPLAY',b'').decode()
+            if not display or '/' in display:
+                raise ValueError('The live managed check has no valid Wayland display')
+        arguments=['runuser','-u','live','--','env','LANG=C.UTF-8','LC_ALL=C.UTF-8',
+            'XDG_SESSION_TYPE='+('wayland' if display else 'tty')]
+        if display:
+            arguments.append('WAYLAND_DISPLAY='+display)
+        arguments+=['/usr/bin/invariant-runtime','check','--image']
+        result=subprocess.run(arguments,capture_output=True,text=True,timeout=120)
+        managed=json.loads(result.stdout) if result.returncode==0 else {'passed':False}
+        if (result.returncode!=0 or managed.get('passed') is not True or managed.get('image_verified') is not True
+                or managed.get('scope_empty_after_exit') is not True or managed.get('native_wayland') is not (expected=='wayland')):
+            raise ValueError('The bundled managed programming check failed: '+(result.stderr or result.stdout)[-3000:])
+        report['managed_runtime']=managed
+    except (OSError,ValueError,subprocess.SubprocessError) as error:
+        errors.append(str(error))
     report['errors'] = errors
     report['passed'] = (report['native_high'] and report['native_low']
-                        and bool(report['desktop_checks']) and all(report['desktop_checks'].values()))
+                        and bool(report['desktop_checks']) and all(report['desktop_checks'].values())
+                        and report['managed_runtime'].get('passed') is True)
     destination = Path('/run/invariant/live-check.json')
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(report, indent=2) + '\n')

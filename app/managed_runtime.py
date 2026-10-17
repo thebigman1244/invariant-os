@@ -25,6 +25,7 @@ from instance_profile import ExpectedDeployment
 
 STORE = Path('/var/lib/invariant/managed')
 REGISTRY = STORE/'current.json'
+IMAGE_MANIFEST = Path('/usr/share/invariant/managed-image.json')
 STATUS = Path('/var/lib/dpkg/status')
 LIBRARY = Path('/usr/lib/invariant')
 APPLICATION = 'org.invariant.Terminal'
@@ -204,6 +205,22 @@ def open_registered_runtime() -> RegisteredRuntime:
             app_files, runtime_files), generation, _digest(raw))
     except (OSError, UnicodeError, json.JSONDecodeError, TypeError) as error:
         raise ManagedRuntimeError('the managed runtime is unavailable; an administrator must refresh it') from error
+
+
+def open_image_runtime() -> RegisteredRuntime:
+    """Require the exact root-owned generation bundled by the image builder."""
+    runtime = open_registered_runtime()
+    try:
+        record=json.loads(_read_root(IMAGE_MANIFEST,32768),object_pairs_hook=_unique)
+    except (OSError,ValueError,UnicodeError) as error:
+        raise ManagedRuntimeError('the bundled runtime image record is unavailable or invalid') from error
+    expected={'format':1,'generation':runtime.generation.name,
+        'app_commit':runtime.expected.app_commit,'runtime_commit':runtime.expected.runtime_commit,
+        'registry_sha256':runtime.registration_sha256}
+    if not isinstance(record,dict) or type(record.get('format')) is not int or record!=expected:
+        raise ManagedRuntimeError('the current runtime does not match the bundled image generation')
+    runtime.assert_current()
+    return runtime
 
 
 def _run(arguments: list[str], *, environment=None, capture=False, timeout=1800):
@@ -396,12 +413,42 @@ def refresh() -> RegisteredRuntime:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('refresh', 'status'))
+    parser.add_argument('command', choices=('refresh', 'status', 'check'))
+    parser.add_argument('--image',action='store_true',help='Require the exact runtime bundled with the image')
     args = parser.parse_args()
+    if args.image and args.command=='refresh':
+        parser.error('--image verifies a bundled generation; choose status or check')
     try:
-        runtime = refresh() if args.command == 'refresh' else open_registered_runtime()
+        image_runtime=open_image_runtime() if args.image else None
+        if args.command == 'check':
+            # This is an ordinary-user local check, not a refresh/install path.
+            # It uses the registered pinned deployments and the normal launcher.
+            from managed_launch import run_terminal
+            display=os.environ.get('WAYLAND_DISPLAY') if os.environ.get('XDG_SESSION_TYPE')=='wayland' else None
+            try:
+                result=run_terminal(smoke=True,wayland=display)
+            except ValueError as error:
+                # The installed entry point uses runpy(__main__); the launcher
+                # imports the named module. Normalize its separate exception
+                # type into this entry point's diagnostic path.
+                raise ManagedRuntimeError(str(error)) from error
+            passed=(result.returncode==0 and result.evidence.get('scope_empty_after_exit') is True
+                    and b'Invariant Terminal Qt/PTY smoke test passed.' in result.stdout
+                    and (image_runtime is None or result.evidence['generation']==image_runtime.generation.name))
+            report={'passed':passed,'generation':result.evidence['generation'],
+                    'image_verified':image_runtime is not None,
+                    'returncode':result.returncode,'scope_empty_after_exit':result.evidence.get('scope_empty_after_exit'),
+                    'native_wayland':result.evidence['profile']['native_wayland'],
+                    'kernel_limits':result.evidence['kernel_limits']}
+            if not passed:
+                report['stdout']=result.stdout.decode(errors='replace')[-4000:]
+                report['stderr']=result.stderr.decode(errors='replace')[-4000:]
+            print(json.dumps(report,indent=2))
+            return 0 if passed else 1
+        runtime = image_runtime or (refresh() if args.command == 'refresh' else open_registered_runtime())
         print(json.dumps({'application': runtime.expected.application,
                           'runtime': runtime.expected.runtime, 'generation': runtime.generation.name,
+                          'image_verified':image_runtime is not None,
                           'app_commit': runtime.expected.app_commit,
                           'runtime_commit': runtime.expected.runtime_commit}, indent=2))
         return 0

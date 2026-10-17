@@ -1,4 +1,7 @@
 # Native Invariant Terminal and standard development toolchains.
+# Build the bundled root-maintained programming runtime inside the image.
+mmdebstrap
+debian-archive-keyring
 python3-pyte
 python3-venv
 python3-pip

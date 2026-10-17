@@ -60,13 +60,18 @@ def file_readiness_record(contents: bytes, nonce: str) -> dict | None:
     return None
 
 
-def ready_report(report: dict, session: str) -> bool:
+def ready_report(report: dict, session: str, require_managed_runtime: bool = False) -> bool:
     desktop = report.get('desktop_checks', {})
+    managed=report.get('managed_runtime',{})
     return (report.get('passed') is True and report.get('native_high') is True
             and report.get('native_low') is True and report.get('session_requested') == session
             and report.get('errors') == [] and isinstance(desktop, dict)
             and all(desktop.get(key) is True for key in ('plasma_login', 'compositor',
-                'splash_finished', 'session_environment', 'display_socket', 'login_session')))
+                'splash_finished', 'session_environment', 'display_socket', 'login_session'))
+            and (not require_managed_runtime or (isinstance(managed,dict)
+                and managed.get('passed') is True and managed.get('image_verified') is True
+                and managed.get('scope_empty_after_exit') is True
+                and managed.get('native_wayland') is (session=='wayland'))))
 
 
 def guest_readiness_file(channel: socket.socket, destination: Path) -> dict | None:
@@ -272,7 +277,8 @@ def guest_terminal_check(channel: socket.socket, destination: Path, session: str
     return False
 
 
-def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'wayland') -> dict:
+def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'wayland',
+         require_managed_runtime: bool = False) -> dict:
     if session not in ('wayland', 'x11'):
         raise ValueError('Unsupported desktop session')
     serial = output / f'{firmware}-serial.log'
@@ -348,7 +354,7 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'w
                     if stored is not None:
                         result['guest'] = stored
                     result['passed'] = (result.get('serial_marker_passed') is True
-                                        and stored is not None and ready_report(stored, session))
+                                        and stored is not None and ready_report(stored, session,require_managed_runtime))
                     if not result['passed']:
                         result['error'] = 'The stored live readiness result did not verify the requested session'
                 if result['passed']:
@@ -423,13 +429,15 @@ def main():
     parser.add_argument('--session', choices=('wayland', 'x11'), default='wayland')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=900)
+    parser.add_argument('--require-managed-runtime',action='store_true')
     args = parser.parse_args()
     if not args.iso.is_file() or shutil.which('qemu-system-x86_64') is None:
         parser.error('an existing ISO and qemu-system-x86_64 are required')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     firmwares = ('bios', 'uefi') if args.firmware == 'all' else (args.firmware,)
-    results = [boot(args.iso.resolve(), firmware, output, args.timeout, args.session) for firmware in firmwares]
+    results = [boot(args.iso.resolve(), firmware, output, args.timeout, args.session,
+                    args.require_managed_runtime) for firmware in firmwares]
     (output / 'boot-results.json').write_text(json.dumps(results, indent=2) + '\n')
     return 0 if all(result['passed'] for result in results) else 1
 

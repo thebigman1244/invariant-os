@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -30,7 +31,8 @@ class ManagedRuntimeStoreTests(unittest.TestCase):
             (self.library/name).write_bytes(('fixture '+name).encode())
             (self.library/name).chmod(0o644)
         for name, value in (('STORE', self.store), ('REGISTRY', self.store/'current.json'),
-                            ('LIBRARY', self.library), ('STATUS', self.status)):
+                            ('LIBRARY', self.library), ('STATUS', self.status),
+                            ('IMAGE_MANIFEST',self.root/'managed-image.json')):
             item = patch.object(managed, name, value)
             item.start()
             self.addCleanup(item.stop)
@@ -60,6 +62,36 @@ class ManagedRuntimeStoreTests(unittest.TestCase):
         with patch.object(managed.subprocess, 'run', side_effect=AssertionError('preflight executed code')):
             runtime.assert_current()
         self.assertEqual(managed.open_registered_runtime(), runtime)
+
+    def test_installed_style_check_entry_rejects_root_without_a_traceback_or_launch(self):
+        code=('import runpy,sys; sys.path.insert(0,'+repr(str(Path(managed.__file__).parent))+'); '
+              'sys.argv=["invariant-runtime","check"]; '
+              'runpy.run_module("managed_runtime",run_name="__main__")')
+        result=subprocess.run([sys.executable,'-I','-c',code],capture_output=True,text=True,timeout=10)
+        self.assertEqual(result.returncode,1)
+        self.assertIn('Invariant managed runtime: use an ordinary',result.stderr)
+        self.assertNotIn('Traceback',result.stderr)
+
+    def test_image_record_requires_exact_generation_and_keeps_status_and_root_ownership_checks(self):
+        runtime=managed.refresh()
+        record={'format':1,'generation':runtime.generation.name,'app_commit':runtime.expected.app_commit,
+            'runtime_commit':runtime.expected.runtime_commit,'registry_sha256':runtime.registration_sha256}
+        managed.IMAGE_MANIFEST.write_text(json.dumps(record))
+        managed.IMAGE_MANIFEST.chmod(0o644)
+        self.assertEqual(managed.open_image_runtime(),runtime)
+        for field,value in (('format',True),('generation','0'*32),('app_commit','0'*64),
+                            ('runtime_commit','0'*64),('registry_sha256','0'*64),('extra','field')):
+            managed.IMAGE_MANIFEST.write_text(json.dumps(record | {field:value}))
+            with self.assertRaises(managed.ManagedRuntimeError):
+                managed.open_image_runtime()
+        managed.IMAGE_MANIFEST.write_text(json.dumps(record))
+        managed.IMAGE_MANIFEST.chmod(0o666)
+        with self.assertRaises(managed.ManagedRuntimeError):
+            managed.open_image_runtime()
+        managed.IMAGE_MANIFEST.chmod(0o644)
+        self.status.write_text('Package: dummy\nVersion: 2\n')
+        with self.assertRaisesRegex(managed.ManagedRuntimeError,'system packages changed'):
+            managed.open_image_runtime()
 
     def test_system_package_change_invalidates_the_previous_runtime(self):
         runtime = managed.refresh()

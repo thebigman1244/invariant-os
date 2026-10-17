@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+# Build from signed Debian archives now, so Open Project needs no first-launch
+# download or administrator setup. Never snapshot the builder's /usr or /etc.
+test -x /usr/bin/invariant-runtime
+test -x /usr/bin/mmdebstrap
+test -x /usr/bin/flatpak
+test -f /usr/share/keyrings/debian-archive-keyring.gpg
+/usr/bin/invariant-runtime refresh
+/usr/bin/python3 -I - <<'PY'
+import hashlib,json,os,sys
+from pathlib import Path
+sys.path.insert(0,'/usr/lib/invariant')
+from managed_runtime import open_registered_runtime,REGISTRY
+runtime=open_registered_runtime()
+data={'format':1,'generation':runtime.generation.name,
+      'app_commit':runtime.expected.app_commit,'runtime_commit':runtime.expected.runtime_commit,
+      'registry_sha256':hashlib.sha256(REGISTRY.read_bytes()).hexdigest()}
+destination=Path('/usr/share/invariant/managed-image.json')
+with destination.open('x',encoding='utf-8') as stream:
+    os.fchmod(stream.fileno(),0o644)
+    stream.write(json.dumps(data,indent=2)+'\n')
+    stream.flush()
+    os.fsync(stream.fileno())
+directory=os.open(destination.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_CLOEXEC)
+try: os.fsync(directory)
+finally: os.close(directory)
+PY
+/usr/bin/invariant-runtime status --image

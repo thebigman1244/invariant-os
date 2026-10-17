@@ -31,6 +31,7 @@ PASSWORD = 'invariant-vm'
 SERIAL = 'INVARIANT_VM_TARGET'
 QEMU_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
 DESKTOP_LINE = re.compile(rb'(?:^|[\r\n])INVARIANT_DESKTOP_RESULT (\{[^\r\n]*\})[\r\n]')
+EMBEDDED_LINE = re.compile(rb'(?:^|[\r\n])INVARIANT_EMBEDDED_RUNTIME_RESULT (\{[^\r\n]*\})[\r\n]')
 
 
 def preseed(port: int) -> str:
@@ -172,6 +173,45 @@ def valid_apt_repositories(sources, identifiers: str) -> bool:
     return {'trixie', 'trixie-updates', 'trixie-security'} <= suites and 'Packages' in identifiers.splitlines()
 
 
+EMBEDDED_CHECK_SCRIPT = r'''
+import json,os,subprocess,time
+from pathlib import Path
+checks={'ordinary_user':os.getuid()!=0,
+    'disposable_vm':Path('/sys/block/vda/serial').read_text().strip()=='INVARIANT_VM_TARGET'
+        and Path('/sys/block/vda/size').read_text().strip()=='67108864',
+    'disk_boot':'boot=live' not in Path('/proc/cmdline').read_text()}
+report={'passed':False,'checks':checks}
+try:
+    deadline=time.monotonic()+5
+    while True:
+        interfaces=[path for path in Path('/sys/class/net').iterdir() if path.name!='lo']
+        states=[]
+        for path in interfaces:
+            try: down=(path/'carrier').read_text().strip()=='0'
+            except OSError: down=(path/'operstate').read_text().strip() in ('down','lowerlayerdown','notpresent')
+            states.append(down)
+        if (bool(states) and all(states)) or time.monotonic()>=deadline: break
+        time.sleep(.05)
+    checks['network_link_down']=bool(states) and all(states)
+    if all(checks.values()):
+        result=subprocess.run(['/usr/bin/invariant-runtime','check','--image'],
+            env=dict(os.environ,QT_QPA_PLATFORM='offscreen',XDG_SESSION_TYPE='tty'),
+            capture_output=True,text=True,timeout=120)
+        report['returncode']=result.returncode
+        report['stderr']=result.stderr[-4000:]
+        if result.returncode!=0: report['stdout']=result.stdout[-4000:]
+        runtime=json.loads(result.stdout) if result.returncode==0 else {}
+        report['runtime']=runtime
+        checks['bundled_runtime_works']=(result.returncode==0 and runtime.get('passed') is True
+            and runtime.get('image_verified') is True and runtime.get('scope_empty_after_exit') is True)
+    else: checks['bundled_runtime_works']=False
+    report['passed']=all(checks.values())
+except (OSError,ValueError,subprocess.SubprocessError) as error:
+    report['error']=f'{type(error).__name__}: {error}'
+print('\nINVARIANT_EMBEDDED_RUNTIME_RESULT '+json.dumps(report),flush=True)
+'''
+
+
 CHECK_SCRIPT = inspect.getsource(valid_apt_repositories) + r'''
 import json, os, shutil, subprocess, tempfile
 from pathlib import Path
@@ -255,11 +295,13 @@ def qemu_base(output: Path, desktop_session: str = 'none') -> list[str]:
             '-drive', f'if=pflash,format=raw,file={output/"vars.fd"}',
             '-drive', f'if=none,id=target,format=qcow2,file={output/"installed.qcow2"}',
             '-device', f'virtio-blk-pci,drive=target,serial={SERIAL}',
-            '-nic', 'user,model=virtio-net-pci']
+            '-netdev','user,id=invariant_net',
+            '-device','virtio-net-pci,netdev=invariant_net,id=invariant_nic']
 
 
 def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int = 1800,
-                security_source: Path | None = None, desktop_session: str = 'none') -> bool:
+                security_source: Path | None = None, desktop_session: str = 'none',
+                require_managed_runtime: bool = False) -> bool:
     """Verify an already installed test disk; never attach installation media."""
     if desktop_session not in ('none', 'wayland') or (desktop_session != 'none' and security_source is None):
         raise ValueError('A desktop test requires the read-only security payload')
@@ -296,6 +338,21 @@ def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int
                 channel.sendall((PASSWORD+'\n').encode())
                 receive(channel, rb'[$] *$', 120, transcript)
                 result['boot_without_iso'] = True
+                embedded=None
+                if require_managed_runtime:
+                    # Before APT, source-payload mounting or package replacement:
+                    # prove the image's original runtime works with its NIC off.
+                    monitor_command(hmp,'set_link invariant_nic off')
+                    try:
+                        channel.sendall(guest_check_command(EMBEDDED_CHECK_SCRIPT).encode())
+                        response=receive(channel,EMBEDDED_LINE,180,transcript)
+                        embedded=installed_record(response,EMBEDDED_LINE)
+                        if embedded is None:
+                            raise ValueError('No complete offline bundled-runtime result')
+                        result['embedded_runtime']=embedded
+                        (output/'embedded-runtime-result.json').write_text(json.dumps(embedded,indent=2)+'\n')
+                    finally:
+                        monitor_command(hmp,'set_link invariant_nic on')
                 channel.sendall(guest_check_command().encode())
                 response = receive(channel, RESULT_LINE, 1200, transcript)
                 report = installed_record(response)
@@ -303,6 +360,9 @@ def verify_disk(common: list[str], output: Path, result: dict, boot_timeout: int
                     raise ValueError('No complete installed-system result')
                 result['installed'] = report
                 result['passed'] = report.get('passed') is True and bool(report['checks']) and all(value is True for value in report['checks'].values())
+                if require_managed_runtime:
+                    result['passed']=(result['passed'] and embedded['passed'] is True
+                        and bool(embedded['checks']) and all(value is True for value in embedded['checks'].values()))
                 if security_source is not None:
                     (output/'progress.json').write_text(json.dumps({'stage': 'checking_security_boundaries'})+'\n')
                     channel.sendall(guest_check_command(SECURITY_BOOTSTRAP).encode())
@@ -364,6 +424,8 @@ def main() -> int:
     parser.add_argument('--timeout', type=int, default=7200, help='Maximum installer seconds (default: 7200 for software emulation)')
     parser.add_argument('--no-export', action='store_true', help='Keep QCOW2 only; skip the optional VirtualBox VDI export')
     parser.add_argument('--security-source', type=Path, help='Read-only prepared test payload to execute inside the installed guest')
+    parser.add_argument('--require-managed-runtime',action='store_true',
+                        help='Require the bundled programming runtime to work offline before test setup')
     parser.add_argument('--desktop-session', choices=('none', 'wayland'), default='none',
                         help='Test native Wayland with a VirtIO GPU and temporary SDDM test login')
     args = parser.parse_args()
@@ -420,7 +482,8 @@ def main() -> int:
         result['install_completed'] = 'INVARIANT_INSTALL_COMPLETED' in serial_text and process.returncode == 0
         if not result['install_completed']:
             raise RuntimeError('Installer did not complete successfully')
-        verify_disk(common, output, result, security_source=security_source, desktop_session=args.desktop_session)
+        verify_disk(common, output, result, security_source=security_source, desktop_session=args.desktop_session,
+                    require_managed_runtime=args.require_managed_runtime)
         if result['passed'] and not args.no_export:
             subprocess.run(['qemu-img', 'convert', '-O', 'vdi', str(disk), str(output/'Invariant-OS.vdi')], check=True)
         return 0 if result['passed'] else 1

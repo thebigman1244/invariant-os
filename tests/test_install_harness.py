@@ -195,6 +195,10 @@ class InstallHarnessTests(unittest.TestCase):
         self.assertLess(len(command.encode()), 4000)
         payload = command.split("'")[1]
         self.assertEqual(zlib.decompress(base64.b64decode(payload)).decode(), harness.CHECK_SCRIPT)
+        compile(harness.EMBEDDED_CHECK_SCRIPT,'offline-guest','exec')
+        offline=harness.guest_check_command(harness.EMBEDDED_CHECK_SCRIPT)
+        self.assertLess(len(offline.encode()),4000)
+        self.assertEqual(zlib.decompress(base64.b64decode(offline.split("'")[1])).decode(),harness.EMBEDDED_CHECK_SCRIPT)
 
     def test_empty_or_cdrom_only_apt_sources_cannot_pass(self):
         self.assertFalse(harness.valid_apt_repositories([], 'Packages\n'))

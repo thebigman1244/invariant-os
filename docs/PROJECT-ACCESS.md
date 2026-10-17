@@ -5,17 +5,17 @@ a private working copy; Editor Save requests a durable host save through its
 authenticated service. Open Project provides a trusted folder picker with
 editing/read-only choices. The command line also accepts
 `invariant-run terminal --project /absolute/folder --edit`.
-The editor, recovery, live review and final review/close routes passed
-[installed native desktop acceptance](https://github.com/thebigman1244/invariant-os/actions/runs/39051311293)
-at `b9ecd12`: 212 runtime cases without skips, 28 native desktop checks,
-16 disk checks and clean shutdown. High/low and C/Git projects each reopened
-in fresh native Wayland and offscreen sessions: 12 app sessions, 42 durable
-file saves and 24 durable folder/removal operations. All four actual Terminal,
-Editor, Review and Recovery frames were checksum-verified and reviewed.
-Six final checkpoints stopped detached writers, preserved the visible frontend,
-and kept their stable output for the next fresh instance.
-The 610.6-second whole harness duration is not a startup benchmark.
-These source changes still need a new ISO.
+The editor, recovery, live review, final review/close and unsaved-draft routes
+passed [installed native desktop acceptance](https://github.com/thebigman1244/invariant-os/actions/runs/39056120084)
+at `c23e7c7`, attempt 2: 234 runtime cases without skips, 35 native desktop
+checks, 16 disk checks and clean shutdown. The 18 fresh app sessions included
+high/low and C/Git projects, real frontend SIGKILL and kernel group-OOM, four
+durable unsaved-draft acknowledgments and independent fresh-instance recovery.
+Normal workflows confirmed 42 durable saves, 24 tree operations and six final
+checkpoints. All six actual desktop frames were checksum-verified and reviewed.
+The 538.2-second whole harness duration is not a startup benchmark.
+These current-package tests use an older installed image; the source still
+needs a new ISO with its bundled programming runtime.
 **Project > Review changes** keeps selected terminal-created work as described
 below. Ordinary desktop
 tools still have normal user access; default confinement remains open work.
@@ -105,8 +105,8 @@ Closing with remaining changes needs a separate explicit discard choice.
 
 The ordinary Project > Review changes action remains a live review while
 commands run. A review must finish or cancel before the saving connection closes.
-Current source adds the unsaved-draft service described below; installed crash/
-OOM and native recovery acceptance for it remain open. The accepted final-close
+The unsaved-draft service described below passed installed crash/OOM and native
+recovery acceptance. The earlier final-close
 source has ten real Linux freezer/
 pidfd cases and authenticated transport/UI refusal checks; the expanded installed
 checkpoint gate above passed. Its cases include actual
@@ -119,7 +119,7 @@ reopened that actual kept tree and the exact stopped-writer bytes. Build outputs
 were deliberately left unselected and stayed private. Outside files stayed
 unchanged, and both worker and app scopes were confirmed empty.
 
-## Unsaved Editor drafts — current source, installed crash acceptance pending
+## Unsaved Editor drafts — installed crash acceptance passed
 
 In an editable managed project, typing starts a recovery copy after a short
 pause. A matching durable draft receipt shows **Recovery copy saved**. The file
@@ -156,9 +156,10 @@ Local checks exercise repeated coalescing, restart visibility, replay/sequence/
 quota limits, symlinks/FIFOs, write/sync failures and actual displaced-file races.
 Real workers keep, preview and export a draft through separate narrow grants.
 Real Qt tests cover typing/debounce, delayed receipts/newer edits, Save priority,
-pending close, connection loss and recovery-window preview/export. These tests
-do not yet prove recovery after an actual managed frontend crash or OOM; those
-installed tests are the next acceptance gate. The retained ISO is unchanged.
+pending close, connection loss and recovery-window preview/export. The installed gate additionally proves recovery after actual managed frontend
+SIGKILL and kernel group-OOM in native Wayland and offscreen sessions. Fresh
+instances leave the older drafts retained and open the unchanged saved source.
+The retained ISO is unchanged; image acceptance is separate.
 
 ## Recovering a retained copy
 
@@ -181,7 +182,8 @@ The current preview limit is 16 MiB per file, with the first 64 KiB displayed as
 text. Catalog review is bounded to 512 entries and 256 MiB. New-copy publication
 requires filesystem support for anonymous temporary files and hard links; an
 unsupported destination fails without an overwrite fallback. No automatic
-pruning, deletion, unsaved-draft autosave or replay across restarts is provided.
+pruning, deletion or durable replay across worker restarts is provided. Unsaved
+Editor recovery is supplied separately by the draft service described above.
 If publication succeeds but its final directory synchronization fails, the UI
 reports unconfirmed completion and keeps the retained copy; inspect the chosen
 destination before trying a different name.

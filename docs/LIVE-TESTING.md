@@ -42,6 +42,32 @@ live session. A fresh boot without persistence resets the live user's changes.
 Record the ISO SHA-256, build number, VM application/version, guest firmware,
 assigned resources, graphics mode, boot result, desktop result and any errors.
 
+## Bundled programming environment (alpha6 source)
+
+New alpha6 builds include a root-maintained managed programming runtime. The
+image builder obtains its packages from the signed Debian archives; first use
+should need no download or administrator refresh. Current source requires an
+actual live check before accepting a new image. Run this as an ordinary user:
+
+```bash
+invariant-runtime check --image
+```
+
+This opens a temporary managed programming session and checks the native
+languages, C/Git, Editor and PTY tools. `image_verified` requires the original
+bundled generation; it is an image acceptance check, not an update mechanism.
+An administrator refresh after system/tool updates intentionally creates a
+different generation. Existing sessions retain their older deployed files.
+
+Installed acceptance disconnects the disposable virtual NIC and checks the
+original bundled environment before APT or any test package replacement.
+A passing later security harness alone does not establish offline first use.
+Draft assets retain `managed-image.json` and `managed-runtime-provenance.json`
+with the generation/commit identifiers and signed-archive package inventory;
+these are not a final file-level ISO inventory or a signed Invariant release.
+Older retained alpha5 images do not include this feature. Actual new-image
+build/live/offline installed acceptance is still pending.
+
 ## Verify the downloaded image
 
 Use the ISO row from `SHA256SUMS`, not the checksum of the download ZIP. On
