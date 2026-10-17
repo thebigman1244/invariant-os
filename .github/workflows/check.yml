@@ -75,7 +75,7 @@ jobs:
               INVARIANT_RUNTIME_ROOT_TESTS=1 python3 -m unittest discover -s tests -p test_managed_runtime.py -v
               install -d -m 700 -o invariant-guard-test -g invariant-guard-test "/run/user/$(id -u invariant-guard-test)"
               runuser -u invariant-guard-test -- env PYTHONDONTWRITEBYTECODE=1 INVARIANT_REQUIRE_SYSTEM_GUARD_TESTS=1 python3 -m unittest discover -s tests -p test_guard_identity.py -v
-              apt-get install -y --no-install-recommends qdbus-qt6 plasma-discover plasma-discover-backend-flatpak kde-config-flatpak packagekit appstream xdg-desktop-portal xdg-desktop-portal-kde user-setup
+              apt-get install -y --no-install-recommends qdbus-qt6 libkf6config-bin plasma-discover plasma-discover-backend-flatpak kde-config-flatpak packagekit appstream xdg-desktop-portal xdg-desktop-portal-kde user-setup
               sh -x live/config/hooks/live/030-desktop-identity.hook.chroot
               sh -x live/config/hooks/live/040-system-controls.hook.chroot
               sh -x live/config/hooks/live/050-development.hook.chroot
@@ -87,6 +87,7 @@ jobs:
               ivc run /tmp/packaged-low
               runuser -u invariant-guard-test -- invariant-system-terminal --smoke-test
               runuser -u invariant-guard-test -- env INVARIANT_REQUIRE_INSTALLED_ENTRY_TESTS=1 python3 -m unittest discover -s tests -p test_default_programming.py -v
+              runuser -u invariant-guard-test -- env INVARIANT_REQUIRE_INSTALLED_ENTRY_TESTS=1 python3 scripts/check-programming-shortcuts.py
               python3 scripts/prepare-installer.py /usr/share/live/build/data/debian-cd/trixie
               ! grep -qxF apt-mirror-setup /usr/share/live/build/data/debian-cd/trixie/udeb_exclude
               grep -qxF apt-mirror-setup /usr/share/live/build/data/debian-cd/trixie/amd64_netinst_udeb_include

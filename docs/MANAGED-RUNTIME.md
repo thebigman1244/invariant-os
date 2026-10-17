@@ -23,6 +23,15 @@ and other applications still need route and policy work. This source change
 does not establish whole-desktop confinement. Alpha8 at b291faf predates this
 default-entry conversion; tests of a later package must be recorded separately.
 
+Fresh-profile Ctrl+Alt+T is configured in the user skeleton to select Invariant
+Terminal and disable Konsole's conflicting binding. It uses Plasma 6's nested
+services groups with a single shortcut value. Existing user bindings are not
+rewritten, and the application desktop entry does not declare a global shortcut.
+Target KDE configuration parsing is checked in the packaged Debian test.
+Actual key delivery and project selection still require new-image native
+desktop acceptance. General default-terminal command execution, MIME handlers
+and system/application services remain separate outstanding routes.
+
 The [installed draft gate](https://github.com/thebigman1244/invariant-os/actions/runs/39056120084)
 passed at `c23e7c7`, attempt 2: 234 runtime tests without skips, 35 native checks,
 16 disk checks and clean shutdown. It covers real frontend SIGKILL and kernel
