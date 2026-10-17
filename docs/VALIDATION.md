@@ -41,6 +41,50 @@ user manager. The test now probes the actual sandbox, checks the same hard
 refusal in environments without it, and requires success when the mandatory
 sandbox-test flag is set.
 
+## Measured Python cache cost and source correction
+
+The separate [installed measurement](https://github.com/thebigman1244/invariant-os/actions/runs/39065588243)
+at `57ba224` on the older alpha6 ISO failed overall at its expected format 1
+original-image offline gate. Later current-package workflows independently
+passed 234 runtime cases without skips, 36 native checks, 16 disk checks and
+clean shutdown in 760.7 seconds. All six installed frames were reviewed: the
+Terminal/Editor menu bars now match their dark content. The 18 persistent/crash
+instances again confirm 42 saves, 24 tree operations, six checkpoints and four
+draft acknowledgments, plus 21 native and 21 managed benchmark instances.
+
+With 20 alternating measured pairs, native/managed median wall times are
+2,297.994/5,498.357 ms; p95 values are 2,445.570/5,567.556 ms (ratio 2.393).
+Actual application plus waited-child median CPU is 2,648.102/5,858.772 ms.
+Managed launch phases reach approval/release at a median 303.905 ms; the app
+then accounts for about 5,148.831 ms. Owned cleanup is below one millisecond.
+This points to application work rather than a multi-second approval delay.
+The measurements remain complete-workflow observations, not first-paint,
+aggregate peak memory, hardware or a met performance budget.
+
+The actual alpha7 SquashFS confirms an invalid standard-library cache example:
+`argparse.py` is 102,058 bytes with epoch mtime 0, while its timestamp pyc still
+records 1,786,363,619. Cache flags are 0. The source/pyc digests and exact runtime
+commit are retained in `python-cache-diagnosis.json`. Immutable export therefore
+invalidates that timestamp cache and makes Python compile the source again.
+
+New source compiles the clean APT root's standard-library and distribution
+modules with its own interpreter, using
+[checked source hashes](https://docs.python.org/3.13/library/compileall.html).
+It verifies every generated normal cache header against the corresponding
+source and records the compiler/cache metadata in runtime provenance before
+export. Root-owned immutable code caches coexist with fresh private user state.
+Package/input/ownership/commit/backend checks and resource limits remain enforced.
+
+Three local cache regressions verify actual read-only imports after epoch
+normalization, rejection of changed same-size/same-mtime source, compilation
+without executing module bodies and failure on syntax errors. A fourth mandatory
+VM case checks real exported cache headers/source hashes at epoch mtimes. Local
+pinned-Qt source checks pass **613 cases with 37 expected skips** in 44.688
+seconds; all 27 root/runtime cases pass with one expected ordinary-user skip,
+and the package builds. The next installed gate requires **240 runtime cases**,
+including four cache and 21 compiler cases, without skips. Actual corrected
+runtime performance is still pending; no speedup is claimed from these fixtures.
+
 ## Native compiler output reliability
 
 The shared x86-64 output helper now continues after a successful short write
@@ -71,6 +115,30 @@ no desktop-wide preference is written. The full local suite passes 607 cases
 with 36 expected skips in 44.403 seconds, all 27 root/runtime cases pass with one
 expected ordinary-user skip, and the desktop package builds. These appearance
 changes follow the running image at `e28be5d`; native installed review is pending.
+
+## Alpha7 image — live boot passed, first offline gate passed in progress
+
+Private candidate `candidate-0.5.0-alpha7-e28be5d-39065333846-1` is built from
+`e28be5d2f0c376d40a1f62602b7da61bf53b6500`. Both ISO part hashes, the complete
+ISO and package checksum were verified locally. The ISO is 3,265,167,360 bytes,
+SHA-256 `9e5afa872c4a211c808a3ea3df6e40565e06ec4676027356d561e218778ff605`;
+package SHA-256 is `2970bbef2ca45bd1b1bbe7e280308780136d3a43867857eeda479929dcd398d2`.
+Actual packaged runtime verification passes for generation
+`d8c5fb634380472eaae8923426b4ae8d`.
+[BIOS/UEFI live boot](https://github.com/thebigman1244/invariant-os/actions/runs/39065333846)
+passes in 309.6/339.1 seconds, including the exact bundled runtime and native
+Wayland Terminal. New live frames still await visual review.
+
+The [fresh installed gate](https://github.com/thebigman1244/invariant-os/actions/runs/39066601168)
+at `710dd86` has passed the original-image offline check before test updates:
+ordinary user, disposable disk, boot without ISO, all virtual NIC links down,
+and original bundled tools all pass. Its exact image generation, image binding
+and empty scope are verified from the in-progress snapshot. This is the first
+positive actual offline acceptance of format 2. The full installation/security/
+desktop/shutdown result is still pending and is not inferred from that snapshot.
+The recorded 555-package runtime build-root inventory is exported to SPDX 2.3
+and validated against the pinned official schema; final file/license/signature
+acceptance remains open. Later style/compiler/cache changes follow this image.
 
 ## Alpha6 image — built, first offline installation refused
 

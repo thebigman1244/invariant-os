@@ -168,3 +168,20 @@ The context listener implementation is in
 [Flatpak's Wayland setup](https://github.com/flatpak/flatpak/blob/1.16.6/common/flatpak-run-wayland.c);
 [Linux Unix socket credentials](https://man7.org/linux/man-pages/man7/unix.7.html)
 describe why its creator identity survives descriptor transfer.
+
+## Python import caches
+
+Immutable export resets source file mtimes. The runtime builder recompiles the
+clean APT root's standard-library and distribution modules with the target
+interpreter in checked-hash mode before export. Each generated normal cache
+header is checked against its source; compiler version, magic, roots and counts
+are recorded in runtime provenance. Python validates source contents when using
+these [hash caches](https://peps.python.org/pep-0552/). The caches contain shared
+root-owned library code; each app keeps fresh private user state.
+
+The mandatory installed test checks source hashes and cache headers after actual
+export at epoch mtimes. Source tests require read-only imports to work without
+recompilation and require changed source to invalidate its old cache even when
+size and mtime match. Cache construction errors prevent publication of the new
+generation. Actual performance acceptance uses the installed paired workflow
+collector; a fixture alone is not evidence of an application speedup.

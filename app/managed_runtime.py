@@ -51,6 +51,39 @@ ROOT_ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root',
             'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8', 'DEBIAN_FRONTEND': 'noninteractive'}
 MOUNTINFO = Path('/proc/self/mountinfo')
 
+# Run with the clean target's own interpreter, before its /usr is exported.
+# OSTree normalizes source mtimes, so Debian's timestamp pycs become stale.
+# Checked hashes retain source validation without creating writable user caches.
+RUNTIME_BYTECODE_SCRIPT = r'''
+import compileall,importlib.util,json,pathlib,py_compile,struct,sys,sysconfig
+roots=sys.argv[1:] or [sysconfig.get_path('stdlib'),'/usr/lib/python3/dist-packages']
+count=skipped=0
+for name in roots:
+    root=pathlib.Path(name)
+    if not root.is_dir():
+        raise RuntimeError('A target Python library directory is missing')
+    if not compileall.compile_dir(str(root),force=True,quiet=1,
+            invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH,limit_sl_dest=str(root)):
+        raise RuntimeError('Target Python bytecode compilation failed')
+    for source in root.rglob('*.py'):
+        if not source.resolve().is_relative_to(root.resolve()):
+            skipped+=1
+            continue
+        cache=pathlib.Path(importlib.util.cache_from_source(str(source)))
+        header=cache.read_bytes()[:16]
+        if (len(header)!=16 or header[:4]!=importlib.util.MAGIC_NUMBER
+                or struct.unpack_from('<I',header,4)[0]!=3
+                or header[8:16]!=importlib.util.source_hash(source.read_bytes())):
+            raise RuntimeError('A target Python cache did not verify its source')
+        count+=1
+if not count:
+    raise RuntimeError('The target Python library inventory is empty')
+print(json.dumps({'format':1,'python_version':sys.version.split()[0],
+    'cache_tag':sys.implementation.cache_tag,'magic':importlib.util.MAGIC_NUMBER.hex(),
+    'invalidation_mode':'checked-hash','roots':roots,'source_files':count,
+    'external_sources_skipped':skipped}))
+'''
+
 
 class ManagedRuntimeError(ValueError):
     pass
@@ -345,6 +378,30 @@ def _discard_build_inputs(generation: Path) -> None:
         shutil.rmtree(scratch)
 
 
+def _prepare_runtime_bytecode(sysroot: Path) -> dict:
+    _root_directory(sysroot)
+    output=_run(['/usr/sbin/chroot',str(sysroot),'/usr/bin/python3','-I','-c',
+                 RUNTIME_BYTECODE_SCRIPT],capture=True).stdout
+    if len(output)>32768:
+        raise ManagedRuntimeError('the target Python cache report is too large')
+    record=json.loads(output,object_pairs_hook=_unique)
+    fields={'format','python_version','cache_tag','magic','invalidation_mode',
+            'roots','source_files','external_sources_skipped'}
+    if (not isinstance(record,dict) or set(record)!=fields
+            or type(record['format']) is not int or record['format']!=1
+            or record['invalidation_mode']!='checked-hash'
+            or not isinstance(record['python_version'],str)
+            or not re.fullmatch(r'3\.[0-9]{1,2}\.[0-9]{1,3}',record['python_version'])
+            or record['cache_tag']!='cpython-'+''.join(record['python_version'].split('.')[:2])
+            or not isinstance(record['magic'],str) or not re.fullmatch('[0-9a-f]{8}',record['magic'])
+            or record['roots']!=['/usr/lib/python'+'.'.join(record['python_version'].split('.')[:2]),
+                                '/usr/lib/python3/dist-packages']
+            or type(record['source_files']) is not int or record['source_files']<=0
+            or type(record['external_sources_skipped']) is not int or record['external_sources_skipped']<0):
+        raise ManagedRuntimeError('the target Python cache report is invalid')
+    return record
+
+
 def _make_runtime(generation: Path, inputs: dict[str, str]) -> tuple[str, str]:
     sysroot = generation/'sysroot'
     _run(['/usr/bin/mmdebstrap', '--variant=apt', '--mode=root', '--format=directory',
@@ -359,6 +416,7 @@ def _make_runtime(generation: Path, inputs: dict[str, str]) -> tuple[str, str]:
                 for path in sorted((sysroot/'var/lib/apt/lists').glob('*InRelease'))}
     if len(releases) != 3:
         raise ManagedRuntimeError('all three signed Debian release records are required')
+    bytecode=_prepare_runtime_bytecode(sysroot)
     runtime = generation/'runtime-build'
     runtime.mkdir()
     shutil.move(str(sysroot/'usr'), runtime/'usr')
@@ -380,6 +438,7 @@ def _make_runtime(generation: Path, inputs: dict[str, str]) -> tuple[str, str]:
     (provenance/'runtime-provenance.json').write_text(json.dumps({
         'format': 1, 'suite': 'trixie', 'sources': SOURCES,
         'signed_release_sha256': releases, 'packages_tsv': packages,
+        'python_bytecode':bytecode,
     }, indent=2)+'\n', encoding='utf-8')
     (runtime/'files').mkdir()
     (runtime/'metadata').write_text('[Runtime]\nname='+RUNTIME+'\n', encoding='utf-8')
