@@ -278,6 +278,11 @@ class RecoveryWindowTests(unittest.TestCase):
         self.app.processEvents()
         self.assertTrue(self.window.io.cleanup_complete)
         self.assertTrue(all(not populated(group) for group in self.groups))
+        # Dispose owned windows while QApplication is alive, rather than
+        # leaving Python/Qt cycles for Qt6.12's interpreter cleanup visitor.
+        from PySide6.QtCore import QCoreApplication,QEvent
+        self.window.deleteLater()
+        QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
 
     def test_actual_window_preview_and_save_copy_keep_originals(self):
         self.assertEqual(self.window.candidates.count(), 1)

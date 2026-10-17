@@ -34,10 +34,15 @@ pinned environment. Transport now has 19 cases, including draft metadata,
 sealed-FD and actual-sender refusal. Thirteen recovery cases include the actual
 Qt unsaved-draft label, preview and Save-a-copy path.
 
-A newer local Qt 6.12.0 run completed all 13 recovery cases, then exited with a
-bus error during shutdown. The same 13 cases passed with a clean exit on the
-OS's Qt 6.8.2.1, and the full pinned suite passed. This newer-version teardown
-failure remains a compatibility follow-up; it is not recorded as a passing run.
+A newer local Qt 6.12.0 run initially completed all 13 recovery cases, then exited
+with a bus error during shutdown. The expanded 14-case suite reproduced it. A
+native debugger located the failure in the Qt application cleanup visitor while
+destroying closed widgets; the actual standalone recovery entry point exited
+cleanly. Explicitly disposing owned test/helper windows after worker cleanup and
+before application destruction removes the failure: all 14 cases now exit cleanly
+on Qt 6.12.0 and Qt 6.8.2.1. The full pinned suite also passes 582 tests with 27
+expected skips in 40.706 seconds after that harness cleanup. The failed runs are
+retained as diagnosis evidence. Shipped app behavior is unchanged by this fix.
 
 Actual managed frontend SIGKILL/OOM, fresh-instance recovery and native desktop
 captures for the draft service still need installed acceptance. The accepted

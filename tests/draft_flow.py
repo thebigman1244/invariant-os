@@ -235,7 +235,7 @@ def exercise_draft_termination(*, wayland=None, capture=False, directory=None):
 
 def exercise_draft_recovery_window(application,fixture):
     """Show and export an actual acknowledged draft left by the killed app."""
-    from PySide6.QtCore import QBuffer, QIODevice, Qt
+    from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice, Qt
     from programming_check import draft_crash_source
     from recovery import RecoveryWindow
     from project_store import RECOVERY
@@ -283,7 +283,10 @@ def exercise_draft_recovery_window(application,fixture):
         window.close()
         wait(lambda: not window.io.isRunning())
         application.processEvents()
+        cleanup_complete=window.io.cleanup_complete
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
     return {'checks':{'draft_recovery_native_wayland':application.platformName()=='wayland',
         'draft_recovery_saved_preview':exact,'draft_recovery_existing_preserved':existing,
-        'draft_recovery_originals_preserved':originals,'draft_recovery_scopes_empty':window.io.cleanup_complete},
+        'draft_recovery_originals_preserved':originals,'draft_recovery_scopes_empty':cleanup_complete},
         'frame':{'sha256':hashlib.sha256(png).hexdigest(),'png_base64':base64.b64encode(png).decode('ascii')}}

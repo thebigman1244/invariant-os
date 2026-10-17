@@ -8,7 +8,7 @@ import time
 
 
 def exercise_recovery_desktop(application, directory):
-    from PySide6.QtCore import QBuffer, QIODevice
+    from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QIODevice
     from project_store import ProjectStore, RECOVERY
     from recovery import RecoveryWindow
     directory = Path(directory)
@@ -62,7 +62,10 @@ def exercise_recovery_desktop(application, directory):
         window.close()
         wait(lambda: not window.io.isRunning())
         application.processEvents()
+        cleanup_complete=window.io.cleanup_complete
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
     return {'checks': {'recovery_native_wayland': application.platformName() == 'wayland',
         'recovery_saved_preview': confirmed and exact, 'recovery_existing_preserved': existing,
-        'recovery_originals_preserved': originals, 'recovery_scopes_empty': window.io.cleanup_complete},
+        'recovery_originals_preserved': originals, 'recovery_scopes_empty': cleanup_complete},
         'frame': {'sha256': hashlib.sha256(png).hexdigest(), 'png_base64': base64.b64encode(png).decode('ascii')}}
