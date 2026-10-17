@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Measure complete native/managed programming workflows in the disposable VM.
+
+This does not measure startup-to-first-paint or certify a performance budget.
+Each worker is a new process; the managed route keeps all its normal checks.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import pwd
+import resource
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+MODES=('native','managed')
+
+
+def require_test_vm():
+    if (sys.platform!='linux' or os.getuid()==0 or pwd.getpwuid(os.getuid()).pw_name!='invariant'
+            or Path('/sys/block/vda/serial').read_text().strip()!='INVARIANT_VM_TARGET'
+            or Path('/sys/block/vda/size').read_text().strip()!='67108864'):
+        raise ValueError('Programming measurements require the ordinary disposable VM account.')
+
+
+def worker(mode,wayland):
+    require_test_vm()
+    if mode not in MODES:
+        raise ValueError('Unknown measurement mode.')
+    before_self=resource.getrusage(resource.RUSAGE_SELF)
+    before_child=resource.getrusage(resource.RUSAGE_CHILDREN)
+    started=time.perf_counter()
+    if mode=='managed':
+        sys.path.insert(0,'/usr/lib/invariant')
+        from managed_launch import run_terminal
+        result=run_terminal(smoke=True,wayland=wayland)
+        output,errors,code=result.stdout,result.stderr,result.returncode
+        proof=result.evidence
+        identity={'instance_id':proof['profile']['instance_id'],'generation':proof['generation'],
+            'scope_empty_after_exit':proof['scope_empty_after_exit'],
+            'private_state':proof['preparation']['private_state'],
+            'native_wayland':proof['profile']['native_wayland'],
+            'kernel_limits':proof['kernel_limits']}
+        if (identity['scope_empty_after_exit'] is not True or identity['private_state'] is not True
+                or identity['native_wayland'] is not bool(wayland)):
+            raise RuntimeError('The measured managed instance did not verify its profile and cleanup.')
+    else:
+        identity={}
+        with tempfile.TemporaryDirectory(prefix='invariant-native-measure-') as temporary:
+            root=Path(temporary)
+            environment={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','LC_ALL':'C.UTF-8',
+                'USER':'invariant','LOGNAME':'invariant','SHELL':'/bin/bash',
+                'QT_QPA_PLATFORM':'wayland' if wayland else 'offscreen',
+                'QT_QUICK_BACKEND':'software','LIBGL_ALWAYS_SOFTWARE':'1'}
+            for name,key in (('home','HOME'),('config','XDG_CONFIG_HOME'),('data','XDG_DATA_HOME'),
+                             ('cache','XDG_CACHE_HOME'),('tmp','TMPDIR')):
+                directory=root/name
+                directory.mkdir(mode=0o700)
+                environment[key]=str(directory)
+            if wayland:
+                environment.update(WAYLAND_DISPLAY=wayland,XDG_RUNTIME_DIR='/run/user/'+str(os.getuid()))
+            result=subprocess.run(['/usr/bin/python3','/usr/lib/invariant/terminal.py',
+                '--smoke-test','--programming-test'],cwd=root,env=environment,
+                stdin=subprocess.DEVNULL,capture_output=True,timeout=45)
+            output,errors,code=result.stdout,result.stderr,result.returncode
+    elapsed=time.perf_counter()-started
+    after_self=resource.getrusage(resource.RUSAGE_SELF)
+    after_child=resource.getrusage(resource.RUSAGE_CHILDREN)
+    platform_marker=b'Invariant Terminal Qt platform: '+(b'wayland' if wayland else b'offscreen')
+    markers=(b'Invariant Terminal Qt/PTY smoke test passed.',
+        b'Invariant Editor edit/save/run workflow passed for both languages.',platform_marker)
+    if code!=0 or not all(marker in output for marker in markers):
+        raise RuntimeError('The measured programming workflow did not pass: '+
+            errors.decode(errors='replace')[-2000:]+' '+output.decode(errors='replace')[-2000:])
+    return {'mode':mode,'passed':True,'wall_ms':elapsed*1000,
+        'controller_and_child_cpu_ms':1000*((after_self.ru_utime+after_self.ru_stime-before_self.ru_utime-before_self.ru_stime)
+            +(after_child.ru_utime+after_child.ru_stime-before_child.ru_utime-before_child.ru_stime)),
+        'reported_controller_max_rss_kib':after_self.ru_maxrss,
+        'reported_child_max_rss_kib':after_child.ru_maxrss,**identity}
+
+
+def validate_row(row,mode):
+    if not isinstance(row,dict) or row.get('mode')!=mode or row.get('passed') is not True:
+        raise ValueError('A measurement did not complete its requested workflow.')
+    for key in ('wall_ms','controller_and_child_cpu_ms','reported_controller_max_rss_kib','reported_child_max_rss_kib'):
+        value=row.get(key)
+        if type(value) not in (float,int) or not math.isfinite(value) or value<0 or (key!='controller_and_child_cpu_ms' and value==0):
+            raise ValueError('A measurement has invalid timing or resource data.')
+    if mode=='managed' and (not isinstance(row.get('instance_id'),str) or not row['instance_id']
+            or not isinstance(row.get('generation'),str) or not row['generation']
+            or row.get('private_state') is not True or row.get('scope_empty_after_exit') is not True):
+        raise ValueError('A measured managed instance has no fresh-state/cleanup proof.')
+
+
+def measure(mode,wayland):
+    arguments=[sys.executable,str(Path(__file__).resolve()),'--worker',mode]
+    if wayland:
+        arguments+=['--wayland',wayland]
+    result=subprocess.run(arguments,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=90)
+    if result.returncode!=0 or len(result.stdout)>65536:
+        raise RuntimeError('Programming measurement worker failed: '+(result.stderr or result.stdout)[-4000:])
+    row=json.loads(result.stdout)
+    validate_row(row,mode)
+    return row
+
+
+def run_batch(sample,*,samples=20):
+    if type(samples) is not int or not 5<=samples<=25:
+        raise ValueError('Choose 5 to 25 measured samples per mode.')
+    warmups=[]
+    rows=[]
+    for mode in MODES:
+        row=sample(mode)
+        validate_row(row,mode)
+        warmups.append(row)
+    # Counterbalance the ordering. Keep the raw sequence and first observations;
+    # no page-cache flush or hardware cold-start claim is made.
+    for index in range(samples):
+        for mode in (MODES if index%2==0 else tuple(reversed(MODES))):
+            row=sample(mode)
+            validate_row(row,mode)
+            rows.append(dict(row,round=index))
+    managed=[row for row in warmups+rows if row['mode']=='managed']
+    if len({row['generation'] for row in managed})!=1:
+        raise ValueError('The measured runtime generation changed during collection.')
+    if len({row['instance_id'] for row in managed})!=len(managed):
+        raise ValueError('A measured managed instance identity was reused.')
+    summary={}
+    for mode in MODES:
+        group=[row for row in rows if row['mode']==mode]
+        values=sorted(row['wall_ms'] for row in group)
+        summary[mode]={'samples':len(group),'median_wall_ms':statistics.median(values),
+            'p95_wall_ms':values[math.ceil(.95*len(values))-1],
+            'median_cpu_ms':statistics.median(row['controller_and_child_cpu_ms'] for row in group),
+            'largest_reported_controller_rss_kib':max(row['reported_controller_max_rss_kib'] for row in group),
+            'largest_reported_child_rss_kib':max(row['reported_child_max_rss_kib'] for row in group)}
+    return {'passed':True,'kind':'complete_programming_workflow','samples_per_mode':samples,
+        'warmups':warmups,'samples':rows,'summary':summary,
+        'managed_to_native_median_wall_ratio':summary['managed']['median_wall_ms']/summary['native']['median_wall_ms'],
+        'generation':managed[0]['generation'],
+        'environment':{'kernel':platform.release(),'architecture':platform.machine(),'logical_cpus':os.cpu_count()},
+        'limits':['Not startup-to-first-paint, cold-boot or hardware performance.',
+            'Kernel-reported per-process maximum RSS is not aggregate application memory.',
+            'Managed measurements retain additional isolation validation; caches are not flushed.',
+            'No speed or memory acceptance threshold is established by this collection.']}
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--worker',choices=MODES)
+    parser.add_argument('--wayland')
+    parser.add_argument('--samples',type=int,default=20)
+    args=parser.parse_args()
+    require_test_vm()
+    if args.worker:
+        report=worker(args.worker,args.wayland)
+    else:
+        report=run_batch(lambda mode:measure(mode,args.wayland),samples=args.samples)
+        report['environment']={'kernel':platform.release(),'architecture':platform.machine(),
+            'logical_cpus':os.cpu_count(),'backend':'wayland' if args.wayland else 'offscreen'}
+    print(json.dumps(report),flush=True)
+    return 0
+
+
+if __name__=='__main__':
+    try:
+        raise SystemExit(main())
+    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
+        print(json.dumps({'passed':False,'error':str(error)}),flush=True)
+        raise SystemExit(1)

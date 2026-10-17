@@ -262,6 +262,10 @@ def main() -> dict:
         report['checks']['managed_draft_crash_recovery']=draft_proof['passed']
         report['checks']['managed_draft_fresh_instance']=draft_proof['fresh_instance']
         (scratch/'draft-fixture.json').write_text(json.dumps(draft_proof['fixture']))
+        import programming_benchmark
+        measured=programming_benchmark.run_batch(lambda mode:programming_benchmark.measure(mode,display),samples=20)
+        report['programming_performance']=measured
+        report['checks']['programming_measurements_complete']=measured['passed']
         script = scratch/'probe.py'
         script.write_text(GUI_PROBE)
         with (scratch/'gui.log').open('wb') as log:

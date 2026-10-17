@@ -35,7 +35,7 @@ def prepare(output: Path) -> None:
                      'native/flatpak-probe.c',
                      'packaging/root/usr/lib/systemd/user/app-flatpak-.scope.d/50-invariant.conf'):
         copy(relative)
-    for name in ('guest-security-check.py', 'guest-desktop-check.py'):
+    for name in ('guest-security-check.py', 'guest-desktop-check.py', 'programming_benchmark.py'):
         source = ROOT/'scripts'/name
         if source.is_symlink() or not source.resolve(strict=True).is_relative_to(ROOT.resolve()):
             raise ValueError('Security payload does not follow source symlinks')

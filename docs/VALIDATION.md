@@ -34,6 +34,17 @@ GUI and security CI passed at image-build source `5b7ae12`; its new image run
 [39058266760](https://github.com/thebigman1244/invariant-os/actions/runs/39058266760)
 is still building.
 
+The programming performance collector now runs first observations and 20 measured
+native/managed pairs in alternating order. Each sample uses a fresh worker and
+executes both languages, C/Git, Editor and PTY work; managed samples retain normal
+profile/budget/cleanup verification. It records complete-workflow wall/CPU time,
+kernel-reported per-process RSS and raw samples. It refuses incomplete results,
+reused instance identities and mixed runtime generations. These are not GUI launch
+latencies, aggregate peak RAM or proof of meeting a performance budget. Actual
+installed measurements are pending. The expanded local target-Qt suite passes
+591 cases with 29 expected environment skips in 40.979 seconds, including four
+collector/refusal cases.
+
 ## Unsaved drafts — installed crash acceptance passed
 
 The [corrected installed draft gate](https://github.com/thebigman1244/invariant-os/actions/runs/39056120084)
