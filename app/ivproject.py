@@ -100,7 +100,7 @@ def create_project(directory: Path, language: str = 'high', name: str | None = N
                   (('name', name), ('language', language), ('entry', entry))),
         entry: source,
         '.gitignore': '/build/\n',
-        'README.md': (f'# {name}\n\nEdit `{entry}` in Kate, then use Invariant Terminal:\n\n'
+        'README.md': (f'# {name}\n\nEdit `{entry}` in Invariant Editor through Terminal\'s Project menu:\n\n'
                       '```sh\nivc check\nivc build\nivc run\n```\n\n'
                       f'The native executable is `build/{name}`. Commands also work from subfolders.\n'
                       'In Invariant Terminal, use Project > Open project, then Edit source, Check, Build or Run.\n'

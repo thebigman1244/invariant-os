@@ -16,6 +16,7 @@ from terminal_pty import PtySession
 from terminal_stream import TerminalScreen, TerminalStream
 from ivproject import ProjectError, find_project, load_project
 from editor import Editor
+from editor_files import DocumentError
 
 INPUT_BYTES = 1024 * 1024
 REPLY_BYTES = 64 * 1024
@@ -262,7 +263,7 @@ class Terminal(QMainWindow):
         self.tabs.setTabsClosable(True)
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.setCentralWidget(self.tabs)
-        menu = self.menuBar().addMenu('Terminal')
+        self.terminal_menu = self.menuBar().addMenu('Terminal')
         for title, shortcut, callback in (
             ('New tab', 'Ctrl+Shift+T', lambda: self.new_tab()), ('Close tab', 'Ctrl+Shift+W', lambda: self.close_tab(self.tabs.currentIndex())),
             ('Copy', 'Ctrl+Shift+C', lambda: self.tabs.currentWidget().copy_selection()),
@@ -270,16 +271,16 @@ class Terminal(QMainWindow):
             action = QAction(title, self)
             action.setShortcut(QKeySequence(shortcut))
             action.triggered.connect(callback)
-            menu.addAction(action)
-        project_menu = self.menuBar().addMenu('Project')
-        open_action = project_menu.addAction('Open project…')
+            self.terminal_menu.addAction(action)
+        self.project_menu = self.menuBar().addMenu('Project')
+        open_action = self.project_menu.addAction('Open project…')
         open_action.setShortcut(QKeySequence('Ctrl+Shift+O'))
         open_action.triggered.connect(self.choose_project)
         self.project_actions = {}
         for title, key, shortcut in (('Edit source', 'edit', 'Ctrl+Shift+E'), ('Check', 'check', ''),
                                      ('Build', 'build', 'Ctrl+Shift+B'), ('Run isolated', 'isolated', 'Ctrl+Shift+I'),
                                      ('Run', 'run', 'Ctrl+Shift+R')):
-            action = project_menu.addAction(title)
+            action = self.project_menu.addAction(title)
             if shortcut:
                 action.setShortcut(QKeySequence(shortcut))
             action.setEnabled(False)
@@ -333,7 +334,7 @@ class Terminal(QMainWindow):
                 arguments = ['run', str(project.root), '--isolated'] if command == 'isolated' else [command, str(project.root)]
                 self.new_tab([sys.executable, str(Path(__file__).with_name('ivcompiler.py')), *arguments],
                              'Isolated run' if command == 'isolated' else command.title())
-        except (ProjectError, OSError, UnicodeError) as error:
+        except (ProjectError, DocumentError, OSError, UnicodeError) as error:
             QMessageBox.warning(self, 'Project', str(error))
 
     def new_tab(self, command=None, title='Terminal'):

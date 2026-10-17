@@ -34,7 +34,7 @@ requires an exact tmpfs mount with a device absent from every host mount,
 plus no host inode sharing, symlinks or directory contents. This passed the
 subsequent 56-case gate above. All earlier failed reports remain retained.
 
-## Managed programming runtime source — acceptance pending
+## Managed programming runtime — baseline pass, editor gate pending
 
 Source `8648cee` adds root-managed signed-APT Debian runtime generations,
 atomic registration, stale package/tool invalidation, a restricted Flatpak
@@ -43,6 +43,40 @@ Terminal path. The VM gate now installs a separately hashed current source
 package, builds the runtime and requires three additional managed cases plus
 native Wayland programming execution. These changes are not retroactively part
 of the alpha5 ISO.
+
+The [installed gate at 8c2581f](https://github.com/thebigman1244/invariant-os/actions/runs/38986419492)
+passed all 16 installation checks, **59 runtime cases without skips**, all 16
+native Wayland desktop checks and clean shutdown. The actual managed runtime
+contains 555 signed-APT packages. Its Terminal completed both original language
+projects, C compilation/execution and Git initialization, with a verified
+private Wayland security context, 1 GiB memory limit, no swap, 64 tasks, CPU 200%
+and group OOM kill enabled. Its scope was empty after exit. The full test harness
+took 481.6 seconds; this is not a boot-performance measurement.
+
+The source package SHA-256 is
+`8760d1a1562a413d78e8682a328dacc4822416194547491642cd630b5e812967`;
+the payload manifest is
+`693eaaffd8b17da81b24a6d6689663da3b0cb3df209cae7387303bbdab30dc96`.
+The 66,766-byte actual private-app PNG was checksum-verified and reviewed:
+`6370c3ef75119f52d1fe3b82063e38f17b095840da75f6f82dddf2fa55863b66`.
+This gate predates the built-in editor and scratch-build cleanup.
+
+The expanded source adds actual editor/project-menu edit, save and PTY run
+checks for both languages, with a separate private editor PNG. It removes only
+verified new scratch build trees, preserving installed/old generations and
+refusing symlinks or remaining mounts. Local source checks ran 424 cases with
+27 environment skips; 14 root registration/cleanup fixtures passed separately.
+The local editor/Terminal workflow passed and its rendered windows were reviewed.
+[The expanded installed gate at 6e3f695](https://github.com/thebigman1244/invariant-os/actions/runs/38987459986)
+is pending. Debian GUI CI at d4bc0cf failed because the new programming check's
+Git dependency was absent from the container; 6e3f695 supplies it and retains
+the failed logs. Installed runtime packages already include Git.
+The next Debian check reached the real editor and exposed a PySide menu
+lifetime issue during Save-action traversal. The source now retains its menu
+wrappers and Save action explicitly; it also reports invalid editor files
+without losing the shell. The latest local run passed 425 cases with 27
+environment skips. Actual Debian GUI and expanded installed acceptance remain
+required for this correction.
 
 The [first expanded gate](https://github.com/thebigman1244/invariant-os/actions/runs/38981814612)
 **failed overall**, with 58 of 59 runtime cases passing and no skips. All 16
@@ -62,9 +96,16 @@ Flatpak process, with the expected namespace alias. It does not fall back to
 the general display. Seven real Unix-listener tests passed, including transfer
 to another process, wrong/dead creators, permissions/symlinks and descriptor
 cleanup. The full local pass ran 404 cases with 24 environment skips.
-[The new 59-case/native Wayland gate](https://github.com/thebigman1244/invariant-os/actions/runs/38983787923)
-is pending; it also retains complete runtime provenance and a checksummed PNG
-from private app storage without a host-write grant.
+[The next 59-case/native Wayland gate](https://github.com/thebigman1244/invariant-os/actions/runs/38983787923)
+failed during a package HTTPS connection reset before runtime registration;
+bounded APT transport retries were added without disabling signature/expiry
+verification. The following run38984576364 built the runtime and passed all
+three managed cases, but failed a memory teardown assertion and refused
+Flatpak's normal 0755 socket mode. The check now requires owner-only socket
+write permission, while retaining kernel identity/context/mount checks. Eight
+actual listener tests passed. The original memory assertion remains intact,
+with process-state diagnostics; 100 local repetitions and the successful
+installed gate above passed. All failed reports remain retained.
 
 Eleven root-owned registration fixtures passed locally, including failed
 refresh preservation and invalid builder output. The ordinary-user whitelist

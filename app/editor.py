@@ -67,7 +67,10 @@ class Editor(QMainWindow):
         self.find_bar.hide()
         self.find_field.returnPressed.connect(self.find)
         QShortcut(QKeySequence('Esc'), self.find_bar, activated=self.hide_find)
-        file_menu = self.menuBar().addMenu('File')
+        # Retain the Python menu wrappers as well as their Qt ownership. Older
+        # Debian PySide releases can otherwise collect a transient wrapper
+        # returned by QAction.menu() during programmatic menu traversal.
+        self.file_menu = self.menuBar().addMenu('File')
         for title, key, callback in (('Open…', QKeySequence.StandardKey.Open, self.choose_open),
                                      ('Save', QKeySequence.StandardKey.Save, self.save),
                                      ('Save as…', QKeySequence.StandardKey.SaveAs, self.save_as),
@@ -75,8 +78,10 @@ class Editor(QMainWindow):
             action = QAction(title, self)
             action.setShortcut(QKeySequence(key))
             action.triggered.connect(callback)
-            file_menu.addAction(action)
-        edit_menu = self.menuBar().addMenu('Edit')
+            self.file_menu.addAction(action)
+            if title == 'Save':
+                self.save_action = action
+        self.edit_menu = self.menuBar().addMenu('Edit')
         for title, key, callback in (('Undo', QKeySequence.StandardKey.Undo, self.text.undo),
                                      ('Redo', QKeySequence.StandardKey.Redo, self.text.redo),
                                      ('Cut', QKeySequence.StandardKey.Cut, self.text.cut),
@@ -86,18 +91,22 @@ class Editor(QMainWindow):
             action = QAction(title, self)
             action.setShortcut(QKeySequence(key))
             action.triggered.connect(callback)
-            edit_menu.addAction(action)
+            self.edit_menu.addAction(action)
         for title, shortcut, callback in (('Find…', 'Ctrl+F', self.show_find),
                                            ('Find next', 'F3', self.find),
                                            ('Find previous', 'Shift+F3', lambda: self.find(backward=True))):
             action = QAction(title, self)
             action.setShortcut(QKeySequence(shortcut))
             action.triggered.connect(callback)
-            edit_menu.addAction(action)
+            self.edit_menu.addAction(action)
         self.text.document().modificationChanged.connect(self.update_title)
         self.text.cursorPositionChanged.connect(self.update_status)
         if path is not None:
-            self.open_path(path)
+            try:
+                self.open_path(path)
+            except (OSError, DocumentError):
+                self.deleteLater()
+                raise
         self.update_title()
         self.update_status()
 

@@ -45,7 +45,8 @@ class EditorGuiTests(unittest.TestCase):
         self.editor.text.insertPlainText('print("edited café");\n')
         self.assertTrue(self.editor.text.document().isModified())
         self.assertIn(' •', self.editor.windowTitle())
-        self.editor.menuBar().actions()[0].menu().actions()[1].trigger()
+        self.assertIn(self.editor.save_action, self.editor.file_menu.actions())
+        self.editor.save_action.trigger()
         self.assertEqual(self.path.read_text(), 'print("edited café");\n')
         self.assertFalse(self.editor.text.document().isModified())
 

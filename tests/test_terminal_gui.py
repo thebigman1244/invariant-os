@@ -170,6 +170,18 @@ class TerminalGuiTests(unittest.TestCase):
         self.assertFalse(self.window.tabs.currentWidget().session.closed)
         editor.text.document().setModified(False)
 
+    def test_invalid_editor_document_reports_a_message_and_keeps_the_shell(self):
+        self.project.source.write_bytes(b'not text\x00binary')
+        tabs = self.window.tabs.count()
+        with patch('terminal.QMessageBox.warning') as warning:
+            self.window.project_actions['edit'].trigger()
+        warning.assert_called_once()
+        self.assertIn('binary data', warning.call_args.args[2])
+        self.assertEqual(self.window.editors, [])
+        self.assertEqual(self.window.tabs.count(), tabs)
+        self.assertFalse(self.window.tabs.currentWidget().session.closed)
+        self.assertEqual(self.project.source.read_bytes(), b'not text\x00binary')
+
     @unittest.skipUnless(NATIVE, 'native Linux x86-64 required')
     def test_isolated_run_uses_the_boundary_or_reports_a_hard_failure(self):
         self.window.project_actions['isolated'].trigger()

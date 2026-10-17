@@ -33,7 +33,7 @@ def check_editor(window, screenshot: Path | None = None) -> None:
                           else '# Edited in Invariant Editor\npush 6\npush 7\nmul\nprint\npush 0\nexit\n')
                 editor.text.selectAll()
                 editor.text.insertPlainText(source)
-                editor.menuBar().actions()[0].menu().actions()[1].trigger()
+                editor.save_action.trigger()
                 if editor.text.document().isModified() or project.source.read_text() != source:
                     raise RuntimeError('the editor did not save the actual project source')
                 window.project_actions['run'].trigger()
