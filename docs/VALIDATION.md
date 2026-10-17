@@ -127,15 +127,29 @@ Actual packaged runtime verification passes for generation
 `d8c5fb634380472eaae8923426b4ae8d`.
 [BIOS/UEFI live boot](https://github.com/thebigman1244/invariant-os/actions/runs/39065333846)
 passes in 309.6/339.1 seconds, including the exact bundled runtime and native
-Wayland Terminal. New live frames still await visual review.
+Wayland Terminal. All six actual live frames were checksum-verified and visually reviewed.
 
 The [fresh installed gate](https://github.com/thebigman1244/invariant-os/actions/runs/39066601168)
 at `710dd86` has passed the original-image offline check before test updates:
 ordinary user, disposable disk, boot without ISO, all virtual NIC links down,
 and original bundled tools all pass. Its exact image generation, image binding
 and empty scope are verified from the in-progress snapshot. This is the first
-positive actual offline acceptance of format 2. The full installation/security/
-desktop/shutdown result is still pending and is not inferred from that snapshot.
+positive actual offline acceptance of format 2. The terminal result failed overall: 236 runtime cases ran without skips, with
+one OOM teardown-audit failure. The kernel group was already verified empty;
+a process exited between reading its namespace link and reading its status,
+and the old test reported the resulting `ENOENT` as a survivor. Native desktop
+acceptance (36 checks), all 16 disk checks and clean shutdown pass. The whole
+harness took 793.1 seconds. This partial result is not full installed acceptance.
+
+The corrected audit pins process identity with a pidfd and checks the kernel's
+exit indication before reporting a survivor, retaining the OOM event, empty-
+cgroup and subsequent-instance checks. A real-child regression first requires
+a live process to be reported, then kills/reaps it immediately after reading
+its namespace and requires its racing exit to be accepted. The full local suite
+passes 614 cases with 37 expected skips in 44.414 seconds. The next complete
+source gate requires 241 runtime cases without skips. The cache-measurement run
+at `dc3c9f3` was already queued with 240 cases and the earlier strict audit; its
+result must retain that source/version distinction.
 The recorded 555-package runtime build-root inventory is exported to SPDX 2.3
 and validated against the pinned official schema; final file/license/signature
 acceptance remains open. Later style/compiler/cache changes follow this image.

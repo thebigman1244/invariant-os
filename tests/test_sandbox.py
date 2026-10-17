@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import select
 import socket
 import subprocess
 import sys
@@ -23,7 +24,65 @@ from ivcompiler import compile_source, write_executable
 LINUX = platform.system() == 'Linux'
 
 
+def namespace_survivors(namespace, processes=None):
+    """Keep kernel process identity while /proc entries disappear or get reused."""
+    survivors=[]
+    for process in Path('/proc').iterdir() if processes is None else processes:
+        if not process.name.isdigit():
+            continue
+        try:
+            descriptor=os.pidfd_open(int(process.name))
+        except ProcessLookupError:
+            continue
+        try:
+            poller=select.poll()
+            poller.register(descriptor,select.POLLIN)
+            def exited(milliseconds):
+                events=poller.poll(milliseconds)
+                if any(flags & select.POLLNVAL for _,flags in events):
+                    raise RuntimeError('The teardown audit lost its process handle.')
+                return any(flags & select.POLLIN for _,flags in events)
+            if exited(0):
+                continue
+            try:
+                current=os.readlink(process/'ns/pid')
+            except OSError:
+                continue
+            if current!=namespace or exited(250):
+                continue
+            try:
+                detail=(process/'status').read_text()+(process/'cgroup').read_text()
+            except OSError as error:
+                detail=str(error)
+            if not exited(0):
+                survivors.append((process.name,detail))
+        finally:
+            os.close(descriptor)
+    return survivors
+
+
 class SandboxSetupTests(unittest.TestCase):
+    @unittest.skipUnless(LINUX,'Linux pidfd and namespace handles required')
+    def test_namespace_audit_detects_a_live_child_and_confirms_a_racing_exit(self):
+        process=subprocess.Popen([sys.executable,'-I','-c','import time; time.sleep(30)'])
+        try:
+            path=Path('/proc')/str(process.pid)
+            namespace=os.readlink(path/'ns/pid')
+            self.assertEqual([pid for pid,_ in namespace_survivors(namespace,[path])],[str(process.pid)])
+            real_readlink=os.readlink
+            def exit_after_readlink(candidate):
+                value=real_readlink(candidate)
+                if candidate==path/'ns/pid':
+                    process.kill()
+                    process.wait(timeout=3)
+                return value
+            with patch.object(os,'readlink',side_effect=exit_after_readlink):
+                self.assertEqual(namespace_survivors(namespace,[path]),[])
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=3)
+
     def test_unsupported_host_never_launches_a_process(self):
         with patch.object(sandbox.platform, 'system', return_value='Windows'):
             with patch.object(sandbox.subprocess, 'Popen') as start:
@@ -409,16 +468,8 @@ time.sleep(30)
         self.assertFalse(isolation_scope.populated(group), 'OOM instance is still populated')
         namespace = result.stdout.decode().strip()
         self.assertTrue(namespace.startswith('pid:['), result.stderr)
-        for process in Path('/proc').iterdir():
-            if process.name.isdigit():
-                try: current = os.readlink(process / 'ns/pid')
-                except OSError: continue
-                if current == namespace:
-                    try:
-                        detail = (process/'status').read_text() + (process/'cgroup').read_text()
-                    except OSError as error:
-                        detail = str(error)
-                    self.fail(f'memory-killed child survived teardown: {process.name}\n{detail}')
+        survivors=namespace_survivors(namespace)
+        self.assertFalse(survivors,'memory-killed child survived teardown: '+repr(survivors))
         # A subsequent unrelated instance must still be available.
         self.assertEqual(sandbox.run_isolated(Path('/usr/bin/true'), capture_output=True).returncode, 0)
 
