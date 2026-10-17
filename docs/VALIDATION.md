@@ -32,7 +32,10 @@ records managed preflight/preparation/release/exit/cleanup timing. These are not
 aggregate peak memory or first-paint latency. A real native programming entry
 case verifies the report. The full pinned-Qt local suite passes **607 tests with
 36 expected environment skips** in 44.272 seconds. A new image and installed
-measurements are still required for these source changes.
+measurements are still required for these source changes. The first Debian GUI CI
+run correctly refused the new real-entry test because that suite still ran as
+root. The CI suite now runs under the same ordinary test user as the actual
+Terminal entry checks; the product privilege guard remains unchanged.
 
 ## Alpha6 image — built, first offline installation refused
 
@@ -96,9 +99,10 @@ child CPU and RSS counters have different wrapper-tree coverage and must not be
 presented as a comparable application CPU/memory result. Alpha7 adds the actual
 application report and launch phases before further optimization.
 
-X11 run `39061732708` failed before authoritative readiness readback; its detailed
-diagnosis/retest remains open. Fail-safe run `39061734598` was still running at
-last inspection. New image, offline first use, performance improvements, remaining
+X11 run `39061732708` and fail-safe run `39061734598` both failed before
+authoritative readiness readback. Their serial streams contain the readiness
+prefix with damaged JSON; retests with the corrected readback remain open.
+New image, offline first use, performance improvements, remaining
 graphics gates and hardware/publication acceptance remain open.
 
 The earlier alpha6 build `39058266760` failed after writing its ISO because the

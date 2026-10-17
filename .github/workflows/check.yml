@@ -64,7 +64,7 @@ jobs:
               runuser -u invariant-guard-test -- python3 app/terminal.py --smoke-test
               runuser -u invariant-guard-test -- python3 app/terminal.py --smoke-test --programming-test
               python3 -m unittest discover -s tests -p 'test_editor*.py' -v
-              python3 -m unittest discover -s tests -p test_terminal_gui.py -v
+              runuser -u invariant-guard-test -- python3 -m unittest discover -s tests -p test_terminal_gui.py -v
               python3 -m unittest discover -s tests -p test_terminal_stream.py -v
               python3 scripts/make-deb.py --output /tmp/invariant-package
               # Slim containers normally discard package docs; image hooks
