@@ -249,6 +249,9 @@ def check_project_review(window, screenshot: Path | None = None):
                 or (folder/'moved.txt').stat().st_mode & 0o777 != 0o750
                 or (folder/'to-remove').exists() or (folder/'empty').exists()):
             raise RuntimeError('A fresh instance did not reopen the kept terminal work.')
+        counter = (folder/'final-counter.txt').read_bytes()
+        if not counter.strip().isdigit() or not 0 < int(counter) < 10**9:
+            raise RuntimeError('A fresh instance did not reopen the final stopped-writer contents.')
         print('Persistent Terminal kept tree reopened.',flush=True)
         return
     if (marker.read_bytes() != b'move this file\n'
@@ -301,6 +304,98 @@ def check_project_review(window, screenshot: Path | None = None):
             raise RuntimeError('Reviewed terminal changes remained unconfirmed: '+dialog.status.text())
         print('Persistent Terminal review/keep workflow passed.',flush=True)
     finally:
+        dialog.close()
+        wait(lambda: not dialog.io.isRunning())
+        app.processEvents()
+
+
+def check_project_checkpoint(window, screenshot=None):
+    """Disposable installed fixture: detached writer, final review, keep, close."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+    from project_review import ProjectReview
+    app = QApplication.instance()
+    root = window.project_client.root
+    counter = root/'session-work/final-counter.txt'
+    if counter.exists():
+        raise RuntimeError('The disposable final-checkpoint fixture already exists.')
+    code = '''import os,time
+if os.fork()==0:
+    os.setsid()
+    for fd in (0,1,2): os.close(fd)
+    number=0
+    while True:
+        number+=1
+        with open('session-work/counter.tmp','w') as output: output.write(str(number)+'\\n')
+        os.replace('session-work/counter.tmp','session-work/final-counter.txt')
+        time.sleep(.005)
+else: print('Detached writer started',flush=True)
+'''
+    window.new_tab(['/usr/bin/python3','-I','-c',code],'Final checkpoint')
+    def wait(condition):
+        deadline = time.monotonic()+20
+        while not condition() and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(.01)
+        if not condition():
+            raise RuntimeError('Final project checkpoint did not finish.')
+    wait(lambda: counter.exists() and counter.stat().st_size > 0)
+    window.final_review = True
+    dialog = ProjectReview(window.project_client,window,final=True,on_quiesced=window.commands_stopped)
+    dialog.show()
+    try:
+        wait(lambda: not dialog.busy)
+        if not dialog.quiesced or dialog.current is None:
+            raise RuntimeError('Detached commands were not stopped: '+dialog.status.text())
+        frozen = counter.read_bytes()
+        time.sleep(.04)
+        if frozen != counter.read_bytes() or not frozen.strip().isdigit():
+            raise RuntimeError('The detached writer changed its file after the final checkpoint.')
+        row = None
+        for index in range(dialog.tree.topLevelItemCount()):
+            item = dialog.tree.topLevelItem(index)
+            if item.data(0,Qt.ItemDataRole.UserRole).path == 'session-work/final-counter.txt':
+                row = item
+                item.setCheckState(0,Qt.CheckState.Checked)
+        if row is None:
+            raise RuntimeError('The final detached-writer file was missing from review.')
+        dialog.tree.setCurrentItem(row)
+        wait(lambda: not dialog.busy)
+        if screenshot is not None:
+            app.processEvents()
+            if app.platformName() == 'wayland' and not dialog.windowHandle().isExposed():
+                raise RuntimeError('The final native review window was not exposed.')
+            if not dialog.grab().save(str(screenshot)):
+                raise RuntimeError('The final checkpoint review frame could not be captured.')
+        dialog.keep_selected()
+        wait(lambda: not dialog.busy and not dialog.awaiting and not dialog.plan)
+        if any(dialog.tree.topLevelItem(i).data(0,Qt.ItemDataRole.UserRole).path == 'session-work/final-counter.txt'
+               for i in range(dialog.tree.topLevelItemCount())):
+            raise RuntimeError('The final detached-writer save was not confirmed.')
+        if counter.read_bytes() != frozen or not window.isVisible():
+            raise RuntimeError('The checkpoint lost its stable workspace or visible frontend.')
+        # This helper is restricted to a disposable opt-in project. Exercise
+        # the explicit discard choice for its remaining private build outputs.
+        original_exec = QMessageBox.exec
+        def discard_fixture_remaining(choice):
+            button = next((button for button in choice.buttons()
+                           if button.text() == 'Close and discard remaining'),None)
+            if button is None:
+                raise RuntimeError('Unexpected final checkpoint confirmation.')
+            button.click()
+            return 0
+        QMessageBox.exec = discard_fixture_remaining
+        try:
+            dialog.finish_project()
+            wait(lambda: not dialog.io.isRunning())
+            app.processEvents()
+        finally:
+            QMessageBox.exec = original_exec
+        if dialog.result() != QDialog.DialogCode.Accepted or window.project_client.review_owner is not None:
+            raise RuntimeError('Final checkpoint did not release the review before closing.')
+        print('Persistent Terminal stopped-writer final review/keep/close passed.',flush=True)
+    finally:
+        window.final_review = False
         dialog.close()
         wait(lambda: not dialog.io.isRunning())
         app.processEvents()

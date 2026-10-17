@@ -31,6 +31,7 @@ from launch_peer import LaunchPeerError, open_launch_listener, receive_peer
 from managed_runtime import ManagedRuntimeError, launch_environment, open_registered_runtime
 from security_baseline import flatpak_fix_report
 from preparation_view import PreparationView
+from session_quiesce import SessionCheckpoint
 
 
 @dataclass(frozen=True)
@@ -293,6 +294,9 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                                 or (executable.st_dev, executable.st_ino) != (interpreter.st_dev, interpreter.st_ino)):
                             raise ManagedRuntimeError('The project sender is not the approved programming frontend.')
                         project_listener.close()
+                        checkpoint = resources.enter_context(SessionCheckpoint(scope, app_peer))
+                        evidence['project']['checkpoint_startup'] = checkpoint.startup
+                        evidence['project']['final_checkpoints'] = 0
                         project_connection.send(b'G')
                         evidence['project']['frontend_approved'] = True
                     if on_started is not None:
@@ -310,7 +314,13 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                             scope.verify(app_peer)
                             with receive_request(project_connection, app_peer) as request:
                                 try:
-                                    reply = worker.request(request)
+                                    if request.operation == 'quiesce':
+                                        stopped = checkpoint.stop_commands()
+                                        reply = {'v':1,'id':request.request_id,'ok':True,'stopped':stopped}
+                                        evidence['project']['final_checkpoints'] += 1
+                                        evidence['project']['commands_stopped'] = stopped
+                                    else:
+                                        reply = worker.request(request)
                                 except (OSError, ValueError):
                                     reply = {'v': 1, 'id': request.request_id, 'ok': False, 'error': 'unavailable'}
                                 if reply['ok'] and request.operation == 'save':

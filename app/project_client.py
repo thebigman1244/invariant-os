@@ -62,7 +62,7 @@ class ProjectConnection:
         self.root, self.name, self.editable = root, name, editable
         self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.socket.set_inheritable(False)
-        self.socket.settimeout(12)
+        self.socket.settimeout(20)
         self.closed = False
         try:
             self.socket.connect(str(endpoint))
@@ -115,6 +115,9 @@ class ProjectConnection:
                 valid = ((set(reply) == base | {'error'} and reply['error'] in ('project_io', 'unavailable'))
                     or (set(reply) == base | {'error', 'recovery'} and reply['error'] == 'conflict'
                         and (reply['recovery'] is None or _digest(reply['recovery']))))
+            elif value['op'] == 'quiesce':
+                valid = (set(reply) == base | {'stopped'} and type(reply['stopped']) is int
+                         and 0 <= reply['stopped'] <= 64)
             elif value['op'] == 'revision':
                 valid = set(reply) == base | {'revision'} and (reply['revision'] is None or _digest(reply['revision']))
             elif value['op'] in ('remove', 'rmdir'):
@@ -174,7 +177,7 @@ class _SaveThread(QThread):
                 if task is None:
                     return
                 try:
-                    if task.operation != 'mkdir' and task.path not in self.revisions:
+                    if task.operation not in ('mkdir', 'quiesce') and task.path not in self.revisions:
                         reply = self.connection.request({'v':1,'op':'revision','path':task.path,'id':secrets.token_hex(32)})
                         if not reply['ok']:
                             self.completed.emit(task.identity, reply)
@@ -184,7 +187,9 @@ class _SaveThread(QThread):
                         reply = {'ok':False,'error':'conflict','recovery':None}
                     else:
                         value = {'v':1,'op':task.operation,'path':task.path,'id':task.identity}
-                        if task.operation != 'mkdir':
+                        if task.operation == 'quiesce':
+                            del value['path']
+                        elif task.operation != 'mkdir':
                             value['revision'] = self.revisions[task.path]
                         if task.operation == 'save':
                             if task.descriptor < 0:
@@ -201,7 +206,7 @@ class _SaveThread(QThread):
                             if task.mode is not None:
                                 value['mode'] = task.mode
                         reply = self.connection.request(value, task.descriptor)
-                        if reply['ok']:
+                        if reply['ok'] and task.operation != 'quiesce':
                             self.revisions[task.path] = reply['revision']
                             if task.operation == 'rmdir':
                                 for path in tuple(self.revisions):
@@ -291,6 +296,11 @@ class ProjectClient(QObject):
         relative = self.connection.relative(path)
         self._enqueue(_Task(secrets.token_hex(32), operation, relative), callback, None, owner=owner)
 
+    def quiesce(self, callback, *, owner):
+        if self.review_owner is not owner or owner is None:
+            raise ProjectClientError('A final project review must own this checkpoint.')
+        self._enqueue(_Task(secrets.token_hex(32), 'quiesce', ''), callback, None, owner=owner)
+
     def _enqueue(self, task, callback, state, *, owner=None):
         try:
             if (not self.connection.editable or self.connection.closed or self.worker.stopping
@@ -312,7 +322,7 @@ class ProjectClient(QObject):
         pending = self.callbacks.pop(identity, None)
         if pending is not None:
             callback, operation, path, state = pending
-            if reply.get('ok') is True:
+            if reply.get('ok') is True and operation != 'quiesce':
                 files, directories = dict(self.baseline.files), set(self.baseline.directories)
                 if operation == 'save':
                     files[path] = state
@@ -320,7 +330,7 @@ class ProjectClient(QObject):
                     directories.add(path)
                 elif operation == 'remove':
                     files.pop(path, None)
-                else:
+                elif operation == 'rmdir':
                     files = {name:value for name,value in files.items() if not name.startswith(path+'/')}
                     directories = {name for name in directories if name != path and not name.startswith(path+'/')}
                 self.baseline = WorkspaceState(MappingProxyType(files), frozenset(directories), self.baseline.unsupported)

@@ -169,6 +169,23 @@ class ProjectChannelTests(unittest.TestCase):
             self.assertEqual(request.descriptor,-1)
         self.finish(connection,process)
 
+    def test_checkpoint_accepts_only_the_authenticated_frontend_and_no_target_fields_or_handles(self):
+        value = {'v':1,'op':'quiesce','id':self.identity}
+        connection,peer,process = self.connect('revision',json.dumps(value))
+        with receive_request(connection,peer) as request:
+            self.assertEqual((request.operation,request.path,request.descriptor),('quiesce','',-1))
+        self.finish(connection,process)
+        for field in ('path','pid','scope','command','revision'):
+            connection,peer,process = self.connect('revision',json.dumps(dict(value,**{field:'target'})))
+            with self.assertRaises(ProjectChannelError):
+                receive_request(connection,peer)
+            self.finish(connection,process)
+        for mode in ('sealed','fork'):
+            connection,peer,process = self.connect(mode,json.dumps(value))
+            with self.assertRaises(ProjectChannelError):
+                receive_request(connection,peer)
+            self.finish(connection,process)
+
     def test_tree_operations_keep_exact_fields_revisions_and_descriptor_rules(self):
         for operation in ('mkdir', 'remove', 'rmdir'):
             value = {'v':1,'op':operation,'path':'src/item','id':self.identity}

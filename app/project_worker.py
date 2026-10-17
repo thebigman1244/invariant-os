@@ -163,6 +163,8 @@ def serve(connection: socket.socket, editable: bool, nonce: str, purpose='projec
                     continue
                 encoded = json.dumps(value, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
                 header = _header(encoded, 16*1024*1024)
+                if header['op'] not in ('revision', 'save', 'mkdir', 'remove', 'rmdir'):
+                    raise ProjectChannelError('This file worker was not granted process control.')
                 required = 1 if header['op'] == 'save' else 0
                 if len(descriptors) != required:
                     raise ProjectChannelError('Unexpected private worker handles.')

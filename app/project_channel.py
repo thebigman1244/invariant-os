@@ -108,6 +108,11 @@ def _header(data: bytes, maximum: int, *, ready: bool = False) -> dict:
             raise ProjectChannelError('The project frontend handshake is invalid.')
         return request
     operation = request.get('op')
+    if operation == 'quiesce':
+        if (set(request) != {'v', 'op', 'id'} or not isinstance(request['id'], str)
+                or not re.fullmatch('[0-9a-f]{64}', request['id'])):
+            raise ProjectChannelError('The final checkpoint request is invalid.')
+        return request
     expected = {'v', 'op', 'path', 'id'}
     if operation == 'save':
         expected |= {'revision', 'size'}

@@ -261,6 +261,7 @@ class Terminal(QMainWindow):
         self.project_client = project_client
         self._close_after_save = False
         self.development_close = False
+        self.final_review = False
         self.project = None
         self.editors = []
         self.command = command or ['/bin/bash', '-i']
@@ -384,6 +385,8 @@ class Terminal(QMainWindow):
             QMessageBox.warning(self, 'Project', str(error))
 
     def new_tab(self, command=None, title='Terminal'):
+        if self.final_review:
+            return
         view = TerminalView(command or self.command, self.cwd)
         index = self.tabs.addTab(view, title)
         self.tabs.setCurrentIndex(index)
@@ -426,7 +429,7 @@ class Terminal(QMainWindow):
                 from workspace_changes import WorkspaceReview, changes
                 if descendants:
                     needs_decision = True
-                    reason = 'Commands may still be running. Review your work before closing, or close without keeping more changes.'
+                    reason = 'Review and close stops running commands so you can keep their final file changes.'
                 else:
                     with WorkspaceReview(self.project_client.root) as review:
                         needs_decision = bool(changes(self.project_client.baseline,review.scan()))
@@ -436,14 +439,24 @@ class Terminal(QMainWindow):
                 reason = 'The remaining workspace changes could not be checked. Keep this session open to review them.'
             if needs_decision:
                 choice = QMessageBox(QMessageBox.Icon.Question,'Close project',reason,parent=self)
-                review_button = choice.addButton('Review changes',QMessageBox.ButtonRole.ActionRole)
+                review_button = choice.addButton('Review and close',QMessageBox.ButtonRole.ActionRole)
                 discard_button = choice.addButton('Close without keeping more',QMessageBox.ButtonRole.DestructiveRole)
                 choice.addButton(QMessageBox.StandardButton.Cancel)
                 choice.setDefaultButton(QMessageBox.StandardButton.Cancel)
                 choice.exec()
+                reviewed_close = False
                 if choice.clickedButton() == review_button:
-                    self.review_changes()
-                if choice.clickedButton() != discard_button:
+                    from project_review import ProjectReview
+                    self.final_review = True
+                    try:
+                        dialog = ProjectReview(self.project_client,self,final=True,on_quiesced=self.commands_stopped)
+                        reviewed_close = dialog.exec() == dialog.DialogCode.Accepted
+                        dialog.deleteLater()
+                    except (OSError,ValueError) as error:
+                        QMessageBox.warning(self,'Close project',str(error))
+                    finally:
+                        self.final_review = False
+                if choice.clickedButton() != discard_button and not reviewed_close:
                     event.ignore()
                     return
         if self.project_client is not None and not self.project_client.close():
@@ -453,6 +466,22 @@ class Terminal(QMainWindow):
         for index in range(self.tabs.count()):
             self.tabs.widget(index).shutdown()
         event.accept()
+
+    def commands_stopped(self):
+        # Preserve each owned Popen exit status before reaping PID-1 adoptees.
+        sessions = [self.tabs.widget(index).session for index in range(self.tabs.count())]
+        for session in sessions:
+            session.poll()
+        if os.getpid() == 1:
+            protected = {session.pid for session in sessions}
+            for task in Path('/proc/self/task').iterdir():
+                for child in (task/'children').read_text().split():
+                    if int(child) not in protected:
+                        try:
+                            os.waitpid(int(child),os.WNOHANG)
+                        except ChildProcessError:
+                            pass
+        self.statusBar().showMessage('Commands stopped. New commands can be started after returning to the project.')
 
     def resume_close(self, clean):
         close, self._close_after_save = self._close_after_save and clean, False
@@ -534,12 +563,15 @@ def main():
             if connection is not None:
                 assert 'Project child authority checks passed.' in '\n'.join(view.screen.display), 'Project child authority probe missing'
                 print('Project child authority checks passed.', flush=True)
-            from programming_check import check_editor, check_project_editor, check_project_review
+            from programming_check import check_editor, check_project_editor, check_project_review, check_project_checkpoint
             editor_frame = args.screenshot.with_name('invariant-editor-proof.png') if args.screenshot else None
             if args.project_test:
                 check_project_editor(window, editor_frame)
                 review_frame = args.screenshot.with_name('invariant-review-proof.png') if args.screenshot else None
+                first_review = (client.root/'session-work/to-move').exists()
                 check_project_review(window, review_frame)
+                if first_review:
+                    check_project_checkpoint(window, review_frame)
             elif connection is None:
                 check_editor(window, editor_frame)
         if app.platformName() == 'wayland':

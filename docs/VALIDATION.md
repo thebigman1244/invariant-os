@@ -2,6 +2,25 @@
 
 Updated: 2026-10-17. Development starts from `feature/system-0.4`, dc36aa8.
 
+## Final close checkpoint — source checks; installed gate pending
+
+The current source run completed 561 tests in 35.844 seconds, with 27 expected
+environment skips. Ten new ordinary-user Linux cases use actual systemd scopes,
+cgroup freezing, pidfds and a protected bubblewrap frontend. They stop detached
+writers and a task-limited fork storm, preserve the frontend/supervisors and an
+outside process, reject wrong-scope or changed-executable peers and unknown
+startup members, retain another operation's pause, resume after inspection/
+signal failures and exercise the independent manager thaw fallback. Repeated
+capture/close checks do not leak descriptors. These are process-control primitive
+tests; maintained Flatpak and the complete installed GUI remain a separate gate.
+
+Authenticated transport refuses checkpoint target fields, transferred handles
+and child senders. The narrow file worker refuses process control. The real Qt
+adapter confirms a refused checkpoint cannot scan, keep, acknowledge a baseline
+change or close the project. The new installed workflow will start a detached
+writer, stop it, keep its stable final contents and reopen them in a fresh native
+and offscreen instance. Its result is still pending. The retained ISO is unchanged.
+
 ## Persistent project sessions — current source acceptance
 
 The [installed project gate](https://github.com/thebigman1244/invariant-os/actions/runs/39016242668)

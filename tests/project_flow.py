@@ -52,7 +52,8 @@ def exercise_persistent_projects(*, wayland=None, capture=False):
                     and (tree/'moved.txt').read_bytes() == b'move this file\n'
                     and (tree/'moved.txt').stat().st_mode & 0o777 == 0o750
                     and not (tree/'to-move').exists() and not (tree/'to-remove').exists()
-                    and not (tree/'empty').exists())
+                    and not (tree/'empty').exists()
+                    and (tree/'final-counter.txt').read_bytes() == (fixture/'final-counter.txt').read_bytes())
                 if not tree_reopened:
                     raise RuntimeError('The fresh app imported an incorrect kept terminal tree.')
                 descriptor = os.open(home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -71,7 +72,9 @@ def exercise_persistent_projects(*, wayland=None, capture=False):
                         smoke_capture=screenshots, project=selected, editable=True, project_test=True,
                         on_started=observe)
                     checks = {'returncode': result.returncode == 0, 'host_source': source.read_bytes() == expected,
-                        'durable_saves': result.evidence['project']['durable_saves'] == (4 if number == 0 else 2),
+                        'durable_saves': result.evidence['project']['durable_saves'] == (5 if number == 0 else 2),
+                        'final_checkpoint': result.evidence['project']['final_checkpoints'] == (1 if number == 0 else 0)
+                            and (number != 0 or result.evidence['project'].get('commands_stopped',0) > 0),
                         'durable_tree_operations':result.evidence['project']['durable_mutations'] == (4 if number == 0 else 0),
                         'frontend_approved': bool(result.evidence['project'].get('frontend_approved')),
                         'workspace_granted': bool(result.evidence['profile']['project_workspace_granted']),
@@ -81,11 +84,14 @@ def exercise_persistent_projects(*, wayland=None, capture=False):
                         'child_authority': b'Project child authority checks passed.' in result.stdout,
                         'review_workflow': (b'Persistent Terminal review/keep workflow passed.' if number == 0
                             else b'Persistent Terminal kept tree reopened.') in result.stdout,
+                        'final_review_workflow': number != 0 or
+                            b'Persistent Terminal stopped-writer final review/keep/close passed.' in result.stdout,
                         'kept_tree': (fixture/'deep/data.bin').read_bytes() == session_binary()
                             and (fixture/'moved.txt').read_bytes() == b'move this file\n'
                             and (fixture/'moved.txt').stat().st_mode & 0o777 == 0o750
                             and not (fixture/'to-move').exists() and not (fixture/'to-remove').exists()
-                            and not (fixture/'empty').exists()}
+                            and not (fixture/'empty').exists()
+                            and (fixture/'final-counter.txt').read_bytes().strip().isdigit()}
                     if not all(checks.values()):
                         raise RuntimeError('Persistent '+language+' project failed: '+json.dumps({
                             'instance': number+1, 'checks': checks, 'returncode': result.returncode,
@@ -98,6 +104,9 @@ def exercise_persistent_projects(*, wayland=None, capture=False):
                     records.append({'language': language, 'instance': number+1,
                         'durable_saves': result.evidence['project']['durable_saves'],
                         'durable_mutations':result.evidence['project']['durable_mutations'],
+                        'final_checkpoints':result.evidence['project']['final_checkpoints'],
+                        'commands_stopped':result.evidence['project'].get('commands_stopped',0),
+                        'final_counter_sha256':hashlib.sha256((fixture/'final-counter.txt').read_bytes()).hexdigest(),
                         'kept_tree':checks['kept_tree'],'tree_reopened':observations[-1]['tree_reopened'],
                         'private_home_filesystem': observations[-1]['home_filesystem'],
                         'opened_source_sha256': observations[-1]['source_sha256_at_open'],

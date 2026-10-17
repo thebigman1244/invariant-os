@@ -121,7 +121,13 @@ class ProjectEditorTests(unittest.TestCase):
                                     self.request_arrived.set()
                                     if not self.allow_save.wait(8):
                                         raise TimeoutError('The test did not release its held save.')
-                                reply = worker.request(request)
+                                if request.operation == 'quiesce':
+                                    from project_channel import ProjectChannelError
+                                    with self.assertRaises(ProjectChannelError):
+                                        worker.request(request)
+                                    reply = {'v':1,'id':request.request_id,'ok':False,'error':'unavailable'}
+                                else:
+                                    reply = worker.request(request)
                                 if self.bad_receipt and request.operation == 'save':
                                     reply['id'] = '0'*64
                                 if self.hold_reply and request.operation == 'save':
@@ -332,6 +338,30 @@ class ProjectEditorTests(unittest.TestCase):
         self.assertFalse(self.client.connection.closed)
         self.assertEqual((self.workspace/'unkept.iv').read_bytes(),b'print(123);\n')
         self.assertFalse((self.host/'unkept.iv').exists())
+
+    def test_final_review_refusal_cannot_scan_keep_close_or_change_the_baseline(self):
+        (self.workspace/'main.iv').write_bytes(b'print(99);\n')
+        baseline = self.client.baseline
+        dialog = ProjectReview(self.client,self.editor,final=True)
+        dialog.show()
+        self.addCleanup(dialog.close)
+        self.until(lambda: not dialog.awaiting)
+        self.assertFalse(dialog.quiesced)
+        self.assertIsNone(dialog.current)
+        self.assertFalse(dialog.finish_button.isEnabled())
+        self.assertFalse(dialog.keep_button.isEnabled())
+        dialog.refresh()
+        dialog.finish_project()
+        self.app.processEvents()
+        self.assertIs(self.client.baseline,baseline)
+        self.assertTrue(dialog.isVisible())
+        self.assertFalse(dialog.accepted_close)
+        self.assertFalse(self.client.connection.closed)
+        self.assertEqual((self.host/'main.iv').read_bytes(),b'print(42);\n')
+        dialog.close()
+        self.until(lambda: not dialog.io.isRunning())
+        self.app.processEvents()
+        self.assertIsNone(self.client.review_owner)
 
     def test_durable_receipt_does_not_clear_edits_made_during_save(self):
         self.edit('print(7);\n')

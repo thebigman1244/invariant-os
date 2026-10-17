@@ -369,6 +369,8 @@ class ProjectWorker:
         self._require('project')
         if type(request) is not ProjectRequest:
             raise ProjectChannelError('A validated project request is required.')
+        if request.operation not in ('revision', 'save', 'mkdir', 'remove', 'rmdir'):
+            raise ProjectChannelError('This file worker was not granted process control.')
         value = {'v': 1, 'op': request.operation, 'path': request.path, 'id': request.request_id}
         if request.operation == 'save':
             value.update(revision=request.revision, size=request.size)

@@ -87,12 +87,23 @@ as unsupported; folder restore and pruning still need work. Readable regular fil
 up to 16 MiB can be kept, with ordinary permission bits and owner read access;
 privilege bits are refused. Editor text retains its 2 MiB limit.
 
-Closing an editable session offers review, cancellation or an explicit decision
-to close without keeping more when commands remain or unkept work is found.
-A review in progress must finish or cancel before the saving connection closes.
-This is not a final automatic close checkpoint: detached commands can still
-change the private workspace during a live review, so a trusted quiesce barrier
-and unsaved-draft autosave remain open. The expanded local cases include actual
+Closing an editable session offers **Review and close**, cancellation or an
+explicit decision to close without keeping more. Review and close first asks
+the host to stop commands, including detached children, then scans the stable
+private workspace. The frontend and its pinned system supervisors remain alive.
+The host captures those process references at the blocked startup boundary,
+before any PTY command exists; requests cannot supply a PID, scope or command.
+It confirms the kernel's frozen state, kills only other members of that owned
+scope, always resumes the frontend, and confirms the command processes exited.
+A refused or unconfirmed checkpoint leaves the project open and disables the
+final close action. Returning to the project does not restart stopped commands.
+Closing with remaining changes needs a separate explicit discard choice.
+
+The ordinary Project > Review changes action remains a live review while
+commands run. A review must finish or cancel before the saving connection closes.
+Unsaved-draft autosave remains open. Current source has ten real Linux freezer/
+pidfd cases and authenticated transport/UI refusal checks; the expanded installed
+checkpoint gate is pending. The previously accepted cases below include actual
 PTY-created nested files/binaries/renames/deletions and authenticated Qt saves.
 Installed acceptance includes 12 workspace-review cases, 10 tree-storage/worker
 cases, 17 transport cases and 12 Editor/review cases. Each first managed instance

@@ -10,7 +10,7 @@ import unicodedata
 
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
-    QPushButton, QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
+    QMessageBox, QPushButton, QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
 from project_client import ProjectClientError
 from workspace_changes import WorkspaceReview, changes
@@ -86,10 +86,14 @@ class _ReviewIO(QThread):
 
 
 class ProjectReview(QDialog):
-    def __init__(self, client, parent=None):
+    def __init__(self, client, parent=None, *, final=False, on_quiesced=None):
         super().__init__(parent)
         client.begin_review(self)
         self.client = client
+        self.final = final
+        self.quiesced = not final
+        self.on_quiesced = on_quiesced
+        self.accepted_close = False
         self.busy, self.awaiting, self.closing = False, False, False
         self.current = None
         self.plan, self.kept = [], 0
@@ -98,22 +102,28 @@ class ProjectReview(QDialog):
         self.resize(980, 650)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24,20,24,20)
-        heading = QLabel('Review changes')
+        heading = QLabel('Review and close project' if final else 'Review changes')
         heading.setObjectName('reviewTitle')
         layout.addWidget(heading)
         explanation = QLabel('Select the changes to keep in your project. Needed folders are included.\n'
             'Changes are kept one at a time. Removed files stay in recovery.')
         explanation.setTextFormat(Qt.TextFormat.PlainText)
+        if final:
+            explanation.setText('Running commands will stop before this final review. Select the changes to keep.\n'
+                'You can return to the project; stopped commands will need to be started again.')
         layout.addWidget(explanation)
         buttons = QHBoxLayout()
         self.refresh_button = QPushButton('Refresh')
         self.select_button = QPushButton('Select all')
         self.keep_button = QPushButton('Keep selected')
-        self.close_button = QPushButton('Close')
+        self.close_button = QPushButton('Back to project' if final else 'Close')
+        self.finish_button = QPushButton('Close project')
+        self.finish_button.setVisible(final)
         for button in (self.refresh_button,self.select_button):
             buttons.addWidget(button)
         buttons.addStretch()
         buttons.addWidget(self.keep_button)
+        buttons.addWidget(self.finish_button)
         buttons.addWidget(self.close_button)
         layout.addLayout(buttons)
         splitter = QSplitter()
@@ -155,21 +165,47 @@ class ProjectReview(QDialog):
         self.select_button.clicked.connect(self.select_all)
         self.keep_button.clicked.connect(self.keep_selected)
         self.close_button.clicked.connect(self.close)
+        self.finish_button.clicked.connect(self.finish_project)
         self.tree.currentItemChanged.connect(self._selection)
         self.tree.itemChanged.connect(lambda *_: self._controls())
         self.io.start()
+        if final:
+            self.busy = self.awaiting = True
+            self.status.setText('Stopping running commands before the final review…')
+            self._controls()
+            try:
+                client.quiesce(self._checkpoint_receipt,owner=self)
+            except (OSError,ValueError) as error:
+                self.awaiting = False
+                self._failed(str(error))
+        else:
+            self.refresh()
+
+    def _checkpoint_receipt(self,reply):
+        self.busy = self.awaiting = False
+        if self.closing:
+            self.io.stop()
+            return
+        if reply.get('ok') is not True:
+            self.status.setText('Running commands could not be confirmed stopped. Return to the project and try again. Your workspace is still open.')
+            self._controls()
+            return
+        self.quiesced = True
+        if self.on_quiesced is not None:
+            self.on_quiesced()
         self.refresh()
 
     def _controls(self):
-        available = not self.busy and not self.closing
+        available = not self.busy and not self.closing and self.quiesced
         self.tree.setEnabled(available)
         self.refresh_button.setEnabled(available)
         self.select_button.setEnabled(available)
         checked = any(self.tree.topLevelItem(i).checkState(0) == Qt.CheckState.Checked for i in range(self.tree.topLevelItemCount()))
         self.keep_button.setEnabled(available and checked and self.client.connection.editable)
+        self.finish_button.setEnabled(available and self.current is not None)
 
     def _submit(self, operation, value):
-        if self.busy or self.closing:
+        if self.busy or self.closing or not self.quiesced:
             return False
         if not self.io.submit(operation,value):
             self.status.setText('The review is stopping. Close this window and try again.')
@@ -180,6 +216,7 @@ class ProjectReview(QDialog):
 
     def refresh(self):
         if self._submit('scan',self.client.baseline):
+            self.current = None
             self.status.setText('Reading workspace changes…')
 
     def select_all(self):
@@ -324,6 +361,21 @@ class ProjectReview(QDialog):
         self.status.setText(message)
         self._controls()
 
+    def finish_project(self):
+        if not self.final or self.busy or self.closing or not self.quiesced or self.current is None:
+            return
+        if self.tree.topLevelItemCount():
+            choice = QMessageBox(QMessageBox.Icon.Question,'Close project',
+                'Some workspace changes have not been kept. Close and discard those remaining session changes?',parent=self)
+            discard = choice.addButton('Close and discard remaining',QMessageBox.ButtonRole.DestructiveRole)
+            choice.addButton(QMessageBox.StandardButton.Cancel)
+            choice.setDefaultButton(QMessageBox.StandardButton.Cancel)
+            choice.exec()
+            if choice.clickedButton() != discard:
+                return
+        self.accepted_close = True
+        self.close()
+
     def closeEvent(self,event):
         self.closing = True
         self.plan.clear()
@@ -336,7 +388,11 @@ class ProjectReview(QDialog):
             event.ignore()
         else:
             self.client.end_review(self)
-            super().closeEvent(event)
+            if self.accepted_close:
+                QDialog.accept(self)
+                event.accept()
+            else:
+                super().closeEvent(event)
 
     def reject(self):
         if self.closing and not self.awaiting and not self.io.isRunning():

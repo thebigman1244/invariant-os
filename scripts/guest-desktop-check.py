@@ -237,6 +237,10 @@ def main() -> dict:
         report['checks']['managed_project_durable_reopen'] = projects['passed']
         report['checks']['managed_project_review_workflow'] = (all(row['kept_tree'] and row['tree_reopened']
             for row in projects['sessions']) and bool(projects['native_high']['review_frame']['sha256']))
+        report['checks']['managed_project_final_checkpoint'] = (all(
+            row['final_checkpoints'] == (1 if row['instance'] == 1 else 0)
+            and (row['instance'] != 1 or row['commands_stopped'] > 0)
+            for row in projects['sessions']))
         report['checks']['managed_project_fresh_instances'] = (len(projects['sessions']) == 6
             and all(item['fresh_cache'] and item['scope_empty_after_exit'] and item['native_wayland']
                     for item in projects['sessions']))
