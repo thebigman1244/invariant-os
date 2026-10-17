@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import sys
@@ -590,6 +591,15 @@ def main():
             time.sleep(.01)
         print('Invariant Terminal Qt platform: '+app.platformName(), flush=True)
         window.close()
+        # Measure the actual frontend and its waited children. Flatpak wrapper
+        # rusage alone does not include the complete managed application tree.
+        import resource
+        own=resource.getrusage(resource.RUSAGE_SELF)
+        children=resource.getrusage(resource.RUSAGE_CHILDREN)
+        usage={'format':1,'self_cpu_ms':1000*(own.ru_utime+own.ru_stime),
+            'waited_child_cpu_ms':1000*(children.ru_utime+children.ru_stime),
+            'self_max_rss_kib':own.ru_maxrss,'waited_child_max_rss_kib':children.ru_maxrss}
+        print('INVARIANT_TERMINAL_RESOURCES '+json.dumps(usage),flush=True)
         print('Invariant Terminal Qt/PTY smoke test passed.')
         return 0
     return app.exec()

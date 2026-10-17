@@ -2,82 +2,111 @@
 
 Updated: 2026-10-17. Development starts from `feature/system-0.4`, dc36aa8.
 
-## Alpha6 image — bundled programming runtime, acceptance pending
+## Alpha7 source — installation-safe host records and application measurements
 
-Current source builds the root-maintained managed runtime inside the ISO from
-signed Debian archives. A root-owned image record pins its generation, exact app
-and runtime commits, and registration digest. Verification retains the existing
-package/input hashes, ownership checks and maintained-backend requirements.
-An ordinary-user `invariant-runtime check --image` exercises both native
-languages, C/Git, Editor and PTY work through the normal managed launcher.
+Alpha7 introduces registration format 2. It pins the complete records of every
+host package present at refresh, except the four reviewed `all`-architecture
+live-session packages: `live-boot`, `live-boot-initramfs-tools`, `live-config`
+and `live-config-systemd`. A new unrelated host package does not alter the
+already-built programming environment. Changing/removing any registered package,
+including its configuration fields, still refuses a new launch. Existing format 1
+registrations retain exact full-status validation. Runtime commits, app sources,
+root ownership, empty search paths, maintained backend checks and kernel budgets
+remain enforced. Refresh still refuses *any* package-database change during its
+build, including an otherwise harmless addition; no mixed generation is published.
 
-New-image live readiness requires this bundled check in the requested backend.
-Installed acceptance first disconnects the disposable VM's virtual network,
-verifies the link is down and runs the image's original programming environment
-before APT, test-source mounting or desktop-package replacement. Existing older
-candidates keep their explicit legacy harness mode. The current image work has
-not yet passed a real ISO build, live boot or offline installed check. The
-retained alpha5 image below does not establish this new behavior.
+This responds to the actual alpha6 installation below. A replay uses its verified
+image status and observed additions/removals: 1,622 existing non-live package
+records remain pinned. Added record metadata is synthetic in that replay; this
+is not a replacement for actual offline installed acceptance. All 27 root/runtime
+record cases pass with one expected ordinary-user skip. They cover immutable image
+binding after installer-style changes, retained existing-package/configuration
+checks, legacy behavior, malformed/duplicate/excessive records, registry bounds,
+ownership and real SquashFS extraction.
 
-Local alpha6 source checks pass **585 tests with 29 expected environment skips**
-on target Qt 6.8.2.1 in 40.735 seconds. The root-owned runtime fixture passes
-17 cases with one expected ordinary-user environment skip. The live/installation
-harness checks pass 17 and 20 cases, and candidate packaging passes six cases.
-Shell syntax checks pass; strict tool checks remain assigned to Debian CI.
+The first performance run exposed that wrapper `RUSAGE_CHILDREN` does not cover
+the same process tree in both modes. Alpha7's real Terminal now reports its own
+CPU/RSS and waited-child counters during the programming check. The collector
+requires that application report, retains controller counters separately and
+records managed preflight/preparation/release/exit/cleanup timing. These are not
+aggregate peak memory or first-paint latency. A real native programming entry
+case verifies the report. The full pinned-Qt local suite passes **607 tests with
+36 expected environment skips** in 44.272 seconds. A new image and installed
+measurements are still required for these source changes.
 
-The explicit fail-safe boot harness now selects the third entry and verifies
-its actual kernel options, matching X11 desktop and programming checks. Normal
-entries cannot satisfy that gate by booting fail-safe, or vice versa. All 19
-focused boot-harness cases pass, including refusal of missing flags and wrong
-backends. No actual fail-safe image result is claimed yet. Source/package/Debian
-GUI and security CI passed at image-build source `5b7ae12`; its new image run
-[39058266760](https://github.com/thebigman1244/invariant-os/actions/runs/39058266760)
-failed before delivery/boot testing; see the rejected-build record below.
+## Alpha6 image — built, first offline installation refused
 
-The programming performance collector now runs first observations and 20 measured
-native/managed pairs in alternating order. Each sample uses a fresh worker and
-executes both languages, C/Git, Editor and PTY work; managed samples retain normal
-profile/budget/cleanup verification. It records complete-workflow wall/CPU time,
-kernel-reported per-process RSS and raw samples. It refuses incomplete results,
-reused instance identities and mixed runtime generations. These are not GUI launch
-latencies, aggregate peak RAM or proof of meeting a performance budget. Actual
-installed measurements are pending. The expanded local target-Qt suite passes
-591 cases with 29 expected environment skips in 40.979 seconds, including four
-collector/refusal cases.
-The collector also records native package versions, pinned runtime/app commits,
-registration, guest CPU/memory/kernel and backend. It compares that environment
-before and after the batch and rejects a changed tool inventory or generation.
-Native samples use fresh temporary home/config/data/cache/tmp too; page caches
-are not flushed. Fresh worker interpreters ignore user Python configuration.
-All six focused collector/refusal cases pass locally; actual installed
-measurements remain pending.
+Private candidate `candidate-0.5.0-alpha6-eae5638-39059883497-1` was built from
+`eae56381f218101ddcacea6cfee0a824cc8067d4`, downloaded and reassembled on E: with
+both part hashes, the complete ISO and package checksum verified. The ISO is
+3,265,167,360 bytes, SHA-256
+`3d423ae4f1c6aec8fca2a2a406a3803473921bcd3d82e99cef976e099a785114`.
+Its **actual packaged SquashFS** passes root-owned runtime/input/deployment
+preflight. The bundled generation is `603aa90b0db745cc91a7d65043a131ac`;
+its app/runtime commits, registration digest and package inventory are retained.
+The 555-package recorded runtime build-root inventory was exported to SPDX 2.3
+and validated against the pinned official schema. Export SHA-256 is
+`143047bb675bf03f8b5a496ee9a76ce10a8fdc211a474231e7e31b13209ff5ec`.
+This is not a final file inventory, license audit or signed Invariant release.
 
-The [first alpha6 build](https://github.com/thebigman1244/invariant-os/actions/runs/39058266760)
-at `5b7ae12` built its signed-APT generation and wrote the ISO, then **failed**
-the post-build freshness check. That check read live-build's mutable outer
-chroot after binary-tool preparation, rather than the filesystem packed into
-the ISO. Debian's actual `binary_chroot`/`binary_rootfs` implementation uses a
-separate inner copy and temporarily installs/removes build tools in the outer
-root. No image was delivered or boot-tested, and this failure does not establish
-whether the packaged status was current. The original log is retained.
+The [combined live run](https://github.com/thebigman1244/invariant-os/actions/runs/39059883497)
+**failed overall**: BIOS reached a damaged plain serial JSON message and the
+harness waited 901.0 seconds without fetching the authoritative file. Its eventual
+frame shows inactive display output after the long idle. UEFI passed in 342.0
+seconds with the exact bundled generation, both languages, all desktop checks,
+managed native Wayland, real Terminal examples and exposed desktop frames.
+All three UEFI frames were checksum-verified and viewed.
 
-The corrected verifier extracts the actual SquashFS's root-owned registration,
-status, application modules, image stamp and deployed runtime, and applies the
-unchanged runtime preflight there. Image metadata, runtime provenance and the
-package inventory now come from that packaged filesystem. A real root-owned
-SquashFS regression accepts the original image after the separate builder status
-changes, refuses changed packaged status and leaves the registration untouched.
-All 18 root runtime/image cases pass with one expected ordinary-user skip in
-0.441 seconds. The hook retains an original status snapshot solely for bounded
-package-difference diagnostics; it never replaces the registered digest. Failed
-future builds retain their log and exact-image verifier result on the private
-draft. A corrected actual image run is still required.
-The installed offline gate now records a bounded, read-only comparison against
-the bundled generation's original package-status snapshot if launch is refused.
-It validates the snapshot digest, handles multiline package fields and reports
-changed packages/fields without refreshing or replacing the registration. All
-21 focused installation-harness cases pass, including compressed TTY transport,
-multiline differences, duplicate/malformed record refusal and bounded output.
+`0054bd8` makes the serial prefix trigger the existing bounded checksum-framed
+root-owned file readback. The damaged serial JSON is never accepted as the
+readiness verdict. [Corrected BIOS run](https://github.com/thebigman1244/invariant-os/actions/runs/39063535685)
+**passed** in 310.3 seconds and explicitly records `serial_json_damaged=true`:
+the real corruption was recovered through the authoritative report. Its new
+frames still need visual review. The focused boot harness passes 20 cases.
+These are whole harness durations, not startup benchmarks or Secure Boot tests.
+
+The [first installed alpha6 gate](https://github.com/thebigman1244/invariant-os/actions/runs/39061317799)
+at `caecf35` **failed overall** because original-image offline first use was
+refused. The user/disk/boot and network-link-down checks passed, but the format 1
+full-status digest changed during installation. The bounded diagnostic identifies
+24 package changes: 20 additions (bootloader, console and VM-support packages)
+and removal of exactly the four live-only packages above. No previously retained
+package changed. Alpha7 addresses that compatibility issue without adopting the
+new status or rebuilding during the first-use check.
+
+After that refused first-use check, the same failed run's normal test setup
+installed the verified current package and rebuilt its runtime. Those later
+workflows passed **234 runtime cases without skips, 36 native desktop checks,
+16 disk checks and clean shutdown**, with no physical disks attached. The complete
+harness took 920.8 seconds. The 18 persistent/crash-flow instances confirmed
+42 saves, 24 tree operations, six checkpoints and four unsaved-draft acknowledgments.
+All six actual Terminal/Editor/Review/Recovery/draft frames were checksum-verified
+and viewed. These partial functional results do not override the original-image
+failure. Package SHA-256 is
+`cacd171d4514325ec7297222db35c440aa5ecc4cb69df4d272179430ec4afe3f`;
+read-only source manifest SHA-256 is
+`ffe326e2488d7a67ff22aa15875a43a2b5c09a401898278143485a2a811bd6b2`.
+
+The separate performance collector completed first observations and 20 measured
+native/managed pairs: 42 extra fresh workers/apps. Whole-programming-workflow
+median/p95 were **2,417.864/2,640.808 ms native** and **5,568.478/5,713.652 ms
+managed**. Managed time includes its additional validation; this is not startup
+latency. The measured overhead remains unresolved. The earlier controller/waited-
+child CPU and RSS counters have different wrapper-tree coverage and must not be
+presented as a comparable application CPU/memory result. Alpha7 adds the actual
+application report and launch phases before further optimization.
+
+X11 run `39061732708` failed before authoritative readiness readback; its detailed
+diagnosis/retest remains open. Fail-safe run `39061734598` was still running at
+last inspection. New image, offline first use, performance improvements, remaining
+graphics gates and hardware/publication acceptance remain open.
+
+The earlier alpha6 build `39058266760` failed after writing its ISO because the
+post-build verifier inspected live-build's mutable outer root. It delivered no
+image and performed no live boot. Its log/JSON remain retained privately. The
+corrected verifier reads the packaged SquashFS; its real regression accepts an
+image despite changed builder status, refuses changed packaged status and leaves
+the registration untouched. Rejected future builds retain diagnostic archives.
 
 ## Unsaved drafts — installed crash acceptance passed
 

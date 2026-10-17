@@ -59,7 +59,7 @@ def status_diagnostic(root):
     # Diagnostic data never replaces the registration or authorizes a launch.
     try:
         reader=image_reader(root)
-        registry=json.loads(reader._read_root(reader.REGISTRY,16384))
+        registry=json.loads(reader._read_root(reader.REGISTRY,2*1024*1024))
         expected=registry['host_status_sha256']
         raw=reader._read_root(reader.STATUS,32*1024*1024)
         result={'expected_status_sha256':expected,'actual_status_sha256':hashlib.sha256(raw).hexdigest()}

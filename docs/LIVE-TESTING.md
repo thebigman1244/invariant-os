@@ -42,9 +42,9 @@ live session. A fresh boot without persistence resets the live user's changes.
 Record the ISO SHA-256, build number, VM application/version, guest firmware,
 assigned resources, graphics mode, boot result, desktop result and any errors.
 
-## Bundled programming environment (alpha6 source)
+## Bundled programming environment (alpha7 source)
 
-New alpha6 builds include a root-maintained managed programming runtime. The
+New builds include a root-maintained managed programming runtime. The
 image builder obtains its packages from the signed Debian archives; first use
 should need no download or administrator refresh. Current source requires an
 actual live check before accepting a new image. Run this as an ordinary user:
@@ -69,8 +69,11 @@ Before delivery, the builder extracts and verifies these records from the actual
 SquashFS. The outer live-build working root is not the final-image package
 inventory. `image-runtime-verification.json` records that artifact check; rejected
 builds keep their diagnostic ZIP on the private draft.
-Older retained alpha5 images do not include this feature. Actual new-image
-build/live/offline installed acceptance is still pending.
+Older alpha5 images do not include this feature. Alpha6 built and passed live
+Wayland checks, but installed offline first use was refused by its full-status
+rule. Alpha7 source retains existing package-record checks while allowing
+installer additions/four live-only removals; its new-image/offline acceptance
+is still pending.
 
 ## Explicit graphics-entry checks
 
@@ -90,7 +93,7 @@ Use the ISO row from `SHA256SUMS`, not the checksum of the download ZIP. On
 Windows, PowerShell can calculate the hash without modifying the image:
 
 ```powershell
-Get-FileHash .\invariant-os-0.5.0-alpha4-amd64.iso -Algorithm SHA256
+Get-FileHash .\invariant-os-0.5.0-alpha7-amd64.iso -Algorithm SHA256
 ```
 
 Compare the complete hash with `SHA256SUMS`. This checks file integrity, not

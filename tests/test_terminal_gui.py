@@ -136,6 +136,19 @@ class TerminalGuiTests(unittest.TestCase):
             self.assertEqual(view.session.status, 0)
             self.assertIn(b'42\n', subprocess.check_output([str(project.output_path())], timeout=3))
 
+    def test_real_programming_entry_reports_its_own_and_waited_child_resources(self):
+        import json,re
+        result=subprocess.run([sys.executable,str(ROOT/'app/terminal.py'),'--smoke-test','--programming-test'],
+            capture_output=True,timeout=40)
+        self.assertEqual(result.returncode,0,result.stderr.decode(errors='replace'))
+        self.assertIn(b'Invariant Terminal Qt/PTY smoke test passed.',result.stdout)
+        matches=re.findall(rb'(?m)^INVARIANT_TERMINAL_RESOURCES (\{[^\r\n]*\})$',result.stdout)
+        self.assertEqual(len(matches),1,result.stdout)
+        report=json.loads(matches[0])
+        self.assertEqual(report['format'],1)
+        for field in ('self_cpu_ms','waited_child_cpu_ms','self_max_rss_kib','waited_child_max_rss_kib'):
+            self.assertGreater(report[field],0)
+
     def test_editor_opens_edits_saves_and_reuses_the_project_source_window(self):
         self.window.project_actions['edit'].trigger()
         self.app.processEvents()

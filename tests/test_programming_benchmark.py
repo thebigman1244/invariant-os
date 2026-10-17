@@ -19,7 +19,9 @@ class ProgrammingMeasurementsTests(unittest.TestCase):
     @staticmethod
     def row(mode,value=10,identity='fresh'):
         result={'mode':mode,'passed':True,'wall_ms':value,'controller_and_child_cpu_ms':4,
-            'reported_controller_max_rss_kib':100,'reported_child_max_rss_kib':200}
+            'reported_controller_max_rss_kib':100,'reported_child_max_rss_kib':200,
+            'application_resources':{'format':1,'self_cpu_ms':2,'waited_child_cpu_ms':3,
+                'self_max_rss_kib':120,'waited_child_max_rss_kib':200}}
         if mode=='managed':
             result.update(instance_id=identity,generation='fixed-generation',scope_empty_after_exit=True,private_state=True)
         return result
@@ -73,6 +75,21 @@ class ProgrammingMeasurementsTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,'actual worker failed'):
             benchmark.run_batch(sample,samples=5)
         self.assertEqual(len(calls),4)
+
+    def test_application_report_is_required_and_never_substituted_with_wrapper_usage(self):
+        import json
+        original=self.row('native')['application_resources']
+        line=b'INVARIANT_TERMINAL_RESOURCES '+json.dumps(original).encode()
+        self.assertEqual(benchmark.application_resources(line),original)
+        for invalid in (b'',line+b'\n'+line,b'noise '+line,
+                b'INVARIANT_TERMINAL_RESOURCES '+json.dumps(original|{'self_cpu_ms':True}).encode(),
+                b'INVARIANT_TERMINAL_RESOURCES '+json.dumps(original|{'waited_child_cpu_ms':-1}).encode()):
+            with self.assertRaises(ValueError):
+                benchmark.application_resources(invalid)
+        row=self.row('native')
+        row.pop('application_resources')
+        with self.assertRaises(ValueError):
+            benchmark.validate_row(row,'native')
 
     def test_package_metadata_must_cover_installed_tools_without_duplicates(self):
         lines=[name+'\t1.0\tinstalled' for name in benchmark.NATIVE_PACKAGES]

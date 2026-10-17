@@ -14,6 +14,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'app'))
 import managed_runtime as managed
 
 
+def package_status(version='1',name='dummy',architecture='all'):
+    return ('Package: '+name+'\nArchitecture: '+architecture+'\nVersion: '+version+
+        '\nStatus: install ok installed\nDescription: Registration fixture\n\n')
+
+
 @unittest.skipUnless(platform.system() == 'Linux' and os.geteuid() == 0
                      and os.environ.get('INVARIANT_RUNTIME_ROOT_TESTS') == '1',
                      'explicit disposable root-owned runtime fixtures required')
@@ -25,7 +30,7 @@ class ManagedRuntimeStoreTests(unittest.TestCase):
         self.store, self.library, self.status = self.root/'store', self.root/'library', self.root/'status'
         self.store.mkdir()
         self.library.mkdir()
-        self.status.write_text('Package: dummy\nVersion: 1\n')
+        self.status.write_text(package_status('1'))
         self.status.chmod(0o644)
         for name in managed.MODULES:
             (self.library/name).write_bytes(('fixture '+name).encode())
@@ -89,7 +94,7 @@ class ManagedRuntimeStoreTests(unittest.TestCase):
         with self.assertRaises(managed.ManagedRuntimeError):
             managed.open_image_runtime()
         managed.IMAGE_MANIFEST.chmod(0o644)
-        self.status.write_text('Package: dummy\nVersion: 2\n')
+        self.status.write_text(package_status('2'))
         with self.assertRaisesRegex(managed.ManagedRuntimeError,'system packages changed'):
             managed.open_image_runtime()
 
@@ -125,7 +130,7 @@ class ManagedRuntimeStoreTests(unittest.TestCase):
         extracted=self.root/'extracted'
         image.extract(filesystem,extracted)
         # The builder can move on to a different package database after squashfs.
-        self.status.write_text('Package: dummy\nVersion: 9\n')
+        self.status.write_text(package_status('9'))
         report,stamp,captured,packages=image.inspect_tree(extracted)
         self.assertTrue(report['passed'])
         self.assertEqual(json.loads(stamp),record)
@@ -140,7 +145,7 @@ class ManagedRuntimeStoreTests(unittest.TestCase):
 
     def test_system_package_change_invalidates_the_previous_runtime(self):
         runtime = managed.refresh()
-        self.status.write_text('Package: dummy\nVersion: 2\n')
+        self.status.write_text(package_status('2'))
         with self.assertRaisesRegex(managed.ManagedRuntimeError, 'system packages changed'):
             runtime.assert_current()
 
@@ -205,6 +210,81 @@ class ManagedRuntimeStoreTests(unittest.TestCase):
         self.assertEqual(len(untouched), 1)
         self.assertEqual(untouched[0].read_text(), 'mounted data must remain')
 
+    def test_original_package_records_remain_pinned_after_unrelated_additions(self):
+        original=package_status()+package_status('1.16.6','flatpak','amd64')
+        self.status.write_text(original)
+        runtime=managed.refresh()
+        record=self.read_record()
+        self.assertEqual(record['format'],2)
+        self.assertEqual(set(record['host_package_digests']),{'dummy:all','flatpak:amd64'})
+        unrelated=package_status('2','grub-common','amd64')
+        self.status.write_text(original+unrelated)
+        self.assertEqual(managed.open_registered_runtime(),runtime)
+        for changed in (original.replace('Version: 1.16.6','Version: 1.18.1'),
+                        package_status(),original.replace('Description: Registration fixture','Description: Changed')):
+            self.status.write_text(changed+unrelated)
+            with self.assertRaisesRegex(managed.ManagedRuntimeError,'system packages changed'):
+                managed.open_registered_runtime()
+
+    def test_installer_additions_and_live_only_removal_preserve_the_original_image_binding(self):
+        self.status.write_text(package_status()+''.join(package_status('1',name) for name in managed.LIVE_ONLY_PACKAGES))
+        runtime=managed.refresh()
+        registry=managed.REGISTRY.read_bytes()
+        stamp={'format':1,'generation':runtime.generation.name,'app_commit':runtime.expected.app_commit,
+            'runtime_commit':runtime.expected.runtime_commit,'registry_sha256':runtime.registration_sha256}
+        managed.IMAGE_MANIFEST.write_text(json.dumps(stamp))
+        managed.IMAGE_MANIFEST.chmod(0o644)
+        self.status.write_text(package_status()+package_status('2','grub-common','amd64')
+            +package_status('1','qemu-guest-agent','amd64'))
+        with patch.object(managed.subprocess,'run',side_effect=AssertionError('launch preflight executed code')):
+            self.assertEqual(managed.open_image_runtime(),runtime)
+        self.assertEqual(managed.REGISTRY.read_bytes(),registry)
+        self.assertEqual(self.read_record()['host_package_digests'],managed._package_digests(package_status().encode()))
+        self.assertEqual(json.loads(managed.IMAGE_MANIFEST.read_text()),stamp)
+        self.builder.assert_called_once()
+
+    def test_legacy_format_one_keeps_exact_full_status_validation(self):
+        managed.refresh()
+        record=self.read_record()
+        record['format']=1
+        record.pop('host_package_policy')
+        record.pop('host_package_digests')
+        self.write_record(record)
+        managed.open_registered_runtime()
+        self.status.write_text(package_status()+package_status('1','new-package'))
+        with self.assertRaisesRegex(managed.ManagedRuntimeError,'system packages changed'):
+            managed.open_registered_runtime()
+
+    def test_unknown_host_policy_empty_or_invalid_package_maps_are_refused(self):
+        managed.refresh()
+        original=self.read_record()
+        for field,value in (('host_package_policy','different-policy'),('host_package_digests',{}),
+                ('host_package_digests',{'../escape:all':'0'*64}),
+                ('host_package_digests',{'dummy:all':True}),
+                ('host_package_digests',{'live-config:all':'0'*64})):
+            self.write_record(original|{field:value})
+            with self.assertRaisesRegex(managed.ManagedRuntimeError,'registration is invalid'):
+                managed.open_registered_runtime()
+
+    def test_even_unrelated_additions_during_refresh_cannot_publish_a_mixed_generation(self):
+        managed.refresh()
+        raw=managed.REGISTRY.read_bytes()
+        def change(generation,inputs):
+            self.status.write_text(package_status()+package_status('1','new-package'))
+            return self.make_generation(generation,inputs)
+        self.builder.side_effect=change
+        with self.assertRaisesRegex(managed.ManagedRuntimeError,'changed during refresh'):
+            managed.refresh()
+        self.assertEqual(managed.REGISTRY.read_bytes(),raw)
+
+    def test_large_complete_host_registration_is_bounded_and_readable(self):
+        text=''.join(package_status('1','fixture-'+str(index)) for index in range(500))
+        self.status.write_text(text)
+        runtime=managed.refresh()
+        self.assertGreater(managed.REGISTRY.stat().st_size,16384)
+        self.assertEqual(len(self.read_record()['host_package_digests']),500)
+        runtime.assert_current()
+
     def test_in_place_programming_tool_change_invalidates_registration(self):
         runtime = managed.refresh()
         (self.library/'terminal.py').write_bytes(b'new tool')
@@ -241,7 +321,7 @@ class ManagedRuntimeStoreTests(unittest.TestCase):
         runtime = managed.refresh()
         raw = managed.REGISTRY.read_bytes()
         def change(generation, inputs):
-            self.status.write_text('Package: dummy\nVersion: 2\n')
+            self.status.write_text(package_status('2'))
             return self.make_generation(generation, inputs)
         self.builder.side_effect = change
         with self.assertRaisesRegex(managed.ManagedRuntimeError, 'changed during refresh'):
@@ -339,3 +419,29 @@ class ManagedRuntimeEnvironmentTests(unittest.TestCase):
             for key in ('XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'):
                 self.assertTrue(Path(environment[key]).is_dir())
                 self.assertEqual(Path(environment[key]).stat().st_mode & 0o777, 0o700)
+
+
+class HostPackageRecordTests(unittest.TestCase):
+    def test_record_order_and_field_case_do_not_hide_multiline_changes(self):
+        before=package_status()+package_status('2','other','amd64')
+        reordered=package_status('2','other','amd64')+package_status().replace('Package:','package:')
+        self.assertEqual(managed._package_digests(before.encode()),managed._package_digests(reordered.encode()))
+        original=package_status().replace('Description: Registration fixture','Conffiles:\n /etc/test 1111\nDescription: Registration fixture')
+        changed=original.replace(' /etc/test 1111',' /etc/test 2222')
+        self.assertNotEqual(managed._package_digests(original.encode()),managed._package_digests(changed.encode()))
+
+    def test_invalid_duplicate_partial_and_excessive_package_records_are_refused(self):
+        for raw in (b'',b'Package: partial\nVersion: 1\n',b' orphan continuation\n',
+                    package_status().encode()*2,package_status().replace('Version: 1','Version: 1\nversion: 2').encode()):
+            with self.assertRaises(managed.ManagedRuntimeError):
+                managed._package_digests(raw)
+        with patch.object(managed,'MAX_HOST_PACKAGES',1),self.assertRaises(managed.ManagedRuntimeError):
+            managed._package_digests((package_status()+package_status('1','other')).encode())
+
+    def test_only_reviewed_all_arch_live_records_are_excluded(self):
+        self.assertEqual(managed.LIVE_ONLY_PACKAGE_IDS,frozenset(('live-boot:all',
+            'live-boot-initramfs-tools:all','live-config:all','live-config-systemd:all')))
+        raw=package_status()+''.join(package_status('1',name) for name in managed.LIVE_ONLY_PACKAGES)
+        self.assertEqual(set(managed._package_digests(raw.encode())),{'dummy:all'})
+        raw+=package_status('1','live-config','amd64')+package_status('1','live-config-extra')
+        self.assertEqual(set(managed._package_digests(raw.encode())),{'dummy:all','live-config:amd64','live-config-extra:all'})

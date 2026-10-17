@@ -211,7 +211,7 @@ def runtime_status_diagnostic():
     try:
         sys.path.insert(0,'/usr/lib/invariant')
         from managed_runtime import _read_root,_unique,REGISTRY,STORE,STATUS
-        record=json.loads(_read_root(REGISTRY,16384),object_pairs_hook=_unique)
+        record=json.loads(_read_root(REGISTRY,2*1024*1024),object_pairs_hook=_unique)
         generation=record.get('generation','')
         expected=record.get('host_status_sha256','')
         if (not isinstance(generation,str) or not re.fullmatch('[0-9a-f]{32}',generation)

@@ -184,6 +184,7 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
     if (draft_test not in (None,'kill','oom') or (draft_test is not None
             and (not smoke or not editable or project is None or project_test))):
         raise ManagedRuntimeError('Draft termination checks require a separate editable development fixture.')
+    measurement_started=time.perf_counter()
     registration = open_registered_runtime()
     if not flatpak_fix_report()['passed']:
         raise ManagedRuntimeError('the reviewed Flatpak security fixes are required')
@@ -191,7 +192,8 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
     token = secrets.token_hex(32)
     process = scope = captured = preparation_peer = app_peer = None
     evidence = {'generation': registration.generation.name, 'released': False,
-                'scope_empty_after_exit': False}
+                'scope_empty_after_exit': False,
+                'timings_ms':{'preflight_complete':(time.perf_counter()-measurement_started)*1000}}
     with tempfile.TemporaryDirectory(prefix='invariant-launch-', dir=runtime) as temporary, \
             open_system_guard() as guard, open_launch_listener() as (listener, endpoint), \
             open_launch_listener() as (preparation_listener, preparation_endpoint), ExitStack() as peers:
@@ -253,6 +255,7 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                     connection.settimeout(3)
                     preparation_peer = peers.enter_context(receive_peer(connection, preparation.guard_arguments[2]))
                     evidence['preparation'] = preparation.verify(preparation_peer, guard, process)
+                    evidence['timings_ms']['preparation_verified']=(time.perf_counter()-measurement_started)*1000
                     if project is not None:
                         workspace = resources.enter_context(preparation.pin_workspace(preparation_peer, guard, process))
                         worker = resources.enter_context(_project_worker(ProjectWorker(selected, workspace.descriptor,
@@ -285,6 +288,7 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                     if smoke_capture:
                         private_tmp = os.open(app_peer.proc/'root/tmp', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
                         resources.callback(os.close, private_tmp)
+                    evidence['timings_ms']['frontend_released']=(time.perf_counter()-measurement_started)*1000
                     connection.send(b'G')
                     evidence['released'] = True
                     if project is not None:
@@ -312,6 +316,7 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                 deadline = time.monotonic()+30 if smoke else None
                 while True:
                     if select.select([app_peer.descriptor], [], [], 0)[0]:
+                        evidence['timings_ms'].setdefault('frontend_exit_observed',(time.perf_counter()-measurement_started)*1000)
                         scope.finish()
                         if project_connection is not None:
                             project_connection.close()
@@ -356,8 +361,11 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                             # Reap background descendants even if they kept a
                             # pipe open after the main app window exited.
                             scope.finish()
+                evidence['timings_ms']['pipes_reaped']=(time.perf_counter()-measurement_started)*1000
+                evidence['timings_ms'].setdefault('frontend_exit_observed',evidence['timings_ms']['pipes_reaped'])
                 scope.finish()
                 evidence['scope_empty_after_exit'] = True
+                evidence['timings_ms']['scope_empty']=(time.perf_counter()-measurement_started)*1000
                 output, errors = captured.output()
                 if smoke_capture:
                     evidence['frame'] = _capture_smoke_frame(app_peer, directory_fd=private_tmp)
@@ -373,6 +381,7 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                 raise ManagedRuntimeError('the isolated Terminal could not be approved: '+str(error)) from error
             finally:
                 _finish_owned_launch(process, scope, captured, (app_peer, preparation_peer))
+                evidence['timings_ms']['owned_cleanup_complete']=(time.perf_counter()-measurement_started)*1000
 
 
 def main() -> int:

@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import platform
 import pwd
+import re
 import resource
 import statistics
 import subprocess
@@ -28,6 +29,19 @@ def require_test_vm():
             or Path('/sys/block/vda/serial').read_text().strip()!='INVARIANT_VM_TARGET'
             or Path('/sys/block/vda/size').read_text().strip()!='67108864'):
         raise ValueError('Programming measurements require the ordinary disposable VM account.')
+
+
+def application_resources(output):
+    matches=re.findall(rb'(?m)^INVARIANT_TERMINAL_RESOURCES (\{[^\r\n]*\})\r?$',output)
+    if len(matches)!=1 or len(matches[0])>4096:
+        raise ValueError('The actual application resource report is missing or ambiguous.')
+    report=json.loads(matches[0])
+    fields={'format','self_cpu_ms','waited_child_cpu_ms','self_max_rss_kib','waited_child_max_rss_kib'}
+    if (not isinstance(report,dict) or set(report)!=fields or type(report['format']) is not int or report['format']!=1
+            or any(type(report[key]) not in (int,float) or not math.isfinite(report[key]) or report[key]<0
+                for key in fields-{'format'}) or report['self_max_rss_kib']==0):
+        raise ValueError('The actual application resource report is invalid.')
+    return report
 
 
 def worker(mode,wayland):
@@ -47,7 +61,7 @@ def worker(mode,wayland):
             'scope_empty_after_exit':proof['scope_empty_after_exit'],
             'private_state':proof['preparation']['private_state'],
             'native_wayland':proof['profile']['native_wayland'],
-            'kernel_limits':proof['kernel_limits']}
+            'kernel_limits':proof['kernel_limits'],'launch_timings_ms':proof['timings_ms']}
         if (identity['scope_empty_after_exit'] is not True or identity['private_state'] is not True
                 or identity['native_wayland'] is not bool(wayland)):
             raise RuntimeError('The measured managed instance did not verify its profile and cleanup.')
@@ -79,7 +93,7 @@ def worker(mode,wayland):
     if code!=0 or not all(marker in output for marker in markers):
         raise RuntimeError('The measured programming workflow did not pass: '+
             errors.decode(errors='replace')[-2000:]+' '+output.decode(errors='replace')[-2000:])
-    return {'mode':mode,'passed':True,'wall_ms':elapsed*1000,
+    return {'mode':mode,'passed':True,'wall_ms':elapsed*1000,'application_resources':application_resources(output),
         'controller_and_child_cpu_ms':1000*((after_self.ru_utime+after_self.ru_stime-before_self.ru_utime-before_self.ru_stime)
             +(after_child.ru_utime+after_child.ru_stime-before_child.ru_utime-before_child.ru_stime)),
         'reported_controller_max_rss_kib':after_self.ru_maxrss,
@@ -93,6 +107,8 @@ def validate_row(row,mode):
         value=row.get(key)
         if type(value) not in (float,int) or not math.isfinite(value) or value<0 or (key!='controller_and_child_cpu_ms' and value==0):
             raise ValueError('A measurement has invalid timing or resource data.')
+    report=row.get('application_resources')
+    application_resources(b'INVARIANT_TERMINAL_RESOURCES '+json.dumps(report).encode())
     if mode=='managed' and (not isinstance(row.get('instance_id'),str) or not row['instance_id']
             or not isinstance(row.get('generation'),str) or not row['generation']
             or row.get('private_state') is not True or row.get('scope_empty_after_exit') is not True):
@@ -140,7 +156,10 @@ def run_batch(sample,*,samples=20):
             'p95_wall_ms':values[math.ceil(.95*len(values))-1],
             'median_cpu_ms':statistics.median(row['controller_and_child_cpu_ms'] for row in group),
             'largest_reported_controller_rss_kib':max(row['reported_controller_max_rss_kib'] for row in group),
-            'largest_reported_child_rss_kib':max(row['reported_child_max_rss_kib'] for row in group)}
+            'largest_reported_child_rss_kib':max(row['reported_child_max_rss_kib'] for row in group),
+            'median_application_cpu_ms':statistics.median(row['application_resources']['self_cpu_ms']+row['application_resources']['waited_child_cpu_ms'] for row in group),
+            'largest_application_self_rss_kib':max(row['application_resources']['self_max_rss_kib'] for row in group),
+            'largest_application_waited_child_rss_kib':max(row['application_resources']['waited_child_max_rss_kib'] for row in group)}
     return {'passed':True,'kind':'complete_programming_workflow','samples_per_mode':samples,
         'warmups':warmups,'samples':rows,'summary':summary,
         'managed_to_native_median_wall_ratio':summary['managed']['median_wall_ms']/summary['native']['median_wall_ms'],
@@ -148,6 +167,7 @@ def run_batch(sample,*,samples=20):
         'environment':{'kernel':platform.release(),'architecture':platform.machine(),'logical_cpus':os.cpu_count()},
         'limits':['Not startup-to-first-paint, cold-boot or hardware performance.',
             'Kernel-reported per-process maximum RSS is not aggregate application memory.',
+            'Controller/waited-child wrapper trees differ between modes; application-reported CPU is the comparable app measure.',
             'Managed measurements retain additional isolation validation; caches are not flushed.',
             'No speed or memory acceptance threshold is established by this collection.']}
 

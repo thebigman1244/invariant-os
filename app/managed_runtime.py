@@ -27,6 +27,11 @@ STORE = Path('/var/lib/invariant/managed')
 REGISTRY = STORE/'current.json'
 IMAGE_MANIFEST = Path('/usr/share/invariant/managed-image.json')
 STATUS = Path('/var/lib/dpkg/status')
+REGISTRY_MAX = 2 * 1024 * 1024
+HOST_PACKAGE_POLICY = 'registered-host-packages-v1'
+LIVE_ONLY_PACKAGES = frozenset(('live-boot', 'live-boot-initramfs-tools', 'live-config', 'live-config-systemd'))
+LIVE_ONLY_PACKAGE_IDS = frozenset(name+':all' for name in LIVE_ONLY_PACKAGES)
+MAX_HOST_PACKAGES = 10000
 LIBRARY = Path('/usr/lib/invariant')
 APPLICATION = 'org.invariant.Terminal'
 RUNTIME = 'org.invariant.Debian13'
@@ -106,6 +111,54 @@ def _unique(items):
     return result
 
 
+def _package_digests(raw: bytes) -> dict[str,str]:
+    """Pin every original host package record; ignore four live-session records.
+
+    New unrelated host packages do not change the already-pinned runtime or its
+    host inputs. An existing registered package changing/disappearing still
+    refuses launch. All program sources, deployments and backend checks remain.
+    """
+    try:
+        text=raw.decode('utf-8')
+        result={}
+        seen=set()
+        for paragraph in text.split('\n\n'):
+            if not paragraph.strip():
+                continue
+            fields={}
+            field=None
+            for line in paragraph.splitlines():
+                if line.startswith((' ','\t')):
+                    if field is None:
+                        raise ValueError('orphan package field continuation')
+                    fields[field]+='\n'+line
+                elif line:
+                    name,separator,value=line.partition(':')
+                    field=name.lower()
+                    if not separator or not re.fullmatch('[a-z][a-z0-9-]{0,63}',field) or field in fields:
+                        raise ValueError('invalid or duplicate package field')
+                    fields[field]=value.removeprefix(' ')
+            name=fields.get('package','')
+            architecture=fields.get('architecture','')
+            if (not re.fullmatch('[a-z0-9][a-z0-9+.-]{0,255}',name)
+                    or not re.fullmatch('[a-z0-9][a-z0-9-]{0,31}',architecture)
+                    or not re.fullmatch('[0-9][A-Za-z0-9.+:~-]{0,255}',fields.get('version',''))
+                    or not re.fullmatch('[a-z-]+ [a-z-]+ [a-z-]+',fields.get('status',''))):
+                raise ValueError('incomplete package record')
+            identity=name+':'+architecture
+            if identity in seen or len(seen)>=MAX_HOST_PACKAGES:
+                raise ValueError('duplicate or excessive package records')
+            seen.add(identity)
+            if identity in LIVE_ONLY_PACKAGE_IDS:
+                continue
+            result[identity]=_digest(json.dumps(fields,sort_keys=True,separators=(',',':')).encode())
+        if not result:
+            raise ValueError('no registered host packages')
+        return result
+    except (ValueError,UnicodeError) as error:
+        raise ManagedRuntimeError('the system package record is invalid') from error
+
+
 def _generation_environment(generation: Path) -> dict[str, str]:
     # The runtime search must see neither ~/.local/share/flatpak nor other
     # installations. This store is deliberately NOT registered with the host
@@ -168,12 +221,23 @@ def open_registered_runtime() -> RegisteredRuntime:
     if sys.platform != 'linux':
         raise ManagedRuntimeError('managed programming apps require Linux')
     try:
-        raw = _read_root(REGISTRY, 16384)
+        raw = _read_root(REGISTRY, REGISTRY_MAX)
         record = json.loads(raw, object_pairs_hook=_unique)
         fields = {'format', 'generation', 'host_status_sha256', 'inputs', 'application',
                   'runtime', 'branch', 'app_commit', 'runtime_commit'}
-        if (type(record) is not dict or set(record) != fields or type(record['format']) is not int
-                or record['format'] != 1 or not isinstance(record['generation'], str)
+        if type(record) is not dict or type(record.get('format')) is not int or record['format'] not in (1,2):
+            raise ManagedRuntimeError('the managed runtime registration is invalid')
+        if record['format']==2:
+            fields |= {'host_package_policy','host_package_digests'}
+            packages=record.get('host_package_digests')
+            if (record.get('host_package_policy')!=HOST_PACKAGE_POLICY or type(packages) is not dict
+                    or not 0<len(packages)<=MAX_HOST_PACKAGES
+                    or any(not isinstance(name,str) or not re.fullmatch('[a-z0-9][a-z0-9+.-]{0,255}:[a-z0-9][a-z0-9-]{0,31}',name)
+                        or name in LIVE_ONLY_PACKAGE_IDS
+                        or not isinstance(value,str) or not re.fullmatch('[0-9a-f]{64}',value)
+                        for name,value in packages.items())):
+                raise ManagedRuntimeError('the managed runtime registration is invalid')
+        if (set(record) != fields or not isinstance(record['generation'], str)
                 or not re.fullmatch('[0-9a-f]{32}', record['generation'])
                 or record['application'] != APPLICATION or record['runtime'] != RUNTIME
                 or record['branch'] != BRANCH or type(record['inputs']) is not dict
@@ -182,7 +246,16 @@ def open_registered_runtime() -> RegisteredRuntime:
                        for value in [record['host_status_sha256'], record['app_commit'],
                                      record['runtime_commit'], *record['inputs'].values()])):
             raise ManagedRuntimeError('the managed runtime registration is invalid')
-        if _digest(_read_root(STATUS, 32*1024*1024)) != record['host_status_sha256']:
+        status=_read_root(STATUS,32*1024*1024)
+        if record['format']==1:
+            changed=_digest(status)!=record['host_status_sha256']
+        else:
+            try:
+                current=_package_digests(status)
+            except ManagedRuntimeError as error:
+                raise ManagedRuntimeError('system packages changed; the managed runtime needs a refresh') from error
+            changed=any(current.get(name)!=value for name,value in record['host_package_digests'].items())
+        if changed:
             raise ManagedRuntimeError('system packages changed; the managed runtime needs a refresh')
         for name, digest in record['inputs'].items():
             if _digest(_read_root(LIBRARY/name, 2*1024*1024)) != digest:
@@ -360,7 +433,9 @@ def refresh() -> RegisteredRuntime:
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
             raise ManagedRuntimeError('the managed runtime refresh lock is unsafe')
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        status_digest = _digest(_read_root(STATUS, 32*1024*1024))
+        status_data = _read_root(STATUS,32*1024*1024)
+        status_digest = _digest(status_data)
+        host_packages = _package_digests(status_data)
         inputs = {name: _digest(_read_root(LIBRARY/name, 2*1024*1024)) for name in MODULES}
         generations = STORE/'generations'
         generations.mkdir(mode=0o755, exist_ok=True)
@@ -385,10 +460,13 @@ def refresh() -> RegisteredRuntime:
             if _digest(_read_root(LIBRARY/name, 2*1024*1024)) != digest:
                 raise ManagedRuntimeError('programming tools changed during refresh; no new generation was registered')
         _discard_build_inputs(generation)
-        record = {'format': 1, 'generation': identity, 'host_status_sha256': status_digest,
+        record = {'format': 2, 'generation': identity, 'host_status_sha256': status_digest,
+                  'host_package_policy':HOST_PACKAGE_POLICY,'host_package_digests':host_packages,
                   'inputs': inputs, 'application': APPLICATION, 'runtime': RUNTIME, 'branch': BRANCH,
                   'app_commit': app_commit, 'runtime_commit': runtime_commit}
         data = (json.dumps(record, indent=2)+'\n').encode()
+        if len(data)>REGISTRY_MAX:
+            raise ManagedRuntimeError('the host package registration exceeds its bound')
         descriptor, temporary = tempfile.mkstemp(prefix='.current-', dir=STORE)
         try:
             with os.fdopen(descriptor, 'wb') as stream:

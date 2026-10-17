@@ -19,8 +19,9 @@ Alpha6 source builds the runtime into a new image, pins its exact generation in
 `/usr/share/invariant/managed-image.json` and requires an ordinary-user
 `invariant-runtime check --image` during live readiness. Installed acceptance
 turns the virtual NIC off before checking the image's original environment,
-without APT or replacement test packages. Actual new-image and offline installed
-acceptance are pending; see [validation](VALIDATION.md).
+without APT or replacement test packages. The alpha6 image is built and its live Wayland checks pass through BIOS/UEFI;
+its original installed first use refused the installer package changes. Alpha7
+source addresses that issue; see [validation](VALIDATION.md).
 
 An administrator runs `sudo invariant-runtime refresh` **inside Invariant OS**.
 The image builder uses the same fixed refresh operation before packaging. The
@@ -62,8 +63,14 @@ Limited system identity/network configuration remains a separate privacy review.
 
 The root registration is published atomically after successful construction.
 Preflight reads fixed OS paths, rejects writable/non-root paths and symlinks,
-and checks the host package-status digest and installed Invariant source hashes.
-Changing packages or programming tools blocks new launches until refresh.
+and checks installed Invariant source hashes. Format 2 also pins full canonical
+records of all host packages present at refresh, except the four reviewed live-
+session-only `all` packages. An unrelated added host package is not imported into
+the isolated runtime. Changing/removing a registered package or changing the
+programming tools blocks new launches until refresh. This preserves input checks
+while allowing the installer's boot/console/VM-support additions and removal of
+live-session packages. Privileged host package installation remains a separate
+trusted operation. Old format 1 registrations keep their exact full-status rule.
 An in-progress package change or failed build cannot register a partial result.
 After successful deployment and input validation, the new generation's clean
 chroot and app/runtime build copies are removed before registration. The
