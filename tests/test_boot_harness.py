@@ -141,6 +141,15 @@ class ReadinessTests(unittest.TestCase):
         result = harness.readiness_record('invariant login: INVARIANT_LIVE_CHECK_PASS {"passed": true}\r\n')
         self.assertEqual(result, (True, {'passed': True}))
 
+    def test_damaged_bios_serial_json_triggers_checksummed_root_file_readback(self):
+        raw='invariant login: INVARIANT_LIVE_CHECK_PASS {"managed_runtimee":{"cpu.max":"200000 100000""},"passed":true}\r\n'
+        self.assertIsNone(harness.raw_readiness_record(raw))
+        self.assertTrue(harness.readiness_signal(raw))
+        self.assertFalse(harness.readiness_signal('INVARIANT_LIVE_CHECK_FAIL {damaged'))
+        self.assertIsNone(harness.readiness_signal('INVARIANT_LIVE_CHECK_PA'))
+        # A prefix cannot establish that the stored report contains any required checks.
+        self.assertFalse(harness.ready_report({'passed':True},'wayland',True))
+
     def test_partial_and_malformed_records_wait_for_more_output(self):
         self.assertIsNone(harness.readiness_record('INVARIANT_LIVE_CHECK_PASS {"passed": tr'))
         self.assertIsNone(harness.readiness_record('INVARIANT_LIVE_CHECK_PASS {bad json}'))

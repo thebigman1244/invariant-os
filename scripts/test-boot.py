@@ -22,6 +22,16 @@ import time
 LIVE_ENTRIES = {'wayland': ('wayland', 0), 'x11': ('x11', 1), 'x11-failsafe': ('x11', 2)}
 FAILSAFE_FLAGS = frozenset(('memtest', 'noapic', 'noapm', 'nodma', 'nomce', 'nosmp', 'nosplash', 'vga=788'))
 
+def readiness_signal(contents: str) -> bool | None:
+    """A serial prefix triggers file readback; only the root-owned file can pass.
+
+    BIOS serial output can duplicate/drop bytes inside JSON. Waiting for that
+    damaged JSON to decode prevents the existing checksum-framed readback.
+    """
+    matches=list(re.finditer(r'INVARIANT_LIVE_CHECK_(PASS|FAIL) (?=\{)',contents))
+    return matches[-1][1]=='PASS' if matches else None
+
+
 def raw_readiness_record(contents: str) -> tuple[bool, dict] | None:
     # A serial login prompt may precede the marker without a newline. Readiness
     # can also be observed while the final serial write is still incomplete.
@@ -359,10 +369,14 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'w
                         entry_selected = True
                         next_key += 20
                     contents = serial.read_text(errors='replace') if serial.exists() else ''
-                    record = raw_readiness_record(contents)
-                    if record is not None:
-                        result['serial_marker_passed'], result['serial_guest'] = record
-                        result['guest'] = record[1]
+                    signal=readiness_signal(contents)
+                    if signal is not None:
+                        result['serial_signal_seen']=True
+                        result['serial_marker_passed']=signal
+                        record=raw_readiness_record(contents)
+                        result['serial_json_damaged']=record is None
+                        if record is not None:
+                            result['serial_guest']=record[1]
                         break
                     if process.poll() is not None:
                         result['error'] = f'QEMU exited early: {process.returncode}'
@@ -370,14 +384,13 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'w
                     time.sleep(1)
                 else:
                     result['error'] = f'No readiness marker within {timeout} seconds'
-                if channel and process.poll() is None and 'guest' in result:
+                if channel and process.poll() is None and result.get('serial_signal_seen'):
                     logged_in = guest_diagnostics(channel, output / f'{firmware}-guest-diagnostics.log')
                     stored = guest_readiness_file(channel, output / f'{firmware}-readiness-file.log') if logged_in else None
                     result['readiness_file_verified'] = stored is not None
                     if stored is not None:
                         result['guest'] = stored
-                    result['passed'] = (result.get('serial_marker_passed') is True
-                                        and stored is not None and ready_report(stored, session,require_managed_runtime))
+                    result['passed'] = (stored is not None and ready_report(stored, session,require_managed_runtime))
                     if not result['passed']:
                         result['error'] = 'The stored live readiness result did not verify the requested session'
                 if result['passed']:
