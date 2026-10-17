@@ -78,6 +78,29 @@ without losing the shell. The latest local run passed 425 cases with 27
 environment skips. Actual Debian GUI and expanded installed acceptance remain
 required for this correction.
 
+The corrected editor source at b09a1e0 passed both strict source/package and
+actual Debian GUI CI runs38987810463/38987816737. A version-matched local
+PySide6.8.2.1 reproduction caught the old chained-menu failure; the persistent
+Save action, both real editor/programming workflows and all 15 editor tests
+passed. The latest full local run with those Qt bindings and the new inventory
+checks ran 432 cases with 27 environment skips. All seven inventory checks,
+including the pinned official SPDX schema, passed. The successful gate's
+555-package build-root inventory was exported and schema-validated; see
+[its scope and limits](RUNTIME-INVENTORY.md). Its SHA-256 is
+`f7672a7df1172202a5ca33088f2ea4575d025a361cb704962e0a97b4c7627961`.
+
+The successful installed gate also recorded 25 warm console-start samples
+after a separate first sample. These measure `/usr/bin/true` in that KVM guest,
+including the console boundary's setup/cleanup, rather than a desktop app:
+
+| Console launch | First (ms) | Warm median (ms) | Warm p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Plain | 1.488 | 0.766 | 1.212 |
+| Isolated | 91.319 | 94.530 | 126.102 |
+
+Native/isolated GUI cold/warm latency, build throughput, peak memory, aggregate
+limits and interactive responsiveness still need representative measurements.
+
 The [first expanded gate](https://github.com/thebigman1244/invariant-os/actions/runs/38981814612)
 **failed overall**, with 58 of 59 runtime cases passing and no skips. All 16
 installation checks and clean shutdown passed. The actual clean signed-APT

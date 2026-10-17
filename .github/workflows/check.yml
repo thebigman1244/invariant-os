@@ -16,8 +16,20 @@ jobs:
       - name: Install validation tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-yaml python3-pyte shellcheck desktop-file-utils gcc binutils
+          sudo apt-get install -y python3-yaml python3-pyte python3-jsonschema shellcheck desktop-file-utils gcc binutils
+          python3 - <<'PY'
+          from pathlib import Path
+          import urllib.request
+          url = 'https://raw.githubusercontent.com/spdx/spdx-spec/v2.3/schemas/spdx-schema.json'
+          with urllib.request.urlopen(url, timeout=30) as response:
+              data = response.read(1024*1024+1)
+          if len(data) > 1024*1024:
+              raise ValueError('SPDX schema exceeds the expected size')
+          Path('/tmp/invariant-spdx-2.3.json').write_bytes(data)
+          PY
       - name: Validate source and run unit tests
+        env:
+          INVARIANT_SPDX_SCHEMA: /tmp/invariant-spdx-2.3.json
         run: python3 scripts/check.py --strict-tools
       - name: Build desktop package only
         run: python3 scripts/make-deb.py --output /tmp/invariant-package-check
