@@ -5,14 +5,16 @@ a private working copy; Editor Save requests a durable host save through its
 authenticated service. Open Project provides a trusted folder picker with
 editing/read-only choices. The command line also accepts
 `invariant-run terminal --project /absolute/folder --edit`.
-The editor, recovery and live terminal-review routes passed
-[installed native desktop acceptance](https://github.com/thebigman1244/invariant-os/actions/runs/39047941802)
-at `c2a24aa`: 200 runtime cases without skips, 27 native desktop checks,
+The editor, recovery, live review and final review/close routes passed
+[installed native desktop acceptance](https://github.com/thebigman1244/invariant-os/actions/runs/39051311293)
+at `b9ecd12`: 212 runtime cases without skips, 28 native desktop checks,
 16 disk checks and clean shutdown. High/low and C/Git projects each reopened
-in fresh native Wayland and offscreen sessions: 12 app sessions, 36 durable
+in fresh native Wayland and offscreen sessions: 12 app sessions, 42 durable
 file saves and 24 durable folder/removal operations. All four actual Terminal,
 Editor, Review and Recovery frames were checksum-verified and reviewed.
-The 611.1-second whole harness duration is not a startup benchmark.
+Six final checkpoints stopped detached writers, preserved the visible frontend,
+and kept their stable output for the next fresh instance.
+The 610.6-second whole harness duration is not a startup benchmark.
 These source changes still need a new ISO.
 **Project > Review changes** keeps selected terminal-created work as described
 below. Ordinary desktop
@@ -94,7 +96,9 @@ private workspace. The frontend and its pinned system supervisors remain alive.
 The host captures those process references at the blocked startup boundary,
 before any PTY command exists; requests cannot supply a PID, scope or command.
 It confirms the kernel's frozen state, kills only other members of that owned
-scope, always resumes the frontend, and confirms the command processes exited.
+scope, attempts to resume the frontend in every cleanup path, and confirms the
+command processes exited. A separate manager operation backs up direct resume;
+neither a manager response nor a signal alone counts as completion.
 A refused or unconfirmed checkpoint leaves the project open and disables the
 final close action. Returning to the project does not restart stopped commands.
 Closing with remaining changes needs a separate explicit discard choice.
@@ -103,12 +107,13 @@ The ordinary Project > Review changes action remains a live review while
 commands run. A review must finish or cancel before the saving connection closes.
 Unsaved-draft autosave remains open. Current source has ten real Linux freezer/
 pidfd cases and authenticated transport/UI refusal checks; the expanded installed
-checkpoint gate is pending. The previously accepted cases below include actual
+checkpoint gate above passed. Its cases include actual
 PTY-created nested files/binaries/renames/deletions and authenticated Qt saves.
 Installed acceptance includes 12 workspace-review cases, 10 tree-storage/worker
-cases, 17 transport cases and 12 Editor/review cases. Each first managed instance
+cases, 18 transport cases and 13 Editor/review cases. Each first managed instance
 kept a nested binary, renamed a file with executable bits, removed a file and an
-empty folder; each second instance reopened that actual kept tree. Build outputs
+empty folder, then stopped and saved a detached writer; each second instance
+reopened that actual kept tree and the exact stopped-writer bytes. Build outputs
 were deliberately left unselected and stayed private. Outside files stayed
 unchanged, and both worker and app scopes were confirmed empty.
 

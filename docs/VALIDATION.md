@@ -2,7 +2,32 @@
 
 Updated: 2026-10-17. Development starts from `feature/system-0.4`, dc36aa8.
 
-## Final close checkpoint — source checks; installed gate pending
+## Final close checkpoint — installed acceptance
+
+The [installed final-close gate](https://github.com/thebigman1244/invariant-os/actions/runs/39051311293)
+passed at `b9ecd121fb66fe6ca86d077e15324fc74031b8e4`: **212 runtime cases with
+zero skips, 28 native desktop checks, 16 disk checks and clean shutdown**. It
+used a disposable virtual disk, no physical disks and no Secure Boot. The whole
+harness took 610.6 seconds; this is not a startup performance measurement.
+
+High/low-language and C/Git projects each reopened in two native Wayland and two
+offscreen sessions: 12 fresh instances, 42 confirmed file saves, 24 confirmed
+folder/removal operations and six final checkpoints. A real detached writer was
+stopped before final review, its stable output was kept, and the exact bytes
+reopened in the next instance. The frontend remained visible, private build
+outputs stayed unselected, outside files stayed unchanged, private home/cache
+state stayed fresh, and app/worker scopes emptied.
+
+The source package SHA-256 is
+`6205dc5f7798ecceed3bfa78e810e9c27b698986588f63a1891ef01533762a7e`;
+the read-only source manifest SHA-256 is
+`9a4af5f83974a2e7d4bd7cc34a20be300dfe175dd5570c8128834f3fe007309b`.
+All four actual Terminal, Editor, final Review and Recovery frames were decoded,
+checksum-verified and visually reviewed. The final Review frame is 42,714 bytes,
+SHA-256 `082dd9b9dcad98965b8bceaa1dcf16b8f5cee339a8a77be03f6de666d1bbc5e2`.
+The retained ISO is still `d03ad84`; this gate installs the verified current
+desktop package and builds its managed runtime inside that older installed OS.
+These source changes still need a new image with an out-of-box runtime.
 
 The current source run completed 561 tests in 35.844 seconds, with 27 expected
 environment skips. Ten new ordinary-user Linux cases use actual systemd scopes,
@@ -12,14 +37,14 @@ outside process, reject wrong-scope or changed-executable peers and unknown
 startup members, retain another operation's pause, resume after inspection/
 signal failures and exercise the independent manager thaw fallback. Repeated
 capture/close checks do not leak descriptors. These are process-control primitive
-tests; maintained Flatpak and the complete installed GUI remain a separate gate.
+tests; the maintained Flatpak and complete installed GUI passed the separate gate
+above. Source/package/Debian GUI CI passed at the same commit.
 
 Authenticated transport refuses checkpoint target fields, transferred handles
 and child senders. The narrow file worker refuses process control. The real Qt
 adapter confirms a refused checkpoint cannot scan, keep, acknowledge a baseline
-change or close the project. The new installed workflow will start a detached
-writer, stop it, keep its stable final contents and reopen them in a fresh native
-and offscreen instance. Its result is still pending. The retained ISO is unchanged.
+change or close the project. The installed workflow exercises the real successful
+path alongside those refusal checks. Unsaved-draft autosave remains open.
 
 ## Persistent project sessions — current source acceptance
 
