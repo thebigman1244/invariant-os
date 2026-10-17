@@ -112,6 +112,14 @@ predates the built-in editor and build-scratch cleanup; those changes require
 their expanded installed gate. The earlier memory assertion failure remains
 retained with its original report; the assertion was not relaxed.
 
+The [expanded gate at b09a1e0](https://github.com/thebigman1244/invariant-os/actions/runs/38987846598)
+then passed all 59 runtime cases without skips, all 17 native desktop checks,
+all 16 installation checks and clean shutdown. It built/registered the actual
+runtime after scratch cleanup and completed real native Editor edit/save/PTY
+run workflows for both languages. Both private Editor and Terminal PNGs were
+checksum-verified and reviewed. The runtime scope was empty afterward. Earlier
+failed reports, including the Qt6.8 menu lifetime failure, remain retained.
+
 References: [Debian mmdebstrap](https://manpages.debian.org/trixie/mmdebstrap/mmdebstrap.1.en.html),
 [Flatpak command reference](https://docs.flatpak.org/en/latest/flatpak-command-reference.html),
 [reviewed runtime selection/startup source](https://github.com/flatpak/flatpak/blob/1.16.6/common/flatpak-run.c).

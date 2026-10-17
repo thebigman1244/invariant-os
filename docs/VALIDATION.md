@@ -34,7 +34,31 @@ requires an exact tmpfs mount with a device absent from every host mount,
 plus no host inode sharing, symlinks or directory contents. This passed the
 subsequent 56-case gate above. All earlier failed reports remain retained.
 
-## Managed programming runtime — baseline pass, editor gate pending
+## Managed programming runtime and editor — installed gate passed
+
+The [expanded installed gate at b09a1e0](https://github.com/thebigman1244/invariant-os/actions/runs/38987846598)
+passed all 16 installation checks, **59 runtime cases without skips**, all 17
+native Wayland desktop checks and clean shutdown. This includes actual private
+Editor windows, project-menu editing, Save and PTY Run for both original
+languages, plus the existing C/Git workflow. The real runtime built and
+registered after scratch-copy cleanup. Kernel limits and the owned private
+Wayland context were verified before release; the scope was empty after exit.
+
+The separately installed source package SHA-256 is
+`224627bd0f021912cfc949dc836159d7c90123c4a62a383f4d8ac0fde4578bf7`;
+the credential-free payload manifest is
+`df235830d66fce110c520e78e62751db8ea1025479febfa479392cecfe843f8e`.
+Both actual private-app PNGs were checksum-verified and visually reviewed:
+
+- Editor: 18,764 bytes, SHA-256
+  `2bfbc915e2f11e29f98077fa7d2f5c2e70cebdeb76070b265947b51daebb59c6`.
+- Terminal: 63,470 bytes, SHA-256
+  `5f591ec3aa099bbd2851cfa279544869dcb740c928db8376da9070fe79650f5e`.
+
+The full harness took 503.5 seconds, not a boot/performance benchmark. The
+retained alpha5 ISO remains d03ad84; this gate installs a separately hashed
+source update. Source-only inventory tooling at182b812 passed both strict
+source/package and actual Debian GUI CI runs38988963085/38988969740.
 
 Source `8648cee` adds root-managed signed-APT Debian runtime generations,
 atomic registration, stale package/tool invalidation, a restricted Flatpak
@@ -68,15 +92,19 @@ refusing symlinks or remaining mounts. Local source checks ran 424 cases with
 27 environment skips; 14 root registration/cleanup fixtures passed separately.
 The local editor/Terminal workflow passed and its rendered windows were reviewed.
 [The expanded installed gate at 6e3f695](https://github.com/thebigman1244/invariant-os/actions/runs/38987459986)
-is pending. Debian GUI CI at d4bc0cf failed because the new programming check's
+failed overall: 58/59 runtime cases passed without skips, with the actual
+managed editor Save traversal exposing the same Qt menu issue below. Runtime
+construction/registration, all installation checks and shutdown passed; native
+capture reported an exited peer. Its report remains retained. Debian GUI CI
+at d4bc0cf failed because the new programming check's
 Git dependency was absent from the container; 6e3f695 supplies it and retains
 the failed logs. Installed runtime packages already include Git.
 The next Debian check reached the real editor and exposed a PySide menu
 lifetime issue during Save-action traversal. The source now retains its menu
 wrappers and Save action explicitly; it also reports invalid editor files
 without losing the shell. The latest local run passed 425 cases with 27
-environment skips. Actual Debian GUI and expanded installed acceptance remain
-required for this correction.
+environment skips. The corrected Debian GUI and expanded installed acceptance
+passed as recorded above.
 
 The corrected editor source at b09a1e0 passed both strict source/package and
 actual Debian GUI CI runs38987810463/38987816737. A version-matched local
