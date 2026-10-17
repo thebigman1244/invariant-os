@@ -34,6 +34,31 @@ requires an exact tmpfs mount with a device absent from every host mount,
 plus no host inode sharing, symlinks or directory contents. This passed the
 subsequent 56-case gate above. All earlier failed reports remain retained.
 
+## Scoped project storage — installed primitive acceptance passed
+
+The [installed storage gate at 7b25ce7](https://github.com/thebigman1244/invariant-os/actions/runs/39009229625)
+passed all 16 disk checks, **114 runtime cases without skips**, all 19 native
+desktop checks and clean shutdown. All 27 storage tests imported the actual
+OS-owned module and checked its hash against the verified source. This includes
+private workspace copying, conflict/displaced-version recovery, crash windows,
+quota and file/mount identity checks. The existing managed edit/save/run and
+native compiler probes still passed; the app scope was empty afterward.
+
+The source package SHA-256 is
+`c5e903133cbdd741f0693a474ac459f978b57a46ef32789ceff4862c728b94d5`;
+the payload manifest SHA-256 is
+`2a00ea97255c0cce972f893dc9f2bb115f6c26913c9e400349f3a29edf884c51`.
+Both private app frames were hash-verified and visually reviewed:
+
+- Terminal: 71,747 bytes, SHA-256
+  `bb6c2cb689eb21e4e8be6383a947b26efd61c2998164f4ba707e9fdc84d0869a`.
+- Editor: 18,815 bytes, SHA-256
+  `39ba884fa6e6c622a7d80f2187fe4c4544d0587654df8bb7905fcc779a8088cd`.
+
+The whole harness took 539.3 seconds, not a performance benchmark. Storage
+remains unwired to desktop persistence. Later message-transport tests do not
+retroactively belong to this run. The retained ISO remains d03ad84.
+
 ## Static position-independent compiler — installed acceptance passed
 
 The [installed gate at d1998c8](https://github.com/thebigman1244/invariant-os/actions/runs/38993270483)

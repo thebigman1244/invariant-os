@@ -34,7 +34,10 @@ instead of retaining three full-file copies. A 4 MiB save check kept additional
 traced Python allocations below 1 MiB; that is not a process-RAM or desktop
 performance result. The installed VM gate now imports the actual OS-owned
 storage module, checks its source hash, and requires these cases without skips.
-That expanded gate has not yet passed.
+The [installed storage gate](https://github.com/thebigman1244/invariant-os/actions/runs/39009229625)
+passed all 114 runtime cases without skips, including all 27 storage cases,
+alongside 19 native desktop checks and clean shutdown. It still does not prove
+a persistent desktop workflow.
 
 The core is not yet an authenticated file service or a user-facing persistence
 flow. It does not provide rename/delete operations, recovery selection,
@@ -92,6 +95,27 @@ an app-supplied PID, path or instance ID. A same-user connection alone is not
 authorization. A connection descriptor can be passed to another process, so
 long-lived channels also need per-message kernel credentials and process/scope
 validation; initial SO_PEERCRED alone is insufficient.
+
+The source now adds `project_channel.py` for bounded message transport. It
+requires both the original connection and every message to identify the exact
+live, pinned frontend process. Fourteen real local cases passed, including a
+fork-inherited connection, kernel-rejected PID forgery and an attacker with
+administrator capabilities in a new user/PID namespace. Merely belonging to
+the same app scope is not sufficient to give a compiled child editor-save
+authority. Frontend anti-injection and scope approval remain caller duties.
+
+Uploads require exactly one readable regular memory file with write/grow/
+shrink/seal seals, an exact declared size and close-on-exec handling. Reads use
+explicit offsets, independent of a sender changing the shared file position.
+Truncated messages, descriptor excess, unknown fields, duplicate keys and
+invalid JSON are refused with received descriptors closed. This is transport,
+not a listening service, cancellable worker, project grant or UI integration.
+
+The policy follows [Debian's Unix-socket reference](https://manpages.debian.org/trixie/manpages/unix.7.en.html)
+and the [Linux 6.12 credential checks](https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/+/refs/tags/v6.12/net/core/scm.c).
+PID-forgery privilege is checked against the user namespace owning the sender's
+active PID namespace; a new namespace does not grant authority over an ancestor.
+The immutable-content requirements follow [file sealing](https://manpages.debian.org/trixie/manpages-dev/fcntl.2.en.html).
 
 Requests contain bounded metadata and relative project names, with a small
 allowlist of operations. They never request host execution or an arbitrary

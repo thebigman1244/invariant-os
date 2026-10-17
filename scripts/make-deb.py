@@ -44,6 +44,7 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT/'app/preparation_view.py', library/'preparation_view.py')
         # Host-side storage core; it is not imported into the untrusted app.
         shutil.copyfile(ROOT/'app/project_store.py', library/'project_store.py')
+        shutil.copyfile(ROOT/'app/project_channel.py', library/'project_channel.py')
         for name in ('editor.py', 'editor_files.py'):
             shutil.copyfile(ROOT/'app'/name, library/name)
         # It is ordinary executable code, with no setuid bit or capabilities.
