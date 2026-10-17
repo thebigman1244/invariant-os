@@ -32,7 +32,7 @@ RUNTIME = 'org.invariant.Debian13'
 BRANCH = 'debian13'
 MODULES = ('terminal.py', 'terminal_pty.py', 'terminal_child.py', 'terminal_stream.py',
            'ivcompiler.py', 'ivproject.py', 'ivsyntax.py', 'ivnative.py',
-           'sandbox.py', 'isolation_scope.py', 'programming_check.py', 'release.json')
+           'sandbox.py', 'isolation_scope.py', 'programming_check.py', 'editor.py', 'editor_files.py', 'release.json')
 PACKAGES = ('bash', 'coreutils', 'findutils', 'grep', 'sed', 'python3',
             'python3-pyside6.qtwidgets', 'python3-pyte', 'qt6-wayland',
             'fonts-dejavu-core', 'fontconfig', 'ca-certificates', 'debian-archive-keyring',

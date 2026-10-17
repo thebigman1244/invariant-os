@@ -140,7 +140,8 @@ the output. The default build directory cannot be redirected through a symlink.
 These are single-entry projects; multi-file modules and dependencies are future work.
 
 In Invariant Terminal, **Project → Open project** selects the folder. **Edit
-source** opens its entry file in Kate. **Check**, **Build** and **Run** create
+source** opens its entry file in Invariant Editor, with highlighting for both
+languages, find and guarded UTF-8 saves. **Check**, **Build** and **Run** create
 separate terminal tabs, preserving diagnostics and other shell sessions.
 
 ### Individual files

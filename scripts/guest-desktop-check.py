@@ -213,6 +213,9 @@ def main() -> dict:
             and bool(managed.evidence['frame']['sha256'])
             and managed.evidence['released'] is True
             and managed.evidence['scope_empty_after_exit'] is True)
+        report['checks']['managed_editor_native_workflow'] = (managed.returncode == 0
+            and b'Invariant Editor edit/save/run workflow passed for both languages.' in managed.stdout
+            and bool(managed.evidence['editor_frame']['sha256']))
         scratch = Path(tempfile.mkdtemp(prefix='invariant-wayland-check-'))
         script = scratch/'probe.py'
         script.write_text(GUI_PROBE)

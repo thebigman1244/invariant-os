@@ -44,7 +44,9 @@ See the validation record for image, package and test provenance.
 - **Invariant Terminal**: original Qt UI with tabs, Linux PTYs, keyboard handling,
   selection, color and scrollback. Bash and pyte provide the shell and VT parser.
 - **Projects**: `ivc new hello`, then `ivc check`, `ivc build` and `ivc run`.
-  Terminal's Project menu connects Kate with separate check/build/run tabs.
+  Terminal's Project menu connects the built-in Invariant Editor with separate
+  check/build/run tabs. The editor highlights both languages, searches files,
+  guards saves against outside changes and respects unsaved work at exit.
 - GCC/G++, Clang, GDB, CMake/Ninja, Python venv/pip, Rust/Cargo, Node/npm and Git.
 - Existing Center, launcher, software/startup/activity controls, notes and session kits.
 

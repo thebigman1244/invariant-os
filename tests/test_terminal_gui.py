@@ -16,7 +16,7 @@ if platform.system() == 'Linux':
     try:
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtGui import QFont, QFontInfo, QFontMetricsF
-        from PySide6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication, QMessageBox
         from terminal import INPUT_BYTES, REPLY_BYTES, Terminal, TerminalView
         from ivproject import create_project
         HAVE_QT = True
@@ -136,11 +136,39 @@ class TerminalGuiTests(unittest.TestCase):
             self.assertEqual(view.session.status, 0)
             self.assertIn(b'42\n', subprocess.check_output([str(project.output_path())], timeout=3))
 
-    def test_editor_receives_the_source_path_without_shell_interpolation(self):
-        with patch('terminal.subprocess.Popen') as editor:
-            self.window.project_actions['edit'].trigger()
-        editor.assert_called_once_with(['kate', '--new', str(self.project.source)],
-                                       cwd=self.project.root, start_new_session=True)
+    def test_editor_opens_edits_saves_and_reuses_the_project_source_window(self):
+        self.window.project_actions['edit'].trigger()
+        self.app.processEvents()
+        self.assertEqual(len(self.window.editors), 1)
+        editor = self.window.editors[0]
+        self.assertEqual(editor.path, self.project.source.resolve())
+        self.window.project_actions['edit'].trigger()
+        self.assertEqual(self.window.editors, [editor])
+        editor.text.setPlainText('print("edited from Terminal");\n')
+        self.assertTrue(editor.save())
+        self.assertEqual(self.project.source.read_text(), 'print("edited from Terminal");\n')
+        self.window.project_actions['run'].trigger()
+        output = self.finish(self.window.tabs.currentWidget())
+        self.assertIn('edited from Terminal', output)
+        self.assertEqual(self.window.tabs.currentWidget().session.status, 0)
+        editor.close()
+        self.assertEqual(self.window.editors, [])
+        self.window.project_actions['edit'].trigger()
+        self.assertEqual(len(self.window.editors), 1)
+        self.assertIsNot(self.window.editors[0], editor)
+        self.assertTrue(self.window.editors[0].isVisible())
+
+    def test_terminal_close_respects_unsaved_editor_cancel(self):
+        self.window.project_actions['edit'].trigger()
+        editor = self.window.editors[0]
+        editor.text.insertPlainText('// unsaved change\n')
+        with patch('editor.QMessageBox.question', return_value=QMessageBox.StandardButton.Cancel):
+            self.assertFalse(self.window.close())
+            self.window.close_tab(0)
+        self.assertTrue(self.window.isVisible())
+        self.assertEqual(self.window.tabs.count(), 1)
+        self.assertFalse(self.window.tabs.currentWidget().session.closed)
+        editor.text.document().setModified(False)
 
     @unittest.skipUnless(NATIVE, 'native Linux x86-64 required')
     def test_isolated_run_uses_the_boundary_or_reports_a_hard_failure(self):

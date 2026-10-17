@@ -35,8 +35,10 @@ class ManagedRun:
     evidence: dict
 
 
-def _capture_smoke_frame(peer) -> dict:
+def _capture_smoke_frame(peer, filename: str = 'invariant-terminal-proof.png') -> dict:
     """Export only the known private test frame; grant no host write access."""
+    if filename not in ('invariant-terminal-proof.png', 'invariant-editor-proof.png'):
+        raise ManagedRuntimeError('unknown private programming test frame')
     deadline = time.monotonic()+25
     while time.monotonic() < deadline:
         directory = image_fd = -1
@@ -46,7 +48,7 @@ def _capture_smoke_frame(peer) -> dict:
                 directory = os.open('tmp', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=root)
             finally:
                 os.close(root)
-            image_fd = os.open('invariant-terminal-proof.png',
+            image_fd = os.open(filename,
                 os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=directory)
             info = os.fstat(image_fd)
             if not stat.S_ISREG(info.st_mode) or info.st_size > 2*1024*1024:
@@ -132,6 +134,7 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                         evidence['released'] = True
                         if smoke_capture:
                             evidence['frame'] = _capture_smoke_frame(peer)
+                            evidence['editor_frame'] = _capture_smoke_frame(peer, 'invariant-editor-proof.png')
                         if on_started is not None:
                             on_started(peer, process)
                 captured = _CapturedPipes(process)

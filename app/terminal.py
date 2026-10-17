@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-import subprocess
 import sys
 import time
 
@@ -16,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBo
 from terminal_pty import PtySession
 from terminal_stream import TerminalScreen, TerminalStream
 from ivproject import ProjectError, find_project, load_project
+from editor import Editor
 
 INPUT_BYTES = 1024 * 1024
 REPLY_BYTES = 64 * 1024
@@ -256,6 +256,7 @@ class Terminal(QMainWindow):
         self.resize(1050, 680)
         self.cwd = cwd
         self.project = None
+        self.editors = []
         self.command = command or ['/bin/bash', '-i']
         self.tabs = QTabWidget()
         self.tabs.setTabsClosable(True)
@@ -317,7 +318,15 @@ class Terminal(QMainWindow):
             project = load_project(self.project.root)
             self.set_project(project)
             if command == 'edit':
-                subprocess.Popen(['kate', '--new', str(project.source)], cwd=project.root, start_new_session=True)
+                path = project.source.resolve()
+                editor = next((item for item in self.editors if item.path == path), None)
+                if editor is None:
+                    editor = Editor(path, self)
+                    self.editors.append(editor)
+                    editor.closed.connect(lambda item=editor: self.close_editor(item))
+                editor.show()
+                editor.raise_()
+                editor.activateWindow()
             elif command in ('check', 'build', 'run', 'isolated'):
                 # A fresh PTY preserves diagnostics without injecting a command
                 # into whatever the user is already doing in another shell.
@@ -333,17 +342,27 @@ class Terminal(QMainWindow):
         self.tabs.setCurrentIndex(index)
         view.setFocus()
 
+    def close_editor(self, editor):
+        if editor in self.editors:
+            self.editors.remove(editor)
+        editor.deleteLater()
+
     def close_tab(self, index):
         if index < 0:
+            return
+        if self.tabs.count() == 1:
+            self.close()
             return
         view = self.tabs.widget(index)
         view.shutdown()
         self.tabs.removeTab(index)
         view.deleteLater()
-        if not self.tabs.count():
-            self.close()
 
     def closeEvent(self, event):
+        for editor in list(self.editors):
+            if not editor.close():
+                event.ignore()
+                return
         for index in range(self.tabs.count()):
             self.tabs.widget(index).shutdown()
         event.accept()
@@ -382,6 +401,9 @@ def main():
         assert 'café' in '\n'.join(view.screen.display), 'UTF-8 output missing'
         if args.programming_test:
             assert 'Managed programming checks passed.' in '\n'.join(view.screen.display), 'Programming workflow failed'
+            from programming_check import check_editor
+            editor_frame = args.screenshot.with_name('invariant-editor-proof.png') if args.screenshot else None
+            check_editor(window, editor_frame)
         if app.platformName() == 'wayland':
             assert window.windowHandle().isExposed(), 'Native Wayland window was not exposed'
         if args.screenshot:

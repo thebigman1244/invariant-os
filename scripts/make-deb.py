@@ -41,6 +41,8 @@ def build(output: Path) -> Path:
         # The guard is independent of app deployments and has no interpreter.
         shutil.copyfile(ROOT/'app/programming_check.py', library/'programming_check.py')
         shutil.copyfile(ROOT/'app/wayland_binding.py', library/'wayland_binding.py')
+        for name in ('editor.py', 'editor_files.py'):
+            shutil.copyfile(ROOT/'app'/name, library/name)
         # It is ordinary executable code, with no setuid bit or capabilities.
         spec = importlib.util.spec_from_file_location('package_guard_builder', ROOT / 'scripts/build-launch-guard.py')
         builder = importlib.util.module_from_spec(spec)

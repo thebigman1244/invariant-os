@@ -63,8 +63,11 @@ Failures do not retry on the host.
 
 This first session has no host project grant, network, X11, raw host bus or GPU
 device access. Its private files disappear at exit. The Terminal can create and
-build temporary projects. Kate is packaged, but its actual edit/save workflow
-still needs validation in this session. Existing
+build temporary projects. Its built-in Invariant Editor shares the programming
+session and needs no host session bus. The expanded programming gate opens,
+edits, saves and runs a private project in each original language through the
+actual editor/project actions and PTY. It also captures the native editor
+window. Kate remains packaged, with its isolated workflow still unvalidated. Existing
 "Run isolated" requests for a second nested boundary still fail if the inner
 backend is unavailable; they do not silently become ordinary execution.
 

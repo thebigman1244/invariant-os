@@ -10,6 +10,8 @@ The source branch `main` was still at the original 0.1 prototype.
   small syscall-based runtime. See [LANGUAGES.md](LANGUAGES.md).
 - Invariant Terminal's Qt UI, tabs, cell rendering, keyboard, selection,
   scrollback controls, clipboard handling and Linux PTY/process lifecycle.
+- Invariant Editor's original Qt source window, language highlighting, find,
+  UTF-8 file handling and atomic saves with external-change detection.
 - The existing Center, launcher, desktop preset and system control modules.
 - Diskless BIOS/UEFI ISO boot harness and guest readiness reporting.
 
@@ -32,11 +34,28 @@ Launch `invariant-terminal` or `invariant terminal`, or choose it in Center.
 - Ctrl+C is delivered to the terminal foreground process as an interrupt.
 - Multiline/control-character paste asks before sending executable input.
 
-Alpha2 adds a **Project** menu: open an `invariant.toml` folder, edit its entry
-in Kate, check, build or run. Each command gets its own PTY tab and retains its
+The **Project** menu opens an `invariant.toml` folder, edits its entry in
+Invariant Editor, and checks, builds or runs it. Each command gets its own PTY tab and retains its
 output after exit; it does not type commands into an existing shell. Build and
 run shortcuts are Ctrl+Shift+B and Ctrl+Shift+R. Projects are declarative,
 single-entry programs in either language; see [the workflow](LANGUAGES.md#projects-ivc-02--os-source-alpha2).
+
+Ctrl+Shift+E opens the project's source in Invariant Editor. Ctrl+S saves;
+Ctrl+Shift+S saves another version; Ctrl+F and F3/Shift+F3 search the file.
+The editor highlights both original languages and preserves UTF-8 and CRLF
+line endings. Files are limited to 2 MiB; binary files, FIFOs and document
+symlinks are refused. Saves use a same-directory temporary file and an atomic
+replacement; detected outside edits/replacements/deletion are refused so a
+second version can be saved. A new name is published without replacing a
+concurrent creator. Existing-file conflict checks are optimistic, not a
+filesystem transaction against arbitrary concurrent writers.
+
+Closing Terminal or its last tab respects unsaved editor cancellation. Editor
+windows opened from Terminal share that programming session's access. The
+experimental managed session can edit, save and run private projects without
+granting the host session bus; the files still disappear at session exit.
+Ordinary desktop launches retain ordinary user access. Kate remains packaged
+as an additional editor; its isolated workflow is a separate open gate.
 
 The terminal requests the system fixed-pitch font with a monospace fallback.
 Cell metrics use its widget's paint device and update with font changes,

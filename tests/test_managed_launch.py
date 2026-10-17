@@ -45,6 +45,7 @@ class ManagedLaunchTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
         self.assertIn(b'Invariant Terminal Qt/PTY smoke test passed.', result.stdout)
         self.assertIn(b'Qt platform: offscreen', result.stdout)
+        self.assertIn(b'Invariant Editor edit/save/run workflow passed for both languages.', result.stdout)
         self.assertTrue(result.evidence['released'])
         self.assertTrue(result.evidence['scope_empty_after_exit'])
         self.assertTrue(result.evidence['profile']['private_directories'])

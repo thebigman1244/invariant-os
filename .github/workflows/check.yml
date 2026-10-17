@@ -49,6 +49,8 @@ jobs:
               python3 app/quicklaunch.py --smoke-test
               apt-get install -y --no-install-recommends python3-pyte fonts-dejavu-core bubblewrap libseccomp2 util-linux systemd dbus-user-session live-build
               python3 app/terminal.py --smoke-test
+              python3 app/terminal.py --smoke-test --programming-test
+              python3 -m unittest discover -s tests -p 'test_editor*.py' -v
               python3 -m unittest discover -s tests -p test_terminal_gui.py -v
               python3 -m unittest discover -s tests -p test_terminal_stream.py -v
               python3 scripts/make-deb.py --output /tmp/invariant-package
