@@ -52,8 +52,14 @@ filesystem transaction against arbitrary concurrent writers.
 
 Closing Terminal or its last tab respects unsaved editor cancellation. Editor
 windows opened from Terminal share that programming session's access. The
-experimental managed session can edit, save and run private projects without
-granting the host session bus; the files still disappear at session exit.
+experimental managed route's **Open Project** entry selects a host folder
+before launching its fresh offline session. Choose editing or read-only access.
+The app receives a private working copy; Editor Save keeps its modified marker
+until the host confirms a durable save, and preserves newer edits and conflicts.
+Shell-created changes remain temporary. The complete installed project-flow
+gate is still being validated; see [project access](PROJECT-ACCESS.md).
+The image-build smoke check runs Terminal as an ordinary account with a
+temporary private home.
 Ordinary desktop launches retain ordinary user access. Kate remains packaged
 as an additional editor; its isolated workflow is a separate open gate.
 

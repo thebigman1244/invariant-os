@@ -78,6 +78,7 @@ jobs:
               apt-get install -y --no-install-recommends qdbus-qt6 plasma-discover plasma-discover-backend-flatpak kde-config-flatpak packagekit appstream xdg-desktop-portal xdg-desktop-portal-kde user-setup
               sh -x live/config/hooks/live/030-desktop-identity.hook.chroot
               sh -x live/config/hooks/live/040-system-controls.hook.chroot
+              sh -x live/config/hooks/live/050-development.hook.chroot
               ivc new /tmp/packaged-high
               ivc check /tmp/packaged-high
               ivc run /tmp/packaged-high

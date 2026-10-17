@@ -256,7 +256,7 @@ def main() -> dict:
         else:
             report['checks']['gui_result'] = False
         report['checks']['gui_still_visible_for_capture'] = child.poll() is None
-    except (OSError, ValueError, subprocess.SubprocessError, TimeoutError) as error:
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, TimeoutError) as error:
         report['checks']['runner_completed'] = False
         report['error'] = f'{type(error).__name__}: {error}'
     finally:

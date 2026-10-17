@@ -18,21 +18,16 @@ verified system policy and VPN leak tests remain open. See the
 Start with [START-HERE.md](START-HERE.md). See [validation](docs/VALIDATION.md)
 for completed checks and [installation status](docs/INSTALLATION.md) before
 considering an install. The installer and new developer features are alpha.
-Development continues on E: with Windows/WSL and x86-64 CI. The Pi's PC
-emulation proved too slow for regular interactive work; its disk and backup
-remain available. Current source includes `ivc new`, manifest-based builds,
+Development continues on E: with Windows/WSL and x86-64 CI.
+Current source includes `ivc new`, manifest-based builds,
 terminal project actions and isolated execution. The saved alpha5 ISO passed
 BIOS/UEFI default Wayland and explicit X11 boots. Its fresh installed guest,
-with the subsequent read-only guard/profile controller, passed 56 runtime cases
-without skips, native Wayland GUI checks and clean shutdown. Current source
-adds an experimental [managed Debian programming runtime](docs/MANAGED-RUNTIME.md)
-and guarded Terminal launch; its separate APT/runtime/GUI gate is pending.
-
-The existing Pi VM passed installed-disk development checks after an APT
-source repair, and supports private graphical access from Windows through Pi
-Connect. A rebuilt ISO passes BIOS/UEFI live tests and all 16 fresh installed-system
-checks, including automatic Debian repository configuration and a clean shutdown.
-See the validation record for image, package and test provenance.
+with newer source packages, passed 114 runtime cases without skips, 19 native
+desktop checks, 16 disk checks and clean shutdown. Current source adds an
+experimental [Open Project and persistent Editor route](docs/PROJECT-ACCESS.md)
+using the [managed Debian runtime](docs/MANAGED-RUNTIME.md). Its complete
+installed project-flow gate is still being validated. The retained ISO predates
+these source changes. See the validation record for exact provenance.
 
 ## Development features
 
@@ -47,6 +42,10 @@ See the validation record for image, package and test provenance.
   Terminal's Project menu connects the built-in Invariant Editor with separate
   check/build/run tabs. The editor highlights both languages, searches files,
   guards saves against outside changes and respects unsaved work at exit.
+- **Open Project**: the trusted picker opens a selected folder in a fresh offline
+  programming session. Editor saves are kept through an authenticated file
+  service; other shell changes remain temporary. Default desktop confinement
+  and complete shell persistence remain open work.
 - GCC/G++, Clang, GDB, CMake/Ninja, Python venv/pip, Rust/Cargo, Node/npm and Git.
 - Existing Center, launcher, software/startup/activity controls, notes and session kits.
 
