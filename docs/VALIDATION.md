@@ -34,6 +34,33 @@ requires an exact tmpfs mount with a device absent from every host mount,
 plus no host inode sharing, symlinks or directory contents. This passed the
 subsequent 56-case gate above. All earlier failed reports remain retained.
 
+## Static position-independent compiler — installed acceptance passed
+
+The [installed gate at d1998c8](https://github.com/thebigman1244/invariant-os/actions/runs/38993270483)
+passed all 16 disk checks, **87 runtime cases without skips**, all 19 native
+Wayland desktop checks and clean shutdown. Both actual managed Editor
+edit/save/PTY-run workflows passed. Actual emitted app binaries and repeated
+native address probes passed, alongside 19 compiler cases inspecting real
+randomized code/data mappings for both languages. The filtered preparation,
+private context, resource limits and verified-empty cleanup remained enforced.
+
+The source package SHA-256 is
+`8d9ae4f6695e7d5d484e4d51359e214f7956498f6167416d4d7641e4879a33d0`;
+the payload manifest SHA-256 is
+`60a260c634675f2b71d827b51fd87e836a7108a039444406c35d55197e248060`.
+Both actual app PNGs were checksum-verified and visually reviewed:
+
+- Terminal:74,538 bytes, SHA-256
+  `c9d465cd4f6453bc658b49b0cd82d93cf840cf39375db36788930edd54794fcf`.
+- Editor:18,343 bytes, SHA-256
+  `bd3827a06fcb2822547dca8a64c58747312730db6b679a63f4214cf3bd69888e`.
+
+The entire harness took 498.9 seconds, not a hardware/boot benchmark. The retained
+ISO remains d03ad84; the new code used a separately hashed package/payload.
+Both source/package/actual Debian GUI CI runs38993270411/38993274876 and backend
+38993274938 passed. New project-storage source is later and remains unwired;
+its storage tests do not establish a persistent desktop workflow.
+
 ## Filtered preparation — corrected installed gate passed
 
 The [corrected filtered-input gate at905bb01](https://github.com/thebigman1244/invariant-os/actions/runs/38992405566)

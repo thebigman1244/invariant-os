@@ -42,6 +42,8 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT/'app/programming_check.py', library/'programming_check.py')
         shutil.copyfile(ROOT/'app/wayland_binding.py', library/'wayland_binding.py')
         shutil.copyfile(ROOT/'app/preparation_view.py', library/'preparation_view.py')
+        # Host-side storage core; it is not imported into the untrusted app.
+        shutil.copyfile(ROOT/'app/project_store.py', library/'project_store.py')
         for name in ('editor.py', 'editor_files.py'):
             shutil.copyfile(ROOT/'app'/name, library/name)
         # It is ordinary executable code, with no setuid bit or capabilities.

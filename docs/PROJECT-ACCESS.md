@@ -5,6 +5,46 @@ Its in-session Editor Save works in private storage. Ordinary desktop tools
 still have normal user access. This document describes the next product work;
 it does not grant access or establish default confinement.
 
+## Implemented storage core — not connected to desktop sessions
+
+The source now has `project_store.py`, an ordinary-user storage core with pinned
+directory descriptors, bounded regular-file reads, mount-identity checks,
+private workspace copying and revision-based saves. Read-only access creates
+no host state. New files use atomic no-replace publication; replacing a file
+uses atomic exchange so the actual displaced inode remains in protected
+recovery storage, including a writer racing the final check. Such a race is
+reported as a conflict; this is not a transactional compare-and-swap.
+
+Normal successful saves synchronize their data and directories before returning
+a receipt. In-session retry identifiers cannot publish the same request twice
+or be reused for different contents. Recovery files have a private parent and
+a self-contained Git ignore rule. Project/recovery limits fail closed without
+acknowledging a save or deleting an unreviewed version. The root grant follows
+the selected directory inode if the host renames it, rather than a replacement
+symlink at its former path.
+
+Twenty-seven real local cases cover filesystem races, stale
+revisions, same-filesystem bind mounts, special files, quotas, crash windows,
+disk errors, hardlink preservation, Git behavior and an actual namespace-backed
+workspace copy. Process-crash checks preserve both versions; they are not
+power-loss certification. Prepared recovery records are candidates, not an
+authenticated history or proof that an interrupted request completed.
+Save verification hashes old/displaced/current contents in bounded chunks
+instead of retaining three full-file copies. A 4 MiB save check kept additional
+traced Python allocations below 1 MiB; that is not a process-RAM or desktop
+performance result. The installed VM gate now imports the actual OS-owned
+storage module, checks its source hash, and requires these cases without skips.
+That expanded gate has not yet passed.
+
+The core is not yet an authenticated file service or a user-facing persistence
+flow. It does not provide rename/delete operations, recovery selection,
+retention/pruning, durable replay across broker restarts, automatic shell-file
+sync or cancellable worker/resource policy. A trusted launcher must separately
+attest the destination namespace/mount; a different filesystem alone is not
+that proof. Regular-file I/O can still stall on some filesystems, so a future
+broker must use owned cancellable workers. The tests do not establish default
+confinement or useful persistent desktop acceptance.
+
 ## User workflow
 
 The trusted launcher chooses an existing project before starting its instance.

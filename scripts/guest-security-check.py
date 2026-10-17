@@ -77,13 +77,14 @@ def main() -> dict:
     os.environ['INVARIANT_REQUIRE_SYSTEM_GUARD_TESTS'] = '1'
     os.environ['INVARIANT_REQUIRE_MANAGED_TESTS'] = '1'
     os.environ['INVARIANT_REQUIRE_PREPARATION_TESTS'] = '1'
+    os.environ['INVARIANT_REQUIRE_PROJECT_STORE_TESTS'] = '1'
     os.environ['INVARIANT_FLATPAK_EVIDENCE'] = '/tmp/invariant-flatpak-evidence'
     stream = io.StringIO()
     suite = unittest.TestSuite()
     report['test_module_case_counts'] = {}
     for pattern in ('test_sandbox.py', 'test_launch_guard.py', 'test_guard_identity.py',
                     'test_flatpak_runtime.py', 'test_flatpak_scope.py',
-                    'test_managed_launch.py', 'test_preparation_view.py', 'test_compiler.py'):
+                    'test_managed_launch.py', 'test_preparation_view.py', 'test_compiler.py', 'test_project_store.py'):
         cases = unittest.defaultTestLoader.discover(str(root/'tests'), pattern=pattern)
         count = cases.countTestCases()
         report['test_module_case_counts'][pattern] = count

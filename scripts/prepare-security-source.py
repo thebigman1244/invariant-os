@@ -30,7 +30,7 @@ def prepare(output: Path) -> None:
     for source in sorted((ROOT/'app').glob('*.py')):
         copy('app/'+source.name)
     for relative in ('tests/test_sandbox.py', 'tests/test_launch_guard.py', 'tests/test_guard_identity.py', 'tests/test_flatpak_runtime.py',
-                     'tests/test_flatpak_scope.py', 'tests/test_managed_launch.py', 'tests/test_preparation_view.py', 'tests/test_compiler.py',
+                     'tests/test_flatpak_scope.py', 'tests/test_managed_launch.py', 'tests/test_preparation_view.py', 'tests/test_compiler.py', 'tests/test_project_store.py',
                      'scripts/build-launch-guard.py', 'native/launch-guard.c',
                      'native/flatpak-probe.c',
                      'packaging/root/usr/lib/systemd/user/app-flatpak-.scope.d/50-invariant.conf'):
