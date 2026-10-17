@@ -65,6 +65,10 @@ A passing later security harness alone does not establish offline first use.
 Draft assets retain `managed-image.json` and `managed-runtime-provenance.json`
 with the generation/commit identifiers and signed-archive package inventory;
 these are not a final file-level ISO inventory or a signed Invariant release.
+Before delivery, the builder extracts and verifies these records from the actual
+SquashFS. The outer live-build working root is not the final-image package
+inventory. `image-runtime-verification.json` records that artifact check; rejected
+builds keep their diagnostic ZIP on the private draft.
 Older retained alpha5 images do not include this feature. Actual new-image
 build/live/offline installed acceptance is still pending.
 

@@ -42,18 +42,9 @@ find /build/live/config/hooks -type f -name '*.hook.*' -exec chmod +x '{}' +
 cd /build/live
 lb config
 lb build
-# Keep package-status changes made by live-build visible: never deliver an image
-# whose pinned generation became stale after its chroot hook.
-chroot /build/live/chroot /usr/bin/invariant-runtime status --image
-cp chroot/usr/share/invariant/managed-image.json /out/managed-image.json
-chroot /build/live/chroot /usr/bin/python3 -I - > /out/managed-runtime-provenance.json <<'PY'
-import sys
-from pathlib import Path
-sys.path.insert(0,'/usr/lib/invariant')
-from managed_runtime import open_image_runtime,_read_root
-runtime=open_image_runtime()
-sys.stdout.buffer.write(_read_root(runtime.expected.runtime_files/'share/invariant/runtime-provenance.json',16*1024*1024))
-PY
+# Inspect the filesystem that will actually boot, not live-build's temporary
+# outer chroot, which it replaces and modifies during binary-tool preparation.
+python3 /src/scripts/check-image-runtime.py binary/live/filesystem.squashfs --output /out
 python3 /src/scripts/check-boot-menu.py binary > /out/boot-menu.json
 # A package-list edit alone is insufficient: verify both the installer payload
 # and anna's load list in the generated image tree before delivering an ISO.
@@ -72,7 +63,6 @@ version=$(python3 -c 'import json; print(json.load(open("/src/release.json"))["v
 cp "${images[0]}" "/out/invariant-os-${version}-amd64.iso"
 cp /build/package/*.deb /out/
 cp /src/release.json /out/
-chroot /build/live/chroot dpkg-query -W -f='${binary:Package}\t${Version}\n' > /out/packages.tsv
 cp /src/docs/LIVE-TESTING.md /out/LIVE-TESTING.md
 python3 /src/scripts/build-info.py /out/build-info.json
 cd /out

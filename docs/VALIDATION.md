@@ -32,7 +32,7 @@ focused boot-harness cases pass, including refusal of missing flags and wrong
 backends. No actual fail-safe image result is claimed yet. Source/package/Debian
 GUI and security CI passed at image-build source `5b7ae12`; its new image run
 [39058266760](https://github.com/thebigman1244/invariant-os/actions/runs/39058266760)
-is still building.
+failed before delivery/boot testing; see the rejected-build record below.
 
 The programming performance collector now runs first observations and 20 measured
 native/managed pairs in alternating order. Each sample uses a fresh worker and
@@ -44,6 +44,27 @@ latencies, aggregate peak RAM or proof of meeting a performance budget. Actual
 installed measurements are pending. The expanded local target-Qt suite passes
 591 cases with 29 expected environment skips in 40.979 seconds, including four
 collector/refusal cases.
+
+The [first alpha6 build](https://github.com/thebigman1244/invariant-os/actions/runs/39058266760)
+at `5b7ae12` built its signed-APT generation and wrote the ISO, then **failed**
+the post-build freshness check. That check read live-build's mutable outer
+chroot after binary-tool preparation, rather than the filesystem packed into
+the ISO. Debian's actual `binary_chroot`/`binary_rootfs` implementation uses a
+separate inner copy and temporarily installs/removes build tools in the outer
+root. No image was delivered or boot-tested, and this failure does not establish
+whether the packaged status was current. The original log is retained.
+
+The corrected verifier extracts the actual SquashFS's root-owned registration,
+status, application modules, image stamp and deployed runtime, and applies the
+unchanged runtime preflight there. Image metadata, runtime provenance and the
+package inventory now come from that packaged filesystem. A real root-owned
+SquashFS regression accepts the original image after the separate builder status
+changes, refuses changed packaged status and leaves the registration untouched.
+All 18 root runtime/image cases pass with one expected ordinary-user skip in
+0.441 seconds. The hook retains an original status snapshot solely for bounded
+package-difference diagnostics; it never replaces the registered digest. Failed
+future builds retain their log and exact-image verifier result on the private
+draft. A corrected actual image run is still required.
 
 ## Unsaved drafts — installed crash acceptance passed
 

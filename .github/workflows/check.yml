@@ -59,7 +59,7 @@ jobs:
               cd /src
               python3 app/center.py --smoke-test
               python3 app/quicklaunch.py --smoke-test
-              apt-get install -y --no-install-recommends python3-pyte fonts-dejavu-core bubblewrap libseccomp2 util-linux systemd dbus-user-session live-build
+              apt-get install -y --no-install-recommends python3-pyte fonts-dejavu-core bubblewrap libseccomp2 util-linux systemd dbus-user-session live-build squashfs-tools
               useradd --create-home --shell /bin/bash invariant-guard-test
               runuser -u invariant-guard-test -- python3 app/terminal.py --smoke-test
               runuser -u invariant-guard-test -- python3 app/terminal.py --smoke-test --programming-test

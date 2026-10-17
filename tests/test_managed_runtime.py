@@ -93,6 +93,51 @@ class ManagedRuntimeStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(managed.ManagedRuntimeError,'system packages changed'):
             managed.open_image_runtime()
 
+    def test_actual_squashfs_is_verified_independently_of_later_builder_package_changes(self):
+        import hashlib,importlib.util
+        self.status.write_text('Package: dummy\nStatus: install ok installed\nPriority: optional\nSection: misc\n'
+            'Maintainer: Invariant fixture <fixture@example.invalid>\nArchitecture: all\nVersion: 1\nDescription: Test fixture\n')
+        runtime=managed.refresh()
+        provenance=runtime.expected.runtime_files/'share/invariant/runtime-provenance.json'
+        provenance.parent.mkdir(parents=True)
+        provenance.write_text('{"format":1}\n')
+        provenance.chmod(0o644)
+        record={'format':1,'generation':runtime.generation.name,'app_commit':runtime.expected.app_commit,
+            'runtime_commit':runtime.expected.runtime_commit,'registry_sha256':runtime.registration_sha256}
+        managed.IMAGE_MANIFEST.write_text(json.dumps(record))
+        managed.IMAGE_MANIFEST.chmod(0o644)
+        image_root=self.root/'image'
+        (image_root/'var/lib/invariant').mkdir(parents=True)
+        (image_root/'var/lib/dpkg').mkdir(parents=True)
+        (image_root/'usr/lib').mkdir(parents=True)
+        (image_root/'usr/share/invariant').mkdir(parents=True)
+        shutil.copytree(self.store,image_root/'var/lib/invariant/managed')
+        shutil.copytree(self.library,image_root/'usr/lib/invariant')
+        shutil.copyfile(self.status,image_root/'var/lib/dpkg/status')
+        shutil.copyfile(managed.IMAGE_MANIFEST,image_root/'usr/share/invariant/managed-image.json')
+        filesystem=self.root/'test.squashfs'
+        subprocess.run(['/usr/bin/mksquashfs',str(image_root),str(filesystem),'-noappend','-no-progress','-processors','1'],
+            check=True,capture_output=True,timeout=30)
+        helper=Path(__file__).resolve().parents[1]/'scripts/check-image-runtime.py'
+        spec=importlib.util.spec_from_file_location('image_runtime_check',helper)
+        image=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(image)
+        extracted=self.root/'extracted'
+        image.extract(filesystem,extracted)
+        # The builder can move on to a different package database after squashfs.
+        self.status.write_text('Package: dummy\nVersion: 9\n')
+        report,stamp,captured,packages=image.inspect_tree(extracted)
+        self.assertTrue(report['passed'])
+        self.assertEqual(json.loads(stamp),record)
+        self.assertEqual(json.loads(captured),{'format':1})
+        self.assertIn(b'dummy\t1\n',packages)
+        self.assertEqual(report['packaged_status_sha256'],hashlib.sha256((image_root/'var/lib/dpkg/status').read_bytes()).hexdigest())
+        actual=extracted/'var/lib/dpkg/status'
+        actual.write_text(actual.read_text().replace('Version: 1','Version: 2'))
+        with self.assertRaisesRegex(ValueError,'system packages changed'):
+            image.inspect_tree(extracted)
+        self.assertEqual(json.loads((extracted/'var/lib/invariant/managed/current.json').read_text())['host_status_sha256'],report['packaged_status_sha256'])
+
     def test_system_package_change_invalidates_the_previous_runtime(self):
         runtime = managed.refresh()
         self.status.write_text('Package: dummy\nVersion: 2\n')

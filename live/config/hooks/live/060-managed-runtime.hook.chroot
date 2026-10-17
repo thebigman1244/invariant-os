@@ -11,8 +11,16 @@ test -f /usr/share/keyrings/debian-archive-keyring.gpg
 import hashlib,json,os,sys
 from pathlib import Path
 sys.path.insert(0,'/usr/lib/invariant')
-from managed_runtime import open_registered_runtime,REGISTRY
+from managed_runtime import open_registered_runtime,REGISTRY,STATUS,_read_root
 runtime=open_registered_runtime()
+# Preserve the original package record only for diagnosing later differences.
+# Launch acceptance still checks the actual status against the registration.
+with (runtime.generation/'host-status').open('xb') as stream:
+    os.fchmod(stream.fileno(),0o644)
+    stream.write(_read_root(STATUS,32*1024*1024))
+    stream.flush()
+    os.fsync(stream.fileno())
+runtime.assert_current()
 data={'format':1,'generation':runtime.generation.name,
       'app_commit':runtime.expected.app_commit,'runtime_commit':runtime.expected.runtime_commit,
       'registry_sha256':hashlib.sha256(REGISTRY.read_bytes()).hexdigest()}
