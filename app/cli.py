@@ -66,7 +66,10 @@ def main() -> int:
             print(f"{'OK     ' if status[action.key] else 'MISSING'}  {action.title}: {' '.join(action.command)}")
         print("This checks installed commands, not bootability or driver compatibility.")
         return 0 if all(status.values()) else 1
-    target = Path(__file__).resolve().with_name({"launch": "quicklaunch.py", "terminal": "terminal.py"}.get(args.command, "center.py"))
+    if args.command == "terminal":
+        os.execv('/usr/bin/invariant-terminal', ['invariant-terminal'])
+        return 0
+    target = Path(__file__).resolve().with_name({"launch": "quicklaunch.py"}.get(args.command, "center.py"))
     extra = ["--notes"] if args.command == "notes" else []
     if args.command in ("software", "startup", "updates", "activity", "permissions"):
         extra = ["--page", args.command]

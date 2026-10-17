@@ -26,6 +26,14 @@ Upstream packages retain their own licenses, including pyte's LGPL license.
 
 ## Terminal alpha
 
+Current source opens the private project picker from the Terminal launcher,
+Center, panel or invariant terminal command. Choose a folder and editing or
+read-only access. The --directory option selects a project folder; --edit grants
+approved saves. Invariant Editor is available directly from the launcher.
+System Terminal is the separate, labelled host maintenance tool. The image
+construction check uses it before the managed runtime is built. See
+[project access](PROJECT-ACCESS.md) for save/review/recovery behavior and limits.
+
 Launch `invariant-terminal` or `invariant terminal`, or choose it in Center.
 `--directory PATH` sets the initial working directory. Keyboard shortcuts:
 

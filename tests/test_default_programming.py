@@ -14,6 +14,12 @@ from managed_runtime import ManagedRuntimeError
 
 
 class ProgrammingEntryTests(unittest.TestCase):
+    def test_invariant_terminal_alias_uses_the_same_packaged_private_entry(self):
+        import cli
+        with patch.object(sys, 'argv', ['invariant', 'terminal']), patch('cli.os.execv') as execute:
+            self.assertEqual(cli.main(), 0)
+        execute.assert_called_once_with('/usr/bin/invariant-terminal', ['invariant-terminal'])
+
     def invoke(self, arguments, *, result=None, error=None):
         output = io.TextIOWrapper(io.BytesIO())
         errors = io.TextIOWrapper(io.BytesIO())
