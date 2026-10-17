@@ -18,7 +18,7 @@ their scope; a green source build is not a publication decision.
 | Host protections | Maintained backends selected; no enforcement claim | AppArmor coverage, conservative kernel policy, host ingress firewall, signed security updates and service restrictions; inspect active state in live and installed images |
 | VPN and privacy | Network settings shortcut; WireGuard/OpenVPN backends selected | Private profile import; IPv4/IPv6 routing, DNS, reconnect, suspend/resume and optional fail-closed networking; controlled endpoint/leak tests; no bundled provider/account |
 | Programming environment | Two native language frontends, ELF emitter, project workflow, PTYs and built-in source editor; actual managed edit/save/run for both languages. Static position-independent ELF and actual app address probes pass installed acceptance, including21 installed native compiler cases with real syscall interruption/short-write injection and explicit output-error handling | Functions/modules, diagnostics/editor support, terminal compatibility, ABI/spec versioning and fuzz tests; wider runtime/ELF protections and memory-safety review |
-| Current bootable image | Alpha7 verified ISO passes BIOS/UEFI native Wayland and original-image offline first use. Installed run39067635986 passes240 runtime cases0skip,36native,16disk,clean shutdown; later cache/style/compiler package and generation are recorded separately. Alpha6 also passes all6live entry/firmware pairs with18 reviewed frames | Alpha8 will embed the verified cache/style/compiler changes. Require exact new-image live/offline/installed acceptance with241 runtime cases, all graphics paths, preserved provenance and native frame review |
+| Current bootable image | Alpha8 image b291faf passes all six Wayland/X11/failsafe BIOS/UEFI pairs; all 18 actual frames were checksum-verified and reviewed. Its original bundled runtime passes offline first use after installation, before updates. First full run39071289709 failed only a test that compared released filesystem identifiers; 241 other runtime cases, all16disk checks and clean shutdown passed. The desktop gate stopped at that same test. Corrected full run39072488232 at0602e62 is pending. Alpha7 full acceptance remains recorded separately | Require corrected242runtime cases without skips,38native checks,16disk checks,clean shutdown and actual native frame review. Build another image to embed the newer private default entries and fresh-profile keyboard setting, then verify actual key delivery and file/access selection |
 | Safe installation/recovery | New isolated virtual disk install works | BIOS install, chosen-disk isolation, existing Windows/EFI/encryption preservation, cancellation/interruption, backup/restore and recovery media; actual hardware before approved dual boot |
 | Upgrade/supply chain | Signed Debian repositories, private draft artifacts, source checks; 555-package runtime build-root inventory exported and validated against SPDX 2.3 schema | Audited build inputs/dependencies, final runtime/ISO file SBOM and license review, signed images/manifests, authenticated Invariant updates, key ownership/rotation, upgrade/rollback tests and reproducibility limits |
 | Public maintenance | Private draft only | Security reporting/support policy, known limits, release notes and user/install docs, name/license review and final user publication decision |
@@ -28,9 +28,12 @@ their scope; a green source build is not a publication decision.
 Current source additionally converts the owned Terminal/Editor launchers,
 launcher catalog and fresh-profile panel pins to private project sessions.
 Separate labelled System Terminal/Editor routes retain host maintenance access.
-Actual installed desktop-entry execution is being added to offscreen and native
-Wayland acceptance; alpha8's original image predates this change. Konsole's
-keyboard shortcut, MIME handlers and other activation routes remain open.
+Actual installed desktop-entry execution is now in the offscreen and native
+Wayland gate; its corrected full run remains pending. Alpha8's original image
+predates this change. Fresh-profile Ctrl+Alt+T configuration passes the actual
+Debian KDE parser, and existing user bindings are not rewritten. Actual keyboard
+delivery still requires native acceptance in a new image. General default
+terminal execution, MIME handlers and other activation routes remain open.
 
 1. Establish and attack-test isolated execution, then add aggregate containment
    before treating it as a robust defense against resource-exhausting code.
