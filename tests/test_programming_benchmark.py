@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 benchmark=None
@@ -72,6 +73,31 @@ class ProgrammingMeasurementsTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,'actual worker failed'):
             benchmark.run_batch(sample,samples=5)
         self.assertEqual(len(calls),4)
+
+    def test_package_metadata_must_cover_installed_tools_without_duplicates(self):
+        lines=[name+'\t1.0\tinstalled' for name in benchmark.NATIVE_PACKAGES]
+        data='\n'.join(lines)+'\n'
+        self.assertEqual(set(benchmark.package_versions(data)),set(benchmark.NATIVE_PACKAGES))
+        for invalid in ('\n'.join(lines[1:]),data+lines[0]+'\n',data.replace('installed','unpacked'),
+                        data+'unknown\t1.0\tinstalled\n',data.replace('1.0','')):
+            with self.assertRaises(ValueError):
+                benchmark.package_versions(invalid)
+
+    def test_changed_tool_metadata_or_generation_refuses_otherwise_successful_measurements(self):
+        before={'managed_generation':'fixed-generation','native_tool_packages':{'gcc':{'version':'1'}}}
+        report={'passed':True,'generation':'fixed-generation','samples':[]}
+        with patch.object(benchmark,'require_test_vm'),patch.object(benchmark,'run_batch',return_value=report):
+            with patch.object(benchmark,'environment_snapshot',side_effect=[before,before]):
+                self.assertEqual(benchmark.collect('wayland-0',samples=5)['environment'],before)
+            for after in (dict(before,native_tool_packages={'gcc':{'version':'2'}}),
+                          dict(before,managed_generation='another-generation')):
+                with patch.object(benchmark,'environment_snapshot',side_effect=[before,after]):
+                    with self.assertRaisesRegex(ValueError,'environment or tools changed'):
+                        benchmark.collect('wayland-0',samples=5)
+            with patch.object(benchmark,'environment_snapshot',return_value=before):
+                report['generation']='different-actual-runtime'
+                with self.assertRaisesRegex(ValueError,'environment or tools changed'):
+                    benchmark.collect('wayland-0',samples=5)
 
     def test_real_entry_refuses_the_local_machine_before_launching_a_workflow(self):
         import os,pwd

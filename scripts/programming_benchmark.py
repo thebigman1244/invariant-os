@@ -100,7 +100,7 @@ def validate_row(row,mode):
 
 
 def measure(mode,wayland):
-    arguments=[sys.executable,str(Path(__file__).resolve()),'--worker',mode]
+    arguments=[sys.executable,'-I',str(Path(__file__).resolve()),'--worker',mode]
     if wayland:
         arguments+=['--wayland',wayland]
     result=subprocess.run(arguments,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=90)
@@ -152,6 +152,56 @@ def run_batch(sample,*,samples=20):
             'No speed or memory acceptance threshold is established by this collection.']}
 
 
+NATIVE_PACKAGES=('python3','python3-pyside6.qtwidgets','gcc','git')
+
+
+def package_versions(output):
+    rows={}
+    for line in output.splitlines():
+        name,version,status=line.split('\t')
+        base=name.split(':',1)[0]
+        if base not in NATIVE_PACKAGES or base in rows or status!='installed' or not version:
+            raise ValueError('The native tool inventory is incomplete or ambiguous.')
+        rows[base]={'package':name,'version':version}
+    if set(rows)!=set(NATIVE_PACKAGES):
+        raise ValueError('The native tool inventory is incomplete or ambiguous.')
+    return rows
+
+
+def environment_snapshot(wayland):
+    result=subprocess.run(['/usr/bin/dpkg-query','-W','-f=${binary:Package}\t${Version}\t${db:Status-Status}\n',
+        *NATIVE_PACKAGES],capture_output=True,text=True,check=True,timeout=10,
+        env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','LC_ALL':'C.UTF-8'})
+    if len(result.stdout)>65536:
+        raise ValueError('The native tool inventory is too large.')
+    sys.path.insert(0,'/usr/lib/invariant')
+    from managed_runtime import open_registered_runtime
+    runtime=open_registered_runtime()
+    with open('/proc/cpuinfo',encoding='utf-8') as stream:
+        cpu=next((line.partition(':')[2].strip() for line in stream.read(256*1024).splitlines()
+            if line.partition(':')[0].strip()=='model name'),'unknown')
+    with open('/proc/meminfo',encoding='utf-8') as stream:
+        memory=next((line.partition(':')[2].strip() for line in stream.read(65536).splitlines()
+            if line.startswith('MemTotal:')),'unknown')
+    return {'kernel':platform.release(),'architecture':platform.machine(),'logical_cpus':os.cpu_count(),
+        'virtual_cpu_model':cpu,'guest_memory_total':memory,'controller_python':platform.python_version(),
+        'backend':'wayland' if wayland else 'offscreen','native_tool_packages':package_versions(result.stdout),
+        'managed_generation':runtime.generation.name,'managed_app_commit':runtime.expected.app_commit,
+        'managed_runtime_commit':runtime.expected.runtime_commit,'managed_registration_sha256':runtime.registration_sha256,
+        'native_state':'New temporary HOME/config/data/cache/tmp per sample; kernel page cache is not flushed.'}
+
+
+def collect(wayland,*,samples=20):
+    require_test_vm()
+    before=environment_snapshot(wayland)
+    report=run_batch(lambda mode:measure(mode,wayland),samples=samples)
+    after=environment_snapshot(wayland)
+    if before!=after or report['generation']!=before['managed_generation']:
+        raise ValueError('The benchmark environment or tools changed during measurement.')
+    report['environment']=before
+    return report
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--worker',choices=MODES)
@@ -162,9 +212,7 @@ def main():
     if args.worker:
         report=worker(args.worker,args.wayland)
     else:
-        report=run_batch(lambda mode:measure(mode,args.wayland),samples=args.samples)
-        report['environment']={'kernel':platform.release(),'architecture':platform.machine(),
-            'logical_cpus':os.cpu_count(),'backend':'wayland' if args.wayland else 'offscreen'}
+        report=collect(args.wayland,samples=args.samples)
     print(json.dumps(report),flush=True)
     return 0
 

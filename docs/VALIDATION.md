@@ -44,6 +44,13 @@ latencies, aggregate peak RAM or proof of meeting a performance budget. Actual
 installed measurements are pending. The expanded local target-Qt suite passes
 591 cases with 29 expected environment skips in 40.979 seconds, including four
 collector/refusal cases.
+The collector also records native package versions, pinned runtime/app commits,
+registration, guest CPU/memory/kernel and backend. It compares that environment
+before and after the batch and rejects a changed tool inventory or generation.
+Native samples use fresh temporary home/config/data/cache/tmp too; page caches
+are not flushed. Fresh worker interpreters ignore user Python configuration.
+All six focused collector/refusal cases pass locally; actual installed
+measurements remain pending.
 
 The [first alpha6 build](https://github.com/thebigman1244/invariant-os/actions/runs/39058266760)
 at `5b7ae12` built its signed-APT generation and wrote the ISO, then **failed**
