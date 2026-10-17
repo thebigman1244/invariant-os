@@ -230,6 +230,82 @@ def check_project_editor(window, screenshot: Path | None = None) -> None:
         QMessageBox.warning = old_warning
 
 
+def session_binary():
+    return b'\x00\xffInvariant terminal work\n'+bytes(range(256))
+
+
+def check_project_review(window, screenshot: Path | None = None):
+    """Opted-in disposable fixture only; real PTY, review and durable receipts."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    from project_review import ProjectReview
+    app = QApplication.instance()
+    root = window.project_client.root
+    folder = root/'session-work'
+    marker = folder/'to-move'
+    if not marker.exists():
+        if ((folder/'deep/data.bin').read_bytes() != session_binary()
+                or (folder/'moved.txt').read_bytes() != b'move this file\n'
+                or (folder/'moved.txt').stat().st_mode & 0o777 != 0o750
+                or (folder/'to-remove').exists() or (folder/'empty').exists()):
+            raise RuntimeError('A fresh instance did not reopen the kept terminal work.')
+        print('Persistent Terminal kept tree reopened.',flush=True)
+        return
+    if (marker.read_bytes() != b'move this file\n'
+            or (folder/'to-remove').read_bytes() != b'remove this file\n'
+            or any((folder/'empty').iterdir())):
+        raise RuntimeError('The disposable terminal-review fixture is invalid.')
+    code = ('from pathlib import Path; p=Path("session-work"); '
+            '(p/"deep").mkdir(); (p/"to-move").rename(p/"moved.txt"); '
+            '(p/"moved.txt").chmod(0o750); (p/"to-remove").unlink(); '
+            '(p/"empty").rmdir(); (p/"deep/data.bin").write_bytes('
+            'b"\\x00\\xffInvariant terminal work\\n"+bytes(range(256))); '
+            'print("Terminal work ready for review",flush=True)')
+    window.new_tab(['/usr/bin/python3','-I','-c',code],'Terminal work')
+    view = window.tabs.currentWidget()
+    def wait(condition):
+        deadline = time.monotonic()+20
+        while not condition() and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(.01)
+        if not condition():
+            raise RuntimeError('Terminal review workflow did not finish.')
+    wait(lambda: view.session.closed)
+    if view.session.status != 0:
+        raise RuntimeError('The actual terminal tree changes failed: '+'\n'.join(view.screen.display))
+    dialog = ProjectReview(window.project_client,window)
+    dialog.show()
+    try:
+        wait(lambda: not dialog.busy)
+        for index in range(dialog.tree.topLevelItemCount()):
+            item = dialog.tree.topLevelItem(index)
+            row = item.data(0,Qt.ItemDataRole.UserRole)
+            if row.path.startswith('session-work/'):
+                item.setCheckState(0,Qt.CheckState.Checked)
+                if row.path == 'session-work/moved.txt':
+                    dialog.tree.setCurrentItem(item)
+        wait(lambda: not dialog.busy)
+        if dialog.preview.toPlainText() != 'move this file\n':
+            raise RuntimeError('The renamed file was not previewed from its sealed copy.')
+        if screenshot is not None:
+            app.processEvents()
+            if app.platformName() == 'wayland' and not dialog.windowHandle().isExposed():
+                raise RuntimeError('The native terminal review window was not exposed.')
+            if not dialog.grab().save(str(screenshot)):
+                raise RuntimeError('The terminal review frame could not be captured.')
+        dialog.keep_selected()
+        wait(lambda: not dialog.busy and not dialog.awaiting and not dialog.plan)
+        remaining = [dialog.tree.topLevelItem(index).data(0,Qt.ItemDataRole.UserRole)
+                     for index in range(dialog.tree.topLevelItemCount())]
+        if any(row.path.startswith('session-work/') for row in remaining):
+            raise RuntimeError('Reviewed terminal changes remained unconfirmed: '+dialog.status.text())
+        print('Persistent Terminal review/keep workflow passed.',flush=True)
+    finally:
+        dialog.close()
+        wait(lambda: not dialog.io.isRunning())
+        app.processEvents()
+
+
 def main() -> int:
     if '--isolation-test' in sys.argv[1:]:
         check_host_integrations(project_session='--project-session' in sys.argv[1:])

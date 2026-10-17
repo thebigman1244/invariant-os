@@ -235,6 +235,8 @@ def main() -> dict:
         projects = exercise_persistent_projects(wayland=display, capture=True)
         report['persistent_projects'] = projects['sessions']
         report['checks']['managed_project_durable_reopen'] = projects['passed']
+        report['checks']['managed_project_review_workflow'] = (all(row['kept_tree'] and row['tree_reopened']
+            for row in projects['sessions']) and bool(projects['native_high']['review_frame']['sha256']))
         report['checks']['managed_project_fresh_instances'] = (len(projects['sessions']) == 6
             and all(item['fresh_cache'] and item['scope_empty_after_exit'] and item['native_wayland']
                     for item in projects['sessions']))

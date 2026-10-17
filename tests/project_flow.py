@@ -10,7 +10,7 @@ import tempfile
 def exercise_persistent_projects(*, wayland=None, capture=False):
     from ivproject import create_project
     from managed_launch import run_terminal
-    from programming_check import persistent_source
+    from programming_check import persistent_source, session_binary
     records = []
     native_high = None
     with tempfile.TemporaryDirectory(prefix='invariant-persistent-projects-') as temporary:
@@ -29,6 +29,10 @@ def exercise_persistent_projects(*, wayland=None, capture=False):
             else:
                 source = create_project(selected, language).source
             original = source.read_bytes()
+            fixture = selected/'session-work'
+            (fixture/'empty').mkdir(parents=True)
+            (fixture/'to-move').write_bytes(b'move this file\n')
+            (fixture/'to-remove').write_bytes(b'remove this file\n')
             addition = '# New edit while saving\n' if language == 'low' else '// New edit while saving\n'
             expected = (persistent_source(language)+addition).encode('utf-8')
             held, observations = [], []
@@ -43,13 +47,22 @@ def exercise_persistent_projects(*, wayland=None, capture=False):
                 copied = private_root/workspace.relative_to('/')/source.relative_to(selected)
                 if copied.read_bytes() != (original if not observations else expected):
                     raise RuntimeError('A fresh app did not reopen the actual acknowledged host source.')
+                tree = private_root/workspace.relative_to('/')/'session-work'
+                tree_reopened = not observations or ((tree/'deep/data.bin').read_bytes() == session_binary()
+                    and (tree/'moved.txt').read_bytes() == b'move this file\n'
+                    and (tree/'moved.txt').stat().st_mode & 0o777 == 0o750
+                    and not (tree/'to-move').exists() and not (tree/'to-remove').exists()
+                    and not (tree/'empty').exists())
+                if not tree_reopened:
+                    raise RuntimeError('The fresh app imported an incorrect kept terminal tree.')
                 descriptor = os.open(home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
                 held.append(descriptor)  # Keep old filesystem alive so device IDs cannot be reused.
                 marker = os.open('.previous-instance', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC,
                                  0o600, dir_fd=descriptor)
                 os.close(marker)
                 observations.append({'home_filesystem': os.fstat(descriptor).st_dev,
-                                     'source_sha256_at_open': hashlib.sha256(copied.read_bytes()).hexdigest()})
+                                     'source_sha256_at_open': hashlib.sha256(copied.read_bytes()).hexdigest(),
+                                     'tree_reopened':tree_reopened})
 
             try:
                 for number in range(2):
@@ -58,13 +71,21 @@ def exercise_persistent_projects(*, wayland=None, capture=False):
                         smoke_capture=screenshots, project=selected, editable=True, project_test=True,
                         on_started=observe)
                     checks = {'returncode': result.returncode == 0, 'host_source': source.read_bytes() == expected,
-                        'two_durable_saves': result.evidence['project']['durable_saves'] == 2,
+                        'durable_saves': result.evidence['project']['durable_saves'] == (4 if number == 0 else 2),
+                        'durable_tree_operations':result.evidence['project']['durable_mutations'] == (4 if number == 0 else 0),
                         'frontend_approved': bool(result.evidence['project'].get('frontend_approved')),
                         'workspace_granted': bool(result.evidence['profile']['project_workspace_granted']),
                         'app_scope_empty': bool(result.evidence['scope_empty_after_exit']),
                         'worker_scope_empty': bool(result.evidence['project'].get('worker_scope_empty_after_exit')),
                         'editor_workflow': b'Persistent Editor durable save/new-edit/PTY workflow passed: '+language.encode() in result.stdout,
-                        'child_authority': b'Project child authority checks passed.' in result.stdout}
+                        'child_authority': b'Project child authority checks passed.' in result.stdout,
+                        'review_workflow': (b'Persistent Terminal review/keep workflow passed.' if number == 0
+                            else b'Persistent Terminal kept tree reopened.') in result.stdout,
+                        'kept_tree': (fixture/'deep/data.bin').read_bytes() == session_binary()
+                            and (fixture/'moved.txt').read_bytes() == b'move this file\n'
+                            and (fixture/'moved.txt').stat().st_mode & 0o777 == 0o750
+                            and not (fixture/'to-move').exists() and not (fixture/'to-remove').exists()
+                            and not (fixture/'empty').exists()}
                     if not all(checks.values()):
                         raise RuntimeError('Persistent '+language+' project failed: '+json.dumps({
                             'instance': number+1, 'checks': checks, 'returncode': result.returncode,
@@ -76,6 +97,8 @@ def exercise_persistent_projects(*, wayland=None, capture=False):
                         raise RuntimeError('An untrusted app build wrote directly into the host project.')
                     records.append({'language': language, 'instance': number+1,
                         'durable_saves': result.evidence['project']['durable_saves'],
+                        'durable_mutations':result.evidence['project']['durable_mutations'],
+                        'kept_tree':checks['kept_tree'],'tree_reopened':observations[-1]['tree_reopened'],
                         'private_home_filesystem': observations[-1]['home_filesystem'],
                         'opened_source_sha256': observations[-1]['source_sha256_at_open'],
                         'saved_source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),

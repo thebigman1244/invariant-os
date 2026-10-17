@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import sys
 import time
@@ -259,6 +260,7 @@ class Terminal(QMainWindow):
         self.cwd = cwd
         self.project_client = project_client
         self._close_after_save = False
+        self.development_close = False
         self.project = None
         self.editors = []
         self.command = command or ['/bin/bash', '-i']
@@ -282,6 +284,9 @@ class Terminal(QMainWindow):
         open_action = self.project_menu.addAction('Open project…')
         open_action.setShortcut(QKeySequence('Ctrl+Shift+O'))
         open_action.triggered.connect(self.choose_project)
+        self.review_action = self.project_menu.addAction('Review changes…')
+        self.review_action.setEnabled(self.project_client is not None)
+        self.review_action.triggered.connect(self.review_changes)
         self.project_actions = {}
         for title, key, shortcut in (('Edit source', 'edit', 'Ctrl+Shift+E'), ('Check', 'check', ''),
                                      ('Build', 'build', 'Ctrl+Shift+B'), ('Run isolated', 'isolated', 'Ctrl+Shift+I'),
@@ -295,7 +300,7 @@ class Terminal(QMainWindow):
         self.statusBar().showMessage('Invariant Terminal alpha · Bash · Ctrl+Shift+T new tab · Shift+PageUp scrollback')
         if self.project_client is not None:
             self.setWindowTitle(self.project_client.name+' — Invariant Terminal')
-            self.statusBar().showMessage('Editor saves are kept. Other session changes are temporary.'
+            self.statusBar().showMessage('Editor saves are kept. Use Project > Review changes to keep terminal work.'
                 if self.project_client.connection.editable else 'Read-only project. Session changes are temporary.')
         if cwd is not None:
             try:
@@ -312,7 +317,7 @@ class Terminal(QMainWindow):
         self.setWindowTitle(f'{project.name} — Invariant Terminal')
         self.statusBar().showMessage(f'{project.name} · {project.language} · Ctrl+Shift+B build · Ctrl+Shift+R run')
         if self.project_client is not None:
-            self.statusBar().showMessage(project.name+' · '+('Editor saves are kept; other session changes are temporary.'
+            self.statusBar().showMessage(project.name+' · '+('Editor saves are kept; review terminal changes before closing.'
                 if self.project_client.connection.editable else 'Read-only project; session changes are temporary.'))
 
     def choose_project(self):
@@ -326,6 +331,17 @@ class Terminal(QMainWindow):
             self.new_tab()
         except (ProjectError, OSError, UnicodeError) as error:
             QMessageBox.warning(self, 'Open project', str(error))
+
+    def review_changes(self):
+        if self.project_client is None:
+            return
+        from project_review import ProjectReview
+        try:
+            dialog = ProjectReview(self.project_client,self)
+            dialog.exec()
+            dialog.deleteLater()
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self,'Review changes',str(error))
 
     def choose_source(self):
         path, _ = QFileDialog.getOpenFileName(self, 'Open source', str(self.cwd or Path.home()))
@@ -390,11 +406,46 @@ class Terminal(QMainWindow):
         view.deleteLater()
 
     def closeEvent(self, event):
+        if self.project_client is not None and self.project_client.review_owner is not None:
+            self.project_client.review_owner.raise_()
+            self.project_client.review_owner.activateWindow()
+            event.ignore()
+            return
         for editor in list(self.editors):
             if not editor.close():
                 self._close_after_save = editor.saving
                 event.ignore()
                 return
+        if (self.project_client is not None and self.project_client.connection.editable
+                and not self.development_close):
+            # A live command (including a detached child) may still write after
+            # a scan. Require an explicit close/discard decision in that case;
+            # do not infer a clean final workspace from a racing observation.
+            try:
+                descendants = any(name.isdecimal() and int(name) != os.getpid() for name in os.listdir('/proc'))
+                from workspace_changes import WorkspaceReview, changes
+                if descendants:
+                    needs_decision = True
+                    reason = 'Commands may still be running. Review your work before closing, or close without keeping more changes.'
+                else:
+                    with WorkspaceReview(self.project_client.root) as review:
+                        needs_decision = bool(changes(self.project_client.baseline,review.scan()))
+                    reason = 'This session has changes that have not been kept in your project.'
+            except (OSError, ValueError):
+                needs_decision = True
+                reason = 'The remaining workspace changes could not be checked. Keep this session open to review them.'
+            if needs_decision:
+                choice = QMessageBox(QMessageBox.Icon.Question,'Close project',reason,parent=self)
+                review_button = choice.addButton('Review changes',QMessageBox.ButtonRole.ActionRole)
+                discard_button = choice.addButton('Close without keeping more',QMessageBox.ButtonRole.DestructiveRole)
+                choice.addButton(QMessageBox.StandardButton.Cancel)
+                choice.setDefaultButton(QMessageBox.StandardButton.Cancel)
+                choice.exec()
+                if choice.clickedButton() == review_button:
+                    self.review_changes()
+                if choice.clickedButton() != discard_button:
+                    event.ignore()
+                    return
         if self.project_client is not None and not self.project_client.close():
             QMessageBox.warning(self, 'Close project', 'The saving connection is still stopping. Keep this window open and try again.')
             event.ignore()
@@ -460,6 +511,7 @@ def main():
             command += ['--project-session', '--frontend-pid', str(os.getpid()),
                         '--frontend-channel-inode', str(os.fstat(connection.socket.fileno()).st_ino)]
     window = Terminal(args.directory, command, project_client=client)
+    window.development_close = args.smoke_test
     window.show()
     if args.smoke_test:
         deadline = time.monotonic() + (20 if args.programming_test else 5)
@@ -482,10 +534,12 @@ def main():
             if connection is not None:
                 assert 'Project child authority checks passed.' in '\n'.join(view.screen.display), 'Project child authority probe missing'
                 print('Project child authority checks passed.', flush=True)
-            from programming_check import check_editor, check_project_editor
+            from programming_check import check_editor, check_project_editor, check_project_review
             editor_frame = args.screenshot.with_name('invariant-editor-proof.png') if args.screenshot else None
             if args.project_test:
                 check_project_editor(window, editor_frame)
+                review_frame = args.screenshot.with_name('invariant-review-proof.png') if args.screenshot else None
+                check_project_review(window, review_frame)
             elif connection is None:
                 check_editor(window, editor_frame)
         if app.platformName() == 'wayland':

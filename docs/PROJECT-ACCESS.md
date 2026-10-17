@@ -13,7 +13,8 @@ in fresh native Wayland and offscreen sessions: 12 app sessions and 24 durable
 saves. All three actual Terminal, Editor and Recovery frames were checksum-verified
 and reviewed. The 622.7-second whole harness duration is not a startup benchmark.
 These source changes still need a new ISO.
-Other shell-created changes remain private to the session. Ordinary desktop
+The source now also provides **Project > Review changes** for terminal-created
+work, as described below; its expanded installed acceptance is pending. Ordinary desktop
 tools still have normal user access; default confinement remains open work.
 
 ## Implemented storage core
@@ -53,12 +54,46 @@ passed all 114 runtime cases without skips, including all 27 storage cases,
 alongside 19 native desktop checks and clean shutdown. It still does not prove
 a persistent desktop workflow.
 
-The core does not provide rename/delete operations,
-retention/pruning, durable replay across broker restarts or automatic shell-file
+The core does not provide automatic retention/pruning, durable replay across broker restarts or automatic shell-file
 sync. A trusted launcher must separately
 attest the destination namespace/mount; a different filesystem alone is not
 that proof. The tests do not establish default
 confinement or useful persistent desktop acceptance.
+
+## Keeping terminal work
+
+In an editable managed project, use **Project > Review changes** to select the
+files and folders to keep. The original workspace baseline is captured before
+untrusted terminal children start. The review runs off the UI thread and shows
+additions, edits, file permission changes, unique matching rename pairs, removals
+and empty-folder changes. Ambiguous moves remain separate additions/removals.
+Links, special files and file/folder type replacements are displayed as unsupported.
+
+File previews come from sealed snapshots. Keeping a preview sends those exact
+bytes through the same authenticated service; later private edits remain unkept.
+The service creates needed parent folders first, saves additions before removing
+old names, then removes empty folders. Selecting a removed parent folder includes
+its removed descendants. Every confirmed operation advances its own baseline;
+the batch is not an all-or-nothing transaction. A failure stops the remaining
+batch without retrying unknown completion. Existing host changes still conflict
+against the retained revision.
+
+Files and empty folders are moved to unique recovery names with no replacement,
+then synchronized and checked before acknowledgment. Raced entries are retained,
+including unexpected folders and their children. Retained verified empty folders
+do not block later saves. The recovery browser currently labels folder versions
+as unsupported; folder restore and pruning still need work. Readable regular files
+up to 16 MiB can be kept, with ordinary permission bits and owner read access;
+privilege bits are refused. Editor text retains its 2 MiB limit.
+
+Closing an editable session offers review, cancellation or an explicit decision
+to close without keeping more when commands remain or unkept work is found.
+A review in progress must finish or cancel before the saving connection closes.
+This is not a final automatic close checkpoint: detached commands can still
+change the private workspace during a live review, so a trusted quiesce barrier
+and unsaved-draft autosave remain open. The expanded local cases include actual
+PTY-created nested files/binaries/renames/deletions and authenticated Qt saves;
+installed native/fresh-session acceptance for this new route is pending.
 
 ## Recovering a retained copy
 

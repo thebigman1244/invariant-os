@@ -6,7 +6,7 @@ authenticate the instance, own a cancellable worker and provide save/recovery UI
 from __future__ import annotations
 
 import ctypes
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import errno
 import hashlib
 import json
@@ -53,7 +53,7 @@ class ProjectFile:
 
 @dataclass(frozen=True)
 class SaveReceipt:
-    revision: str
+    revision: str | None
     recovery_id: str | None
 
 
@@ -76,6 +76,20 @@ class _Snapshot:
         # has to match; a pre-rename check alone is not a compare-and-swap.
         return (self.identity[:-1] == other.identity[:-1] and self.sha256 == other.sha256
                 and (self.mode, self.uid, self.gid) == (other.mode, other.uid, other.gid))
+
+
+@dataclass(frozen=True)
+class _DirectorySnapshot:
+    identity: tuple
+    mode: int
+    uid: int
+    gid: int
+    size: int = field(compare=False)
+
+
+def _directory_snapshot(info):
+    return _DirectorySnapshot((info.st_dev, info.st_ino), stat.S_IMODE(info.st_mode),
+                              info.st_uid, info.st_gid, info.st_size)
 
 
 def _identity(info):
@@ -113,6 +127,20 @@ def _exchange(first_dir: int, first: str, second_dir: int, second: str) -> None:
         raise OSError(code, os.strerror(code))
 
 
+def _move_new(first_dir: int, first: str, second_dir: int, second: str) -> None:
+    """Move the actual inode without replacing an existing recovery/destination."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    try:
+        operation = libc.renameat2
+    except AttributeError as error:
+        raise ProjectStoreError('This system cannot retain the removed entry safely.') from error
+    operation.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    operation.restype = ctypes.c_int
+    if operation(first_dir, os.fsencode(first), second_dir, os.fsencode(second), 1):  # RENAME_NOREPLACE
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
 class ProjectStore:
     def __init__(self, root: Path, *, writable: bool = False, limits: ProjectLimits = ProjectLimits()):
         self._check_access(writable, limits)
@@ -143,6 +171,7 @@ class ProjectStore:
         self.root = self.recovery = -1
         self.writable, self.limits = writable, limits
         self._versions = {}
+        self._directory_versions = {}
         self._receipts = {}
         self._exported = False
         self._lock = threading.RLock()
@@ -344,7 +373,7 @@ class ProjectStore:
             self._parts(name)
             if self.root < 0:
                 raise ProjectStoreError('The project session is closed.')
-            known = self._versions.get(name)
+            known = self._versions.get(name) or self._directory_versions.get(name)
             return known[1] if known else None
 
     def copy_to(self, destination: int) -> WorkspaceCopy:
@@ -389,6 +418,7 @@ class ProjectStore:
                                 out = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
                                               | os.O_CLOEXEC, dir_fd=target)
                                 copy(child, out, (*components, entry.name))
+                                self._directory_versions[relative] = _directory_snapshot(os.fstat(child)), secrets.token_hex(32)
                             finally:
                                 if out >= 0:
                                     os.close(out)
@@ -420,25 +450,37 @@ class ProjectStore:
             for entry in children:
                 entries += 1
                 info = entry.stat(follow_symlinks=False)
-                if (not stat.S_ISREG(info.st_mode) or info.st_dev != self.device
-                        or entries > self.limits.recovery_entries):
+                if info.st_dev != self.device or entries > self.limits.recovery_entries:
                     raise ProjectStoreError('Review the project recovery folder before saving again.')
+                if stat.S_ISDIR(info.st_mode) and re.fullmatch('version-[0-9a-f]{64}', entry.name):
+                    try:
+                        self._read_directory(self.recovery, entry.name)
+                    except (OSError, ProjectStoreError) as error:
+                        raise ProjectStoreError('Review the project recovery folder before saving again.') from error
+                elif not stat.S_ISREG(info.st_mode):
+                    raise ProjectStoreError('Review the project recovery folder before saving again.')
+                else:
+                    pinned, _ = self._pin_file(self.recovery, entry.name, self.limits.recovery_bytes)
+                    os.close(pinned)
                 total += info.st_size
                 if total > self.limits.recovery_bytes:
                     raise ProjectStoreError('Project recovery storage is full. Keep the private draft.')
         return entries, total
 
-    def save_file(self, name: str, data: bytes, revision: str | None, request_id: str) -> SaveReceipt:
+    def save_file(self, name: str, data: bytes, revision: str | None, request_id: str,
+                  *, mode: int | None = None) -> SaveReceipt:
         with self._lock:
             self._parts(name)
             if not self.writable or self.recovery < 0:
                 raise ProjectStoreError('This project was opened for reading only.')
             if (type(data) is not bytes or len(data) > self.limits.file_bytes
                     or (revision is not None and (not isinstance(revision, str) or not re.fullmatch('[0-9a-f]{64}', revision)))
-                    or not isinstance(request_id, str) or not re.fullmatch('[0-9a-f]{64}', request_id)):
+                    or not isinstance(request_id, str) or not re.fullmatch('[0-9a-f]{64}', request_id)
+                    or (mode is not None and (type(mode) is not int or not 0 <= mode <= 0o777
+                                             or not mode & 0o400))):
                 raise ProjectStoreError('The project save request is invalid or too large.')
             digest = hashlib.sha256(data).hexdigest()
-            request = (name, digest, revision)
+            request = ('save', name, digest, revision, mode)
             if request_id in self._receipts:
                 previous, receipt = self._receipts[request_id]
                 if previous != request:
@@ -489,7 +531,7 @@ class ProjectStore:
                 staged = True
                 try:
                     _write_all(descriptor, data)
-                    os.fchmod(descriptor, old.mode & 0o777 if old else 0o600)
+                    os.fchmod(descriptor, mode if mode is not None else (old.mode & 0o777 if old else 0o600))
                     os.fsync(descriptor)
                 finally:
                     os.close(descriptor)
@@ -513,6 +555,10 @@ class ProjectStore:
                 else:
                     _exchange(self.recovery, version, directory, filename)
                     published = True
+                    try:
+                        self._sync_retained_file(version)
+                    except ProjectStoreError as error:
+                        raise ProjectConflict('A conflicting displaced version was retained for review.', request_id) from error
                 os.fsync(directory)
                 os.fsync(self.recovery)
                 if old is not None:
@@ -523,7 +569,8 @@ class ProjectStore:
                     if not old.same_displaced_file(displaced):
                         raise ProjectConflict('A writer raced the save. The displaced version was retained.', request_id)
                 _current_data, current = self._read(directory, filename, contents=False)
-                if current.identity[2] != len(data) or current.sha256 != digest:
+                if (current.identity[2] != len(data) or current.sha256 != digest
+                        or current.mode != (mode if mode is not None else (old.mode & 0o777 if old else 0o600))):
                     raise ProjectConflict('The file changed again after saving. Keep the private draft.',
                                           request_id if old else None)
                 token = secrets.token_hex(32)
@@ -550,6 +597,210 @@ class ProjectStore:
                     os.close(directory)
                 if errors:
                     raise ProjectStoreError('An unfinished private save needs recovery review.') from errors[0]
+
+    def _sync_retained_file(self, name, *, folder=False):
+        if folder:
+            pinned = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=self.recovery)
+            try:
+                info = os.fstat(pinned)
+                if not stat.S_ISDIR(info.st_mode) or info.st_dev != self.device or _mount_id(pinned) != self.mount:
+                    raise ProjectStoreError('The retained folder was replaced or crosses another filesystem.')
+            except BaseException:
+                os.close(pinned)
+                raise
+        else:
+            pinned, _info = self._pin_file(self.recovery, name, self.limits.file_bytes)
+        descriptor = -1
+        try:
+            descriptor = os.open('/proc/self/fd/'+str(pinned), os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC
+                                 | (os.O_DIRECTORY if folder else 0))
+            os.fsync(descriptor)
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
+            os.close(pinned)
+
+    def _read_directory(self, directory, name):
+        pinned = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+        child = -1
+        try:
+            info = os.fstat(pinned)
+            if (not stat.S_ISDIR(info.st_mode) or info.st_dev != self.device
+                    or _mount_id(pinned) != self.mount or info.st_uid != os.getuid()):
+                raise ProjectConflict('The selected folder was replaced or is not owned by this account.')
+            child = os.open('.', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC, dir_fd=pinned)
+            with os.scandir(child) as entries:
+                if next(entries, None) is not None:
+                    raise ProjectConflict('The folder is not empty. Keep and review its contents first.')
+            after = os.fstat(child)
+            if _identity(info) != _identity(after) or info.st_mode != after.st_mode:
+                raise ProjectConflict('The selected folder changed during review.')
+            return _directory_snapshot(after)
+        finally:
+            if child >= 0:
+                os.close(child)
+            os.close(pinned)
+
+    def _mutation(self, operation, name, revision, request_id):
+        self._parts(name)
+        if not self.writable or self.recovery < 0:
+            raise ProjectStoreError('This project was opened for reading only.')
+        if (not isinstance(request_id, str) or not re.fullmatch('[0-9a-f]{64}', request_id)
+                or (operation != 'mkdir' and (not isinstance(revision, str)
+                                             or not re.fullmatch('[0-9a-f]{64}', revision)))):
+            raise ProjectStoreError('A retained project revision and request identifier are required.')
+        request = (operation, name, revision)
+        if request_id in self._receipts:
+            previous, receipt = self._receipts[request_id]
+            if previous != request:
+                raise ProjectStoreError('A request identifier cannot be reused for another change.')
+            return request, receipt
+        if len(self._receipts) >= self.limits.entries+self.limits.recovery_entries:
+            raise ProjectStoreError('Reopen the project before making more change requests.')
+        return request, None
+
+    def _write_record(self, name, metadata, created):
+        descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                             0o600, dir_fd=self.recovery)
+        try:
+            created()
+            _write_all(descriptor, metadata)
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+    def create_directory(self, name, request_id):
+        with self._lock:
+            request, prior = self._mutation('mkdir', name, None, request_id)
+            if prior is not None:
+                return prior
+            entries, _total = self._scan()
+            if entries+1 > self.limits.entries:
+                raise ProjectStoreError('Creating this folder would exceed the project entry limit.')
+            directory, filename = self._parent(name)
+            version, record = 'version-'+request_id, 'record-'+request_id+'.json'
+            staged = recorded = published = False
+            try:
+                os.mkdir(version, 0o700, dir_fd=self.recovery)
+                staged = True
+                expected = self._read_directory(self.recovery, version)
+                metadata = json.dumps({'format':1,'state':'prepared','operation':'mkdir',
+                    'path':name,'request_id':request_id}, separators=(',', ':')).encode()+b'\n'
+                count, size = self._recovery_usage()
+                if count+1 > self.limits.recovery_entries or size+len(metadata) > self.limits.recovery_bytes:
+                    raise ProjectStoreError('Project recovery storage is full.')
+                def own_record():
+                    nonlocal recorded
+                    recorded = True
+                self._write_record(record, metadata, own_record)
+                child = os.open(version, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                dir_fd=self.recovery)
+                try:
+                    os.fsync(child)
+                finally:
+                    os.close(child)
+                os.fsync(self.recovery)
+                _move_new(self.recovery, version, directory, filename)
+                published, staged = True, False
+                os.fsync(directory)
+                os.fsync(self.recovery)
+                current = self._read_directory(directory, filename)
+                if current != expected:
+                    raise ProjectConflict('The new folder changed before it could be confirmed.')
+                token = secrets.token_hex(32)
+                self._directory_versions[name] = current, token
+                os.unlink(record, dir_fd=self.recovery)
+                recorded = False
+                os.fsync(self.recovery)
+                receipt = SaveReceipt(token, None)
+                self._receipts[request_id] = request, receipt
+                return receipt
+            finally:
+                try:
+                    if not published:
+                        if staged:
+                            os.rmdir(version, dir_fd=self.recovery)
+                        if recorded:
+                            try:
+                                os.unlink(record, dir_fd=self.recovery)
+                            except FileNotFoundError:
+                                pass
+                finally:
+                    os.close(directory)
+
+    def remove_entry(self, name, revision, request_id, *, folder=False):
+        with self._lock:
+            if type(folder) is not bool:
+                raise ProjectStoreError('Choose a file or empty-folder operation.')
+            request, prior = self._mutation('rmdir' if folder else 'remove', name, revision, request_id)
+            if prior is not None:
+                return prior
+            known = (self._directory_versions if folder else self._versions).get(name)
+            if known is None or known[1] != revision:
+                raise ProjectConflict('This entry has another project revision. Keep both versions.')
+            directory, filename = self._parent(name)
+            record, version = 'record-'+request_id+'.json', 'version-'+request_id
+            recorded = published = False
+            try:
+                try:
+                    old = self._read_directory(directory, filename) if folder else self._read(directory, filename, contents=False)[1]
+                except (OSError, ProjectStoreError) as error:
+                    raise ProjectConflict('The entry was removed, changed or is not an empty folder.') from error
+                if old != known[0] or old.uid != os.getuid():
+                    raise ProjectConflict('The entry changed outside this session. Keep both versions.')
+                self._scan()
+                count, size = self._recovery_usage()
+                metadata = json.dumps({'format':1,'state':'prepared','operation':request[0],
+                    'path':name,'request_id':request_id,'expected_sha256':None if folder else old.sha256,
+                    'expected_identity':old.identity}, separators=(',', ':')).encode()+b'\n'
+                retained_size = old.size if folder else old.identity[2]
+                if count+2 > self.limits.recovery_entries or size+retained_size+len(metadata) > self.limits.recovery_bytes:
+                    raise ProjectStoreError('Project recovery storage is full. Keep the workspace copy.')
+                def own_record():
+                    nonlocal recorded
+                    recorded = True
+                self._write_record(record, metadata, own_record)
+                os.fsync(self.recovery)
+                _move_new(directory, filename, self.recovery, version)
+                published = True
+                try:
+                    self._sync_retained_file(version, folder=folder)
+                except ProjectStoreError as error:
+                    raise ProjectConflict('A conflicting removed version was retained for review.', request_id) from error
+                os.fsync(directory)
+                os.fsync(self.recovery)
+                try:
+                    displaced = self._read_directory(self.recovery, version) if folder else self._read(self.recovery, version, contents=False)[1]
+                    matches = old == displaced if folder else old.same_displaced_file(displaced)
+                except (OSError, ProjectStoreError) as error:
+                    raise ProjectConflict('A conflicting removed entry was retained for review.', request_id) from error
+                if not matches:
+                    raise ProjectConflict('A writer raced this change. Its actual entry was retained.', request_id)
+                try:
+                    os.stat(filename, dir_fd=directory, follow_symlinks=False)
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise ProjectConflict('Another entry appeared after this change. It was kept.', request_id)
+                self._versions.pop(name, None)
+                self._directory_versions.pop(name, None)
+                if folder:
+                    for versions in (self._versions, self._directory_versions):
+                        for path in tuple(versions):
+                            if path.startswith(name+'/'):
+                                versions.pop(path)
+                receipt = SaveReceipt(None, request_id)
+                self._receipts[request_id] = request, receipt
+                return receipt
+            finally:
+                try:
+                    if recorded and not published:
+                        try:
+                            os.unlink(record, dir_fd=self.recovery)
+                        except FileNotFoundError:
+                            pass
+                finally:
+                    os.close(directory)
 
     def close(self) -> None:
         with self._lock:

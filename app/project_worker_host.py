@@ -372,6 +372,14 @@ class ProjectWorker:
         value = {'v': 1, 'op': request.operation, 'path': request.path, 'id': request.request_id}
         if request.operation == 'save':
             value.update(revision=request.revision, size=request.size)
+            if request.mode is not None:
+                value['mode'] = request.mode
+        elif request.operation in ('remove', 'rmdir'):
+            value['revision'] = request.revision
+        elif request.revision is not None:
+            raise ProjectChannelError('Only a save or removal may carry a project revision.')
+        if request.operation != 'save' and (request.mode is not None or request.size != 0):
+            raise ProjectChannelError('Only a file save may carry contents and permission metadata.')
         _header(json.dumps(value).encode(), MAX_CONTENTS)
         if request.operation == 'save':
             _check_contents(request.descriptor, request.size, MAX_CONTENTS)
@@ -387,9 +395,12 @@ class ProjectWorker:
                          and recovery(reply['recovery'])))
         elif request.operation == 'revision':
             valid = set(reply) == base | {'revision'} and (reply['revision'] is None or digest(reply['revision']))
+        elif request.operation in ('remove', 'rmdir'):
+            valid = (set(reply) == base | {'revision', 'recovery'} and reply['revision'] is None
+                     and digest(reply['recovery']))
         else:
             valid = (set(reply) == base | {'revision', 'recovery'} and digest(reply['revision'])
-                     and recovery(reply['recovery']))
+                     and (reply['recovery'] is None if request.operation == 'mkdir' else recovery(reply['recovery'])))
         if not valid:
             self.close()
             raise ProjectChannelError('The project worker returned an invalid save or revision receipt.')

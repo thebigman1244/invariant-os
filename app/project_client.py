@@ -6,7 +6,9 @@ frontend and every sender; a token or same-user connection alone is no grant.
 from __future__ import annotations
 
 import array
+from dataclasses import dataclass
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,11 +17,15 @@ import re
 import secrets
 import socket
 import struct
+import stat
+from types import MappingProxyType
 
 from PySide6.QtCore import QObject, QThread, Signal, Slot
+from workspace_changes import FileState, SealedUpload, WorkspaceReview, WorkspaceState
 
 MAX_METADATA = 8192
 MAX_CONTENTS = 2*1024*1024  # Same first-profile text limit as the Editor.
+MAX_UPLOAD = 16*1024*1024
 
 
 class ProjectClientError(ValueError):
@@ -67,6 +73,9 @@ class ProjectConnection:
             data, _ancillary, flags, _ = self.socket.recvmsg(2, 0, socket.MSG_CMSG_CLOEXEC)
             if data != b'G' or flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
                 raise ProjectClientError('The selected project was not approved.')
+            # Capture original private contents before Qt/PTY children start.
+            with WorkspaceReview(root) as review:
+                self.baseline = review.scan()
         except BaseException:
             self.close()
             raise
@@ -108,9 +117,13 @@ class ProjectConnection:
                         and (reply['recovery'] is None or _digest(reply['recovery']))))
             elif value['op'] == 'revision':
                 valid = set(reply) == base | {'revision'} and (reply['revision'] is None or _digest(reply['revision']))
+            elif value['op'] in ('remove', 'rmdir'):
+                valid = (set(reply) == base | {'revision', 'recovery'} and reply['revision'] is None
+                         and _digest(reply['recovery']))
             else:
                 valid = (set(reply) == base | {'revision', 'recovery'} and _digest(reply['revision'])
-                         and (reply['recovery'] is None or _digest(reply['recovery'])))
+                         and (reply['recovery'] is None if value['op'] == 'mkdir'
+                              else reply['recovery'] is None or _digest(reply['recovery'])))
             if not valid:
                 raise ProjectClientError('The saving service returned an invalid receipt.')
             return reply
@@ -128,6 +141,22 @@ class ProjectConnection:
             self.socket.close()
 
 
+@dataclass
+class _Task:
+    identity: str
+    operation: str
+    path: str
+    data: bytes | None = None
+    descriptor: int = -1
+    size: int = 0
+    mode: int | None = None
+
+    def close(self):
+        descriptor, self.descriptor = self.descriptor, -1
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
 class _SaveThread(QThread):
     completed = Signal(str, object)
 
@@ -139,38 +168,60 @@ class _SaveThread(QThread):
         self.stopping = False
 
     def run(self):
-        while not self.stopping:
-            task = self.tasks.get()
-            if task is None:
-                return
-            identity, path, data = task
-            descriptor = -1
-            try:
-                if path not in self.revisions:
-                    reply = self.connection.request({'v': 1, 'op': 'revision', 'path': path, 'id': secrets.token_hex(32)})
-                    if not reply['ok']:
-                        self.completed.emit(identity, reply)
-                        continue
-                    self.revisions[path] = reply['revision']
-                descriptor = os.memfd_create('invariant-editor-save', os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
-                remaining = memoryview(data)
-                while remaining:
-                    written = os.write(descriptor, remaining)
-                    if written <= 0:
-                        raise ProjectClientError('The save contents could not be prepared.')
-                    remaining = remaining[written:]
-                fcntl.fcntl(descriptor, fcntl.F_ADD_SEALS,
-                    fcntl.F_SEAL_SEAL | fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK)
-                reply = self.connection.request({'v': 1, 'op': 'save', 'path': path, 'id': identity,
-                    'size': len(data), 'revision': self.revisions[path]}, descriptor)
-                if reply['ok']:
-                    self.revisions[path] = reply['revision']
-            except (OSError, ValueError, RecursionError):
-                reply = {'ok': False, 'error': 'unconfirmed'}
-            finally:
-                if descriptor >= 0:
-                    os.close(descriptor)
-            self.completed.emit(identity, reply)
+        try:
+            while not self.stopping:
+                task = self.tasks.get()
+                if task is None:
+                    return
+                try:
+                    if task.operation != 'mkdir' and task.path not in self.revisions:
+                        reply = self.connection.request({'v':1,'op':'revision','path':task.path,'id':secrets.token_hex(32)})
+                        if not reply['ok']:
+                            self.completed.emit(task.identity, reply)
+                            continue
+                        self.revisions[task.path] = reply['revision']
+                    if task.operation in ('remove', 'rmdir') and self.revisions[task.path] is None:
+                        reply = {'ok':False,'error':'conflict','recovery':None}
+                    else:
+                        value = {'v':1,'op':task.operation,'path':task.path,'id':task.identity}
+                        if task.operation != 'mkdir':
+                            value['revision'] = self.revisions[task.path]
+                        if task.operation == 'save':
+                            if task.descriptor < 0:
+                                task.descriptor = os.memfd_create('invariant-editor-save', os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+                                remaining = memoryview(task.data)
+                                while remaining:
+                                    written = os.write(task.descriptor, remaining)
+                                    if written <= 0:
+                                        raise ProjectClientError('The save contents could not be prepared.')
+                                    remaining = remaining[written:]
+                                fcntl.fcntl(task.descriptor, fcntl.F_ADD_SEALS,
+                                    fcntl.F_SEAL_SEAL | fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK)
+                            value['size'] = task.size
+                            if task.mode is not None:
+                                value['mode'] = task.mode
+                        reply = self.connection.request(value, task.descriptor)
+                        if reply['ok']:
+                            self.revisions[task.path] = reply['revision']
+                            if task.operation == 'rmdir':
+                                for path in tuple(self.revisions):
+                                    if path.startswith(task.path+'/'):
+                                        self.revisions.pop(path)
+                except (OSError, ValueError, RecursionError):
+                    reply = {'ok':False,'error':'unconfirmed'}
+                finally:
+                    task.close()
+                self.completed.emit(task.identity, reply)
+        finally:
+            # Queued sealed uploads are owned too, including cancellation
+            # before the worker starts or while a previous save is in flight.
+            while True:
+                try:
+                    task = self.tasks.get_nowait()
+                except queue.Empty:
+                    break
+                if task is not None:
+                    task.close()
 
     def stop(self):
         self.stopping = True
@@ -186,6 +237,8 @@ class ProjectClient(QObject):
         super().__init__(parent)
         self.connection = connection
         self.callbacks = {}
+        self.baseline = connection.baseline
+        self.review_owner = None
         self.worker = _SaveThread(connection, self)
         self.worker.completed.connect(self._completed)
         self.worker.start()
@@ -204,18 +257,73 @@ class ProjectClient(QObject):
             raise ProjectClientError('This project was opened for reading only.')
         if type(data) is not bytes or len(data) > MAX_CONTENTS or self.worker.stopping:
             raise ProjectClientError('The project save is unavailable or exceeds the text size limit.')
-        identity = secrets.token_hex(32)
-        self.callbacks[identity] = callback
+        prior = self.baseline.files.get(relative)
+        state = FileState((), hashlib.sha256(data).hexdigest(), prior.mode if prior else 0o600, len(data))
+        self._enqueue(_Task(secrets.token_hex(32), 'save', relative, data=data, size=len(data)), callback, state)
+
+    def begin_review(self, owner):
+        if self.review_owner is not None or self.callbacks or self.connection.closed:
+            raise ProjectClientError('Wait for current saves to finish before reviewing changes.')
+        self.review_owner = owner
+
+    def end_review(self, owner):
+        if self.review_owner is owner and not self.callbacks:
+            self.review_owner = None
+
+    def save_upload(self, path: Path, upload: SealedUpload, callback, *, owner=None):
+        relative = self.connection.relative(path)
+        if type(upload) is not SealedUpload or type(upload.state) is not FileState:
+            raise ProjectClientError('A sealed reviewed file is required.')
+        info = os.fstat(upload.descriptor)
+        required = fcntl.F_SEAL_SEAL | fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK
+        if (not stat.S_ISREG(info.st_mode) or not 0 <= info.st_size == upload.state.size <= MAX_UPLOAD
+                or fcntl.fcntl(upload.descriptor, fcntl.F_GETFL) & os.O_ACCMODE == os.O_WRONLY
+                or fcntl.fcntl(upload.descriptor, fcntl.F_GET_SEALS) & required != required
+                or not upload.state.mode & 0o400 or upload.state.mode & ~0o777):
+            raise ProjectClientError('The reviewed upload is not a bounded immutable readable file.')
+        task = _Task(secrets.token_hex(32), 'save', relative, descriptor=os.dup(upload.descriptor),
+                     size=upload.state.size, mode=upload.state.mode)
+        self._enqueue(task, callback, upload.state, owner=owner)
+
+    def mutate(self, operation, path: Path, callback, *, owner=None):
+        if operation not in ('mkdir', 'remove', 'rmdir'):
+            raise ProjectClientError('Choose a supported project-tree change.')
+        relative = self.connection.relative(path)
+        self._enqueue(_Task(secrets.token_hex(32), operation, relative), callback, None, owner=owner)
+
+    def _enqueue(self, task, callback, state, *, owner=None):
         try:
-            self.worker.tasks.put_nowait((identity, relative, data))
+            if (not self.connection.editable or self.connection.closed or self.worker.stopping
+                    or (self.review_owner is not None and self.review_owner is not owner)):
+                raise ProjectClientError('Saving is unavailable while another review is in progress or this project is read only.')
+            self.callbacks[task.identity] = callback, task.operation, task.path, state
+            self.worker.tasks.put_nowait(task)
         except queue.Full as error:
-            self.callbacks.pop(identity)
+            self.callbacks.pop(task.identity, None)
+            task.close()
             raise ProjectClientError('Other files are still saving. Try again when they finish.') from error
+        except BaseException:
+            self.callbacks.pop(task.identity, None)
+            task.close()
+            raise
 
     @Slot(str, object)
     def _completed(self, identity, reply):
-        callback = self.callbacks.pop(identity, None)
-        if callback is not None:
+        pending = self.callbacks.pop(identity, None)
+        if pending is not None:
+            callback, operation, path, state = pending
+            if reply.get('ok') is True:
+                files, directories = dict(self.baseline.files), set(self.baseline.directories)
+                if operation == 'save':
+                    files[path] = state
+                elif operation == 'mkdir':
+                    directories.add(path)
+                elif operation == 'remove':
+                    files.pop(path, None)
+                else:
+                    files = {name:value for name,value in files.items() if not name.startswith(path+'/')}
+                    directories = {name for name in directories if name != path and not name.startswith(path+'/')}
+                self.baseline = WorkspaceState(MappingProxyType(files), frozenset(directories), self.baseline.unsupported)
             callback(reply)
 
     def close(self) -> bool:

@@ -25,6 +25,7 @@ if platform.system() == 'Linux':
     try:
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtWidgets import QApplication, QMessageBox
+        from PySide6.QtCore import Qt
         from editor import Editor
         from project_client import ProjectClient, ProjectConnection
         from project_channel import receive_request, ProjectChannelClosed
@@ -32,6 +33,7 @@ if platform.system() == 'Linux':
         from launch_peer import LaunchPeer, open_launch_listener
         from isolation_scope import populated
         from managed_launch import _reply_project
+        from project_review import ProjectReview
         HAVE_QT = True
     except ImportError:
         pass
@@ -50,7 +52,7 @@ class ProjectEditorTests(unittest.TestCase):
         elif not REQUIRE_INSTALLED:
             raise unittest.SkipTest('actual root-owned worker fixture required')
         if REQUIRE_INSTALLED:
-            for name in ('editor', 'editor_files', 'project_client'):
+            for name in ('editor', 'editor_files', 'project_client', 'project_review', 'workspace_changes'):
                 path = LIBRARY/(name+'.py')
                 info = path.lstat()
                 if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
@@ -65,6 +67,11 @@ class ProjectEditorTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.host = Path(self.temporary.name)
         (self.host/'main.iv').write_bytes(b'print(42);\n')
+        if self._testMethodName == 'test_programming_review_acceptance_helper_real_pty':
+            fixture = self.host/'session-work'
+            (fixture/'empty').mkdir(parents=True)
+            (fixture/'to-move').write_bytes(b'move this file\n')
+            (fixture/'to-remove').write_bytes(b'remove this file\n')
         self.runtime = tempfile.TemporaryDirectory(prefix='invariant-launch-', dir='/run/user/'+str(os.getuid()))
         self.addCleanup(self.runtime.cleanup)
         self.workspace = Path(self.runtime.name)/'workspace'
@@ -155,6 +162,176 @@ class ProjectEditorTests(unittest.TestCase):
     def edit(self, contents):
         self.editor.text.selectAll()
         self.editor.text.insertPlainText(contents)
+
+    def until(self, condition, message='The project review did not finish.'):
+        deadline = time.monotonic()+10
+        while not condition() and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(.005)
+        self.assertTrue(condition(), message)
+
+    def review_window(self):
+        dialog = ProjectReview(self.client,self.editor)
+        dialog.show()
+        def finish_review():
+            self.allow_save.set()
+            self.allow_reply.set()
+            dialog.close()
+            self.until(lambda: not dialog.io.isRunning())
+            self.app.processEvents()
+            self.assertIsNone(self.client.review_owner)
+        self.addCleanup(finish_review)
+        self.until(lambda: not dialog.busy)
+        return dialog
+
+    def test_actual_pty_tree_changes_are_reviewed_and_kept_through_authenticated_worker(self):
+        from terminal import TerminalView
+        terminal = TerminalView(['/bin/sh','-c',
+            "mkdir -p nested/deeper; mv main.iv renamed.iv; printf '\\000\\377binary' > nested/deeper/data.bin; chmod 750 renamed.iv"], self.workspace)
+        self.addCleanup(terminal.shutdown)
+        self.until(lambda: terminal.session.closed)
+        self.assertEqual(terminal.session.status, 0)
+        dialog = self.review_window()
+        self.allow_save.set()
+        self.assertGreaterEqual(dialog.tree.topLevelItemCount(), 4)
+        dialog.select_all()
+        dialog.keep_selected()
+        self.until(lambda: not dialog.busy and not dialog.awaiting and not dialog.plan)
+        self.assertEqual(dialog.tree.topLevelItemCount(), 0, dialog.status.text())
+        self.assertEqual((self.host/'renamed.iv').read_bytes(), b'print(42);\n')
+        self.assertEqual((self.host/'renamed.iv').stat().st_mode & 0o777, 0o750)
+        self.assertEqual((self.host/'nested/deeper/data.bin').read_bytes(), b'\0\xffbinary')
+        self.assertFalse((self.host/'main.iv').exists())
+        versions = list((self.host/'.invariant-recovery').glob('version-*'))
+        self.assertTrue(any(path.is_file() and path.read_bytes() == b'print(42);\n' for path in versions))
+        removal = TerminalView(['/bin/sh','-c','rm -rf -- nested'],self.workspace)
+        self.addCleanup(removal.shutdown)
+        self.until(lambda: removal.session.closed)
+        self.assertEqual(removal.session.status, 0)
+        dialog.refresh()
+        self.until(lambda: not dialog.busy)
+        # Selecting the removed parent includes its removed descendants.
+        for index in range(dialog.tree.topLevelItemCount()):
+            item = dialog.tree.topLevelItem(index)
+            if item.data(0,Qt.ItemDataRole.UserRole).path == 'nested':
+                item.setCheckState(0,Qt.CheckState.Checked)
+        dialog.keep_selected()
+        self.until(lambda: not dialog.busy and not dialog.awaiting and not dialog.plan)
+        self.assertEqual(dialog.tree.topLevelItemCount(), 0, dialog.status.text())
+        self.assertFalse((self.host/'nested').exists())
+        versions = list((self.host/'.invariant-recovery').glob('version-*'))
+        self.assertTrue(any(path.is_file() and path.read_bytes() == b'\0\xffbinary' for path in versions))
+        self.assertGreaterEqual(len([path for path in versions if path.is_dir()]), 2)
+
+    def test_review_keeps_exact_preview_and_leaves_later_private_edits_unkept(self):
+        (self.workspace/'main.iv').write_bytes(b'print(50);\n')
+        dialog = self.review_window()
+        self.assertEqual(dialog.tree.topLevelItemCount(), 1)
+        dialog.tree.setCurrentItem(dialog.tree.topLevelItem(0))
+        self.until(lambda: not dialog.busy)
+        self.assertEqual(dialog.preview.toPlainText(), 'print(50);\n')
+        screenshot = os.environ.get('INVARIANT_REVIEW_SCREENSHOT')
+        if screenshot:
+            self.assertTrue(dialog.grab().save(screenshot))
+        (self.workspace/'main.iv').write_bytes(b'print(60);\n')
+        self.allow_save.set()
+        dialog.select_all()
+        dialog.keep_selected()
+        self.until(lambda: not dialog.busy and not dialog.awaiting and not dialog.plan)
+        self.assertEqual((self.host/'main.iv').read_bytes(), b'print(50);\n')
+        self.assertEqual((self.workspace/'main.iv').read_bytes(), b'print(60);\n')
+        self.assertEqual(dialog.tree.topLevelItemCount(), 1)
+        self.assertEqual(dialog.tree.topLevelItem(0).data(0,Qt.ItemDataRole.UserRole).kind, 'modified')
+
+    def test_review_cancel_waits_for_pending_durable_change_before_releasing_ownership(self):
+        (self.workspace/'main.iv').write_bytes(b'print(80);\n')
+        dialog = self.review_window()
+        dialog.select_all()
+        dialog.keep_selected()
+        self.until(self.request_arrived.is_set)
+        dialog.reject()  # Escape must follow the same cleanup path as Close.
+        self.app.processEvents()
+        self.assertTrue(dialog.isVisible())
+        self.assertIs(self.client.review_owner, dialog)
+        self.allow_save.set()
+        self.until(lambda: not dialog.io.isRunning() and not dialog.awaiting)
+        self.app.processEvents()
+        self.assertFalse(dialog.isVisible())
+        self.assertIsNone(self.client.review_owner)
+        self.assertEqual((self.host/'main.iv').read_bytes(), b'print(80);\n')
+
+    def test_review_host_conflict_keeps_private_and_host_versions(self):
+        (self.workspace/'main.iv').write_bytes(b'print(70);\n')
+        (self.host/'main.iv').write_bytes(b'another editor changed the host')
+        dialog = self.review_window()
+        self.allow_save.set()
+        dialog.select_all()
+        dialog.keep_selected()
+        self.until(lambda: not dialog.busy and not dialog.awaiting and not dialog.plan)
+        self.assertIn('not confirmed',dialog.status.text())
+        self.assertEqual((self.workspace/'main.iv').read_bytes(),b'print(70);\n')
+        self.assertEqual((self.host/'main.iv').read_bytes(),b'another editor changed the host')
+        self.assertEqual(self.client.baseline.files['main.iv'].sha256,hashlib.sha256(b'print(42);\n').hexdigest())
+
+    def test_cancelling_queued_sealed_uploads_closes_owned_duplicates(self):
+        from workspace_changes import WorkspaceReview
+        uploads = []
+        with WorkspaceReview(self.workspace) as review:
+            for index in range(3):
+                name = 'queued-'+str(index)
+                (self.workspace/name).write_bytes(bytes([index])*100)
+                state = review.scan().files[name]
+                upload = review.upload(name,state)
+                uploads.append(upload)
+                self.addCleanup(upload.close)
+                self.client.save_upload(self.workspace/name,upload,lambda _reply: None)
+        self.assertTrue(self.request_arrived.wait(3))
+        self.assertTrue(self.client.close())
+        self.allow_save.set()
+        self.server.join(5)
+        self.assertFalse(self.server.is_alive())
+        self.assertEqual(self.errors,[])
+        # After server cleanup, only the three original preview handles remain.
+        held = []
+        for entry in Path('/proc/self/fd').iterdir():
+            try:
+                if 'memfd:invariant-workspace-upload' in os.readlink(entry):
+                    held.append(int(entry.name))
+            except FileNotFoundError:
+                pass
+        self.assertEqual(set(held),{upload.descriptor for upload in uploads})
+        self.assertEqual(self.client.callbacks,{})
+
+    def test_programming_review_acceptance_helper_real_pty(self):
+        from terminal import Terminal
+        from programming_check import check_project_review, session_binary
+        window = Terminal(self.workspace,['/bin/sh','-c','exit 0'],project_client=self.client)
+        window.development_close = True
+        window.show()
+        self.addCleanup(window.close)
+        self.allow_save.set()
+        screenshot = os.environ.get('INVARIANT_REVIEW_FLOW_SCREENSHOT')
+        check_project_review(window,Path(screenshot) if screenshot else None)
+        self.assertEqual((self.host/'session-work/deep/data.bin').read_bytes(),session_binary())
+        self.assertEqual((self.host/'session-work/moved.txt').read_bytes(),b'move this file\n')
+        self.assertFalse((self.host/'session-work/to-remove').exists())
+        self.assertFalse((self.host/'session-work/empty').exists())
+
+    def test_terminal_close_cancel_keeps_workspace_and_saving_connection_alive(self):
+        from terminal import Terminal
+        window = Terminal(self.workspace,['/bin/sh','-c','exit 0'],project_client=self.client)
+        window.show()
+        def finish_terminal():
+            window.development_close = True
+            window.close()
+        self.addCleanup(finish_terminal)
+        (self.workspace/'unkept.iv').write_bytes(b'print(123);\n')
+        with patch('terminal.QMessageBox.exec',return_value=0):
+            self.assertFalse(window.close())
+        self.assertTrue(window.isVisible())
+        self.assertFalse(self.client.connection.closed)
+        self.assertEqual((self.workspace/'unkept.iv').read_bytes(),b'print(123);\n')
+        self.assertFalse((self.host/'unkept.iv').exists())
 
     def test_durable_receipt_does_not_clear_edits_made_during_save(self):
         self.edit('print(7);\n')

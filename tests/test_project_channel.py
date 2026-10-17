@@ -169,6 +169,46 @@ class ProjectChannelTests(unittest.TestCase):
             self.assertEqual(request.descriptor,-1)
         self.finish(connection,process)
 
+    def test_tree_operations_keep_exact_fields_revisions_and_descriptor_rules(self):
+        for operation in ('mkdir', 'remove', 'rmdir'):
+            value = {'v':1,'op':operation,'path':'src/item','id':self.identity}
+            if operation != 'mkdir':
+                value['revision'] = 'a'*64
+            connection, peer, process = self.connect('revision', json.dumps(value))
+            with receive_request(connection, peer) as request:
+                self.assertEqual(request.operation, operation)
+                self.assertEqual(request.descriptor, -1)
+                self.assertEqual(request.revision, None if operation == 'mkdir' else 'a'*64)
+            self.finish(connection, process)
+            connection, peer, process = self.connect('sealed', json.dumps(value))
+            baseline = len(os.listdir('/proc/self/fd'))
+            with self.assertRaises(ProjectChannelError):
+                receive_request(connection, peer)
+            self.assertEqual(len(os.listdir('/proc/self/fd')), baseline)
+            self.finish(connection, process)
+
+    def test_new_permission_fields_cannot_smuggle_privileges_or_untyped_values(self):
+        for mode in (0o4755, 0o2755, -1, True, None, 0):
+            value = json.loads(self.metadata(True))
+            value['mode'] = mode
+            connection, peer, process = self.connect('sealed', json.dumps(value))
+            with self.assertRaises(ProjectChannelError):
+                receive_request(connection, peer)
+            self.finish(connection, process)
+        for operation in ('remove','rmdir'):
+            for revision in (None, 'short', True):
+                value = {'v':1,'op':operation,'path':'src/item','id':self.identity,'revision':revision}
+                connection, peer, process = self.connect('revision', json.dumps(value))
+                with self.assertRaises(ProjectChannelError):
+                    receive_request(connection, peer)
+                self.finish(connection, process)
+        value = json.loads(self.metadata(True))
+        value['mode'] = 0o750
+        connection, peer, process = self.connect('sealed', json.dumps(value))
+        with receive_request(connection, peer) as request:
+            self.assertEqual(request.mode, 0o750)
+        self.finish(connection, process)
+
     def test_ready_handshake_is_explicit_and_cannot_be_used_as_a_file_operation(self):
         metadata = json.dumps({'v': 1, 'op': 'ready', 'id': self.identity})
         connection, peer, process = self.connect('revision', metadata)

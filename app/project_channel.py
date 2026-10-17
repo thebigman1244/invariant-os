@@ -40,6 +40,7 @@ class ProjectRequest:
     revision: str | None = None
     size: int = 0
     descriptor: int = -1
+    mode: int | None = None
 
     def contents(self) -> bytes:
         if self.operation != 'save' or self.descriptor < 0:
@@ -115,7 +116,16 @@ def _header(data: bytes, maximum: int, *, ready: bool = False) -> dict:
                 or (revision is not None and (not isinstance(revision, str)
                                              or not re.fullmatch('[0-9a-f]{64}', revision)))):
             raise ProjectChannelError('The project save size or revision is invalid.')
-    elif operation != 'revision':
+        if 'mode' in request:
+            expected.add('mode')
+            mode = request['mode']
+            if type(mode) is not int or not 0 <= mode <= 0o777 or not mode & 0o400:
+                raise ProjectChannelError('Use ordinary permission bits with owner read access.')
+    elif operation in ('remove', 'rmdir'):
+        expected.add('revision')
+        if not isinstance(request.get('revision'), str) or not re.fullmatch('[0-9a-f]{64}', request['revision']):
+            raise ProjectChannelError('Removing an entry requires its retained project revision.')
+    elif operation not in ('revision', 'mkdir'):
         raise ProjectChannelError('The project operation is not supported.')
     path, identity = request.get('path'), request.get('id')
     if (set(request) != expected or not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{64}', identity)
@@ -198,7 +208,7 @@ def receive_request(connection: socket.socket, frontend: LaunchPeer,
             _check_contents(descriptor, request['size'], maximum)
         _assert_frontend(frontend)
         return ProjectRequest(request['op'], request.get('path', ''), request['id'], request.get('revision'),
-                              request.get('size', 0), descriptors.pop() if required else -1)
+                              request.get('size', 0), descriptors.pop() if required else -1, request.get('mode'))
     finally:
         for descriptor in descriptors:
             os.close(descriptor)

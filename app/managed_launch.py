@@ -125,7 +125,7 @@ def _finish_owned_launch(process, scope, captured, peers) -> None:
 
 def _capture_smoke_frame(peer, filename: str = 'invariant-terminal-proof.png', *, directory_fd: int | None = None) -> dict:
     """Export only the known private test frame; grant no host write access."""
-    if filename not in ('invariant-terminal-proof.png', 'invariant-editor-proof.png'):
+    if filename not in ('invariant-terminal-proof.png', 'invariant-editor-proof.png', 'invariant-review-proof.png'):
         raise ManagedRuntimeError('unknown private programming test frame')
     deadline = time.monotonic()+25
     while time.monotonic() < deadline:
@@ -252,7 +252,7 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                             editable=editable, workspace_context=workspace), evidence))
                         copied = worker.copy()
                         evidence['project'] = {'files': copied.files, 'bytes': copied.bytes,
-                            'editable': editable, 'durable_saves': 0, 'workspace_identity': list(workspace.identity)}
+                            'editable': editable, 'durable_saves': 0, 'durable_mutations':0, 'workspace_identity': list(workspace.identity)}
                     preparation_listener.close()
                     registration.assert_current()
                     connection.send(b'G')
@@ -315,6 +315,8 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                                     reply = {'v': 1, 'id': request.request_id, 'ok': False, 'error': 'unavailable'}
                                 if reply['ok'] and request.operation == 'save':
                                     evidence['project']['durable_saves'] += 1
+                                elif reply['ok'] and request.operation in ('mkdir','remove','rmdir'):
+                                    evidence['project']['durable_mutations'] += 1
                                 if not _reply_project(project_connection, reply):
                                     project_connection = None
                         except (ProjectChannelClosed, ConnectionError):
@@ -341,6 +343,8 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                 if smoke_capture:
                     evidence['frame'] = _capture_smoke_frame(app_peer, directory_fd=private_tmp)
                     evidence['editor_frame'] = _capture_smoke_frame(app_peer, 'invariant-editor-proof.png', directory_fd=private_tmp)
+                    if project_test:
+                        evidence['review_frame'] = _capture_smoke_frame(app_peer, 'invariant-review-proof.png', directory_fd=private_tmp)
                 return ManagedRun(process.returncode, output, errors, evidence)
             except _OutputLimit as error:
                 raise ManagedRuntimeError('the managed app exceeded its output limit') from error

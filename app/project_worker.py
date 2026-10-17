@@ -169,12 +169,21 @@ def serve(connection: socket.socket, editable: bool, nonce: str, purpose='projec
                 if header['op'] == 'revision':
                     _reply(connection, {'v': 1, 'id': header['id'], 'ok': True,
                                         'revision': store.revision_for(header['path'])})
-                else:
+                elif header['op'] == 'save':
                     _check_contents(descriptors[0], header['size'], 16*1024*1024)
                     request = ProjectRequest('save', header['path'], header['id'], header['revision'],
-                                             header['size'], descriptors.pop())
+                                             header['size'], descriptors.pop(), header.get('mode'))
                     with request:
-                        receipt = store.save_file(request.path, request.contents(), request.revision, request.request_id)
+                        receipt = store.save_file(request.path, request.contents(), request.revision, request.request_id,
+                                                  mode=request.mode)
+                    _reply(connection, {'v': 1, 'id': header['id'], 'ok': True,
+                                        'revision': receipt.revision, 'recovery': receipt.recovery_id})
+                else:
+                    if header['op'] == 'mkdir':
+                        receipt = store.create_directory(header['path'], header['id'])
+                    else:
+                        receipt = store.remove_entry(header['path'], header['revision'], header['id'],
+                                                     folder=header['op'] == 'rmdir')
                     _reply(connection, {'v': 1, 'id': header['id'], 'ok': True,
                                         'revision': receipt.revision, 'recovery': receipt.recovery_id})
             except ProjectConflict as error:
