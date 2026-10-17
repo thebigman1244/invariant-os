@@ -46,6 +46,7 @@ def exercise_default_entries(*, wayland=None):
             proof = json.loads(matches[0])
             assert proof['passed'] is True and proof['generation'] == registration.generation.name
             assert proof['private_state'] is True and proof['scope_empty_after_exit'] is True
+            assert type(proof['private_state_filesystem']) is int and proof['private_state_filesystem'] > 0
             assert proof['native_wayland'] is (wayland is not None)
             assert proof['startup_editor_opened'] is editor
             assert proof['kernel_limits']['memory.max'] == '1073741824'
@@ -58,5 +59,8 @@ def exercise_default_entries(*, wayland=None):
             assert before == {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
             sessions.append({'desktop_entry': name, **proof})
         assert sessions[0]['instance_id'] != sessions[1]['instance_id']
-        assert sessions[0]['private_state_filesystem'] != sessions[1]['private_state_filesystem']
+        # private_state confirms the pinned preparation verifier checked empty
+        # home/config/data/cache before approval. A released tmpfs device number
+        # can be reused immediately; the separate process test deliberately
+        # holds old directories open when comparing filesystem identities.
     return {'passed': True, 'generation': registration.generation.name, 'sessions': sessions}
