@@ -57,7 +57,10 @@ languages, alongside native arithmetic, control flow, memory and syscall tests.
 The ELF retains separate RX code and RW data segments and a non-executable stack.
 This hardening does not add memory safety or replace an app's confinement.
 High-level variables use static storage; there is no recursion or call stack yet.
-Output syscalls are minimal and do not retry short writes or interrupted writes.
+`print` retries interrupted writes and continues from the exact byte after a
+short write. A different write error or a zero-byte write reports an output
+error and exits 74. This does not change inherited signal handling (for example,
+normal SIGPIPE behavior) or Low's explicit raw `syscall` instruction.
 
 ## Invariant Low (`.ivl`)
 

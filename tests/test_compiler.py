@@ -51,6 +51,111 @@ class CompilerTests(unittest.TestCase):
     def test_utf8_and_escape_sequences(self):
         self.assertEqual(self.execute('print("hello café 🌍\\tworld");').stdout, 'hello café 🌍\tworld\n'.encode())
 
+    @unittest.skipUnless(NATIVE, 'native Linux x86-64 writes required')
+    def test_partial_output_is_not_silently_accepted_when_a_pipe_fills(self):
+        import fcntl,json
+        payload='café '+('x'*200000)
+        with tempfile.TemporaryDirectory() as temporary:
+            executable=Path(temporary)/'output check'
+            write_executable(executable,compile_source('print('+json.dumps(payload)+'); print(999);'))
+            read_fd,write_fd=os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+            try:
+                fcntl.fcntl(write_fd,fcntl.F_SETPIPE_SZ,4096)
+                result=subprocess.run([str(executable)],stdout=write_fd,stderr=subprocess.PIPE,timeout=3)
+                partial=os.read(read_fd,300000)
+                self.assertEqual(result.returncode,74,result.stderr)
+                self.assertEqual(result.stderr,b'ivc runtime: standard output could not be written\n')
+                expected=(payload+'\n').encode()
+                self.assertGreater(len(partial),0)
+                self.assertLess(len(partial),len(expected))
+                self.assertTrue(expected.startswith(partial))
+                self.assertNotIn(b'999\n',partial)
+            finally:
+                os.close(read_fd); os.close(write_fd)
+        self.assertEqual(self.execute('print("'+('x'*200000)+'");').stdout,b'x'*200000+b'\n')
+
+    @unittest.skipUnless(NATIVE, 'native Linux x86-64 syscall tracing required')
+    def test_real_output_retries_eintr_and_a_successful_short_write(self):
+        import ctypes,errno,signal,time
+        libc=ctypes.CDLL(None,use_errno=True)
+        libc.ptrace.argtypes=[ctypes.c_uint,ctypes.c_int,ctypes.c_void_p,ctypes.c_void_p]
+        libc.ptrace.restype=ctypes.c_long
+        class Registers(ctypes.Structure):
+            _fields_=[(name,ctypes.c_ulonglong) for name in
+                ('r15','r14','r13','r12','rbp','rbx','r11','r10','r9','r8','rax','rcx','rdx','rsi','rdi',
+                 'orig_rax','rip','cs','eflags','rsp','ss','fs_base','gs_base','ds','es','fs','gs')]
+        def trace(request,pid,data=0):
+            argument=ctypes.cast(ctypes.byref(data),ctypes.c_void_p) if isinstance(data,Registers) else ctypes.c_void_p(data)
+            if libc.ptrace(request,pid,None,argument)==-1:
+                code=ctypes.get_errno()
+                raise OSError(code,os.strerror(code))
+        with tempfile.TemporaryDirectory() as temporary:
+            executable=Path(temporary)/'interrupted output'
+            write_executable(executable,compile_source('print("Write retries café"); print(-42);'))
+            child_code=('import ctypes,os,sys\n'
+                'libc=ctypes.CDLL(None)\n'
+                'if libc.ptrace(0,0,None,None)==-1: sys.exit(126)\n'
+                'os.execv(sys.argv[1],[sys.argv[1]])\n')
+            process=subprocess.Popen([sys.executable,'-I','-c',child_code,str(executable)],
+                stdout=subprocess.PIPE,stderr=subprocess.PIPE,stdin=subprocess.DEVNULL)
+            try:
+                def wait():
+                    deadline=time.monotonic()+3
+                    while time.monotonic()<deadline:
+                        pid,status=os.waitpid(process.pid,os.WNOHANG)
+                        if pid:
+                            return status
+                        time.sleep(.002)
+                    self.fail('The traced native program did not stop or exit.')
+                status=wait()
+                if os.WIFEXITED(status) and os.WEXITSTATUS(status)==126:
+                    process.returncode=126
+                    if os.environ.get('INVARIANT_REQUIRE_SANDBOX_TESTS')=='1':
+                        self.fail('Mandatory native output tracing was refused by the kernel.')
+                    self.skipTest('parent-child syscall tracing is unavailable')
+                self.assertTrue(os.WIFSTOPPED(status))
+                trace(0x4200,process.pid,1)  # SETOPTIONS, TRACESYSGOOD
+                entry=True; injected=0; pending=None
+                while True:
+                    trace(24,process.pid)  # SYSCALL
+                    status=wait()
+                    if os.WIFEXITED(status) or os.WIFSIGNALED(status):
+                        process.returncode=os.waitstatus_to_exitcode(status)
+                        break
+                    self.assertEqual(os.WSTOPSIG(status),signal.SIGTRAP | 0x80)
+                    regs=Registers(); trace(12,process.pid,regs)  # GETREGS
+                    if entry:
+                        pending=None
+                        if regs.orig_rax==1 and regs.rdi==1 and injected<2:
+                            if injected==0:
+                                # Skip exactly one kernel write, then return EINTR.
+                                regs.orig_rax=2**64-1
+                                pending=('eintr',regs.rdx)
+                            else:
+                                # Write five real bytes; restore the caller's
+                                # original count at syscall exit, as a short
+                                # write would leave its argument register.
+                                pending=('short',regs.rdx)
+                                regs.rdx=5
+                            trace(13,process.pid,regs)  # SETREGS
+                    elif pending:
+                        kind,original_count=pending
+                        if kind=='eintr':
+                            regs.rax=(2**64-errno.EINTR)
+                        else:
+                            self.assertEqual(regs.rax,5)
+                            regs.rdx=original_count
+                        trace(13,process.pid,regs)
+                        injected+=1
+                    entry=not entry
+                output,errors=process.communicate(timeout=3)
+                self.assertEqual(injected,2)
+                self.assertEqual((process.returncode,output,errors),(0,'Write retries café\n-42\n'.encode(),b''))
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                process.communicate(timeout=3)
+
     def test_arithmetic_errors_have_controlled_exit(self):
         for expression in ('1/0', '1%0', '-9223372036854775808/-1', '-9223372036854775808%-1'):
             with self.subTest(expression=expression):

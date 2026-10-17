@@ -41,6 +41,25 @@ user manager. The test now probes the actual sandbox, checks the same hard
 refusal in environments without it, and requires success when the mandatory
 sandbox-test flag is set.
 
+## Native compiler output reliability
+
+The shared x86-64 output helper now continues after a successful short write
+and retries `EINTR`; other write errors or zero progress exit 74 with a
+best-effort stderr diagnostic. This applies to high-level text/number `print`
+and Low's number `print`, preserving Low's explicit raw syscall semantics and
+normal inherited signal behavior. The ELF remains static PIE with RX/RW
+separation and a non-executable stack.
+
+All 21 native compiler cases pass. One regression fills a real 4 KiB nonblocking
+pipe and requires a reported error after the exact prefix, rather than silently
+losing the rest and continuing. Another uses parent-child syscall tracing of
+the emitted native ELF: it injects one `EINTR`, then performs a real five-byte
+write and returns its short count, requiring exact complete UTF-8 output and
+normal exit. Both tests fail against the previous emitter. The full local
+pinned-Qt suite passes **609 tests with 36 expected skips** in 44.599 seconds.
+These source changes follow the running image; installed runtime acceptance
+will now require 236 cases, including all 21 compiler cases, without skips.
+
 ## Programming window appearance
 
 Terminal, Editor and recovery entry points now apply the same native Qt dark

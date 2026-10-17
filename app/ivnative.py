@@ -111,7 +111,7 @@ def emit_elf(program: Program) -> bytes:
             m.reference('48 8d 35', 'data:' + arg)
             m.emit('ba')
             m.code.extend(struct.pack('<I', len(program.strings[arg])))
-            m.emit('0f 05')
+            m.reference('e8', 'write_all')
         else:
             raise ValueError(f'Unsupported IR instruction: {name}')
 
@@ -128,7 +128,32 @@ def emit_elf(program: Program) -> bytes:
     m.reference('0f 84', 'write_number')
     m.emit('48 ff ce c6 06 2d')
     m.mark('write_number')
-    m.emit('48 8d 54 24 40 48 29 f2 bf 01 00 00 00 b8 01 00 00 00 0f 05 c9 c3')
+    m.emit('48 8d 54 24 40 48 29 f2 bf 01 00 00 00')
+    m.reference('e8', 'write_all')
+    m.emit('c9 c3')
+    # Keep stdout byte-exact across partial writes and EINTR. Other failures
+    # stop the program instead of silently dropping the remaining output.
+    m.mark('write_all')
+    m.emit('48 85 d2')
+    m.reference('0f 84', 'write_done')
+    m.mark('write_again')
+    m.emit('b8 01 00 00 00 0f 05 48 83 f8 fc')
+    m.reference('0f 84', 'write_again')
+    m.emit('48 85 c0')
+    m.reference('0f 8e', 'output_error')
+    m.emit('48 01 c6 48 29 c2')
+    m.reference('0f 85', 'write_again')
+    m.mark('write_done')
+    m.emit('c3')
+    m.mark('output_error')
+    output_error = b'ivc runtime: standard output could not be written\n'
+    m.emit('b8 01 00 00 00 bf 02 00 00 00')
+    m.reference('48 8d 35', 'output_error_message')
+    m.emit('ba')
+    m.code.extend(struct.pack('<I', len(output_error)))
+    m.emit('0f 05 bf 4a 00 00 00 b8 3c 00 00 00 0f 05')
+    m.mark('output_error_message')
+    m.code.extend(output_error)
     m.mark('arithmetic_error')
     error = b'ivc runtime: division by zero or signed division overflow\n'
     m.emit('b8 01 00 00 00 bf 02 00 00 00')
