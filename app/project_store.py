@@ -115,11 +115,31 @@ def _exchange(first_dir: int, first: str, second_dir: int, second: str) -> None:
 
 class ProjectStore:
     def __init__(self, root: Path, *, writable: bool = False, limits: ProjectLimits = ProjectLimits()):
+        self._check_access(writable, limits)
+        if not isinstance(root, Path) or not root.is_absolute() or '..' in root.parts:
+            raise ProjectStoreError('Choose an absolute project folder and explicit access.')
+        descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        self._initialise(descriptor, writable, limits)
+
+    @staticmethod
+    def _check_access(writable, limits):
         if sys.platform != 'linux' or os.getuid() == 0:
             raise ProjectStoreError('Project storage requires an ordinary Linux user.')
-        if (type(writable) is not bool or type(limits) is not ProjectLimits
-                or not root.is_absolute() or '..' in root.parts):
-            raise ProjectStoreError('Choose an absolute project folder and explicit access.')
+        if type(writable) is not bool or type(limits) is not ProjectLimits:
+            raise ProjectStoreError('Choose explicit project access and limits.')
+
+    @classmethod
+    def from_directory_fd(cls, descriptor: int, *, writable: bool = False,
+                          limits: ProjectLimits = ProjectLimits()) -> 'ProjectStore':
+        cls._check_access(writable, limits)
+        if type(descriptor) is not int or descriptor < 0:
+            raise ProjectStoreError('An owned project directory descriptor is required.')
+        owned = os.open('.', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=descriptor)
+        result = cls.__new__(cls)
+        result._initialise(owned, writable, limits)
+        return result
+
+    def _initialise(self, descriptor: int, writable: bool, limits: ProjectLimits):
         self.root = self.recovery = -1
         self.writable, self.limits = writable, limits
         self._versions = {}
@@ -127,7 +147,7 @@ class ProjectStore:
         self._exported = False
         self._lock = threading.RLock()
         try:
-            self.root = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            self.root = descriptor
             info = os.fstat(self.root)
             if writable and info.st_uid != os.getuid():
                 raise ProjectStoreError('Editable project folders must belong to this user.')
@@ -186,7 +206,7 @@ class ProjectStore:
         parts = name.split('/')
         if (len(encoded) > 4096 or len(parts) > self.limits.depth
                 or any(part in ('', '.', '..') or len(part.encode('utf-8')) > 255 for part in parts)
-                or parts[0] == RECOVERY):
+                or parts[0].casefold() == RECOVERY):
             raise ProjectStoreError('The file name must stay inside the selected project.')
         return parts
 
@@ -264,7 +284,7 @@ class ProjectStore:
             before = os.fstat(directory)
             with os.scandir(directory) as children:
                 for entry in children:
-                    if not components and entry.name == RECOVERY:
+                    if not components and entry.name.casefold() == RECOVERY:
                         continue
                     self._parts('/'.join((*components, entry.name)))
                     entries += 1
@@ -350,7 +370,7 @@ class ProjectStore:
                 before = os.fstat(source)
                 with os.scandir(source) as children:
                     for entry in children:
-                        if not components and entry.name == RECOVERY:
+                        if not components and entry.name.casefold() == RECOVERY:
                             continue
                         relative = '/'.join((*components, entry.name))
                         self._parts(relative)

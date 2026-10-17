@@ -1,0 +1,176 @@
+"""Private project IO worker; only its trusted parent owns the control socket.
+
+No public listener or app authentication lives here. The host authenticates the
+frontend and approves its scope before forwarding any request to this worker.
+"""
+from __future__ import annotations
+
+import argparse
+import array
+import ctypes
+import errno
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import sys
+
+# -I deliberately excludes script-directory imports. This fixed directory is
+# an OS-owned read-only bind, not a project or caller-controlled search path.
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from project_channel import (ANCILLARY_BYTES, MAX_METADATA, ProjectChannelError,
+                             ProjectRequest, _check_contents, _constant, _header, _unique)
+from project_store import ProjectConflict, ProjectStore, ProjectStoreError
+from sandbox import seccomp_filter
+
+WORKER_DENIED = ('fork', 'vfork', 'clone', 'clone3', 'socket', 'socketpair',
+    'connect', 'bind', 'listen', 'accept', 'accept4', 'execve', 'execveat',
+    'kill', 'tkill', 'tgkill', 'pidfd_open', 'pidfd_getfd', 'pidfd_send_signal')
+
+
+def install_filter() -> None:
+    descriptor = seccomp_filter(WORKER_DENIED)
+    try:
+        policy = os.pread(descriptor, 32769, 0)
+    finally:
+        os.close(descriptor)
+    if not policy or len(policy) > 32768 or len(policy) % 8:
+        raise ProjectStoreError('The worker syscall policy is invalid.')
+    buffer = ctypes.create_string_buffer(policy)
+
+    class Program(ctypes.Structure):
+        _fields_ = [('length', ctypes.c_ushort), ('instructions', ctypes.c_void_p)]
+
+    program = Program(len(policy)//8, ctypes.addressof(buffer))
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+    libc.prctl.restype = ctypes.c_int
+    if libc.prctl(39, 0, 0, 0, 0) != 1:  # PR_GET_NO_NEW_PRIVS
+        raise ProjectStoreError('The project worker still permits privilege changes.')
+    if libc.prctl(22, 2, ctypes.addressof(program), 0, 0):  # PR_SET_SECCOMP, FILTER
+        raise OSError(ctypes.get_errno(), 'The project worker syscall restrictions could not be installed')
+
+
+def _reply(connection: socket.socket, value: dict) -> None:
+    data = json.dumps(value, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+    if len(data) > MAX_METADATA or connection.send(data) != len(data):
+        raise ProjectChannelError('The private worker reply was incomplete.')
+
+
+def _receive(connection: socket.socket):
+    """Private inherited pair only; never use this as a public app receiver."""
+    descriptors = []
+    try:
+        data, ancillary, flags, _address = connection.recvmsg(MAX_METADATA, ANCILLARY_BYTES, socket.MSG_CMSG_CLOEXEC)
+        unexpected = False
+        for level, kind, body in ancillary:
+            if level != socket.SOL_SOCKET or kind != socket.SCM_RIGHTS:
+                unexpected = True
+                continue
+            handles = array.array('i')
+            if not body or len(body) % handles.itemsize:
+                unexpected = True
+            handles.frombytes(body[:len(body)//handles.itemsize*handles.itemsize])
+            descriptors.extend(handles)
+        if flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC) or unexpected:
+            raise ProjectChannelError('The private worker request was truncated or invalid.')
+        if not data:
+            return None, []
+        value = json.loads(data.decode('utf-8'), object_pairs_hook=_unique, parse_constant=_constant)
+        result, descriptors = descriptors, []
+        return value, result
+    finally:
+        for descriptor in descriptors:
+            os.close(descriptor)
+
+
+def serve(connection: socket.socket, editable: bool, nonce: str) -> int:
+    if (os.getuid() == 0 or os.getpid() != 1 or not re.fullmatch('[0-9a-f]{64}', nonce)
+            or connection.family != socket.AF_UNIX
+            or connection.getsockopt(socket.SOL_SOCKET, socket.SO_TYPE) != socket.SOCK_SEQPACKET):
+        raise ProjectStoreError('An ordinary isolated worker and private parent channel are required.')
+    connection.set_inheritable(False)
+    # Do not retain the source directory descriptions used by bwrap to make
+    # binds. Those descriptions could still walk host ancestors with '..'.
+    # The new /project bind root and /workspace are reopened only after approval.
+    for entry in os.listdir('/proc/self/fd'):
+        descriptor = int(entry)
+        if descriptor > 2 and descriptor != connection.fileno():
+            try:
+                os.close(descriptor)
+            except OSError as error:
+                if error.errno != errno.EBADF:
+                    raise
+    install_filter()
+    connection.settimeout(8)
+    _reply(connection, {'v': 1, 'id': nonce, 'stage': 'ready'})
+    if connection.recv(2) != b'G':
+        return 125
+    # No project is scanned, copied or modified before the parent verifies
+    # actual namespaces, fixed mounts, privileges, descriptor table and budget.
+    root = os.open('/project', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        store = ProjectStore.from_directory_fd(root, writable=editable)
+    finally:
+        os.close(root)
+    with store:
+        connection.settimeout(None)  # Parent owns request deadlines and kills the whole scope.
+        while True:
+            value, descriptors = _receive(connection)
+            try:
+                if value is None:
+                    return 0
+                if (isinstance(value, dict) and set(value) == {'v', 'op', 'id'}
+                        and type(value['v']) is int and value['v'] == 1 and value['op'] == 'copy'
+                        and value['id'] == nonce and not descriptors):
+                    workspace = os.open('/workspace', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+                    try:
+                        copied = store.copy_to(workspace)
+                    finally:
+                        os.close(workspace)
+                    _reply(connection, {'v': 1, 'id': nonce, 'ok': True, 'files': copied.files, 'bytes': copied.bytes})
+                    continue
+                encoded = json.dumps(value, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
+                header = _header(encoded, 16*1024*1024)
+                required = 1 if header['op'] == 'save' else 0
+                if len(descriptors) != required:
+                    raise ProjectChannelError('Unexpected private worker handles.')
+                if header['op'] == 'revision':
+                    _reply(connection, {'v': 1, 'id': header['id'], 'ok': True,
+                                        'revision': store.revision_for(header['path'])})
+                else:
+                    _check_contents(descriptors[0], header['size'], 16*1024*1024)
+                    request = ProjectRequest('save', header['path'], header['id'], header['revision'],
+                                             header['size'], descriptors.pop())
+                    with request:
+                        receipt = store.save_file(request.path, request.contents(), request.revision, request.request_id)
+                    _reply(connection, {'v': 1, 'id': header['id'], 'ok': True,
+                                        'revision': receipt.revision, 'recovery': receipt.recovery_id})
+            except ProjectConflict as error:
+                _reply(connection, {'v': 1, 'id': value.get('id'), 'ok': False, 'error': 'conflict',
+                                    'recovery': error.recovery_id})
+            except (ProjectStoreError, ProjectChannelError, OSError, ValueError):
+                _reply(connection, {'v': 1, 'id': value.get('id') if isinstance(value, dict) else None,
+                                    'ok': False, 'error': 'project_io'})
+            finally:
+                for descriptor in descriptors:
+                    os.close(descriptor)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--control', type=int, required=True)
+    parser.add_argument('--editable', choices=('0', '1'), required=True)
+    parser.add_argument('--nonce', required=True)
+    args = parser.parse_args()
+    if args.control < 3:
+        parser.error('the control handle must be explicitly inherited')
+    with socket.socket(fileno=args.control) as connection:
+        return serve(connection, args.editable == '1', args.nonce)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

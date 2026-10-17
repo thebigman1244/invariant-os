@@ -79,7 +79,7 @@ def program_snapshot(path: Path) -> int:
             raise
 
 
-def seccomp_filter() -> int:
+def seccomp_filter(extra_denied: tuple[str, ...] = ()) -> int:
     """Compile a native-architecture cBPF policy with the maintained system library."""
     try:
         library = ctypes.CDLL('libseccomp.so.2', use_errno=True)
@@ -100,7 +100,7 @@ def seccomp_filter() -> int:
         raise SandboxError('could not create the syscall policy')
     descriptor = None
     try:
-        for name in DENIED_SYSCALLS:
+        for name in (*DENIED_SYSCALLS, *extra_denied):
             number = library.seccomp_syscall_resolve_name(name.encode('ascii'))
             if number < 0 or library.seccomp_rule_add(context, 0x00050000 | errno.EPERM, number, 0) != 0:
                 raise SandboxError(f'the system library cannot enforce the {name} syscall restriction')

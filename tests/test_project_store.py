@@ -78,6 +78,40 @@ class ProjectStoreTests(unittest.TestCase):
         self.assertFalse((self.root/RECOVERY).exists())
         self.assertEqual(self.path.read_bytes(), b'print(42);\n')
 
+    def test_directory_handle_owns_its_reference_after_picker_close_and_root_rename(self):
+        descriptor = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            store = self.enterContext(ProjectStore.from_directory_fd(descriptor, writable=True))
+        finally:
+            os.close(descriptor)
+        renamed = self.base/'selected-project'
+        self.root.rename(renamed)
+        self.root.mkdir()
+        (self.root/'unselected').write_bytes(b'keep')
+        revision = store.read_file('src/main.iv').revision
+        self.save(store, revision=revision)
+        self.assertEqual((renamed/'src/main.iv').read_bytes(), b'print(99);\n')
+        self.assertEqual((self.root/'unselected').read_bytes(), b'keep')
+        self.assertFalse((self.root/RECOVERY).exists())
+
+    def test_reserved_recovery_case_variants_cannot_be_read_or_exported(self):
+        hidden = self.root/RECOVERY.upper()
+        hidden.mkdir()
+        (hidden/'private').write_bytes(b'not a project file')
+        with ProjectStore(self.root) as store:
+            for name in (RECOVERY.upper()+'/private', '.Invariant-Recovery/private'):
+                with self.subTest(name=name), self.assertRaises(ProjectStoreError):
+                    store.read_file(name)
+            self.assertEqual(store._scan(), (2, len(b'print(42);\n')))
+            with tempfile.TemporaryDirectory(dir='/dev/shm') as destination:
+                descriptor = os.open(destination, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+                try:
+                    store.copy_to(descriptor)
+                finally:
+                    os.close(descriptor)
+                self.assertEqual((Path(destination)/'src/main.iv').read_bytes(), b'print(42);\n')
+                self.assertFalse((Path(destination)/hidden.name).exists())
+
     def test_new_file_publication_is_private_and_never_replaces_an_existing_name(self):
         store = self.open(writable=True)
         receipt = store.save_file('new.iv', b'print(7);\n', None, secrets.token_hex(32))

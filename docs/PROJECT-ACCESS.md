@@ -23,12 +23,15 @@ acknowledging a save or deleting an unreviewed version. The root grant follows
 the selected directory inode if the host renames it, rather than a replacement
 symlink at its former path.
 
-Twenty-seven real local cases cover filesystem races, stale
+Twenty-nine real local cases cover filesystem races, stale
 revisions, same-filesystem bind mounts, special files, quotas, crash windows,
 disk errors, hardlink preservation, Git behavior and an actual namespace-backed
 workspace copy. Process-crash checks preserve both versions; they are not
 power-loss certification. Prepared recovery records are candidates, not an
 authenticated history or proof that an interrupted request completed.
+The descriptor constructor keeps its own reference after the picker closes its
+handle or the selected folder is renamed. Reserved recovery names, including
+case variants, cannot be requested or exported into a working copy.
 Save verification hashes old/displaced/current contents in bounded chunks
 instead of retaining three full-file copies. A 4 MiB save check kept additional
 traced Python allocations below 1 MiB; that is not a process-RAM or desktop
@@ -41,12 +44,49 @@ a persistent desktop workflow.
 
 The core is not yet an authenticated file service or a user-facing persistence
 flow. It does not provide rename/delete operations, recovery selection,
-retention/pruning, durable replay across broker restarts, automatic shell-file
-sync or cancellable worker/resource policy. A trusted launcher must separately
+retention/pruning, durable replay across broker restarts or automatic shell-file
+sync. A trusted launcher must separately
 attest the destination namespace/mount; a different filesystem alone is not
-that proof. Regular-file I/O can still stall on some filesystems, so a future
-broker must use owned cancellable workers. The tests do not establish default
+that proof. The tests do not establish default
 confinement or useful persistent desktop acceptance.
+
+## Implemented private worker — not connected to the editor
+
+`project_worker_host.py` now owns a separate project IO worker. Its code is
+snapshotted from fixed, root-owned OS modules into read-only mounts; project
+code is never imported. The worker has separate user, mount, PID, network, IPC
+and hostname namespaces, no capabilities, no privilege changes, and a syscall
+policy denying process creation, new sockets, execution, process injection and
+namespace/mount changes. It uses only an inherited private message pair with
+its trusted host controller. This pair is not the public frontend endpoint.
+
+The worker remains blocked before scanning or changing the selected project.
+The parent pins its kernel process reference and checks the actual command,
+environment, namespace identities, mount permissions, directory identities,
+inherited handles and resource scope before releasing it. The scope enforces
+256 MiB memory, zero swap, 16 tasks and one CPU worth of time. These are worker
+limits; aggregate app/worker budgets and real workload performance remain open.
+
+The selected directory is bound only inside this trusted IO worker. Original
+inherited directory handles are closed before approval; `/project` is reopened
+through its new bind root, so `..` cannot walk into the host parent. The app
+will receive only the copied workspace and authenticated broker service.
+Sealed upload handles are forwarded without loading their contents into the
+host controller. Requests have deadlines; a failed or unresponsive worker is
+stopped with its whole scope, and kernel state must confirm the scope is empty.
+An interrupted save has unknown completion until inspected and is never
+reported as successfully saved without its durable receipt.
+
+Twelve real local worker cases passed, including copy/save/close/fresh-worker
+reopen, outside-change conflicts, read-only refusal, renamed selections,
+special-file rejection, enforced syscall restrictions, wrong namespace and
+writable-root refusal before project access, and deadline cleanup. This is
+worker acceptance on the development Linux host, not installed Debian or
+desktop editor acceptance. The installed payload now requires the actual
+OS-owned worker modules to match source and runs these tests without skips;
+that new installed gate has not been run yet. Frontend anti-injection, the
+app's workspace/service grants and asynchronous editor Save are still required
+before enabling persistent desktop access.
 
 ## User workflow
 
