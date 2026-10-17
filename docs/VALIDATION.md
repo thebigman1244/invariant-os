@@ -19,6 +19,19 @@ readiness barrier and nonblocking FIFO refusal; the actual recovery-window helpe
 also runs locally. The maintained managed-runtime termination cases are reserved
 for the installed gate and are not claimed from these local checks.
 
+The [first installed draft run](https://github.com/thebigman1244/invariant-os/actions/runs/39054940274)
+at `0ff6594` passed the real SIGKILL/group-OOM/recovery/fresh-instance workflow in
+both offscreen and native Wayland sessions, all 35 native checks, all 16 disk
+checks and clean shutdown. It nevertheless **failed overall**: two of 234 runtime
+cases failed their auxiliary observer setup, with no skipped cases. Their socket
+was created under the system temporary directory, which their own private `/tmp`
+mount hid. The fixture now binds only that control socket into the private mount;
+the actual readiness, credential/pidfd, FIFO refusal and signal assertions remain.
+All 12 draft-store/observer cases pass with the system `/tmp` layout after the fix.
+Failed evidence is retained and full installed acceptance still needs a clean run.
+The actual unsaved Editor and draft Recovery frames from the partial native result
+were checksum-verified and reviewed; this does not turn that run into acceptance.
+
 Current source completes **579 tests with 27 expected environment skips** in
 39.581 seconds using the OS's pinned Qt 6.8.2.1 environment. Ten new draft cases
 exercise actual coalesced storage, independent namespaces after reopen, replay/

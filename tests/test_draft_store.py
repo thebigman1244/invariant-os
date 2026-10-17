@@ -248,10 +248,12 @@ else:
     with open(path,'w') as stream: json.dump({'v':1,'mode':'kill','sha256':'a'*64},stream)
 while True: time.sleep(.05)
 '''
+        private_endpoint='/tmp/invariant-observer-gate'
         lease=ScopeLease(['/usr/bin/bwrap','--ro-bind','/','/','--tmpfs','/tmp',
+            '--ro-bind',str(endpoint),private_endpoint,
             '--unshare-user','--uid',str(os.getuid()),'--gid',str(os.getgid()),'--cap-drop','ALL',
             '--unshare-pid','--as-pid-1','--die-with-parent','--','/usr/bin/python3','-I','-c',
-            code,str(endpoint),token,'bad' if malformed else 'valid'],(),ScopeBudget()).start()
+            code,private_endpoint,token,'bad' if malformed else 'valid'],(),ScopeBudget()).start()
         process=lease.process
         peer=watch=None
         try:
