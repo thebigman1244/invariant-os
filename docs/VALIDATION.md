@@ -35,7 +35,11 @@ case verifies the report. The full pinned-Qt local suite passes **607 tests with
 measurements are still required for these source changes. The first Debian GUI CI
 run correctly refused the new real-entry test because that suite still ran as
 root. The CI suite now runs under the same ordinary test user as the actual
-Terminal entry checks; the product privilege guard remains unchanged.
+Terminal entry checks; the product privilege guard remains unchanged. That ordinary-user run also exposed
+an older GUI test that equated the presence of bubblewrap with a usable local
+user manager. The test now probes the actual sandbox, checks the same hard
+refusal in environments without it, and requires success when the mandatory
+sandbox-test flag is set.
 
 ## Alpha6 image — built, first offline installation refused
 
@@ -65,7 +69,8 @@ root-owned file readback. The damaged serial JSON is never accepted as the
 readiness verdict. [Corrected BIOS run](https://github.com/thebigman1244/invariant-os/actions/runs/39063535685)
 **passed** in 310.3 seconds and explicitly records `serial_json_damaged=true`:
 the real corruption was recovered through the authoritative report. Its new
-frames still need visual review. The focused boot harness passes 20 cases.
+three frames were checksum-verified and visually reviewed: a readable Center
+and Terminal with both actual language examples. The focused boot harness passes 20 cases.
 These are whole harness durations, not startup benchmarks or Secure Boot tests.
 
 The [first installed alpha6 gate](https://github.com/thebigman1244/invariant-os/actions/runs/39061317799)

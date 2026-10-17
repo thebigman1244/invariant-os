@@ -197,20 +197,29 @@ class TerminalGuiTests(unittest.TestCase):
 
     @unittest.skipUnless(NATIVE, 'native Linux x86-64 required')
     def test_isolated_run_uses_the_boundary_or_reports_a_hard_failure(self):
+        from sandbox import SandboxError, run_isolated
+        refusal = None
+        try:
+            probe = run_isolated(Path('/usr/bin/true'), timeout=3, capture_output=True)
+        except (SandboxError, OSError) as error:
+            probe, refusal = None, str(error)
+        if os.environ.get('INVARIANT_REQUIRE_SANDBOX_TESTS') == '1':
+            self.assertIsNone(refusal, refusal)
+            self.assertEqual(probe.returncode, 0, probe.stderr.decode(errors='replace'))
         self.window.project_actions['isolated'].trigger()
         view = self.window.tabs.currentWidget()
         text = self.finish(view)
-        if os.geteuid() == 0:
-            self.assertEqual(view.session.status, 1)
-            self.assertIn('ordinary user', text)
+        if refusal is not None:
+            self.assertEqual(view.session.status, 1, text)
+            # Terminal wrapping must not hide the actual setup refusal.
+            self.assertIn(''.join(refusal.split()), ''.join(text.split()))
             self.assertNotIn('Hello from Invariant', text)
-        elif Path('/usr/bin/bwrap').exists():
+        elif probe.returncode == 0:
             self.assertEqual(view.session.status, 0, text)
             self.assertIn('Hello from Invariant', text)
             self.assertIn('42', text)
         else:
-            self.assertEqual(view.session.status, 1)
-            self.assertIn('not started', text)
+            self.assertEqual(view.session.status, probe.returncode, text)
             self.assertNotIn('Hello from Invariant', text)
 
     def test_invalid_project_selection_preserves_the_current_project(self):
