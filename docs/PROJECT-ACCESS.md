@@ -5,9 +5,14 @@ a private working copy; Editor Save requests a durable host save through its
 authenticated service. Open Project provides a trusted folder picker with
 editing/read-only choices. The command line also accepts
 `invariant-run terminal --project /absolute/folder --edit`.
-This route passed [installed native desktop acceptance](https://github.com/thebigman1244/invariant-os/actions/runs/39016242668)
-at `aa5bba4`: high/low and C/Git projects each reopened in a fresh session,
-alongside 155 runtime cases without skips and reviewed actual application frames.
+This route and retained-copy recovery passed
+[installed native desktop acceptance](https://github.com/thebigman1244/invariant-os/actions/runs/39043862598)
+at `9aedc5e`: 169 runtime cases without skips, 26 native desktop checks,
+16 disk checks and clean shutdown. High/low and C/Git projects each reopened
+in fresh native Wayland and offscreen sessions: 12 app sessions and 24 durable
+saves. All three actual Terminal, Editor and Recovery frames were checksum-verified
+and reviewed. The 622.7-second whole harness duration is not a startup benchmark.
+These source changes still need a new ISO.
 Other shell-created changes remain private to the session. Ordinary desktop
 tools still have normal user access; default confinement remains open work.
 
@@ -85,6 +90,15 @@ A normal editor connection loss now closes file authority while leaving the
 editor and its unconfirmed draft open. An unknown-completion save is never
 retried automatically. Malformed requests and failed identity/scope checks still
 stop the affected managed session.
+
+Installed acceptance includes all 12 recovery cases and five actual Qt/worker
+Editor cases, including publication followed by a lost receipt. The native
+recovery window saved the exact preview after an outside mutation, refused an
+existing destination, retained both originals and confirmed worker cleanup.
+An earlier attempt exposed a cleanup race: sending SIGKILL and reaping the
+wrapper did not itself confirm a pinned guard's exit. Cleanup now waits on the
+process references, and an actual delayed-signal regression verifies that it
+cannot return early. Failed evidence is retained alongside the corrected run.
 
 ## Isolated worker and persistent editor route
 
