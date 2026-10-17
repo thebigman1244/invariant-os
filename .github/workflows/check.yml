@@ -60,8 +60,9 @@ jobs:
               python3 app/center.py --smoke-test
               python3 app/quicklaunch.py --smoke-test
               apt-get install -y --no-install-recommends python3-pyte fonts-dejavu-core bubblewrap libseccomp2 util-linux systemd dbus-user-session live-build
-              python3 app/terminal.py --smoke-test
-              python3 app/terminal.py --smoke-test --programming-test
+              useradd --create-home --shell /bin/bash invariant-guard-test
+              runuser -u invariant-guard-test -- python3 app/terminal.py --smoke-test
+              runuser -u invariant-guard-test -- python3 app/terminal.py --smoke-test --programming-test
               python3 -m unittest discover -s tests -p 'test_editor*.py' -v
               python3 -m unittest discover -s tests -p test_terminal_gui.py -v
               python3 -m unittest discover -s tests -p test_terminal_stream.py -v
@@ -72,7 +73,6 @@ jobs:
               python3 scripts/check-installed-guard.py
               INVARIANT_GUARD_ROOT_TESTS=1 python3 -m unittest discover -s tests -p test_guard_store.py -v
               INVARIANT_RUNTIME_ROOT_TESTS=1 python3 -m unittest discover -s tests -p test_managed_runtime.py -v
-              useradd --create-home --shell /bin/bash invariant-guard-test
               install -d -m 700 -o invariant-guard-test -g invariant-guard-test "/run/user/$(id -u invariant-guard-test)"
               runuser -u invariant-guard-test -- env PYTHONDONTWRITEBYTECODE=1 INVARIANT_REQUIRE_SYSTEM_GUARD_TESTS=1 python3 -m unittest discover -s tests -p test_guard_identity.py -v
               apt-get install -y --no-install-recommends qdbus-qt6 plasma-discover plasma-discover-backend-flatpak kde-config-flatpak packagekit appstream xdg-desktop-portal xdg-desktop-portal-kde user-setup
@@ -84,7 +84,7 @@ jobs:
               ivc new /tmp/packaged-low --language low
               ivc check /tmp/packaged-low
               ivc run /tmp/packaged-low
-              invariant-terminal --smoke-test
+              runuser -u invariant-guard-test -- invariant-terminal --smoke-test
               python3 scripts/prepare-installer.py /usr/share/live/build/data/debian-cd/trixie
               ! grep -qxF apt-mirror-setup /usr/share/live/build/data/debian-cd/trixie/udeb_exclude
               grep -qxF apt-mirror-setup /usr/share/live/build/data/debian-cd/trixie/amd64_netinst_udeb_include

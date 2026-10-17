@@ -24,16 +24,18 @@ from isolation_scope import ScopeBudget, verify_kernel_budget
 from launch_peer import LaunchPeer
 from project_channel import (ANCILLARY_BYTES, MAX_CONTENTS, MAX_METADATA, ProjectChannelError,
                              ProjectRequest, _check_contents, _constant, _header, _unique)
-from project_store import ProjectStoreError, WorkspaceCopy
+from project_store import ProjectStoreError, WorkspaceCopy, _mount_id
 from sandbox import memory_file, seal
 from scope_lease import ScopeLease
+from workspace_grant import ProjectWorkspace
 
 LIBRARY = Path('/usr/lib/invariant')
 MODULES = ('project_worker.py', 'project_store.py', 'project_channel.py',
            'launch_peer.py', 'sandbox.py', 'isolation_scope.py')
 BUDGET = ScopeBudget(memory=256*1024*1024, tasks=16, cpu_percent=100)
 ENVIRONMENT = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8', 'PWD': '/'}
-HIDDEN = ('/usr/local', '/usr/lib/wsl', '/usr/lib/modules')
+HIDDEN = ('/usr/local', '/usr/lib/wsl', '/usr/lib/modules', '/usr/share/fonts',
+          '/usr/share/icons', '/usr/share/pixmaps', '/usr/lib/fontconfig/cache')
 
 
 def _identity(info):
@@ -41,25 +43,39 @@ def _identity(info):
 
 
 def _mounts(proc: Path) -> dict:
-    result = {}
+    rows = {}
     for line in _read(proc/'mountinfo', 512*1024).decode().splitlines():
         before, separator, after = line.partition(' - ')
         fields, filesystem = before.split(), after.split()
         if not separator or len(fields) < 6 or len(filesystem) < 3:
             raise ProjectStoreError('The worker mount record is invalid.')
         target = re.sub(r'\\([0-7]{3})', lambda match: chr(int(match[1], 8)), fields[4])
-        if target in result:
-            raise ProjectStoreError('The worker has an unexpected stacked mount.')
-        result[target] = (set(fields[5].split(',')), filesystem[0])
+        rows.setdefault(target, []).append((int(fields[0]), set(fields[5].split(',')), filesystem[0]))
+    result = {}
+    for target, entries in rows.items():
+        if len(entries) > 1:
+            if target not in HIDDEN:
+                raise ProjectStoreError('The worker has an unexpected stacked mount.')
+            descriptor = os.open(proc/'root'/target.lstrip('/'), os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                mounted = _mount_id(descriptor)
+            finally:
+                os.close(descriptor)
+            entries = [entry for entry in entries if entry[0] == mounted]
+            if len(entries) != 1:
+                raise ProjectStoreError('The worker visible integration mount could not be identified.')
+        result[target] = entries[0][1:]
     return result
 
 
 class ProjectWorker:
-    def __init__(self, project: int, workspace: int, *, editable: bool = False):
+    def __init__(self, project: int, workspace: int, *, editable: bool = False,
+                 workspace_context: ProjectWorkspace | None = None):
         if (os.getuid() == 0 or type(editable) is not bool
                 or any(type(fd) is not int or fd < 0 for fd in (project, workspace))):
             raise ProjectStoreError('Selected project and workspace handles are required.')
         self.project = self.workspace = -1
+        self.context = ()
         self.channel = self.peer = self.lease = None
         self.editable, self.approved, self.closed = editable, False, False
         self.nonce = secrets.token_hex(32)
@@ -78,6 +94,14 @@ class ProjectWorker:
                     or (editable and first.st_uid != os.getuid())):
                 raise ProjectStoreError('The workspace must be private, empty and on a separate filesystem.')
             self.identities = {'/project': _identity(first), '/workspace': _identity(second)}
+            if workspace_context is not None:
+                if type(workspace_context) is not ProjectWorkspace:
+                    raise ProjectStoreError('An attested workspace context is required.')
+                workspace_context.assert_current()
+                if workspace_context.identity != self.identities['/workspace']:
+                    raise ProjectStoreError('The preparation context belongs to another workspace.')
+                for descriptor in workspace_context.namespaces:
+                    self.context += (os.dup(descriptor),)
         except BaseException:
             self.close()
             raise
@@ -85,6 +109,7 @@ class ProjectWorker:
     def _command(self, control: int, modules: dict[str, int]) -> list[str]:
         command = ['/usr/bin/bwrap', '--unshare-user', '--unshare-pid', '--unshare-net',
             '--unshare-ipc', '--unshare-uts', '--disable-userns', '--assert-userns-disabled',
+            '--uid', str(os.getuid()), '--gid', str(os.getgid()),
             '--cap-drop', 'ALL', '--die-with-parent', '--new-session', '--as-pid-1',
             '--hostname', 'invariant-project', '--clearenv']
         for name, value in ENVIRONMENT.items():
@@ -114,7 +139,14 @@ class ProjectWorker:
         self.arguments = ['/usr/bin/python3', '-I', '/opt/invariant/project_worker.py',
                           '--control', str(control), '--editable', '1' if self.editable else '0',
                           '--nonce', self.nonce]
-        return command+['--remount-ro', '/', '--chdir', '/', '--', *self.arguments]
+        command += ['--remount-ro', '/', '--chdir', '/', '--', *self.arguments]
+        if self.context:
+            # bwrap canonicalizes bind-fd paths. A private preparation tmpfs is
+            # absent from the host view. Enter its pinned user/mount context in
+            # this fresh child first, then build the narrower worker namespace.
+            command = ['/usr/bin/nsenter', '--user=/proc/self/fd/'+str(self.context[0]),
+                '--mount=/proc/self/fd/'+str(self.context[1]), '--preserve-credentials', '--', *command]
+        return command
 
     def _receive(self, *, initial=False):
         descriptors, credentials = [], []
@@ -243,7 +275,8 @@ class ProjectWorker:
             self.channel.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
             self.channel.settimeout(8)
             command = self._command(child.fileno(), modules)
-            self.lease = ScopeLease(command, (child.fileno(), self.project, self.workspace, *modules.values()), BUDGET)
+            self.lease = ScopeLease(command, (child.fileno(), self.project, self.workspace,
+                *self.context, *modules.values()), BUDGET)
             self.lease.start()
             child.close()
             child = None
@@ -255,8 +288,10 @@ class ProjectWorker:
                 raise ProjectChannelError('The project worker approval was incomplete.')
             self.approved = True
             return self
-        except BaseException:
+        except BaseException as error:
             self.close()
+            if self.lease is not None and self.lease.output[1]:
+                error.add_note('Worker startup: '+self.lease.output[1][-2048:].decode('utf-8', errors='replace'))
             raise
         finally:
             if child is not None:
@@ -345,6 +380,9 @@ class ProjectWorker:
                 setattr(self, name, -1)
                 if descriptor >= 0:
                     os.close(descriptor)
+            descriptors, self.context = self.context, ()
+            for descriptor in descriptors:
+                os.close(descriptor)
         self.closed = True
 
     def __enter__(self):

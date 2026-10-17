@@ -112,6 +112,93 @@ class PreparationViewTests(unittest.TestCase):
             os.close(descriptor)
         self.refuse(connection)
 
+    def enable_workspace(self):
+        self.view = PreparationView(self.guard, self.endpoint, self.token,
+            ['/usr/bin/flatpak', '--version'], self.environment, workspace=True)
+
+    def test_workspace_is_separate_bounded_and_pinned_after_preparation_exits(self):
+        self.enable_workspace()
+        connection = self.start()
+        evidence = self.view.verify(self.peer, self.guard, self.process)
+        with self.view.pin_workspace(self.peer, self.guard, self.process) as workspace:
+            self.assertNotEqual(workspace.identity[0], evidence['private_state_filesystem'])
+            self.assertEqual(evidence['workspace']['capacity_bytes'], 128*1024*1024)
+            descriptor = os.open('draft.iv', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC,
+                                 0o600, dir_fd=workspace.descriptor)
+            os.write(descriptor, b'print(42);\n')
+            os.close(descriptor)
+            self.assertFalse((workspace.path/'draft.iv').exists())
+            self.refuse(connection)
+            workspace.assert_current()
+            reader = os.open('draft.iv', os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=workspace.descriptor)
+            try:
+                self.assertEqual(os.read(reader, 64), b'print(42);\n')
+            finally:
+                os.close(reader)
+
+    def test_workspace_sharing_preparation_filesystem_is_refused(self):
+        self.enable_workspace()
+        command = self.view.command()
+        position = command.index(str(self.view.workspace))
+        command[position-5:position+1] = ['--perms', '0700', '--dir', str(self.view.workspace)]
+        connection = self.start(command)
+        with self.assertRaisesRegex(PreparationError, 'project workspace'):
+            self.view.pin_workspace(self.peer, self.guard, self.process)
+        self.refuse(connection)
+
+    def test_populated_workspace_is_refused_before_issuing_a_capability(self):
+        self.enable_workspace()
+        connection = self.start()
+        path = self.peer.proc/'root'/self.view.workspace.relative_to('/')/'unexpected'
+        path.write_text('unapproved import')
+        with self.assertRaisesRegex(PreparationError, 'project workspace'):
+            self.view.pin_workspace(self.peer, self.guard, self.process)
+        self.refuse(connection)
+
+    def test_workspace_identity_change_rejects_without_leaking_pinned_directory(self):
+        self.enable_workspace()
+        connection = self.start()
+        with self.view.pin_workspace(self.peer, self.guard, self.process) as workspace:
+            original = workspace.identity
+            workspace.identity = (original[0], original[1]+1)
+            with self.assertRaisesRegex(ValueError, 'changed identity'):
+                workspace.assert_current()
+        self.assertEqual(workspace.descriptor, -1)
+        self.refuse(connection)
+
+    def test_real_worker_populates_attested_workspace_and_persists_selected_source(self):
+        from contextlib import nullcontext
+        from project_channel import ProjectRequest
+        from project_worker_host import ProjectWorker
+        from sandbox import memory_file, seal
+        self.enable_workspace()
+        connection = self.start()
+        with tempfile.TemporaryDirectory() as selected:
+            root = Path(selected)
+            (root/'main.iv').write_bytes(b'print(42);\n')
+            descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+            try:
+                fixture = os.environ.get('INVARIANT_TEST_SYSTEM_GUARD_ROOT')
+                library = patch('project_worker_host.LIBRARY', Path(fixture)) if fixture else nullcontext()
+                with library, self.view.pin_workspace(self.peer, self.guard, self.process) as workspace:
+                    with ProjectWorker(descriptor, workspace.descriptor, editable=True, workspace_context=workspace) as worker:
+                        self.assertEqual(worker.copy().files, 1)
+                        copied = self.peer.proc/'root'/workspace.path.relative_to('/')/'main.iv'
+                        self.assertEqual(copied.read_bytes(), b'print(42);\n')
+                        self.assertFalse((workspace.path/'main.iv').exists())
+                        with ProjectRequest('revision', 'main.iv', secrets.token_hex(32)) as request:
+                            revision = worker.request(request)['revision']
+                        upload = memory_file('workspace-integration-test')
+                        os.write(upload, b'print(99);\n')
+                        seal(upload)
+                        with ProjectRequest('save', 'main.iv', secrets.token_hex(32), revision, 11, upload) as request:
+                            self.assertTrue(worker.request(request)['ok'])
+                    self.refuse(connection)
+                    workspace.assert_current()
+                self.assertEqual((root/'main.iv').read_bytes(), b'print(99);\n')
+            finally:
+                os.close(descriptor)
+
     def test_unfiltered_host_guard_is_refused(self):
         connection = self.start(self.view.guard_arguments)
         with self.assertRaises(PreparationError):

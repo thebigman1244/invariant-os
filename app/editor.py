@@ -11,6 +11,7 @@ from PySide6.QtGui import QAction, QColor, QFontDatabase, QKeySequence, QShortcu
 from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QToolBar
 
 from editor_files import DocumentError, read_document, save_document
+from frontend_guard import harden_frontend
 
 
 class SourceHighlight(QSyntaxHighlighter):
@@ -222,6 +223,8 @@ class Editor(QMainWindow):
 
 
 def main():
+    if sys.platform == 'linux':
+        harden_frontend()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('file', nargs='?', type=Path)
     args = parser.parse_args()

@@ -88,6 +88,35 @@ that new installed gate has not been run yet. Frontend anti-injection, the
 app's workspace/service grants and asynchronous editor Save are still required
 before enabling persistent desktop access.
 
+The preparation view now supports a separate empty, private 128 MiB workspace
+filesystem. Its identity, access and capacity are checked while the guard is
+blocked. The parent pins both its directory and preparation namespace context;
+the worker can copy and save through that context without exposing the selected
+host folder to the app. A local integration check actually copied selected
+source into this attested workspace, saved a new host version, stopped the
+worker and preparation process, and retained the acknowledged source. This
+still precedes the frontend service and persistent Editor workflow.
+
+Namespace context is needed because bubblewrap canonicalizes bind-fd paths;
+a private preparation mount is absent from the host view. In a fresh owned
+child, the launcher enters the pinned mount's owning user namespace and mount
+namespace, then builds and verifies the narrower worker sandbox. The owning
+user namespace comes from nsfs, rather than assuming that the guard's final
+user namespace owns its mount namespace. The worker retains none of these
+namespace or original directory handles after its approval gate. See
+[bubblewrap's source-path handling](https://github.com/containers/bubblewrap/blob/v0.9.0/bubblewrap.c#L1418)
+and [nsfs namespace ownership](https://manpages.debian.org/trixie/manpages-dev/ioctl_nsfs.2.en.html).
+
+The Terminal and standalone Editor now disable process dumpability before
+creating application threads or shell children. Local tests first demonstrate
+that a child explicitly allowed by the debugger policy can read/write its
+parent's memory and attach as a debugger; all those operations, plus descriptor
+theft, are refused after frontend protection. A trusted ancestor controller
+can still inspect a protected frontend in its child user namespace. These
+checks cover this process relationship, not arbitrary privileged attackers or
+default desktop confinement. Exact frontend authentication and approved scope
+ownership remain necessary before giving any editor save authority.
+
 ## User workflow
 
 The trusted launcher chooses an existing project before starting its instance.

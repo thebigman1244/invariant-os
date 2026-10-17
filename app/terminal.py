@@ -17,6 +17,7 @@ from terminal_stream import TerminalScreen, TerminalStream
 from ivproject import ProjectError, find_project, load_project
 from editor import Editor
 from editor_files import DocumentError
+from frontend_guard import harden_frontend
 
 INPUT_BYTES = 1024 * 1024
 REPLY_BYTES = 64 * 1024
@@ -370,6 +371,7 @@ class Terminal(QMainWindow):
 
 
 def main():
+    harden_frontend()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path)
     parser.add_argument('--smoke-test', action='store_true')

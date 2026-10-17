@@ -6,6 +6,7 @@ from Flatpak's input view; the separate app guard/profile/budget still applies.
 from __future__ import annotations
 
 import os
+import fcntl
 from pathlib import Path
 import re
 import stat
@@ -13,12 +14,14 @@ import stat
 from guard_identity import SystemGuard
 from instance_profile import _private_tmpfs_mounts, _read
 from launch_peer import LaunchPeer
+from workspace_grant import ProjectWorkspace
 
 HIDDEN_DIRECTORIES = tuple(Path(name) for name in (
     '/run/systemd/journal', '/usr/local', '/usr/share/fonts', '/usr/share/icons',
     '/usr/share/pixmaps', '/var/cache/fontconfig', '/usr/lib/fontconfig/cache'))
 BWRAP = Path('/usr/bin/bwrap')
 PRIVATE_BYTES = 128 * 1024 * 1024
+WORKSPACE_BYTES = 128 * 1024 * 1024
 
 
 class PreparationError(ValueError):
@@ -27,7 +30,7 @@ class PreparationError(ValueError):
 
 class PreparationView:
     def __init__(self, guard: SystemGuard, endpoint: Path, token: str,
-                 arguments: list[str], environment: dict[str, str]):
+                 arguments: list[str], environment: dict[str, str], *, workspace: bool = False):
         if (os.getuid() == 0 or not isinstance(guard, SystemGuard)
                 or not re.fullmatch('[0-9a-f]{64}', token)
                 or not arguments or arguments[0] != '/usr/bin/flatpak'):
@@ -38,6 +41,9 @@ class PreparationView:
         # same fresh private home, rather than the caller's working directory.
         self.environment['PWD'] = environment['HOME']
         self.scratch = Path(environment['HOME']).parent
+        if type(workspace) is not bool:
+            raise PreparationError('Choose an explicit private workspace policy.')
+        self.workspace = self.scratch/'workspace' if workspace else None
         if (self.scratch.parent != Path('/run/user')/str(os.getuid())
                 or not re.fullmatch('invariant-launch-[a-z0-9_]{8}', self.scratch.name)):
             raise PreparationError('a fresh local launch directory is required')
@@ -68,6 +74,8 @@ class PreparationView:
             '--tmpfs', str(self.scratch)]
         for name in ('home', 'config', 'data', 'cache'):
             arguments += ['--perms', '0700', '--dir', str(self.scratch/name)]
+        if self.workspace is not None:
+            arguments += ['--perms', '0700', '--size', str(WORKSPACE_BYTES), '--tmpfs', str(self.workspace)]
         for path in self.hidden:
             arguments += ['--perms', '0700', '--size', '4096', '--tmpfs', str(path),
                           '--remount-ro', str(path)]
@@ -128,7 +136,8 @@ class PreparationView:
         if (not stat.S_ISDIR(info.st_mode) or (str(self.scratch), info.st_dev) not in private_mounts
                 or os.statvfs(scratch).f_flag & os.ST_RDONLY or stat.S_IMODE(info.st_mode) != 0o700):
             raise PreparationError('preparation state is not a new private writable filesystem')
-        if {path.name for path in scratch.iterdir()} != {'home', 'config', 'data', 'cache'}:
+        expected = {'home', 'config', 'data', 'cache'} | ({'workspace'} if self.workspace is not None else set())
+        if {path.name for path in scratch.iterdir()} != expected:
             raise PreparationError('the preparation state was populated before approval')
         for name in ('home', 'config', 'data', 'cache'):
             path = scratch/name
@@ -136,6 +145,18 @@ class PreparationView:
             if (not stat.S_ISDIR(child.st_mode) or child.st_dev != info.st_dev
                     or stat.S_IMODE(child.st_mode) != 0o700 or any(path.iterdir())):
                 raise PreparationError('the preparation home/configuration is not empty and private')
+        workspace = None
+        if self.workspace is not None:
+            path = root/self.workspace.relative_to('/')
+            child = path.lstat()
+            capacity = os.statvfs(path)
+            if (not stat.S_ISDIR(child.st_mode) or child.st_dev == info.st_dev
+                    or (str(self.workspace), child.st_dev) not in private_mounts
+                    or child.st_uid != os.getuid() or stat.S_IMODE(child.st_mode) != 0o700
+                    or capacity.f_flag & os.ST_RDONLY or capacity.f_frsize*capacity.f_blocks != WORKSPACE_BYTES
+                    or any(path.iterdir())):
+                raise PreparationError('the project workspace is not empty private bounded storage')
+            workspace = {'filesystem': child.st_dev, 'inode': child.st_ino, 'capacity_bytes': WORKSPACE_BYTES}
         if (os.stat(proc/'cwd').st_dev, os.stat(proc/'cwd').st_ino) != (
                 (scratch/'home').stat().st_dev, (scratch/'home').stat().st_ino):
             raise PreparationError('the preparation working directory is outside its private home')
@@ -155,4 +176,35 @@ class PreparationView:
         return {'preparer_pid': peer.pid, 'owned_wrapper_pid': process.pid,
                 'private_state': True, 'private_state_filesystem': scratch.stat().st_dev,
                 'private_pseudo_devices': True,
-                'filtered_directories': hidden}
+                'filtered_directories': hidden, 'workspace': workspace}
+
+    def pin_workspace(self, peer: LaunchPeer, guard: SystemGuard, process) -> ProjectWorkspace:
+        evidence = self.verify(peer, guard, process)
+        if self.workspace is None or evidence['workspace'] is None:
+            raise PreparationError('this session has no project workspace')
+        descriptors = []
+        try:
+            descriptors.append(os.open(peer.proc/'root'/self.workspace.relative_to('/'),
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC))
+            mount = os.open(peer.proc/'ns/mnt', os.O_RDONLY | os.O_CLOEXEC)
+            descriptors.append(mount)
+            # Bubblewrap may place its final guard in a child user namespace.
+            # Joining that child cannot administer the mount namespace owned
+            # by its ancestor. Ask nsfs for the mount's actual owning userns.
+            owner = fcntl.ioctl(mount, 0xb701)  # NS_GET_USERNS, linux/nsfs.h
+            descriptors.append(owner)
+            os.set_inheritable(owner, False)
+        except BaseException:
+            for descriptor in descriptors:
+                os.close(descriptor)
+            raise
+        identity = evidence['workspace']['filesystem'], evidence['workspace']['inode']
+        # ProjectWorkspace adopts the descriptor and closes it on rejection.
+        result = ProjectWorkspace(self.workspace, descriptors[0], identity, (descriptors[2], descriptors[1]))
+        try:
+            peer.assert_alive()
+            guard.assert_peer(peer)
+            return result
+        except BaseException:
+            result.close()
+            raise
