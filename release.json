@@ -1,6 +1,6 @@
 {
   "name": "Invariant OS",
-  "version": "0.5.0-alpha7",
+  "version": "0.5.0-alpha8",
   "base": "Debian 13 (trixie)",
   "suite": "trixie",
   "architecture": "amd64",

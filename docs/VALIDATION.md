@@ -41,6 +41,53 @@ user manager. The test now probes the actual sandbox, checks the same hard
 refusal in environments without it, and requires success when the mandatory
 sandbox-test flag is set.
 
+## Corrected cache — installed acceptance and paired measurements passed
+
+The [complete installed gate](https://github.com/thebigman1244/invariant-os/actions/runs/39067635986)
+passes at `dc3c9f35f085989a5f7545bcfd9ec2a50c5160de` on the verified alpha7 ISO:
+**original-image offline first use, 240 runtime cases without skips, 36 native
+desktop checks, all 16 disk checks and clean shutdown**. Only a new disposable
+virtual disk was attached. The full harness took 834.9 seconds. Normal test
+setup then installed that exact current package and rebuilt its programming
+runtime; those cache/style/compiler updates are later than the original image.
+
+All four cache cases pass, including actual exported checked-hash headers/source
+hashes at epoch mtimes. Target Python is 3.13.5, cache tag `cpython-313`, magic
+`f30d0d0a`: 626 source modules were checked, with one external symlink skipped.
+The runtime generation is `0d3acdad46ad4a2c986d070e341a62de`, runtime commit
+`3f29285379cc0134cd9dd3269befff4fce312e5ab971c8cf81ec0ecc43513ab0`.
+App inputs, root ownership, fixed backends, namespace checks, resource limits
+and empty-scope cleanup remain enforced. The 18 persistent/crash-flow instances
+verify 42 saves, 24 tree operations, six checkpoints and four draft receipts.
+All six actual native Terminal/Editor/Review/Recovery/draft frames were
+checksum-verified and visually reviewed. The earlier 236-case failed run remains
+failed; this successful run uses its own recorded source and evidence.
+
+The separate collector completes first observations plus 20 alternating measured
+native/managed pairs, with another 21 native and 21 managed fresh instances.
+Within this two-vCPU AMD EPYC 7763 KVM guest, median wall time is
+**2,755.419 ms native / 3,156.129 ms managed** (ratio **1.145**, about **14.5%**
+extra). P95 values are 2,868.128/3,354.302 ms. Actual app plus waited-child median
+CPU is 3,371.462/3,406.285 ms (about **1.0%** extra). Managed approval/release
+reaches a median 363.469 ms; the following app phase is about 2,734.779 ms.
+Raw samples and recomputed statistics, phase timings, app resource reports,
+unique identities, unchanged environment and exact generation are verified.
+
+Earlier slow measurements used another VM CPU model; their absolute times are
+not a controlled before/after hardware comparison. These within-run paired
+results establish this complete-programming-workflow result, with the managed
+validation still included. They do not establish startup-to-first-paint, aggregate
+peak memory, broader app budgets or physical hardware performance.
+
+Source now includes the subsequent pidfd teardown-audit regression (241 runtime
+cases required next). Alpha8 incorporates the style, compiler output and checked
+cache changes into a new image so they can be verified before any test updates.
+An audit of the actual alpha7 image also records 103 desktop entries, 12
+autostarts, 29 D-Bus services and one unfollowed symlink alias. These are route
+inventory counts, not app-isolation acceptance. Its ordinary Terminal entry still
+runs with host-user access; Open Project is the managed programming route.
+Default launch/MIME/CLI/service confinement remains open in the complete ledger.
+
 ## Measured Python cache cost and source correction
 
 The separate [installed measurement](https://github.com/thebigman1244/invariant-os/actions/runs/39065588243)
