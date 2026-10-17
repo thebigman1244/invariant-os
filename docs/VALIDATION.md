@@ -41,6 +41,14 @@ user manager. The test now probes the actual sandbox, checks the same hard
 refusal in environments without it, and requires success when the mandatory
 sandbox-test flag is set.
 
+## Alpha8 image preparation
+
+The first alpha8 attempt `39069388460` stopped during source preflight because
+two older tests still expected the alpha7 release number. No alpha8 ISO was
+built or accepted. Both assertions now match alpha8; the complete local
+pinned-Qt check passes 614 cases with 37 expected skips in 43.972 seconds.
+The corrected image build still needs its own exact-artifact acceptance.
+
 ## Corrected cache — installed acceptance and paired measurements passed
 
 The [complete installed gate](https://github.com/thebigman1244/invariant-os/actions/runs/39067635986)
