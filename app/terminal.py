@@ -396,7 +396,9 @@ def main():
         while time.monotonic() < deadline and not view.session.closed:
             app.processEvents()
             time.sleep(0.01)
-        assert view.session.closed and view.session.status == 0, 'PTY process did not finish'
+        assert view.session.closed and view.session.status == 0, (
+            f'PTY check failed (closed={view.session.closed}, status={view.session.status}):\n'
+            + '\n'.join(view.screen.display))
         assert 'Invariant Terminal' in '\n'.join(view.screen.display), 'PTY output missing'
         assert 'café' in '\n'.join(view.screen.display), 'UTF-8 output missing'
         if args.programming_test:

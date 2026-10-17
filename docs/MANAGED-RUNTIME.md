@@ -38,6 +38,10 @@ Preflight reads fixed OS paths, rejects writable/non-root paths and symlinks,
 and checks the host package-status digest and installed Invariant source hashes.
 Changing packages or programming tools blocks new launches until refresh.
 An in-progress package change or failed build cannot register a partial result.
+After successful deployment and input validation, the new generation's clean
+chroot and app/runtime build copies are removed before registration. The
+installed files and export repository remain. This reclaims temporary build
+storage; it does not collect old runtimes or failed refreshes.
 Old generations remain available to existing processes; pruning, update
 notifications and the policy for already-running apps are still maintenance
 work. The current refresh is a manual administrator operation.
@@ -97,6 +101,16 @@ failed: 58/59 runtime cases passed and native Wayland refused Flatpak's 0755
 listener mode. The connection-permission check above addresses that mode.
 The memory teardown assertion now retains the matching process's identity and
 kernel state on failure; the failure has not yet been explained or dismissed.
+
+The [installed gate at 8c2581f](https://github.com/thebigman1244/invariant-os/actions/runs/38986419492)
+then passed all 59 runtime cases with no skips, all 16 native desktop checks,
+all 16 installation checks and clean shutdown. The actual managed Wayland
+Terminal's private-context identity and kernel budget were verified before
+approval; both languages, C and Git ran successfully, and the scope was empty
+after exit. Its PNG checksum was verified and the image reviewed. This pass
+predates the built-in editor and build-scratch cleanup; those changes require
+their expanded installed gate. The earlier memory assertion failure remains
+retained with its original report; the assertion was not relaxed.
 
 References: [Debian mmdebstrap](https://manpages.debian.org/trixie/mmdebstrap/mmdebstrap.1.en.html),
 [Flatpak command reference](https://docs.flatpak.org/en/latest/flatpak-command-reference.html),

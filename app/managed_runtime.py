@@ -42,6 +42,7 @@ SOURCES = ('deb https://deb.debian.org/debian trixie main',
            'deb https://security.debian.org/debian-security trixie-security main')
 ROOT_ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root',
             'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8', 'DEBIAN_FRONTEND': 'noninteractive'}
+MOUNTINFO = Path('/proc/self/mountinfo')
 
 
 class ManagedRuntimeError(ValueError):
@@ -226,6 +227,33 @@ def _secure_tree(root: Path) -> None:
                 os.removexattr(path, 'security.capability')
 
 
+def _discard_build_inputs(generation: Path) -> None:
+    """Reclaim only manager-created scratch trees, before registration.
+
+    Deployed files and the export repository remain intact. Never collect an
+    older generation here: an existing application may still use its mounts.
+    """
+    _root_directory(generation)
+    # Never recurse into a leftover bind/proc/device mount. Read the complete
+    # kernel table; a large table must not hide a late mount entry.
+    with MOUNTINFO.open(encoding='utf-8') as mounts:
+        for line in mounts:
+            fields = line.partition(' - ')[0].split()
+            if len(fields) < 6:
+                raise ManagedRuntimeError('cannot verify runtime build mount cleanup')
+            target = Path(re.sub(r'\\(040|011|012|134)', lambda match: chr(int(match[1], 8)), fields[4]))
+            if any(target.is_relative_to(generation/name) for name in ('sysroot', 'runtime-build', 'app-build')):
+                raise ManagedRuntimeError('a runtime build mount is still present; no scratch data was removed')
+    for name in ('sysroot', 'runtime-build', 'app-build'):
+        scratch = generation/name
+        try:
+            scratch.lstat()
+        except FileNotFoundError:
+            continue
+        _root_directory(scratch)  # Reject symlinks, unsafe ownership and modes.
+        shutil.rmtree(scratch)
+
+
 def _make_runtime(generation: Path, inputs: dict[str, str]) -> tuple[str, str]:
     sysroot = generation/'sysroot'
     _run(['/usr/bin/mmdebstrap', '--variant=apt', '--mode=root', '--format=directory',
@@ -338,6 +366,7 @@ def refresh() -> RegisteredRuntime:
         for name, digest in inputs.items():
             if _digest(_read_root(LIBRARY/name, 2*1024*1024)) != digest:
                 raise ManagedRuntimeError('programming tools changed during refresh; no new generation was registered')
+        _discard_build_inputs(generation)
         record = {'format': 1, 'generation': identity, 'host_status_sha256': status_digest,
                   'inputs': inputs, 'application': APPLICATION, 'runtime': RUNTIME, 'branch': BRANCH,
                   'app_commit': app_commit, 'runtime_commit': runtime_commit}

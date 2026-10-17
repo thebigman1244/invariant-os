@@ -67,6 +67,67 @@ class ManagedRuntimeStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(managed.ManagedRuntimeError, 'system packages changed'):
             runtime.assert_current()
 
+    def test_refresh_removes_only_new_build_copies_and_preserves_all_deployments(self):
+        old = managed.refresh()
+        old_marker = old.expected.runtime_files/'active-session-data'
+        old_marker.write_text('keep old deployed files')
+
+        def build_with_scratch(generation, inputs):
+            commits = self.make_generation(generation, inputs)
+            for name in ('sysroot', 'runtime-build', 'app-build', 'repo'):
+                (generation/name).mkdir()
+                (generation/name/'marker').write_text(name)
+            return commits
+
+        self.builder.side_effect = build_with_scratch
+        current = managed.refresh()
+        self.assertNotEqual(current.generation, old.generation)
+        for name in ('sysroot', 'runtime-build', 'app-build'):
+            self.assertFalse((current.generation/name).exists())
+        self.assertEqual((current.generation/'repo/marker').read_text(), 'repo')
+        self.assertTrue(current.expected.runtime_files.is_dir())
+        self.assertTrue(current.expected.app_files.is_dir())
+        self.assertEqual(old_marker.read_text(), 'keep old deployed files')
+        current.assert_current()
+
+    def test_scratch_symlink_refuses_refresh_without_deleting_target_or_old_registration(self):
+        old = managed.refresh()
+        target = self.root/'outside-build'
+        target.mkdir()
+        (target/'keep').write_text('keep this')
+
+        def build_with_symlink(generation, inputs):
+            commits = self.make_generation(generation, inputs)
+            (generation/'sysroot').symlink_to(target, target_is_directory=True)
+            return commits
+
+        self.builder.side_effect = build_with_symlink
+        with self.assertRaises(managed.ManagedRuntimeError):
+            managed.refresh()
+        self.assertEqual((target/'keep').read_text(), 'keep this')
+        self.assertEqual(managed.open_registered_runtime(), old)
+
+    def test_late_scratch_mount_record_blocks_cleanup_and_preserves_old_registration(self):
+        old = managed.refresh()
+        table = self.root/'mountinfo'
+
+        def build_with_mount_record(generation, inputs):
+            commits = self.make_generation(generation, inputs)
+            scratch = generation/'sysroot'
+            scratch.mkdir()
+            (scratch/'keep').write_text('mounted data must remain')
+            table.write_text(('1 0 0:1 / / rw - tmpfs tmpfs rw\n'*600)
+                +f'900 1 0:2 / {scratch}/proc rw - proc proc rw\n')
+            return commits
+
+        self.builder.side_effect = build_with_mount_record
+        with patch.object(managed, 'MOUNTINFO', table), self.assertRaisesRegex(managed.ManagedRuntimeError, 'mount is still present'):
+            managed.refresh()
+        self.assertEqual(managed.open_registered_runtime(), old)
+        untouched = [path for path in (managed.STORE/'generations').glob('*/sysroot/keep')]
+        self.assertEqual(len(untouched), 1)
+        self.assertEqual(untouched[0].read_text(), 'mounted data must remain')
+
     def test_in_place_programming_tool_change_invalidates_registration(self):
         runtime = managed.refresh()
         (self.library/'terminal.py').write_bytes(b'new tool')
