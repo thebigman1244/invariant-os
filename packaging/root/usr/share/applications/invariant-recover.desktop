@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Recover Files
+Comment=Preview retained project copies and save a new copy
+Exec=invariant-recover
+Icon=document-revert
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=true

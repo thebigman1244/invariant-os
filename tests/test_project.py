@@ -20,7 +20,7 @@ class ProjectTests(unittest.TestCase):
 
     def test_desktop_entries(self):
         entries = list((ROOT / "packaging/root").rglob("*.desktop"))
-        self.assertEqual(len(entries), 6)
+        self.assertEqual(len(entries), 7)
         for path in entries:
             config = configparser.ConfigParser(interpolation=None)
             config.read(path)

@@ -31,6 +31,7 @@ if platform.system() == 'Linux':
         from project_worker_host import ProjectWorker
         from launch_peer import LaunchPeer, open_launch_listener
         from isolation_scope import populated
+        from managed_launch import _reply_project
         HAVE_QT = True
     except ImportError:
         pass
@@ -71,9 +72,12 @@ class ProjectEditorTests(unittest.TestCase):
         self.fds = tuple(os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC) for path in (self.host, self.workspace))
         self.addCleanup(lambda: [os.close(fd) for fd in self.fds])
         self.ready, self.allow_save, self.request_arrived = threading.Event(), threading.Event(), threading.Event()
+        self.reply_ready, self.allow_reply = threading.Event(), threading.Event()
         self.errors = []
         self.worker = self.client = self.editor = None
         self.bad_receipt = False
+        self.hold_reply = False
+        self.receipt_disconnected = False
         self.token = secrets.token_hex(32)
         self.listener, self.endpoint = self.enterContext(open_launch_listener(sender_credentials=True))
         self.peer = self.enterContext(LaunchPeer(os.getpid(), os.pidfd_open(os.getpid())))
@@ -113,7 +117,13 @@ class ProjectEditorTests(unittest.TestCase):
                                 reply = worker.request(request)
                                 if self.bad_receipt and request.operation == 'save':
                                     reply['id'] = '0'*64
-                                connection.send(json.dumps(reply).encode())
+                                if self.hold_reply and request.operation == 'save':
+                                    self.reply_ready.set()
+                                    if not self.allow_reply.wait(8):
+                                        raise TimeoutError('The test did not release its held receipt.')
+                                if not _reply_project(connection, reply):
+                                    self.receipt_disconnected = True
+                                    break
                         except ProjectChannelClosed:
                             break
         except BaseException as error:
@@ -122,6 +132,7 @@ class ProjectEditorTests(unittest.TestCase):
 
     def finish(self):
         self.allow_save.set()
+        self.allow_reply.set()
         if self.client is not None:
             self.assertTrue(self.client.close())
         if self.editor is not None:
@@ -199,3 +210,26 @@ class ProjectEditorTests(unittest.TestCase):
         self.app.processEvents()
         self.assertFalse(self.editor.isVisible())
         self.assertEqual((self.host/'main.iv').read_bytes(), b'print(18);\n')
+
+    def test_disconnection_before_late_receipt_keeps_unconfirmed_draft_available(self):
+        self.hold_reply = True
+        self.allow_save.set()
+        self.edit('print(23);\n')
+        self.editor.save_action.trigger()
+        self.assertTrue(self.reply_ready.wait(3))
+        # Publication really happened, but no receipt reached the editor.
+        self.assertEqual((self.host/'main.iv').read_bytes(), b'print(23);\n')
+        with patch('editor.QMessageBox.warning') as warning:
+            self.client.connection.close()
+            self.wait_save()
+        self.assertTrue(self.editor.text.document().isModified())
+        self.assertTrue(self.editor.isVisible())
+        self.assertEqual(self.editor.text.toPlainText(), 'print(23);\n')
+        self.allow_reply.set()
+        self.server.join(5)
+        self.assertFalse(self.server.is_alive())
+        self.assertTrue(self.receipt_disconnected)
+        self.assertEqual(self.errors, [])
+        self.assertTrue(self.editor.isVisible())
+        self.assertIn('not confirmed', warning.call_args.args[2])
+        self.assertFalse(populated(self.worker.lease.group))

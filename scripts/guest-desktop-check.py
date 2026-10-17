@@ -55,6 +55,8 @@ GUI_PROBE = r'''
 import json,sys,time
 from pathlib import Path
 sys.path.insert(0,'/usr/lib/invariant')
+from frontend_guard import harden_frontend
+harden_frontend()
 from PySide6.QtCore import QSettings,QTimer
 from PySide6.QtWidgets import QApplication
 from center import Center
@@ -69,6 +71,9 @@ command=('ivc run /usr/share/invariant/examples/hello.iv --isolated && '
          'ivc run /usr/share/invariant/examples/hello.ivl --isolated; sleep 120')
 terminal=Terminal(command=['/bin/sh','-c',command])
 terminal.show()
+sys.path.insert(0,sys.argv[2])
+from recovery_flow import exercise_recovery_desktop
+recovery=exercise_recovery_desktop(app,scratch/'Recovery project')
 started=time.monotonic()
 timer=QTimer()
 def check():
@@ -79,7 +84,8 @@ def check():
         'both_isolated_languages':'Hello from Invariant OS' in text and 'Hello from Invariant Low' in text and '42' in text}
     if all(checks.values()) or time.monotonic()-started>60:
         timer.stop()
-        report={'checks':checks,'qt_platform':app.platformName(),'terminal_text':text,
+        checks.update(recovery['checks'])
+        report={'checks':checks,'qt_platform':app.platformName(),'terminal_text':text,'recovery':recovery,
                 'image_release':json.loads(Path('/usr/lib/invariant/release.json').read_text())}
         (scratch/'gui-result.json').write_text(json.dumps(report))
         QTimer.singleShot(120000,app.quit)
@@ -243,7 +249,8 @@ def main() -> dict:
         script = scratch/'probe.py'
         script.write_text(GUI_PROBE)
         with (scratch/'gui.log').open('wb') as log:
-            child = subprocess.Popen(['/usr/bin/python3', '-u', str(script), str(scratch)],
+            child = subprocess.Popen(['/usr/bin/python3', '-u', str(script), str(scratch),
+                str(Path(__file__).resolve().parent/'tests')],
                 env=environment, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         deadline = time.monotonic() + 90
         while not (scratch/'gui-result.json').exists() and child.poll() is None and time.monotonic() < deadline:

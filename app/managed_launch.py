@@ -48,6 +48,19 @@ def _project_worker(resource, evidence):
     evidence['project']['worker_scope_empty_after_exit'] = True
 
 
+def _reply_project(connection, reply) -> bool:
+    """A lost receipt closes file authority, not the user's live draft window."""
+    data = json.dumps(reply, separators=(',', ':')).encode('utf-8')
+    try:
+        written = connection.send(data)
+    except ConnectionError:
+        connection.close()
+        return False
+    if written != len(data):
+        raise ManagedRuntimeError('The project acknowledgment was incomplete.')
+    return True
+
+
 def _finish_owned_launch(process, scope, captured, peers) -> None:
     """Attempt every owned cleanup even if the manager or one handle fails."""
     errors = []
@@ -281,10 +294,9 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                                     reply = {'v': 1, 'id': request.request_id, 'ok': False, 'error': 'unavailable'}
                                 if reply['ok'] and request.operation == 'save':
                                     evidence['project']['durable_saves'] += 1
-                                data = json.dumps(reply, separators=(',', ':')).encode('utf-8')
-                                if project_connection.send(data) != len(data):
-                                    raise ManagedRuntimeError('The project acknowledgment was incomplete.')
-                        except ProjectChannelClosed:
+                                if not _reply_project(project_connection, reply):
+                                    project_connection = None
+                        except (ProjectChannelClosed, ConnectionError):
                             project_connection.close()
                             project_connection = None
                         except (OSError, LaunchPeerError):

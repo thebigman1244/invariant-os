@@ -42,9 +42,15 @@ class GuardPackageTests(unittest.TestCase):
                 for member in archive.getmembers():
                     self.assertFalse(member.mode & 0o6022, member.name)
                 for name in ('launch_peer.py', 'guard_identity.py', 'flatpak_scope.py', 'instance_profile.py',
-                             'managed_runtime.py', 'managed_launch.py', 'wayland_binding.py', 'terminal_stream.py'):
+                             'managed_runtime.py', 'managed_launch.py', 'wayland_binding.py', 'terminal_stream.py',
+                             'recovery.py', 'recovery_io.py'):
                     member = archive.getmember('./usr/lib/invariant/'+name)
                     self.assertEqual((member.uid, member.gid, member.mode), (0, 0, 0o644))
+                recovery_entry = archive.getmember('./usr/bin/invariant-recover')
+                self.assertEqual((recovery_entry.uid, recovery_entry.gid, recovery_entry.mode), (0, 0, 0o755))
+                self.assertIn(b'recovery', archive.extractfile(recovery_entry).read())
+                self.assertIn(b'Exec=invariant-recover', archive.extractfile(
+                    './usr/share/applications/invariant-recover.desktop').read())
             output = Path(temporary)/'guard-inspection'
             output.write_bytes(binary)
             spec = importlib.util.spec_from_file_location('packaged_guard_inspector', ROOT/'scripts/build-launch-guard.py')

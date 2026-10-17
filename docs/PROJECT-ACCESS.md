@@ -48,12 +48,43 @@ passed all 114 runtime cases without skips, including all 27 storage cases,
 alongside 19 native desktop checks and clean shutdown. It still does not prove
 a persistent desktop workflow.
 
-The core does not provide rename/delete operations, recovery selection,
+The core does not provide rename/delete operations,
 retention/pruning, durable replay across broker restarts or automatic shell-file
 sync. A trusted launcher must separately
 attest the destination namespace/mount; a different filesystem alone is not
 that proof. The tests do not establish default
 confinement or useful persistent desktop acceptance.
+
+## Recovering a retained copy
+
+The **Recover Files** desktop entry opens a trusted project picker. The command
+line also accepts `invariant-recover --project /absolute/folder`. Select a
+retained copy to preview it, then use **Save a copy** to choose a new file name.
+An existing destination is never replaced. The preview is an immutable snapshot;
+the exported bytes match it even if an outside writer changes the retained file
+after preview. Original project files and retained copies are kept.
+
+The recovery reader has only a read-only project grant; a separate short-lived
+export worker receives only the chosen destination folder and sealed preview.
+Both use the same attested namespace, syscall and resource-scope controls as
+project IO. Links, folders and special files are listed as unsupported rather
+than followed. Recovery records provide plain-text labels only: their paths
+are never resolved. Records can describe an interrupted save, so the list is
+not authenticated history or proof that a save completed.
+
+The current preview limit is 16 MiB per file, with the first 64 KiB displayed as
+text. Catalog review is bounded to 512 entries and 256 MiB. New-copy publication
+requires filesystem support for anonymous temporary files and hard links; an
+unsupported destination fails without an overwrite fallback. No automatic
+pruning, deletion, unsaved-draft autosave or replay across restarts is provided.
+If publication succeeds but its final directory synchronization fails, the UI
+reports unconfirmed completion and keeps the retained copy; inspect the chosen
+destination before trying a different name.
+
+A normal editor connection loss now closes file authority while leaving the
+editor and its unconfirmed draft open. An unknown-completion save is never
+retried automatically. Malformed requests and failed identity/scope checks still
+stop the affected managed session.
 
 ## Isolated worker and persistent editor route
 

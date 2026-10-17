@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import array
 import ctypes
+from contextlib import ExitStack
 import errno
 import json
 import os
@@ -24,6 +25,7 @@ if __name__ == '__main__':
 from project_channel import (ANCILLARY_BYTES, MAX_METADATA, ProjectChannelError,
                              ProjectRequest, _check_contents, _constant, _header, _unique)
 from project_store import ProjectConflict, ProjectStore, ProjectStoreError
+from recovery_io import RecoveryCatalog, export_copy, valid_key
 from sandbox import seccomp_filter
 
 WORKER_DENIED = ('fork', 'vfork', 'clone', 'clone3', 'socket', 'socketpair',
@@ -54,9 +56,10 @@ def install_filter() -> None:
         raise OSError(ctypes.get_errno(), 'The project worker syscall restrictions could not be installed')
 
 
-def _reply(connection: socket.socket, value: dict) -> None:
+def _reply(connection: socket.socket, value: dict, descriptor=-1) -> None:
     data = json.dumps(value, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
-    if len(data) > MAX_METADATA or connection.send(data) != len(data):
+    ancillary = [] if descriptor < 0 else [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [descriptor]))]
+    if len(data) > MAX_METADATA or connection.sendmsg([data], ancillary) != len(data):
         raise ProjectChannelError('The private worker reply was incomplete.')
 
 
@@ -87,8 +90,31 @@ def _receive(connection: socket.socket):
             os.close(descriptor)
 
 
-def serve(connection: socket.socket, editable: bool, nonce: str) -> int:
+def _recovery_request(connection, value, descriptors, purpose, catalog, root):
+    if (not isinstance(value, dict) or type(value.get('v')) is not int or value['v'] != 1
+            or not valid_key(value.get('id'))):
+        raise ProjectChannelError('Invalid private recovery request.')
+    base = {'v', 'op', 'id'}
+    reply = {'v': 1, 'id': value['id'], 'ok': True}
+    if (purpose == 'recovery' and value.get('op') == 'recovery_list'
+            and set(value) == base | {'offset'} and not descriptors):
+        _reply(connection, reply | catalog.page(value['offset']))
+    elif (purpose == 'recovery' and value.get('op') == 'recovery_preview'
+            and set(value) == base | {'key'} and not descriptors):
+        with catalog.snapshot(value['key']) as preview:
+            _reply(connection, reply | {'size': preview.size, 'sha256': preview.sha256}, preview.descriptor)
+    elif (purpose == 'export' and value.get('op') == 'recovery_export'
+            and set(value) == base | {'name', 'size'} and len(descriptors) == 1):
+        digest = export_copy(root, value['name'], descriptors[0], value['size'])
+        _reply(connection, reply | {'sha256': digest})
+    else:
+        raise ProjectChannelError('This worker was not granted that recovery operation.')
+
+
+def serve(connection: socket.socket, editable: bool, nonce: str, purpose='project') -> int:
     if (os.getuid() == 0 or os.getpid() != 1 or not re.fullmatch('[0-9a-f]{64}', nonce)
+            or purpose not in ('project', 'recovery', 'export')
+            or (purpose != 'project' and editable != (purpose == 'export'))
             or connection.family != socket.AF_UNIX
             or connection.getsockopt(socket.SOL_SOCKET, socket.SO_TYPE) != socket.SOCK_SEQPACKET):
         raise ProjectStoreError('An ordinary isolated worker and private parent channel are required.')
@@ -112,17 +138,19 @@ def serve(connection: socket.socket, editable: bool, nonce: str) -> int:
     # No project is scanned, copied or modified before the parent verifies
     # actual namespaces, fixed mounts, privileges, descriptor table and budget.
     root = os.open('/project', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    try:
-        store = ProjectStore.from_directory_fd(root, writable=editable)
-    finally:
-        os.close(root)
-    with store:
+    with ExitStack() as stack:
+        stack.callback(os.close, root)
+        store = stack.enter_context(ProjectStore.from_directory_fd(root, writable=editable)) if purpose == 'project' else None
+        catalog = stack.enter_context(RecoveryCatalog(root)) if purpose == 'recovery' else None
         connection.settimeout(None)  # Parent owns request deadlines and kills the whole scope.
         while True:
             value, descriptors = _receive(connection)
             try:
                 if value is None:
                     return 0
+                if purpose != 'project':
+                    _recovery_request(connection, value, descriptors, purpose, catalog, root)
+                    continue
                 if (isinstance(value, dict) and set(value) == {'v', 'op', 'id'}
                         and type(value['v']) is int and value['v'] == 1 and value['op'] == 'copy'
                         and value['id'] == nonce and not descriptors):
@@ -165,11 +193,12 @@ def main() -> int:
     parser.add_argument('--control', type=int, required=True)
     parser.add_argument('--editable', choices=('0', '1'), required=True)
     parser.add_argument('--nonce', required=True)
+    parser.add_argument('--purpose', choices=('project', 'recovery', 'export'), default='project')
     args = parser.parse_args()
     if args.control < 3:
         parser.error('the control handle must be explicitly inherited')
     with socket.socket(fileno=args.control) as connection:
-        return serve(connection, args.editable == '1', args.nonce)
+        return serve(connection, args.editable == '1', args.nonce, args.purpose)
 
 
 if __name__ == '__main__':

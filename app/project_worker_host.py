@@ -25,13 +25,14 @@ from launch_peer import LaunchPeer
 from project_channel import (ANCILLARY_BYTES, MAX_CONTENTS, MAX_METADATA, ProjectChannelError,
                              ProjectRequest, _check_contents, _constant, _header, _unique)
 from project_store import ProjectStoreError, WorkspaceCopy, _mount_id
+from recovery_io import RecoveryCopy, display_name, valid_key
 from sandbox import memory_file, seal
 from scope_lease import ScopeLease
 from workspace_grant import ProjectWorkspace
 
 LIBRARY = Path('/usr/lib/invariant')
 MODULES = ('project_worker.py', 'project_store.py', 'project_channel.py',
-           'launch_peer.py', 'sandbox.py', 'isolation_scope.py')
+           'launch_peer.py', 'sandbox.py', 'isolation_scope.py', 'recovery_io.py')
 BUDGET = ScopeBudget(memory=256*1024*1024, tasks=16, cpu_percent=100)
 ENVIRONMENT = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8', 'PWD': '/'}
 HIDDEN = ('/usr/local', '/usr/lib/wsl', '/usr/lib/modules', '/usr/share/fonts',
@@ -69,15 +70,20 @@ def _mounts(proc: Path) -> dict:
 
 
 class ProjectWorker:
-    def __init__(self, project: int, workspace: int, *, editable: bool = False,
-                 workspace_context: ProjectWorkspace | None = None):
+    def __init__(self, project: int, workspace: int | None = None, *, editable: bool = False,
+                 workspace_context: ProjectWorkspace | None = None, purpose: str = 'project'):
         if (os.getuid() == 0 or type(editable) is not bool
-                or any(type(fd) is not int or fd < 0 for fd in (project, workspace))):
+                or purpose not in ('project', 'recovery', 'export')
+                or type(project) is not int or project < 0
+                or (purpose == 'project' and (type(workspace) is not int or workspace < 0))
+                or (purpose != 'project' and (workspace is not None or workspace_context is not None
+                                             or editable != (purpose == 'export')))):
             raise ProjectStoreError('Selected project and workspace handles are required.')
         self.project = self.workspace = -1
         self.context = ()
         self.channel = self.peer = self.lease = None
         self.editable, self.approved, self.closed = editable, False, False
+        self.purpose = purpose
         self.nonce = secrets.token_hex(32)
         self.hashes = {}
         self.hidden = []
@@ -85,15 +91,21 @@ class ProjectWorker:
                            for name in ('user', 'mnt', 'pid', 'net', 'ipc', 'uts')}
         try:
             for name, descriptor in (('project', project), ('workspace', workspace)):
+                if descriptor is None:
+                    continue
                 owned = os.open('.', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
                                 dir_fd=descriptor)
                 setattr(self, name, owned)
-            first, second = os.fstat(self.project), os.fstat(self.workspace)
-            if (first.st_dev == second.st_dev or second.st_uid != os.getuid()
-                    or stat.S_IMODE(second.st_mode) != 0o700 or os.listdir(self.workspace)
-                    or (editable and first.st_uid != os.getuid())):
-                raise ProjectStoreError('The workspace must be private, empty and on a separate filesystem.')
-            self.identities = {'/project': _identity(first), '/workspace': _identity(second)}
+            first = os.fstat(self.project)
+            if first.st_uid != os.getuid() and (editable or purpose != 'project'):
+                raise ProjectStoreError('Choose a folder owned by your account.')
+            self.identities = {'/project': _identity(first)}
+            if self.workspace >= 0:
+                second = os.fstat(self.workspace)
+                if (first.st_dev == second.st_dev or second.st_uid != os.getuid()
+                        or stat.S_IMODE(second.st_mode) != 0o700 or os.listdir(self.workspace)):
+                    raise ProjectStoreError('The workspace must be private, empty and on a separate filesystem.')
+                self.identities['/workspace'] = _identity(second)
             if workspace_context is not None:
                 if type(workspace_context) is not ProjectWorkspace:
                     raise ProjectStoreError('An attested workspace context is required.')
@@ -132,13 +144,14 @@ class ProjectWorker:
         command += ['--proc', '/proc', '--dev', '/dev', '--remount-ro', '/dev',
             '--perms', '0700', '--size', '8388608', '--tmpfs', '/tmp',
             '--dir', '/opt/invariant',
-            '--bind-fd' if self.editable else '--ro-bind-fd', str(self.project), '/project',
-            '--bind-fd', str(self.workspace), '/workspace']
+            '--bind-fd' if self.editable else '--ro-bind-fd', str(self.project), '/project']
+        if self.workspace >= 0:
+            command += ['--bind-fd', str(self.workspace), '/workspace']
         for name, descriptor in modules.items():
             command += ['--perms', '0444', '--ro-bind-data', str(descriptor), '/opt/invariant/'+name]
         self.arguments = ['/usr/bin/python3', '-I', '/opt/invariant/project_worker.py',
                           '--control', str(control), '--editable', '1' if self.editable else '0',
-                          '--nonce', self.nonce]
+                          '--nonce', self.nonce, '--purpose', self.purpose]
         command += ['--remount-ro', '/', '--chdir', '/', '--', *self.arguments]
         if self.context:
             # bwrap canonicalizes bind-fd paths. A private preparation tmpfs is
@@ -148,7 +161,7 @@ class ProjectWorker:
                 '--mount=/proc/self/fd/'+str(self.context[1]), '--preserve-credentials', '--', *command]
         return command
 
-    def _receive(self, *, initial=False):
+    def _receive(self, *, initial=False, contents=False):
         descriptors, credentials = [], []
         try:
             data, ancillary, flags, _ = self.channel.recvmsg(MAX_METADATA, ANCILLARY_BYTES, socket.MSG_CMSG_CLOEXEC)
@@ -156,9 +169,12 @@ class ProjectWorker:
             for level, kind, body in ancillary:
                 if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
                     handles = array.array('i')
+                    if not body or len(body) % handles.itemsize:
+                        unexpected = True
                     handles.frombytes(body[:len(body)//handles.itemsize*handles.itemsize])
                     descriptors.extend(handles)
-                    unexpected = True
+                    if not contents:
+                        unexpected = True
                 elif level == socket.SOL_SOCKET and kind == socket.SCM_CREDENTIALS and len(body) == 12:
                     credentials.append(struct.unpack('=iII', body))
                 else:
@@ -176,6 +192,17 @@ class ProjectWorker:
             value = json.loads(data.decode('utf-8'), object_pairs_hook=_unique, parse_constant=_constant)
             if not isinstance(value, dict) or type(value.get('v')) is not int or value['v'] != 1:
                 raise ProjectChannelError('The project worker reply is invalid.')
+            if contents:
+                if value.get('ok') is True:
+                    if (len(descriptors) != 1 or type(value.get('size')) is not int
+                            or not 0 <= value['size'] <= MAX_CONTENTS):
+                        raise ProjectChannelError('The preview must carry exactly one sealed copy.')
+                    _check_contents(descriptors[0], value.get('size'), MAX_CONTENTS)
+                    descriptor = descriptors.pop()
+                    return value, descriptor
+                if descriptors:
+                    raise ProjectChannelError('A refused preview must not carry a file.')
+                return value, -1
             return value
         finally:
             for descriptor in descriptors:
@@ -214,7 +241,8 @@ class ProjectWorker:
             raise ProjectStoreError('The project worker root is writable or shared.')
         allowed = {'/', '/usr', '/usr/local', '/bin', '/sbin', '/lib', '/lib64', '/proc',
                    '/dev', '/dev/pts', '/dev/null', '/dev/zero', '/dev/full', '/dev/random',
-                   '/dev/urandom', '/dev/tty', '/dev/console', '/tmp', '/project', '/workspace'}
+                   '/dev/urandom', '/dev/tty', '/dev/console', '/tmp', '/project'}
+        allowed |= set(self.identities)
         allowed |= set(self.hidden) | {'/opt/invariant/'+name for name in MODULES}
         extra = set(mounts)-allowed
         # mountinfo also lists lower mounts covered by an overmount. WSL puts
@@ -275,8 +303,8 @@ class ProjectWorker:
             self.channel.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
             self.channel.settimeout(8)
             command = self._command(child.fileno(), modules)
-            self.lease = ScopeLease(command, (child.fileno(), self.project, self.workspace,
-                *self.context, *modules.values()), BUDGET)
+            self.lease = ScopeLease(command, (child.fileno(), self.project,
+                *((self.workspace,) if self.workspace >= 0 else ()), *self.context, *modules.values()), BUDGET)
             self.lease.start()
             child.close()
             child = None
@@ -299,11 +327,12 @@ class ProjectWorker:
             for descriptor in modules.values():
                 os.close(descriptor)
 
-    def _exchange(self, value: dict, descriptor=-1, *, timeout=8):
+    def _exchange(self, value: dict, descriptor=-1, *, timeout=8, contents=False):
         if not self.approved or self.closed:
             raise ProjectStoreError('The project worker is not approved for this session.')
         if type(timeout) not in (int, float) or not 0 < timeout <= 30:
             raise ProjectStoreError('A bounded project deadline is required.')
+        received = -1
         try:
             self.peer.assert_alive()
             self.channel.settimeout(timeout)
@@ -311,17 +340,21 @@ class ProjectWorker:
             ancillary = [] if descriptor < 0 else [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [descriptor]))]
             if len(encoded) > MAX_METADATA or self.channel.sendmsg([encoded], ancillary) != len(encoded):
                 raise ProjectChannelError('The project worker request was incomplete.')
-            reply = self._receive()
+            result = self._receive(contents=contents)
+            reply, received = result if contents else (result, -1)
             if reply.get('id') != value['id'] or type(reply.get('ok')) is not bool:
                 raise ProjectChannelError('The project worker replied to another request.')
-            return reply
+            return (reply, received) if contents else reply
         except BaseException:
+            if received >= 0:
+                os.close(received)
             # A timed out save may already have published. Never retry it or
             # report success without a durable acknowledgment; stop the scope.
             self.close()
             raise
 
     def copy(self, *, timeout=30) -> WorkspaceCopy:
+        self._require('project')
         try:
             value = self._exchange({'v': 1, 'op': 'copy', 'id': self.nonce}, timeout=timeout)
         except (OSError, ProjectChannelError) as error:
@@ -333,6 +366,7 @@ class ProjectWorker:
         return WorkspaceCopy(value['files'], value['bytes'])
 
     def request(self, request: ProjectRequest, *, timeout=8) -> dict:
+        self._require('project')
         if type(request) is not ProjectRequest:
             raise ProjectChannelError('A validated project request is required.')
         value = {'v': 1, 'op': request.operation, 'path': request.path, 'id': request.request_id}
@@ -360,6 +394,75 @@ class ProjectWorker:
             self.close()
             raise ProjectChannelError('The project worker returned an invalid save or revision receipt.')
         return reply
+
+    def _require(self, purpose):
+        if self.purpose != purpose:
+            raise ProjectChannelError('This worker was not granted that operation.')
+
+    def recovery_page(self, offset=0):
+        self._require('recovery')
+        if type(offset) is not int or not 0 <= offset <= 512:
+            raise ProjectChannelError('Invalid recovery page.')
+        value = self._exchange({'v': 1, 'op': 'recovery_list', 'id': secrets.token_hex(32), 'offset': offset})
+        try:
+            if not value['ok']:
+                raise ProjectStoreError('The retained copies could not be listed. Check the project recovery folder.')
+            if (set(value) != {'v', 'id', 'ok', 'items', 'next'} or not isinstance(value['items'], list)
+                    or len(value['items']) > 4 or (value['next'] is not None
+                        and (type(value['next']) is not int or value['next'] != offset+4 or value['next'] > 512))):
+                raise ProjectChannelError('Invalid recovery catalog.')
+            for row in value['items']:
+                if (not isinstance(row, dict) or set(row) != {'key', 'label', 'kind', 'bytes', 'modified_ns'}
+                        or not valid_key(row['key']) or row['label'] != display_name(row['label'])
+                        or row['kind'] not in ('file', 'unsupported')
+                        or type(row['bytes']) is not int or not 0 <= row['bytes'] <= 256*1024*1024
+                        or type(row['modified_ns']) is not int):
+                    raise ProjectChannelError('Invalid recovery candidate.')
+            return {'items': value['items'], 'next': value['next']}
+        except BaseException:
+            self.close()
+            raise
+
+    def recovery_preview(self, key):
+        self._require('recovery')
+        if not valid_key(key):
+            raise ProjectChannelError('Invalid recovery candidate.')
+        value, descriptor = self._exchange({'v': 1, 'op': 'recovery_preview',
+            'id': secrets.token_hex(32), 'key': key}, contents=True)
+        try:
+            if not value['ok']:
+                raise ProjectStoreError('This candidate could not be previewed. Refresh and choose a regular file.')
+            if set(value) != {'v', 'id', 'ok', 'size', 'sha256'} or not valid_key(value['sha256']):
+                raise ProjectChannelError('Invalid recovery preview.')
+            digest, offset = hashlib.sha256(), 0
+            while piece := os.pread(descriptor, 65536, offset):
+                digest.update(piece)
+                offset += len(piece)
+            if offset != value['size'] or digest.hexdigest() != value['sha256']:
+                raise ProjectChannelError('The recovery preview did not match its receipt.')
+            result = RecoveryCopy(descriptor, value['size'], value['sha256'])
+            descriptor = -1
+            return result
+        except BaseException:
+            self.close()
+            raise
+        finally:
+            if descriptor >= 0:
+                os.close(descriptor)
+
+    def export_copy(self, name, preview):
+        self._require('export')
+        if type(preview) is not RecoveryCopy:
+            raise ProjectChannelError('A sealed recovery preview is required.')
+        _check_contents(preview.descriptor, preview.size, MAX_CONTENTS)
+        value = self._exchange({'v': 1, 'op': 'recovery_export', 'id': secrets.token_hex(32),
+            'name': name, 'size': preview.size}, preview.descriptor)
+        if not value['ok']:
+            raise ProjectStoreError('The copy was not confirmed. Choose a new name on a supported filesystem; an existing file is never replaced.')
+        if (set(value) != {'v', 'id', 'ok', 'sha256'} or value['sha256'] != preview.sha256):
+            self.close()
+            raise ProjectChannelError('The saved copy did not match the preview.')
+        return value['sha256']
 
     def close(self):
         if self.closed:
