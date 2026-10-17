@@ -84,6 +84,9 @@ class ProjectEditorTests(unittest.TestCase):
         self.worker = self.client = self.editor = None
         self.bad_receipt = False
         self.hold_reply = False
+        self.hold_draft = False
+        self.operations = []
+        self.draft_arrived, self.allow_draft = threading.Event(), threading.Event()
         self.receipt_disconnected = False
         self.token = secrets.token_hex(32)
         self.listener, self.endpoint = self.enterContext(open_launch_listener(sender_credentials=True))
@@ -117,6 +120,7 @@ class ProjectEditorTests(unittest.TestCase):
                     while True:
                         try:
                             with receive_request(connection, self.peer) as request:
+                                self.operations.append(request.operation)
                                 if request.operation == 'save':
                                     self.request_arrived.set()
                                     if not self.allow_save.wait(8):
@@ -128,6 +132,10 @@ class ProjectEditorTests(unittest.TestCase):
                                     reply = {'v':1,'id':request.request_id,'ok':False,'error':'unavailable'}
                                 else:
                                     reply = worker.request(request)
+                                if request.operation == 'draft' and self.hold_draft:
+                                    self.draft_arrived.set()
+                                    if not self.allow_draft.wait(8):
+                                        raise TimeoutError('The test did not release its held draft receipt.')
                                 if self.bad_receipt and request.operation == 'save':
                                     reply['id'] = '0'*64
                                 if self.hold_reply and request.operation == 'save':
@@ -146,6 +154,9 @@ class ProjectEditorTests(unittest.TestCase):
     def finish(self):
         self.allow_save.set()
         self.allow_reply.set()
+        self.allow_draft.set()
+        if self.editor is not None and self.editor._drafting:
+            self.until(lambda: not self.editor._drafting)
         if self.client is not None:
             self.assertTrue(self.client.close())
         if self.editor is not None:
@@ -362,6 +373,92 @@ class ProjectEditorTests(unittest.TestCase):
         self.until(lambda: not dialog.io.isRunning())
         self.app.processEvents()
         self.assertIsNone(self.client.review_owner)
+
+    def test_recovery_receipt_preserves_modified_state_baseline_and_original_source(self):
+        baseline = self.client.baseline
+        self.edit('print(101);\n')
+        self.editor.recover_draft()
+        self.until(lambda: not self.editor._drafting)
+        self.assertEqual(self.editor.recovery_status.text(),'Recovery copy saved')
+        self.assertTrue(self.editor.text.document().isModified())
+        self.assertIs(self.client.baseline,baseline)
+        self.assertEqual((self.host/'main.iv').read_bytes(),b'print(42);\n')
+        drafts=list((self.host/'.invariant-recovery').glob('draft-*'))
+        self.assertEqual([path.read_bytes() for path in drafts if not path.name.startswith('draft-record-')],[b'print(101);\n'])
+        self.assertEqual((self.workspace/'main.iv').read_bytes(),b'print(42);\n')
+
+    def test_normal_typing_debounces_into_an_acknowledged_draft_without_pressing_save(self):
+        self.edit('print(106);\n')
+        self.until(lambda: self.editor.recovery_status.text()=='Recovery copy saved')
+        self.assertTrue(self.editor.text.document().isModified())
+        self.assertEqual(self.operations,['draft'])
+        self.assertEqual((self.host/'main.iv').read_bytes(),b'print(42);\n')
+        self.editor.recover_draft()
+        self.assertFalse(self.editor._drafting)
+        self.assertEqual(self.operations,['draft'])
+
+    def test_explicit_save_is_served_before_an_already_queued_recovery_copy(self):
+        self.hold_draft = True
+        self.edit('print(107);\n')
+        self.editor.recover_draft()
+        self.assertTrue(self.draft_arrived.wait(3))
+        self.client.draft(self.workspace/'other.iv',b'other unsaved text',lambda _reply: None)
+        self.allow_save.set()
+        self.editor.save()
+        self.allow_draft.set()
+        self.until(lambda: not self.editor.saving and not self.client.callbacks)
+        self.assertEqual(self.operations,['draft','revision','save','draft'])
+        self.assertFalse(self.editor.text.document().isModified())
+        self.assertEqual((self.host/'main.iv').read_bytes(),b'print(107);\n')
+        self.assertNotIn('other.iv',self.client.baseline.files)
+
+    def test_typing_during_delayed_draft_receipt_coalesces_newest_text_without_acknowledging_it_early(self):
+        self.hold_draft = True
+        self.edit('print(102);\n')
+        self.editor.recover_draft()
+        self.assertTrue(self.draft_arrived.wait(3))
+        self.edit('print(103);\n')
+        self.editor.draft_timer.stop()
+        self.allow_draft.set()
+        self.until(lambda: not self.editor._drafting)
+        self.assertEqual(self.editor.recovery_status.text(),'Recovery pending')
+        self.assertTrue(self.editor.text.document().isModified())
+        self.editor.recover_draft()
+        self.until(lambda: not self.editor._drafting)
+        self.assertEqual(self.editor.recovery_status.text(),'Recovery copy saved')
+        drafts=[path for path in (self.host/'.invariant-recovery').glob('draft-*') if not path.name.startswith('draft-record-')]
+        self.assertEqual(len(drafts),1)
+        self.assertEqual(drafts[0].read_bytes(),b'print(103);\n')
+        self.assertEqual((self.host/'main.iv').read_bytes(),b'print(42);\n')
+
+    def test_close_during_draft_waits_then_keeps_the_normal_unsaved_prompt(self):
+        self.hold_draft = True
+        self.edit('print(104);\n')
+        self.editor.recover_draft()
+        self.assertTrue(self.draft_arrived.wait(3))
+        self.assertFalse(self.editor.close())
+        self.assertTrue(self.editor.isVisible())
+        self.allow_draft.set()
+        with patch('editor.QMessageBox.question',return_value=QMessageBox.StandardButton.Cancel) as prompt:
+            self.until(lambda: not self.editor._drafting)
+            self.app.processEvents()
+        prompt.assert_called_once()
+        self.assertTrue(self.editor.isVisible())
+        self.assertTrue(self.editor.text.document().isModified())
+
+    def test_unknown_draft_completion_keeps_text_modified_and_disables_automatic_retry(self):
+        self.hold_draft = True
+        self.edit('print(105);\n')
+        self.editor.recover_draft()
+        self.assertTrue(self.draft_arrived.wait(3))
+        self.client.connection.close()
+        self.until(lambda: not self.editor._drafting)
+        self.assertTrue(self.editor._draft_failed)
+        self.assertTrue(self.editor.text.document().isModified())
+        self.assertIn('not confirmed',self.editor.recovery_status.text())
+        self.editor.recover_draft()
+        self.assertFalse(self.editor._drafting)
+        self.assertTrue(self.editor.isVisible())
 
     def test_durable_receipt_does_not_clear_edits_made_during_save(self):
         self.edit('print(7);\n')

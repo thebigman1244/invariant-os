@@ -186,6 +186,27 @@ class ProjectChannelTests(unittest.TestCase):
                 receive_request(connection,peer)
             self.finish(connection,process)
 
+    def test_drafts_require_exact_metadata_sealed_bytes_and_the_actual_frontend_sender(self):
+        data=b'authenticated project contents\n'
+        value={'v':1,'op':'draft','path':'main.iv','id':self.identity,'size':len(data),
+               'sequence':1,'sha256':hashlib.sha256(data).hexdigest()}
+        connection,peer,process=self.connect('sealed',json.dumps(value))
+        with receive_request(connection,peer) as request:
+            self.assertEqual(request.operation,'draft')
+            self.assertEqual(request.contents(),data)
+            self.assertEqual(request.sequence,1)
+        self.finish(connection,process)
+        for changed in ({'sequence':True},{'sequence':0},{'size':2*1024*1024+1},
+                        {'sha256':'invalid'},{'mode':0o600},{'revision':None},{'namespace':'chosen-by-app'}):
+            connection,peer,process=self.connect('sealed',json.dumps(value | changed))
+            with self.assertRaises(ProjectChannelError):
+                receive_request(connection,peer)
+            self.finish(connection,process)
+        for mode in ('revision','unsealed','fork'):
+            connection,peer,process=self.connect(mode,json.dumps(value))
+            with self.assertRaises(ProjectChannelError):
+                receive_request(connection,peer)
+            self.finish(connection,process)
     def test_tree_operations_keep_exact_fields_revisions_and_descriptor_rules(self):
         for operation in ('mkdir', 'remove', 'rmdir'):
             value = {'v':1,'op':operation,'path':'src/item','id':self.identity}

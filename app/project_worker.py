@@ -24,7 +24,7 @@ if __name__ == '__main__':
 
 from project_channel import (ANCILLARY_BYTES, MAX_METADATA, ProjectChannelError,
                              ProjectRequest, _check_contents, _constant, _header, _unique)
-from project_store import ProjectConflict, ProjectStore, ProjectStoreError
+from project_store import DraftStore, ProjectConflict, ProjectStore, ProjectStoreError
 from recovery_io import RecoveryCatalog, export_copy, valid_key
 from sandbox import seccomp_filter
 
@@ -99,9 +99,9 @@ def _recovery_request(connection, value, descriptors, purpose, catalog, root):
     if (purpose == 'recovery' and value.get('op') == 'recovery_list'
             and set(value) == base | {'offset'} and not descriptors):
         _reply(connection, reply | catalog.page(value['offset']))
-    elif (purpose == 'recovery' and value.get('op') == 'recovery_preview'
+    elif (purpose == 'recovery' and value.get('op') in ('recovery_preview','draft_preview')
             and set(value) == base | {'key'} and not descriptors):
-        with catalog.snapshot(value['key']) as preview:
+        with catalog.snapshot(value['key'],draft=value['op']=='draft_preview') as preview:
             _reply(connection, reply | {'size': preview.size, 'sha256': preview.sha256}, preview.descriptor)
     elif (purpose == 'export' and value.get('op') == 'recovery_export'
             and set(value) == base | {'name', 'size'} and len(descriptors) == 1):
@@ -141,6 +141,7 @@ def serve(connection: socket.socket, editable: bool, nonce: str, purpose='projec
     with ExitStack() as stack:
         stack.callback(os.close, root)
         store = stack.enter_context(ProjectStore.from_directory_fd(root, writable=editable)) if purpose == 'project' else None
+        drafts = DraftStore(store,nonce) if store is not None else None
         catalog = stack.enter_context(RecoveryCatalog(root)) if purpose == 'recovery' else None
         connection.settimeout(None)  # Parent owns request deadlines and kills the whole scope.
         while True:
@@ -163,14 +164,21 @@ def serve(connection: socket.socket, editable: bool, nonce: str, purpose='projec
                     continue
                 encoded = json.dumps(value, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
                 header = _header(encoded, 16*1024*1024)
-                if header['op'] not in ('revision', 'save', 'mkdir', 'remove', 'rmdir'):
+                if header['op'] not in ('revision', 'save', 'draft', 'mkdir', 'remove', 'rmdir'):
                     raise ProjectChannelError('This file worker was not granted process control.')
-                required = 1 if header['op'] == 'save' else 0
+                required = 1 if header['op'] in ('save','draft') else 0
                 if len(descriptors) != required:
                     raise ProjectChannelError('Unexpected private worker handles.')
                 if header['op'] == 'revision':
                     _reply(connection, {'v': 1, 'id': header['id'], 'ok': True,
                                         'revision': store.revision_for(header['path'])})
+                elif header['op'] == 'draft':
+                    _check_contents(descriptors[0],header['size'],2*1024*1024)
+                    with ProjectRequest('draft',header['path'],header['id'],size=header['size'],
+                                        descriptor=descriptors.pop()) as request:
+                        receipt = drafts.save(request.path,request.contents(),header['sequence'],request.request_id,header['sha256'])
+                    _reply(connection,{'v':1,'id':header['id'],'ok':True,'sequence':receipt.sequence,
+                                       'sha256':receipt.sha256,'key':receipt.key})
                 elif header['op'] == 'save':
                     _check_contents(descriptors[0], header['size'], 16*1024*1024)
                     request = ProjectRequest('save', header['path'], header['id'], header['revision'],

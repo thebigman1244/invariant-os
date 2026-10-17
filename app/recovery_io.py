@@ -112,9 +112,9 @@ class RecoveryCatalog:
                 os.close(descriptor)
             os.close(pinned)
 
-    def _label(self, directory, key):
+    def _label(self, directory, key, *, draft=False):
         try:
-            with self._regular(directory, 'record-'+key+'.json', 32768) as descriptor:
+            with self._regular(directory, ('draft-record-' if draft else 'record-')+key+'.json', 32768) as descriptor:
                 data = os.read(descriptor, 32769)
                 if len(data) > 32768:
                     return 'Retained copy'
@@ -142,30 +142,33 @@ class RecoveryCatalog:
                     total += info.st_size
                     if total > 256*1024*1024:
                         raise ProjectStoreError('The recovery folder exceeds the 256 MiB review limit.')
-                    if entry.name.startswith('version-') and valid_key(entry.name[8:]):
-                        key = entry.name[8:]
-                        kind = ('file' if stat.S_ISREG(info.st_mode) and info.st_size <= MAX_CONTENTS
+                    draft = entry.name.startswith('draft-') and valid_key(entry.name[6:])
+                    if draft or (entry.name.startswith('version-') and valid_key(entry.name[8:])):
+                        key = entry.name[6:] if draft else entry.name[8:]
+                        kind = (('draft' if draft else 'file') if stat.S_ISREG(info.st_mode)
+                                and info.st_size <= (2*1024*1024 if draft else MAX_CONTENTS)
                                 and info.st_uid == os.getuid() and info.st_dev == self.device else 'unsupported')
-                        rows.append({'key': key, 'label': self._label(directory, key), 'kind': kind,
+                        rows.append({'key': key, 'label': self._label(directory, key,draft=draft), 'kind': kind,
                                      'bytes': info.st_size, 'modified_ns': info.st_mtime_ns})
             rows.sort(key=lambda row: (row['modified_ns'], row['key']), reverse=True)
             return {'items': rows[offset:offset+PAGE],
                     'next': offset+PAGE if offset+PAGE < len(rows) else None}
 
-    def snapshot(self, key):
-        if not valid_key(key):
+    def snapshot(self, key, *, draft=False):
+        if not valid_key(key) or type(draft) is not bool:
             raise ProjectStoreError('Choose a retained recovery candidate.')
         with self._directory() as directory:
             if directory is None:
                 raise ProjectStoreError('There are no retained recovery copies in this project.')
-            with self._regular(directory, 'version-'+key, MAX_CONTENTS) as source:
+            limit = 2*1024*1024 if draft else MAX_CONTENTS
+            with self._regular(directory, ('draft-' if draft else 'version-')+key, limit) as source:
                 before = os.fstat(source)
                 descriptor = memory_file('invariant-recovery-preview')
                 try:
                     digest, size = hashlib.sha256(), 0
-                    while piece := os.read(source, min(65536, MAX_CONTENTS+1-size)):
+                    while piece := os.read(source, min(65536, limit+1-size)):
                         size += len(piece)
-                        if size > MAX_CONTENTS:
+                        if size > limit:
                             raise ProjectStoreError('The retained file exceeds the 16 MiB preview limit.')
                         digest.update(piece)
                         _write_all(descriptor, piece)

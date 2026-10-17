@@ -32,6 +32,10 @@ class ProjectClientError(ValueError):
     pass
 
 
+class DraftBusy(ProjectClientError):
+    """No request was enqueued; retaining and coalescing the latest edit is safe."""
+
+
 def _unique(items):
     result = {}
     for key, value in items:
@@ -115,6 +119,10 @@ class ProjectConnection:
                 valid = ((set(reply) == base | {'error'} and reply['error'] in ('project_io', 'unavailable'))
                     or (set(reply) == base | {'error', 'recovery'} and reply['error'] == 'conflict'
                         and (reply['recovery'] is None or _digest(reply['recovery']))))
+            elif value['op'] == 'draft':
+                valid = (set(reply) == base | {'sequence','sha256','key'} and type(reply['sequence']) is int
+                         and reply['sequence'] == value['sequence'] and reply['sha256'] == value['sha256']
+                         and _digest(reply['key']))
             elif value['op'] == 'quiesce':
                 valid = (set(reply) == base | {'stopped'} and type(reply['stopped']) is int
                          and 0 <= reply['stopped'] <= 64)
@@ -153,6 +161,7 @@ class _Task:
     descriptor: int = -1
     size: int = 0
     mode: int | None = None
+    sequence: int = 0
 
     def close(self):
         descriptor, self.descriptor = self.descriptor, -1
@@ -167,17 +176,26 @@ class _SaveThread(QThread):
         super().__init__(parent)
         self.connection = connection
         self.tasks = queue.Queue(maxsize=4)
+        self.drafts = queue.Queue(maxsize=4)
         self.revisions = {}
         self.stopping = False
 
     def run(self):
         try:
             while not self.stopping:
-                task = self.tasks.get()
+                # Explicit project saves/mutations take priority over queued
+                # recovery copies. Never interrupt an in-flight publication.
+                try:
+                    task = self.tasks.get(timeout=.05)
+                except queue.Empty:
+                    try:
+                        task = self.drafts.get_nowait()
+                    except queue.Empty:
+                        continue
                 if task is None:
                     return
                 try:
-                    if task.operation not in ('mkdir', 'quiesce') and task.path not in self.revisions:
+                    if task.operation not in ('mkdir', 'quiesce', 'draft') and task.path not in self.revisions:
                         reply = self.connection.request({'v':1,'op':'revision','path':task.path,'id':secrets.token_hex(32)})
                         if not reply['ok']:
                             self.completed.emit(task.identity, reply)
@@ -189,9 +207,9 @@ class _SaveThread(QThread):
                         value = {'v':1,'op':task.operation,'path':task.path,'id':task.identity}
                         if task.operation == 'quiesce':
                             del value['path']
-                        elif task.operation != 'mkdir':
+                        elif task.operation not in ('mkdir','draft'):
                             value['revision'] = self.revisions[task.path]
-                        if task.operation == 'save':
+                        if task.operation in ('save','draft'):
                             if task.descriptor < 0:
                                 task.descriptor = os.memfd_create('invariant-editor-save', os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
                                 remaining = memoryview(task.data)
@@ -203,10 +221,12 @@ class _SaveThread(QThread):
                                 fcntl.fcntl(task.descriptor, fcntl.F_ADD_SEALS,
                                     fcntl.F_SEAL_SEAL | fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK)
                             value['size'] = task.size
+                            if task.operation == 'draft':
+                                value.update(sequence=task.sequence,sha256=hashlib.sha256(task.data).hexdigest())
                             if task.mode is not None:
                                 value['mode'] = task.mode
                         reply = self.connection.request(value, task.descriptor)
-                        if reply['ok'] and task.operation != 'quiesce':
+                        if reply['ok'] and task.operation not in ('quiesce','draft'):
                             self.revisions[task.path] = reply['revision']
                             if task.operation == 'rmdir':
                                 for path in tuple(self.revisions):
@@ -220,13 +240,14 @@ class _SaveThread(QThread):
         finally:
             # Queued sealed uploads are owned too, including cancellation
             # before the worker starts or while a previous save is in flight.
-            while True:
-                try:
-                    task = self.tasks.get_nowait()
-                except queue.Empty:
-                    break
-                if task is not None:
-                    task.close()
+            for tasks in (self.tasks,self.drafts):
+                while True:
+                    try:
+                        task = tasks.get_nowait()
+                    except queue.Empty:
+                        break
+                    if task is not None:
+                        task.close()
 
     def stop(self):
         self.stopping = True
@@ -244,6 +265,7 @@ class ProjectClient(QObject):
         self.callbacks = {}
         self.baseline = connection.baseline
         self.review_owner = None
+        self.draft_sequences = {}
         self.worker = _SaveThread(connection, self)
         self.worker.completed.connect(self._completed)
         self.worker.start()
@@ -270,6 +292,18 @@ class ProjectClient(QObject):
         if self.review_owner is not None or self.callbacks or self.connection.closed:
             raise ProjectClientError('Wait for current saves to finish before reviewing changes.')
         self.review_owner = owner
+
+    def draft(self, path: Path, data: bytes, callback):
+        relative = self.connection.relative(path)
+        if self.review_owner is not None:
+            raise DraftBusy('Recovery waits while a project review is open.')
+        if type(data) is not bytes or len(data) > MAX_CONTENTS:
+            raise ProjectClientError('The recovery copy exceeds the text size limit.')
+        if relative not in self.draft_sequences and len(self.draft_sequences) >= 64:
+            raise ProjectClientError('This session has reached its recovery document limit.')
+        sequence = self.draft_sequences.get(relative,0)+1
+        self._enqueue(_Task(secrets.token_hex(32),'draft',relative,data=data,size=len(data),sequence=sequence),callback,None)
+        self.draft_sequences[relative] = sequence
 
     def end_review(self, owner):
         if self.review_owner is owner and not self.callbacks:
@@ -307,11 +341,12 @@ class ProjectClient(QObject):
                     or (self.review_owner is not None and self.review_owner is not owner)):
                 raise ProjectClientError('Saving is unavailable while another review is in progress or this project is read only.')
             self.callbacks[task.identity] = callback, task.operation, task.path, state
-            self.worker.tasks.put_nowait(task)
+            (self.worker.drafts if task.operation=='draft' else self.worker.tasks).put_nowait(task)
         except queue.Full as error:
             self.callbacks.pop(task.identity, None)
             task.close()
-            raise ProjectClientError('Other files are still saving. Try again when they finish.') from error
+            kind = DraftBusy if task.operation=='draft' else ProjectClientError
+            raise kind('Other files are still saving. Try again when they finish.') from error
         except BaseException:
             self.callbacks.pop(task.identity, None)
             task.close()
@@ -322,7 +357,7 @@ class ProjectClient(QObject):
         pending = self.callbacks.pop(identity, None)
         if pending is not None:
             callback, operation, path, state = pending
-            if reply.get('ok') is True and operation != 'quiesce':
+            if reply.get('ok') is True and operation not in ('quiesce','draft'):
                 files, directories = dict(self.baseline.files), set(self.baseline.directories)
                 if operation == 'save':
                     files[path] = state

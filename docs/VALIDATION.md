@@ -2,6 +2,32 @@
 
 Updated: 2026-10-17. Development starts from `feature/system-0.4`, dc36aa8.
 
+## Unsaved drafts — source checks, installed crash acceptance pending
+
+Current source completes **579 tests with 27 expected environment skips** in
+39.581 seconds using the OS's pinned Qt 6.8.2.1 environment. Ten new draft cases
+exercise actual coalesced storage, independent namespaces after reopen, replay/
+sequence/size/quota refusal, unsafe entries, displaced-file races and write/sync
+failures. The actual confined writer, separate read-only recovery worker and
+separate export worker preserve source files and export exact sealed bytes.
+
+Nineteen current Editor/service cases include six draft behaviors: automatic
+debounce, modified-state/baseline preservation, typing during a delayed receipt,
+explicit Save priority, close during a pending draft and unknown-completion
+refusal without automatic retry. The 19-case focused run also passed on the
+pinned environment. Transport now has 19 cases, including draft metadata,
+sealed-FD and actual-sender refusal. Thirteen recovery cases include the actual
+Qt unsaved-draft label, preview and Save-a-copy path.
+
+A newer local Qt 6.12.0 run completed all 13 recovery cases, then exited with a
+bus error during shutdown. The same 13 cases passed with a clean exit on the
+OS's Qt 6.8.2.1, and the full pinned suite passed. This newer-version teardown
+failure remains a compatibility follow-up; it is not recorded as a passing run.
+
+Actual managed frontend SIGKILL/OOM, fresh-instance recovery and native desktop
+captures for the draft service still need installed acceptance. The accepted
+212-case checkpoint below predates these draft changes. No new ISO is claimed.
+
 ## Final close checkpoint — installed acceptance
 
 The [installed final-close gate](https://github.com/thebigman1244/invariant-os/actions/runs/39051311293)

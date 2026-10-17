@@ -369,25 +369,31 @@ class ProjectWorker:
         self._require('project')
         if type(request) is not ProjectRequest:
             raise ProjectChannelError('A validated project request is required.')
-        if request.operation not in ('revision', 'save', 'mkdir', 'remove', 'rmdir'):
+        if request.operation not in ('revision', 'save', 'draft', 'mkdir', 'remove', 'rmdir'):
             raise ProjectChannelError('This file worker was not granted process control.')
+        if request.operation != 'draft' and (request.sequence != 0 or request.sha256 is not None):
+            raise ProjectChannelError('Only a recovery draft may carry a draft sequence and digest.')
         value = {'v': 1, 'op': request.operation, 'path': request.path, 'id': request.request_id}
         if request.operation == 'save':
             value.update(revision=request.revision, size=request.size)
             if request.mode is not None:
                 value['mode'] = request.mode
+        elif request.operation == 'draft':
+            value.update(size=request.size,sequence=request.sequence,sha256=request.sha256)
+            if request.revision is not None or request.mode is not None:
+                raise ProjectChannelError('A draft cannot change project permissions or revisions.')
         elif request.operation in ('remove', 'rmdir'):
             value['revision'] = request.revision
         elif request.revision is not None:
             raise ProjectChannelError('Only a save or removal may carry a project revision.')
-        if request.operation != 'save' and (request.mode is not None or request.size != 0):
+        if request.operation not in ('save','draft') and (request.mode is not None or request.size != 0):
             raise ProjectChannelError('Only a file save may carry contents and permission metadata.')
         _header(json.dumps(value).encode(), MAX_CONTENTS)
-        if request.operation == 'save':
-            _check_contents(request.descriptor, request.size, MAX_CONTENTS)
+        if request.operation in ('save','draft'):
+            _check_contents(request.descriptor, request.size, 2*1024*1024 if request.operation == 'draft' else MAX_CONTENTS)
         elif request.descriptor != -1:
             raise ProjectChannelError('A project revision request must not carry a handle.')
-        reply = self._exchange(value, request.descriptor if request.operation == 'save' else -1, timeout=timeout)
+        reply = self._exchange(value, request.descriptor if request.operation in ('save','draft') else -1, timeout=timeout)
         base = {'v', 'id', 'ok'}
         digest = lambda item: isinstance(item, str) and re.fullmatch('[0-9a-f]{64}', item) is not None
         recovery = lambda item: item is None or digest(item)
@@ -395,6 +401,9 @@ class ProjectWorker:
             valid = ((set(reply) == base | {'error'} and reply['error'] == 'project_io')
                      or (set(reply) == base | {'error', 'recovery'} and reply['error'] == 'conflict'
                          and recovery(reply['recovery'])))
+        elif request.operation == 'draft':
+            valid = (set(reply) == base | {'sequence','sha256','key'} and type(reply['sequence']) is int
+                     and reply['sequence'] == request.sequence and reply['sha256'] == request.sha256 and digest(reply['key']))
         elif request.operation == 'revision':
             valid = set(reply) == base | {'revision'} and (reply['revision'] is None or digest(reply['revision']))
         elif request.operation in ('remove', 'rmdir'):
@@ -427,7 +436,7 @@ class ProjectWorker:
             for row in value['items']:
                 if (not isinstance(row, dict) or set(row) != {'key', 'label', 'kind', 'bytes', 'modified_ns'}
                         or not valid_key(row['key']) or row['label'] != display_name(row['label'])
-                        or row['kind'] not in ('file', 'unsupported')
+                        or row['kind'] not in ('file', 'draft', 'unsupported')
                         or type(row['bytes']) is not int or not 0 <= row['bytes'] <= 256*1024*1024
                         or type(row['modified_ns']) is not int):
                     raise ProjectChannelError('Invalid recovery candidate.')
@@ -436,11 +445,11 @@ class ProjectWorker:
             self.close()
             raise
 
-    def recovery_preview(self, key):
+    def recovery_preview(self, key, *, draft=False):
         self._require('recovery')
-        if not valid_key(key):
+        if not valid_key(key) or type(draft) is not bool:
             raise ProjectChannelError('Invalid recovery candidate.')
-        value, descriptor = self._exchange({'v': 1, 'op': 'recovery_preview',
+        value, descriptor = self._exchange({'v': 1, 'op': 'draft_preview' if draft else 'recovery_preview',
             'id': secrets.token_hex(32), 'key': key}, contents=True)
         try:
             if not value['ok']:

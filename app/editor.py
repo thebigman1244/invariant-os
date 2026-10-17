@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import secrets
 import sys
 
-from PySide6.QtCore import QRegularExpression, Qt, Signal
+from PySide6.QtCore import QRegularExpression, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFontDatabase, QKeySequence, QShortcut, QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument
-from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QToolBar
+from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QToolBar
 
 from editor_files import DocumentError, read_document, save_document
 from frontend_guard import harden_frontend
@@ -47,6 +48,17 @@ class Editor(QMainWindow):
         self.saving = self._close_after_save = False
         self.path = self.snapshot = None
         self.line_ending = '\n'
+        self._drafting = self._draft_failed = self._close_after_draft = False
+        self._draft_version = self._draft_epoch = 0
+        self._draft_last = None
+        self._opening = False
+        self._untitled_draft = 'Untitled-'+secrets.token_hex(4)+'.iv'
+        self.draft_timer = QTimer(self)
+        self.draft_timer.setSingleShot(True)
+        self.draft_timer.setInterval(750)
+        self.draft_timer.timeout.connect(self.recover_draft)
+        self.recovery_status = QLabel()
+        self.statusBar().addPermanentWidget(self.recovery_status)
         self.resize(940, 640)
         self.setMinimumSize(520, 320)
         self.text = QPlainTextEdit()
@@ -106,6 +118,7 @@ class Editor(QMainWindow):
             action.triggered.connect(callback)
             self.edit_menu.addAction(action)
         self.text.document().modificationChanged.connect(self.update_title)
+        self.text.textChanged.connect(self._draft_changed)
         self.text.cursorPositionChanged.connect(self.update_status)
         if path is not None:
             try:
@@ -166,16 +179,86 @@ class Editor(QMainWindow):
         path, content, snapshot = read_document(path)
         self.path, self.snapshot = path, snapshot
         self.line_ending = '\r\n' if '\r\n' in content and '\n' not in content.replace('\r\n', '') else '\n'
-        self.text.setPlainText(content)
+        self._opening = True
+        self._draft_epoch += 1
+        self._draft_last = None
+        self.draft_timer.stop()
+        self._draft_failed = False
+        self.recovery_status.clear()
+        try:
+            self.text.setPlainText(content)
+        finally:
+            self._opening = False
         self.text.document().setModified(False)
         self.highlighter.enabled = path.suffix in ('.iv', '.ivl')
         self.highlighter.rehighlight()
         self.update_title()
         self.update_status()
 
+    def _draft_changed(self):
+        if self._opening or self.project_client is None or not self.project_client.connection.editable:
+            return
+        self._draft_version += 1
+        self.recovery_status.setText('Recovery unavailable — use Save' if self._draft_failed else 'Recovery pending')
+        if not self._draft_failed:
+            self.draft_timer.start()
+
+    def recover_draft(self):
+        self.draft_timer.stop()
+        if (self.project_client is None or self._draft_failed
+                or not self.project_client.connection.editable):
+            return
+        if not self.text.document().isModified():
+            self.recovery_status.clear()
+            return
+        if self._drafting or self._draft_last == (self._draft_epoch,self._draft_version):
+            return
+        if self.saving or self.project_client.review_owner is not None:
+            self.draft_timer.start()
+            return
+        from project_client import DraftBusy
+        try:
+            data = self.text.toPlainText().replace('\n',self.line_ending).encode('utf-8')
+            version, epoch = self._draft_version, self._draft_epoch
+            path = self.path or self.project_client.root/self._untitled_draft
+            self.project_client.draft(path,data,lambda reply: self._draft_finished(reply,version,epoch))
+            self._drafting = True
+            self.recovery_status.setText('Keeping recovery copy…')
+        except DraftBusy:
+            self.draft_timer.start()
+        except (OSError,ValueError,UnicodeError):
+            self._draft_failed = True
+            self.recovery_status.setText('Recovery unavailable — use Save')
+
+    def _draft_finished(self,reply,version,epoch):
+        self._drafting = False
+        if epoch == self._draft_epoch:
+            if not reply.get('ok'):
+                # Unknown completion must not cause an automatic retry into a
+                # possibly published slot. Explicit project Save stays separate.
+                self._draft_failed = True
+                self.recovery_status.setText('Recovery not confirmed — use Save')
+            elif self.text.document().isModified():
+                self._draft_last = epoch,version
+                current = self._draft_version == version
+                self.recovery_status.setText('Recovery copy saved' if current else 'Recovery pending')
+                if not current:
+                    self.draft_timer.start()
+            else:
+                self._draft_last = epoch,version
+                self.recovery_status.clear()
+        elif self.text.document().isModified():
+            self.draft_timer.start()
+        close, self._close_after_draft = self._close_after_draft, False
+        if close:
+            self.close()
+
     def confirm_close(self):
         if self.saving:
             self.statusBar().showMessage('Saving this file. Wait for confirmation before closing.')
+            return False
+        if self._drafting:
+            self.statusBar().showMessage('Finishing the current recovery copy. Your source still has unsaved changes.')
             return False
         if not self.text.document().isModified():
             return True
@@ -246,6 +329,7 @@ class Editor(QMainWindow):
         clean = bool(reply['ok']) and self.text.document().revision() == generation
         if clean:
             self.text.document().setModified(False)
+            self.recovery_status.clear()
         self.update_title()
         if reply['ok']:
             self.statusBar().showMessage('Saved.' if clean else 'Saved the earlier version. Your new edits are still unsaved.')
@@ -286,7 +370,10 @@ class Editor(QMainWindow):
         return True
 
     def closeEvent(self, event):
+        if self._drafting:
+            self._close_after_draft = True
         if self.confirm_close():
+            self.draft_timer.stop()
             event.accept()
             self.closed.emit()
         else:

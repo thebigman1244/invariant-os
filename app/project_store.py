@@ -1,4 +1,4 @@
-"""Scoped regular-file storage for a future trusted project broker.
+"""Scoped regular-file storage and recovery for the trusted project broker.
 
 Not a launch permission or network service. Callers must select the root,
 authenticate the instance, own a cancellable worker and provide save/recovery UI.
@@ -269,11 +269,13 @@ class ProjectStore:
             os.close(pinned)
             raise
 
-    def _read(self, directory: int, name: str, *, contents: bool = True) -> tuple[bytes, _Snapshot]:
+    def _read(self, directory: int, name: str, *, contents: bool = True,
+              maximum: int | None = None) -> tuple[bytes, _Snapshot]:
         # O_PATH pins the inode without opening a device driver or a FIFO.
         # Reopen only a verified regular inode through our own held descriptor;
         # a name swap cannot redirect that deliberate proc-fd dereference.
-        pinned, selected = self._pin_file(directory, name, self.limits.file_bytes)
+        limit = self.limits.file_bytes if maximum is None else min(maximum,self.limits.file_bytes)
+        pinned, selected = self._pin_file(directory, name, limit)
         descriptor = -1
         try:
             descriptor = os.open('/proc/self/fd/'+str(pinned), os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
@@ -283,9 +285,9 @@ class ProjectStore:
             data = bytearray()
             size = 0
             digest = hashlib.sha256()
-            while piece := os.read(descriptor, min(65536, self.limits.file_bytes+1-size)):
+            while piece := os.read(descriptor, min(65536, limit+1-size)):
                 size += len(piece)
-                if size > self.limits.file_bytes:
+                if size > limit:
                     raise ProjectStoreError('The project file exceeds the size limit.')
                 digest.update(piece)
                 if contents:
@@ -817,3 +819,151 @@ class ProjectStore:
 
     def __exit__(self, *_):
         self.close()
+
+
+DRAFT_FILE_BYTES = 2*1024*1024
+DRAFT_SESSION_BYTES = 32*1024*1024
+DRAFT_SESSION_FILES = 64
+
+
+@dataclass(frozen=True)
+class DraftReceipt:
+    sequence: int
+    sha256: str
+    key: str
+
+
+@dataclass(frozen=True)
+class _DraftSlot:
+    request: tuple
+    receipt: DraftReceipt
+    snapshot: _Snapshot
+    metadata: _Snapshot
+
+
+class DraftStore:
+    """Coalesced recovery candidates, never project saves or launch authority.
+
+    The trusted worker supplies a fresh launch namespace, not the app. Only the
+    last acknowledged sequence/receipt per path is held. Old launch slots are
+    never imported, changed or pruned by a new instance.
+    """
+    def __init__(self, store: ProjectStore, namespace: str):
+        if (type(store) is not ProjectStore or not isinstance(namespace,str)
+                or not re.fullmatch('[0-9a-f]{64}',namespace)):
+            raise ProjectStoreError('A host-owned project and draft namespace are required.')
+        self.store, self.namespace = store, namespace
+        self.slots, self.blocked = {}, set()
+        self.bytes = 0
+
+    def save(self, name: str, data: bytes, sequence: int, request_id: str,
+             expected_sha256: str) -> DraftReceipt:
+        store = self.store
+        with store._lock:
+            store._parts(name)
+            if not store.writable or store.recovery < 0 or store.root < 0:
+                raise ProjectStoreError('This project has no writable recovery grant.')
+            if (type(data) is not bytes or len(data) > min(DRAFT_FILE_BYTES,store.limits.file_bytes)
+                    or type(sequence) is not int or not 0 < sequence < 2**63
+                    or not isinstance(request_id,str) or not re.fullmatch('[0-9a-f]{64}',request_id)
+                    or not isinstance(expected_sha256,str) or not re.fullmatch('[0-9a-f]{64}',expected_sha256)
+                    or hashlib.sha256(data).hexdigest() != expected_sha256):
+                raise ProjectStoreError('The recovery draft is invalid or exceeds the text limit.')
+            if name in self.blocked:
+                raise ProjectStoreError('An unconfirmed draft needs recovery review before this slot can change.')
+            previous = self.slots.get(name)
+            request = sequence, request_id, expected_sha256
+            if previous is not None:
+                if request == previous.request:
+                    return previous.receipt
+                if sequence <= previous.receipt.sequence or request_id == previous.request[1]:
+                    raise ProjectStoreError('An older or reused draft request cannot replace a newer draft.')
+            elif len(self.slots) >= DRAFT_SESSION_FILES:
+                raise ProjectStoreError('This session has reached its recovery document limit.')
+            old_size = previous.snapshot.identity[2] if previous else 0
+            if self.bytes-old_size+len(data) > DRAFT_SESSION_BYTES:
+                raise ProjectStoreError('This session has reached its recovery size limit.')
+            key = hashlib.sha256((self.namespace+'\0'+name).encode('utf-8')).hexdigest()
+            slot, label = 'draft-'+key, 'draft-record-'+key+'.json'
+            stage_key = secrets.token_hex(32)
+            stage, record = 'version-'+stage_key, 'record-'+stage_key+'.json'
+            metadata = json.dumps({'format':1,'state':'candidate','kind':'draft',
+                'path':name,'request_id':key},ensure_ascii=True,separators=(',',':')).encode()+b'\n'
+            prepared = json.dumps({'format':1,'state':'prepared','operation':'draft_update',
+                'path':name,'request_id':stage_key},ensure_ascii=True,separators=(',',':')).encode()+b'\n'
+            count, size = store._recovery_usage()
+            if (count+(2 if previous else 4) > store.limits.recovery_entries
+                    or size+len(data)+len(prepared)+(0 if previous else len(metadata)) > store.limits.recovery_bytes):
+                raise ProjectStoreError('Project recovery storage is full. Keep the editor open.')
+            if previous is not None:
+                try:
+                    _data, current = store._read(store.recovery,slot,contents=False,maximum=DRAFT_FILE_BYTES)
+                    _data, current_label = store._read(store.recovery,label,contents=False,maximum=32768)
+                    if current != previous.snapshot or current_label != previous.metadata:
+                        raise ProjectConflict('A retained draft changed outside this session.')
+                except (OSError,ProjectStoreError) as error:
+                    self.blocked.add(name)
+                    raise ProjectConflict('The retained draft was replaced. Both versions need review.') from error
+            created, published = [], False
+            try:
+                descriptor = os.open(stage,os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                     0o600,dir_fd=store.recovery)
+                created.append(stage)
+                try:
+                    os.fchmod(descriptor,0o600)
+                    _write_all(descriptor,data)
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
+                store._write_record(record,prepared,lambda: created.append(record))
+                if previous is None:
+                    store._write_record(label,metadata,lambda: created.append(label))
+                os.fsync(store.recovery)
+                if previous is None:
+                    os.link(stage,slot,src_dir_fd=store.recovery,dst_dir_fd=store.recovery,follow_symlinks=False)
+                else:
+                    _exchange(store.recovery,stage,store.recovery,slot)
+                published = True
+                # A sync/read failure after publication leaves both candidates
+                # intact. Do not retry this slot or retire an unknown version.
+                os.fsync(store.recovery)
+                if previous is not None:
+                    store._sync_retained_file(stage)
+                    _data, displaced = store._read(store.recovery,stage,contents=False,maximum=DRAFT_FILE_BYTES)
+                    if not previous.snapshot.same_displaced_file(displaced):
+                        raise ProjectConflict('A writer raced the draft update. Its actual version was retained.',stage_key)
+                _data, current = store._read(store.recovery,slot,contents=False,maximum=DRAFT_FILE_BYTES)
+                _data, current_label = store._read(store.recovery,label,contents=False,maximum=32768)
+                if (current.sha256 != expected_sha256 or current.identity[2] != len(data)
+                        or current.mode != 0o600 or current.uid != os.getuid()
+                        or current_label.sha256 != hashlib.sha256(metadata).hexdigest()
+                        or current_label.mode != 0o600 or current_label.uid != os.getuid()):
+                    raise ProjectConflict('The draft changed again before confirmation.',stage_key)
+                # Only the actual previously acknowledged version (or our own
+                # first-publication hardlink) may be retired during coalescing.
+                os.unlink(stage,dir_fd=store.recovery)
+                created.remove(stage)
+                os.unlink(record,dir_fd=store.recovery)
+                created.remove(record)
+                os.fsync(store.recovery)
+                # Removing the first hardlink changes the inode's ctime. Cache
+                # the final identity, not its pre-cleanup link-count identity.
+                _data, current = store._read(store.recovery,slot,contents=False,maximum=DRAFT_FILE_BYTES)
+                if (current.sha256 != expected_sha256 or current.identity[2] != len(data)
+                        or current.mode != 0o600 or current.uid != os.getuid()):
+                    raise ProjectConflict('The draft changed after publication.',stage_key)
+                receipt = DraftReceipt(sequence,expected_sha256,key)
+                self.slots[name] = _DraftSlot(request,receipt,current,current_label)
+                self.bytes = self.bytes-old_size+len(data)
+                return receipt
+            except BaseException:
+                if published:
+                    self.blocked.add(name)
+                raise
+            finally:
+                if not published:
+                    for temporary in reversed(created):
+                        try:
+                            os.unlink(temporary,dir_fd=store.recovery)
+                        except FileNotFoundError:
+                            pass

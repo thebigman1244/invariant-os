@@ -60,7 +60,7 @@ class RecoveryIO(QThread):
                     if operation == 'list':
                         result = reader.recovery_page(value)
                     elif operation == 'preview':
-                        preview = reader.recovery_preview(value)
+                        preview = reader.recovery_preview(value[0],draft=True) if isinstance(value,tuple) else reader.recovery_preview(value)
                         key = value
                         text = os.pread(preview.descriptor, 65536, 0).decode('utf-8', errors='replace')
                         result = {'key': key, 'text': text, 'size': preview.size,
@@ -113,7 +113,7 @@ class RecoveryWindow(QMainWindow):
         heading.setFont(QFont('Sans Serif', 20, QFont.Weight.Bold))
         project_label = QLabel(display_name(self.project.name))
         description = QLabel('Choose a retained copy, preview it, then save it under a new name.\n'
-                             'Copies can come from completed or interrupted saves.')
+                             'Copies include unsaved drafts and earlier file versions.')
         for label in (heading, project_label, description):
             label.setTextFormat(Qt.TextFormat.PlainText)
             layout.addWidget(label)
@@ -199,11 +199,11 @@ class RecoveryWindow(QMainWindow):
             self._controls()
             return
         row = current.data(Qt.ItemDataRole.UserRole)
-        if row['kind'] != 'file':
+        if row['kind'] not in ('file','draft'):
             self.status.setText('This entry is a link, folder, special file, or exceeds the preview limit. It has been kept.')
             self._controls()
             return
-        if self._start('preview', row['key']):
+        if self._start('preview', (row['key'],True) if row['kind']=='draft' else row['key']):
             self.status.setText('Preparing preview…')
 
     def _completed(self, operation, value):
@@ -212,7 +212,9 @@ class RecoveryWindow(QMainWindow):
             self.candidates.blockSignals(True)
             self.candidates.clear()
             for row in value['items']:
-                detail = f"{row['bytes']:,} bytes" if row['kind'] == 'file' else 'Cannot preview'
+                detail = f"{row['bytes']:,} bytes" if row['kind'] in ('file','draft') else 'Cannot preview'
+                if row['kind']=='draft':
+                    detail = 'Unsaved draft · '+detail
                 retained = QDateTime.fromMSecsSinceEpoch(row['modified_ns']//1000000).toString('MMM d, yyyy · hh:mm:ss')
                 item = QListWidgetItem(row['label']+'\n'+detail+'\n'+retained)
                 item.setData(Qt.ItemDataRole.UserRole, row)

@@ -20,6 +20,7 @@ from launch_peer import LaunchPeer
 
 MAX_METADATA = 8192
 MAX_CONTENTS = 16 * 1024 * 1024
+DRAFT_CONTENTS = 2 * 1024 * 1024
 REQUIRED_SEALS = fcntl.F_SEAL_SEAL | fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK
 ANCILLARY_BYTES = socket.CMSG_SPACE(12) + socket.CMSG_SPACE(4)
 
@@ -41,11 +42,13 @@ class ProjectRequest:
     size: int = 0
     descriptor: int = -1
     mode: int | None = None
+    sequence: int = 0
+    sha256: str | None = None
 
     def contents(self) -> bytes:
-        if self.operation != 'save' or self.descriptor < 0:
+        if self.operation not in ('save','draft') or self.descriptor < 0:
             raise ProjectChannelError('This request has no project contents.')
-        _check_contents(self.descriptor, self.size, MAX_CONTENTS)
+        _check_contents(self.descriptor, self.size, DRAFT_CONTENTS if self.operation == 'draft' else MAX_CONTENTS)
         data = bytearray()
         while len(data) < self.size:
             # The sender shares the open-file description and can change its
@@ -126,6 +129,12 @@ def _header(data: bytes, maximum: int, *, ready: bool = False) -> dict:
             mode = request['mode']
             if type(mode) is not int or not 0 <= mode <= 0o777 or not mode & 0o400:
                 raise ProjectChannelError('Use ordinary permission bits with owner read access.')
+    elif operation == 'draft':
+        expected |= {'size','sequence','sha256'}
+        if (type(request.get('size')) is not int or not 0 <= request['size'] <= min(maximum,DRAFT_CONTENTS)
+                or type(request.get('sequence')) is not int or not 0 < request['sequence'] < 2**63
+                or not isinstance(request.get('sha256'),str) or not re.fullmatch('[0-9a-f]{64}',request['sha256'])):
+            raise ProjectChannelError('The recovery draft metadata is invalid.')
     elif operation in ('remove', 'rmdir'):
         expected.add('revision')
         if not isinstance(request.get('revision'), str) or not re.fullmatch('[0-9a-f]{64}', request['revision']):
@@ -203,7 +212,7 @@ def receive_request(connection: socket.socket, frontend: LaunchPeer,
             raise ProjectChannelError('The project message was truncated or sent by another process.')
         _assert_frontend(frontend)
         request = _header(data, maximum, ready=ready)
-        required = 1 if request['op'] == 'save' else 0
+        required = 1 if request['op'] in ('save','draft') else 0
         if len(descriptors) != required:
             raise ProjectChannelError('The project message has unexpected file descriptors.')
         if required:
@@ -213,7 +222,8 @@ def receive_request(connection: socket.socket, frontend: LaunchPeer,
             _check_contents(descriptor, request['size'], maximum)
         _assert_frontend(frontend)
         return ProjectRequest(request['op'], request.get('path', ''), request['id'], request.get('revision'),
-                              request.get('size', 0), descriptors.pop() if required else -1, request.get('mode'))
+                              request.get('size', 0), descriptors.pop() if required else -1, request.get('mode'),
+                              request.get('sequence',0),request.get('sha256'))
     finally:
         for descriptor in descriptors:
             os.close(descriptor)

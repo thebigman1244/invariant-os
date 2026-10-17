@@ -303,6 +303,31 @@ class RecoveryWindowTests(unittest.TestCase):
         self.assertEqual(self.version.read_bytes(), b'changed after the preview')
         self.assertEqual((self.project/'main.iv').read_bytes(), b'print(42);\n')
 
+    def test_actual_unsaved_draft_is_labeled_previewed_and_exported_without_replacing_source(self):
+        from project_store import DraftStore
+        data=b'print("unsaved recovery");\n'
+        with ProjectStore(self.project,writable=True) as store:
+            receipt=DraftStore(store,secrets.token_hex(32)).save('main.iv',data,1,secrets.token_hex(32),hashlib.sha256(data).hexdigest())
+        self.window.load(0)
+        self.until(lambda: not self.window.busy)
+        selected=None
+        for index in range(self.window.candidates.count()):
+            item=self.window.candidates.item(index)
+            if 'Unsaved draft' in item.text():
+                selected=item
+                break
+        self.assertIsNotNone(selected)
+        self.window.candidates.setCurrentItem(selected)
+        self.until(lambda: not self.window.busy)
+        self.assertEqual(self.window.current_key,(receipt.key,True))
+        self.assertEqual(self.window.preview.toPlainText(),data.decode())
+        path=self.target/'recovered-draft.iv'
+        self.window.save_to(path)
+        self.until(lambda: not self.window.busy)
+        self.assertEqual(path.read_bytes(),data)
+        self.assertEqual((self.project/'main.iv').read_bytes(),b'print(42);\n')
+        self.assertEqual((self.project/RECOVERY/('draft-'+receipt.key)).read_bytes(),data)
+
     def test_close_waits_for_pending_preview_and_verified_worker_cleanup(self):
         entered, release = threading.Event(), threading.Event()
         preview = ProjectWorker.recovery_preview

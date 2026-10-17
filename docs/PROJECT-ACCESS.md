@@ -105,7 +105,9 @@ Closing with remaining changes needs a separate explicit discard choice.
 
 The ordinary Project > Review changes action remains a live review while
 commands run. A review must finish or cancel before the saving connection closes.
-Unsaved-draft autosave remains open. Current source has ten real Linux freezer/
+Current source adds the unsaved-draft service described below; installed crash/
+OOM and native recovery acceptance for it remain open. The accepted final-close
+source has ten real Linux freezer/
 pidfd cases and authenticated transport/UI refusal checks; the expanded installed
 checkpoint gate above passed. Its cases include actual
 PTY-created nested files/binaries/renames/deletions and authenticated Qt saves.
@@ -116,6 +118,47 @@ empty folder, then stopped and saved a detached writer; each second instance
 reopened that actual kept tree and the exact stopped-writer bytes. Build outputs
 were deliberately left unselected and stayed private. Outside files stayed
 unchanged, and both worker and app scopes were confirmed empty.
+
+## Unsaved Editor drafts — current source, installed crash acceptance pending
+
+In an editable managed project, typing starts a recovery copy after a short
+pause. A matching durable draft receipt shows **Recovery copy saved**. The file
+remains modified until normal **Save** succeeds; draft receipts never advance
+the saved-project baseline or close an unsaved-change prompt. Typing during a
+pending receipt keeps the newer text pending and coalesces it into the next copy.
+Explicit project saves have their own bounded queue and priority over waiting
+drafts. A refused or unconfirmed draft keeps the text modified and stops automatic
+retry for that document. Read-only projects remain read-only.
+
+The existing confined IO worker holds the selected grant. A host-generated launch
+namespace determines opaque draft slots; the frontend supplies bounded relative
+labels, sequences and exactly one fully sealed memory file. A draft cannot carry
+project revisions, permissions, a chosen host slot or another launch namespace.
+Text is limited to 2 MiB per document, with 64 documents and 32 MiB of current
+drafts per session, plus the existing global recovery limits. Repeated updates
+replace one slot rather than consuming a retained version on every keystroke.
+
+Staged contents and prepared records are synchronized before publication. Updates
+retain and inspect the actual displaced inode before retiring a previously
+acknowledged copy. A raced version is retained, and an uncertain published update
+blocks further automatic mutation of that slot. The most recent acknowledged
+sequence can be replayed only with the same request and contents; older sequences
+cannot replace it. This is not durable replay across worker restarts.
+
+**Recover Files** distinguishes **Unsaved draft** candidates from earlier file
+versions. It previews sealed bytes and saves a copy under a new name; an existing
+destination is refused. Metadata is a display hint, never a path to resolve or
+authenticated completed history. New app instances leave older draft slots alone
+and do not import them into their fresh home or working copy. Draft pruning and
+history controls remain open.
+
+Local checks exercise repeated coalescing, restart visibility, replay/sequence/
+quota limits, symlinks/FIFOs, write/sync failures and actual displaced-file races.
+Real workers keep, preview and export a draft through separate narrow grants.
+Real Qt tests cover typing/debounce, delayed receipts/newer edits, Save priority,
+pending close, connection loss and recovery-window preview/export. These tests
+do not yet prove recovery after an actual managed frontend crash or OOM; those
+installed tests are the next acceptance gate. The retained ISO is unchanged.
 
 ## Recovering a retained copy
 
