@@ -75,9 +75,18 @@ class WaylandSocketTests(unittest.TestCase):
             socket_creator(self.path, os.getpid())
 
     def test_shared_listener_permissions_are_refused(self):
-        self.path.chmod(0o770)
-        with self.assertRaisesRegex(WaylandBindingError, 'permissions'):
-            socket_creator(self.path, self.child.pid)
+        for mode in (0o770, 0o702, 0o777, 0o500):
+            with self.subTest(mode=oct(mode)):
+                self.path.chmod(mode)
+                with self.assertRaisesRegex(WaylandBindingError, 'permissions'):
+                    socket_creator(self.path, self.child.pid)
+
+    def test_flatpak_socket_mode_keeps_connect_permission_owner_only(self):
+        self.path.chmod(0o755)
+        expected = self.path.stat()
+        self.assertEqual(socket_creator(self.path, self.child.pid), (expected.st_dev, expected.st_ino))
+        connection, _ = self.listener.accept()
+        connection.close()
 
     def test_symlink_cannot_substitute_a_listener(self):
         alias = self.path.with_name('alias')

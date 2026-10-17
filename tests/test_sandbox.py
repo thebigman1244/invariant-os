@@ -413,7 +413,12 @@ time.sleep(30)
             if process.name.isdigit():
                 try: current = os.readlink(process / 'ns/pid')
                 except OSError: continue
-                self.assertNotEqual(current, namespace, 'memory-killed child survived teardown')
+                if current == namespace:
+                    try:
+                        detail = (process/'status').read_text() + (process/'cgroup').read_text()
+                    except OSError as error:
+                        detail = str(error)
+                    self.fail(f'memory-killed child survived teardown: {process.name}\n{detail}')
         # A subsequent unrelated instance must still be available.
         self.assertEqual(sandbox.run_isolated(Path('/usr/bin/true'), capture_output=True).returncode, 0)
 

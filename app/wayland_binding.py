@@ -25,8 +25,12 @@ def socket_creator(path: Path, expected_pid: int) -> tuple[int, int]:
     if type(expected_pid) is not int or expected_pid <= 1:
         raise WaylandBindingError('the owned Flatpak launcher process is required')
     info = path.lstat()
+    # Flatpak resets its umask to 022, so its listener normally has mode 0755.
+    # Linux requires write permission to connect to a pathname stream socket;
+    # read/search bits on the socket do not grant that permission. Keep other
+    # users/groups from writing, rather than requiring an inherited umask.
     if (not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid()
-            or info.st_mode & 0o077):
+            or not info.st_mode & stat.S_IWUSR or info.st_mode & 0o022):
         raise WaylandBindingError('the private Wayland listener has unsafe ownership or permissions')
     identity = info.st_dev, info.st_ino
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:

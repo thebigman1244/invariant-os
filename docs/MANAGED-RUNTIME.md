@@ -47,7 +47,12 @@ per-app compositor security contexts. Flatpak creates a private listener and
 transfers it to the compositor. The parent requires its read-only mounted inode,
 private host path and kernel creator credentials/pidfd to match the owned trusted
 Flatpak child; the runtime-directory alias must point at that exact mount. It
-does not fall back to the general desktop socket. The launch-only read-only
+does not fall back to the general desktop socket.
+The listener may have Flatpak's normal mode 0755: on Linux a pathname stream
+socket requires write permission to connect. The check requires owner write
+permission and refuses group/other write permission; read/search socket bits
+do not authorize a connection. The outer user runtime directory remains 0700.
+The launch-only read-only
 helper/channel bindings are the other explicit grants. It checks private
 namespaces and writable storage, dropped privileges,
 exact deployment/permission metadata, read-only mounts and actual kernel
@@ -58,7 +63,8 @@ Failures do not retry on the host.
 
 This first session has no host project grant, network, X11, raw host bus or GPU
 device access. Its private files disappear at exit. The Terminal can create and
-build temporary projects, and Kate can edit those private files. Existing
+build temporary projects. Kate is packaged, but its actual edit/save workflow
+still needs validation in this session. Existing
 "Run isolated" requests for a second nested boundary still fail if the inner
 backend is unavailable; they do not silently become ordinary execution.
 
@@ -81,6 +87,13 @@ with the explicit context binding above. Actual PNG evidence now comes from
 the app's private temporary directory via a bounded parent read, without a host
 filesystem grant, and includes a checksum. Full runtime package/release
 provenance is retained in the VM result.
+
+The next completed run rebuilt the runtime and passed all three managed-runtime
+cases, including the offscreen programming workflow, but the full gate still
+failed: 58/59 runtime cases passed and native Wayland refused Flatpak's 0755
+listener mode. The connection-permission check above addresses that mode.
+The memory teardown assertion now retains the matching process's identity and
+kernel state on failure; the failure has not yet been explained or dismissed.
 
 References: [Debian mmdebstrap](https://manpages.debian.org/trixie/mmdebstrap/mmdebstrap.1.en.html),
 [Flatpak command reference](https://docs.flatpak.org/en/latest/flatpak-command-reference.html),
