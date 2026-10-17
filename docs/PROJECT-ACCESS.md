@@ -5,8 +5,9 @@ a private working copy; Editor Save requests a durable host save through its
 authenticated service. Open Project provides a trusted folder picker with
 editing/read-only choices. The command line also accepts
 `invariant-run terminal --project /absolute/folder --edit`.
-This route is implemented in source and its Qt/file-worker integration passes
-locally; installed native desktop acceptance of the complete route is pending.
+This route passed [installed native desktop acceptance](https://github.com/thebigman1244/invariant-os/actions/runs/39016242668)
+at `aa5bba4`: high/low and C/Git projects each reopened in a fresh session,
+alongside 155 runtime cases without skips and reviewed actual application frames.
 Other shell-created changes remain private to the session. Ordinary desktop
 tools still have normal user access; default confinement remains open work.
 
@@ -88,7 +89,9 @@ writable-root refusal before project access, and deadline cleanup. This is
 worker acceptance on the development Linux host, not installed Debian or
 desktop editor acceptance. The installed payload now requires the actual
 OS-owned worker modules to match source and runs these tests without skips.
-The complete installed route has not passed its new gate yet.
+The complete installed route passed its 155-case runtime and 21-check native
+desktop gate. All six native project sessions preserved acknowledged source,
+used fresh home state, kept builds private and emptied their owned scopes.
 
 The preparation view now supports a separate empty, private 128 MiB workspace
 filesystem. Its identity, access and capacity are checked while the guard is
@@ -132,7 +135,7 @@ edits typed during a save stay modified; closing waits for completion. Outside
 changes keep the host version and private draft, with instructions to save under a new name.
 An invalid or missing receipt leaves the save unconfirmed. Four real Qt/worker
 checks cover those states, including a published save with a mismatched
-receipt. Installed acceptance now also exercises high/low and C/Git projects
+receipt. Installed acceptance also exercised high/low and C/Git projects
 through two fresh app instances each, checking persistent sources, fresh caches,
 private build outputs, denied child authority and owned cleanup.
 

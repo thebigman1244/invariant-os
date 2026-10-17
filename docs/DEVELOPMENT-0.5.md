@@ -57,7 +57,8 @@ before launching its fresh offline session. Choose editing or read-only access.
 The app receives a private working copy; Editor Save keeps its modified marker
 until the host confirms a durable save, and preserves newer edits and conflicts.
 Shell-created changes remain temporary. The complete installed project-flow
-gate is still being validated; see [project access](PROJECT-ACCESS.md).
+gate passed high/low and C/Git fresh-session reopening; see
+[project access](PROJECT-ACCESS.md) for scope and evidence.
 The image-build smoke check runs Terminal as an ordinary account with a
 temporary private home.
 Ordinary desktop launches retain ordinary user access. Kate remains packaged

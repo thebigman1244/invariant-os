@@ -25,8 +25,10 @@ BIOS/UEFI default Wayland and explicit X11 boots. Its fresh installed guest,
 with newer source packages, passed 114 runtime cases without skips, 19 native
 desktop checks, 16 disk checks and clean shutdown. Current source adds an
 experimental [Open Project and persistent Editor route](docs/PROJECT-ACCESS.md)
-using the [managed Debian runtime](docs/MANAGED-RUNTIME.md). Its complete
-installed project-flow gate is still being validated. The retained ISO predates
+using the [managed Debian runtime](docs/MANAGED-RUNTIME.md). Its installed
+project-flow gate passed 155 runtime cases without skips, 21 native desktop
+checks and clean shutdown, including fresh-session reopening for both original
+languages and C/Git. The retained ISO predates
 these source changes. See the validation record for exact provenance.
 
 ## Development features

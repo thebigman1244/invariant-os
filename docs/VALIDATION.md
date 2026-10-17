@@ -1,6 +1,48 @@
 # Validation record — 0.5 development
 
-Updated: 2026-10-16. Development starts from `feature/system-0.4`, dc36aa8.
+Updated: 2026-10-17. Development starts from `feature/system-0.4`, dc36aa8.
+
+## Persistent project sessions — current source acceptance
+
+The [installed project gate](https://github.com/thebigman1244/invariant-os/actions/runs/39016242668)
+passed at `aa5bba455d52ad3d821ede7f6ded440df37ceb30`: **155 runtime cases with zero
+skips**, **21 native desktop checks**, all **16 disk checks** and clean shutdown.
+The whole installation/test harness took 573.8 seconds; this is not a startup
+performance benchmark. It used KVM/VirtIO and a new disposable disk, with no
+physical disks or Secure Boot.
+
+Both original languages and C/Git each ran in two fresh offscreen sessions and
+two fresh native Wayland sessions. All 12 sessions exercised two asynchronous
+Editor saves, including an edit before the first receipt: 24 acknowledged saves
+in total. Host source hashes matched a fresh instance's opened copy. Retained
+home descriptors prevented device-ID reuse while checking fresh home/cache
+state. Outside files stayed unchanged; build outputs stayed in the private copy;
+app and file-worker scopes emptied. Actual app children inherited no save
+connection and were refused debugger attachment to the saving frontend.
+
+The source package SHA-256 is
+`03c8324e5078767fbee9a0b1b96a4e24ce4c1bca8775bd7879415e4160a055d8`;
+the read-only source manifest SHA-256 is
+`13114ae3d77b1f33787369c094da156e2779f42d42c16ec8d78a0514e16fb858`.
+The actual persistent Terminal frame (18,938 bytes) has SHA-256
+`d6cd88df012a6be257aee18daae494d1126ff8551568af7eb2d4c7e370b81e31`;
+the Editor frame (17,601 bytes) has SHA-256
+`8554f5056d42e5d8b98dba872932edb239123eb8defc3e5e2d66ac930146aa14`.
+Both were decoded, checksum-verified and visually reviewed on E:.
+
+The first [155-case attempt](https://github.com/thebigman1244/invariant-os/actions/runs/39015331068)
+failed its new project check after 154 runtime cases passed: its required child
+confirmation was visible in the PTY but was not forwarded to the controller.
+The correction adds an explicit PTY assertion and confirmation forwarding;
+no security or save condition was relaxed. Failed evidence remains retained.
+
+Later `b16bf24` changes build hooks, documentation and failure reporting, with
+no app-module changes from the accepted `aa5bba4`. Its [Debian GUI check](https://github.com/thebigman1244/invariant-os/actions/runs/39016575704)
+also executes the image's development hook using an ordinary account and
+temporary private home. The retained ISO below still predates current source.
+Default desktop confinement, shell persistence/recovery, broad compatibility,
+aggregate performance, VPN policy, final signing/updates and hardware remain
+separate open requirements.
 
 ## Latest alpha5 image and installed gate
 
