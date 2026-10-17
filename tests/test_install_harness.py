@@ -200,6 +200,26 @@ class InstallHarnessTests(unittest.TestCase):
         self.assertLess(len(offline.encode()),4000)
         self.assertEqual(zlib.decompress(base64.b64decode(offline.split("'")[1])).decode(),harness.EMBEDDED_CHECK_SCRIPT)
 
+    def test_package_delta_keeps_multiline_fields_and_does_not_adopt_changed_status(self):
+        original=b'Package: demo\nArchitecture: all\nVersion: 1\nConffiles:\n /etc/demo 1111\nDescription: Example\n more text\n\n'
+        changed=original.replace(b' /etc/demo 1111',b' /etc/demo 2222')
+        report=harness.package_status_delta(original,changed)
+        self.assertEqual(report['changed_package_count'],1)
+        self.assertEqual(report['changed_packages'][0]['changed_fields'],['Conffiles'])
+        self.assertFalse(report['partial'])
+        reordered=original.replace(b'Architecture: all\nVersion: 1',b'Version: 1\nArchitecture: all')
+        self.assertTrue(harness.package_status_delta(original,reordered)['bytes_changed_without_field_change'])
+        data=b'\n'.join(b'Package: demo'+str(index).encode()+b'\nVersion: 1\n' for index in range(70))
+        report=harness.package_status_delta(data,b'')
+        self.assertTrue(report['partial'])
+        self.assertEqual(report['changed_package_count'],70)
+        self.assertEqual(len(report['changed_packages']),64)
+        for invalid in (b' broken continuation',b'Package: demo\nPackage: duplicate\n',original+original):
+            with self.assertRaises(ValueError):
+                harness.package_status_delta(invalid,b'')
+        self.assertIn(b'1111',original)
+        self.assertIn(b'2222',changed)
+
     def test_empty_or_cdrom_only_apt_sources_cannot_pass(self):
         self.assertFalse(harness.valid_apt_repositories([], 'Packages\n'))
         self.assertFalse(harness.valid_apt_repositories([('cdrom:live', 'trixie')], 'Packages\n'))

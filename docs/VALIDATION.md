@@ -72,6 +72,12 @@ All 18 root runtime/image cases pass with one expected ordinary-user skip in
 package-difference diagnostics; it never replaces the registered digest. Failed
 future builds retain their log and exact-image verifier result on the private
 draft. A corrected actual image run is still required.
+The installed offline gate now records a bounded, read-only comparison against
+the bundled generation's original package-status snapshot if launch is refused.
+It validates the snapshot digest, handles multiline package fields and reports
+changed packages/fields without refreshing or replacing the registration. All
+21 focused installation-harness cases pass, including compressed TTY transport,
+multiline differences, duplicate/malformed record refusal and bounded output.
 
 ## Unsaved drafts — installed crash acceptance passed
 

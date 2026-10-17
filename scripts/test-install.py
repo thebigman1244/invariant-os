@@ -173,7 +173,61 @@ def valid_apt_repositories(sources, identifiers: str) -> bool:
     return {'trixie', 'trixie-updates', 'trixie-security'} <= suites and 'Packages' in identifiers.splitlines()
 
 
-EMBEDDED_CHECK_SCRIPT = r'''
+def package_status_delta(before,after):
+    """Describe package-record changes; diagnostic only, never launch authority."""
+    def parse(data):
+        records={}
+        for paragraph in data.decode('utf-8').split('\n\n'):
+            fields={}
+            current=None
+            for line in paragraph.splitlines():
+                if line.startswith((' ','\t')):
+                    if current is None: raise ValueError('Unexpected package field continuation')
+                    fields[current]+='\n'+line
+                elif line:
+                    current,separator,value=line.partition(':')
+                    if not separator or current in fields: raise ValueError('Invalid package field')
+                    fields[current]=value.removeprefix(' ')
+            if 'Package' in fields:
+                key=(fields['Package'],fields.get('Architecture',''))
+                if key in records: raise ValueError('Duplicate package record')
+                records[key]=fields
+        return records
+    old,new=parse(before),parse(after)
+    changes=[]
+    for key in sorted(old.keys()|new.keys()):
+        first,second=old.get(key,{}),new.get(key,{})
+        if first!=second:
+            changes.append({'package':key[0],'architecture':key[1],
+                'before_version':first.get('Version'),'after_version':second.get('Version'),
+                'changed_fields':sorted(name for name in first.keys()|second.keys() if first.get(name)!=second.get(name))})
+    return {'changed_package_count':len(changes),'changed_packages':changes[:64],
+        'partial':len(changes)>64,'bytes_changed_without_field_change':not changes and before!=after}
+
+
+def runtime_status_diagnostic():
+    """Read the image's original status snapshot after a refused first launch."""
+    import hashlib,json,re,sys
+    try:
+        sys.path.insert(0,'/usr/lib/invariant')
+        from managed_runtime import _read_root,_unique,REGISTRY,STORE,STATUS
+        record=json.loads(_read_root(REGISTRY,16384),object_pairs_hook=_unique)
+        generation=record.get('generation','')
+        expected=record.get('host_status_sha256','')
+        if (not isinstance(generation,str) or not re.fullmatch('[0-9a-f]{32}',generation)
+                or not isinstance(expected,str) or not re.fullmatch('[0-9a-f]{64}',expected)):
+            raise ValueError('Invalid diagnostic registration')
+        original=_read_root(STORE/'generations'/generation/'host-status',32*1024*1024)
+        actual=_read_root(STATUS,32*1024*1024)
+        if hashlib.sha256(original).hexdigest()!=expected:
+            raise ValueError('The original diagnostic status does not match its registration')
+        return {'registered_status_sha256':expected,'actual_status_sha256':hashlib.sha256(actual).hexdigest(),
+            **package_status_delta(original,actual)}
+    except (OSError,ValueError,ImportError,AttributeError) as error:
+        return {'diagnostic_error':str(error)}
+
+
+EMBEDDED_CHECK_SCRIPT = inspect.getsource(package_status_delta)+inspect.getsource(runtime_status_diagnostic)+r'''
 import json,os,subprocess,time
 from pathlib import Path
 checks={'ordinary_user':os.getuid()!=0,
@@ -204,6 +258,7 @@ try:
         report['runtime']=runtime
         checks['bundled_runtime_works']=(result.returncode==0 and runtime.get('passed') is True
             and runtime.get('image_verified') is True and runtime.get('scope_empty_after_exit') is True)
+        if not checks['bundled_runtime_works']: report['status_diagnostic']=runtime_status_diagnostic()
     else: checks['bundled_runtime_works']=False
     report['passed']=all(checks.values())
 except (OSError,ValueError,subprocess.SubprocessError) as error:
