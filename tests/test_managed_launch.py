@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import platform
 import sys
+import socket
 import unittest
 from unittest.mock import patch
 
@@ -39,6 +40,14 @@ class ManagedLaunchTests(unittest.TestCase):
 
     def test_real_terminal_runs_with_no_host_environment_and_verified_kernel_budget(self):
         from managed_launch import run_terminal
+        # Positive controls on the real disposable host: these are active,
+        # reachable services before the app's input view removes them.
+        for path, kind in (('/run/systemd/journal/socket', socket.SOCK_DGRAM),
+                           ('/run/systemd/journal/stdout', socket.SOCK_STREAM)):
+            self.assertTrue(Path(path).is_socket(), path)
+            with socket.socket(socket.AF_UNIX, kind) as connection:
+                connection.settimeout(1)
+                connection.connect(path)
         with patch.dict(os.environ, {'PRIVATE_TOKEN': 'dummy-host-secret', 'PYTHONPATH': '/missing',
                                      'LD_AUDIT': '/missing.so', 'FLATPAK_SYSTEM_DIR': '/missing'}):
             result = run_terminal(smoke=True)
@@ -46,6 +55,10 @@ class ManagedLaunchTests(unittest.TestCase):
         self.assertIn(b'Invariant Terminal Qt/PTY smoke test passed.', result.stdout)
         self.assertIn(b'Qt platform: offscreen', result.stdout)
         self.assertIn(b'Invariant Editor edit/save/run workflow passed for both languages.', result.stdout)
+        self.assertIn(b'Managed host integration isolation checks passed.', result.stdout)
+        self.assertTrue(result.evidence['preparation']['private_state'])
+        self.assertIn('/run/systemd/journal', result.evidence['preparation']['filtered_directories'])
+        self.assertTrue(result.evidence['profile']['filtered_host_integrations_required'])
         self.assertTrue(result.evidence['released'])
         self.assertTrue(result.evidence['scope_empty_after_exit'])
         self.assertTrue(result.evidence['profile']['private_directories'])

@@ -76,14 +76,20 @@ def main() -> dict:
     os.environ['INVARIANT_REQUIRE_FLATPAK_TESTS'] = '1'
     os.environ['INVARIANT_REQUIRE_SYSTEM_GUARD_TESTS'] = '1'
     os.environ['INVARIANT_REQUIRE_MANAGED_TESTS'] = '1'
+    os.environ['INVARIANT_REQUIRE_PREPARATION_TESTS'] = '1'
     os.environ['INVARIANT_FLATPAK_EVIDENCE'] = '/tmp/invariant-flatpak-evidence'
     stream = io.StringIO()
-    suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_sandbox.py')
-    suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_launch_guard.py'))
-    suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_guard_identity.py'))
-    suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_flatpak_runtime.py'))
-    suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_flatpak_scope.py'))
-    suite.addTests(unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_managed_launch.py'))
+    suite = unittest.TestSuite()
+    report['test_module_case_counts'] = {}
+    for pattern in ('test_sandbox.py', 'test_launch_guard.py', 'test_guard_identity.py',
+                    'test_flatpak_runtime.py', 'test_flatpak_scope.py',
+                    'test_managed_launch.py', 'test_preparation_view.py'):
+        cases = unittest.defaultTestLoader.discover(str(root/'tests'), pattern=pattern)
+        count = cases.countTestCases()
+        report['test_module_case_counts'][pattern] = count
+        if count == 0:
+            raise RuntimeError('a mandatory runtime test module is empty: '+pattern)
+        suite.addTests(cases)
     result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
     report['tests_run'] = result.testsRun
     report['tests_skipped'] = result.skipped

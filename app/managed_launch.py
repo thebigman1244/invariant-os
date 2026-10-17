@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import argparse
 import base64
+from contextlib import ExitStack
 from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
 import secrets
+import signal
 import stat
 import subprocess
 import sys
@@ -25,6 +27,7 @@ from isolation_scope import _CapturedPipes, _OutputLimit
 from launch_peer import open_launch_listener, receive_peer
 from managed_runtime import ManagedRuntimeError, launch_environment, open_registered_runtime
 from security_baseline import flatpak_fix_report
+from preparation_view import PreparationView
 
 
 @dataclass(frozen=True)
@@ -33,6 +36,47 @@ class ManagedRun:
     stdout: bytes
     stderr: bytes
     evidence: dict
+
+
+def _finish_owned_launch(process, scope, captured, peers) -> None:
+    """Attempt every owned cleanup even if the manager or one handle fails."""
+    errors = []
+    if scope is not None:
+        try:
+            scope.finish()
+        except BaseException as error:
+            errors.append(error)
+    for peer in peers:
+        if peer is not None and peer.descriptor >= 0:
+            try:
+                signal.pidfd_send_signal(peer.descriptor, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except BaseException as error:
+                errors.append(error)
+    if process is not None:
+        try:
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            process.wait(timeout=5)
+        except BaseException as error:
+            errors.append(error)
+        try:
+            if captured is not None:
+                captured.close()
+            else:
+                for stream in (process.stdout, process.stderr):
+                    if stream is not None:
+                        stream.close()
+        except BaseException as error:
+            errors.append(error)
+    if errors:
+        if not isinstance(errors[0], Exception):
+            raise errors[0]
+        raise ManagedRuntimeError('could not confirm complete managed launch cleanup') from errors[0]
 
 
 def _capture_smoke_frame(peer, filename: str = 'invariant-terminal-proof.png') -> dict:
@@ -87,17 +131,18 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
         raise ManagedRuntimeError('the reviewed Flatpak security fixes are required')
     runtime = Path('/run/user')/str(os.getuid())
     token = secrets.token_hex(32)
-    process = scope = captured = None
+    process = scope = captured = preparation_peer = app_peer = None
     evidence = {'generation': registration.generation.name, 'released': False,
                 'scope_empty_after_exit': False}
     with tempfile.TemporaryDirectory(prefix='invariant-launch-', dir=runtime) as temporary, \
-            open_system_guard() as guard, open_launch_listener() as (listener, endpoint):
+            open_system_guard() as guard, open_launch_listener() as (listener, endpoint), \
+            open_launch_listener() as (preparation_listener, preparation_endpoint), ExitStack() as peers:
         environment = launch_environment(registration, Path(temporary), wayland=wayland)
         if wayland is None:
             environment['QT_QPA_PLATFORM'] = 'offscreen'
         display = runtime/wayland if wayland is not None else None
         with OfflineInstance(registration.expected, endpoint, wayland=display,
-                             private_home=Path(environment['HOME'])) as profile:
+                             private_home=Path(environment['HOME']), require_filtered_host=True) as profile:
             try:
                 registration.assert_current()
                 arguments = ['/usr/bin/flatpak', 'run', '--system', '--sandbox', '--die-with-parent',
@@ -112,31 +157,43 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                     'app/'+registration.expected.application+'/x86_64/'+registration.expected.branch,
                     str(endpoint), token, '/usr/bin/python3', '/app/lib/invariant/terminal.py']
                 if smoke:
-                    arguments += ['--smoke-test', '--programming-test', '--hold-seconds', str(hold_seconds)]
+                    arguments += ['--smoke-test', '--programming-test', '--isolation-test', '--hold-seconds', str(hold_seconds)]
                     if smoke_capture:
                         arguments += ['--screenshot', '/tmp/invariant-terminal-proof.png']
-                process = subprocess.Popen(arguments, env=environment, stdin=subprocess.DEVNULL,
+                preparation = PreparationView(guard, preparation_endpoint, secrets.token_hex(32),
+                                               arguments, environment)
+                process = subprocess.Popen(preparation.command(), env=environment, stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True, start_new_session=True,
                     umask=0o077)
+                with preparation_listener.accept()[0] as connection:
+                    connection.settimeout(3)
+                    preparation_peer = peers.enter_context(receive_peer(connection, preparation.guard_arguments[2]))
+                    evidence['preparation'] = preparation.verify(preparation_peer, guard, process)
+                    preparation_listener.close()
+                    registration.assert_current()
+                    connection.send(b'G')
                 with listener.accept()[0] as connection:
                     connection.settimeout(3)
-                    with receive_peer(connection, token) as peer:
-                        verified = profile.verify(peer, guard, launcher_pid=process.pid)
-                        scope = apply_budget(peer, registration.expected.application, verified['instance_id'])
-                        listener.close()
-                        registration.assert_current()
-                        evidence['profile'] = profile.verify(peer, guard, launcher_pid=process.pid)
-                        scope.verify(peer)
-                        evidence['kernel_limits'] = {name: (scope.group/name).read_text().strip() for name in
-                            ('memory.max', 'memory.swap.max', 'pids.max', 'cpu.max', 'memory.oom.group')}
-                        evidence['guard_sha256'] = guard.sha256
-                        connection.send(b'G')
-                        evidence['released'] = True
-                        if smoke_capture:
-                            evidence['frame'] = _capture_smoke_frame(peer)
-                            evidence['editor_frame'] = _capture_smoke_frame(peer, 'invariant-editor-proof.png')
-                        if on_started is not None:
-                            on_started(peer, process)
+                    app_peer = peers.enter_context(receive_peer(connection, token))
+                    preparation_filesystem = evidence['preparation']['private_state_filesystem']
+                    verified = profile.verify(app_peer, guard, launcher_pid=preparation_peer.pid,
+                                              preparation_filesystem=preparation_filesystem)
+                    scope = apply_budget(app_peer, registration.expected.application, verified['instance_id'])
+                    listener.close()
+                    registration.assert_current()
+                    evidence['profile'] = profile.verify(app_peer, guard, launcher_pid=preparation_peer.pid,
+                                                        preparation_filesystem=preparation_filesystem)
+                    scope.verify(app_peer)
+                    evidence['kernel_limits'] = {name: (scope.group/name).read_text().strip() for name in
+                        ('memory.max', 'memory.swap.max', 'pids.max', 'cpu.max', 'memory.oom.group')}
+                    evidence['guard_sha256'] = guard.sha256
+                    connection.send(b'G')
+                    evidence['released'] = True
+                    if smoke_capture:
+                        evidence['frame'] = _capture_smoke_frame(app_peer)
+                        evidence['editor_frame'] = _capture_smoke_frame(app_peer, 'invariant-editor-proof.png')
+                    if on_started is not None:
+                        on_started(app_peer, process)
                 captured = _CapturedPipes(process)
                 deadline = time.monotonic()+30 if smoke else None
                 while True:
@@ -161,18 +218,7 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                     raise
                 raise ManagedRuntimeError('the isolated Terminal could not be approved: '+str(error)) from error
             finally:
-                if scope is not None:
-                    scope.finish()
-                if process is not None and process.poll() is None:
-                    # Before approval the native guard times out/refuses; after
-                    # approval scope.finish kills the complete process group.
-                    process.kill()
-                    process.wait(timeout=5)
-                if captured is not None:
-                    captured.close()
-                elif process is not None:
-                    process.stdout.close()
-                    process.stderr.close()
+                _finish_owned_launch(process, scope, captured, (app_peer, preparation_peer))
 
 
 def main() -> int:

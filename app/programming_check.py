@@ -1,9 +1,56 @@
 """Exercise private programming projects inside the managed Terminal VM gate."""
 from pathlib import Path
+import errno
+import os
+import socket
+import stat
 import subprocess
 import sys
 import tempfile
 import time
+
+
+def check_host_integrations() -> None:
+    """Attempt real host-service connections from the approved app instance."""
+    for path, kind in (('/run/systemd/journal/socket', socket.SOCK_DGRAM),
+                       ('/run/systemd/journal/stdout', socket.SOCK_STREAM),
+                       ('/run/systemd/journal/dev-log', socket.SOCK_DGRAM),
+                       ('/dev/log', socket.SOCK_DGRAM)):
+        if os.path.lexists(path):
+            raise RuntimeError('a host journal path is visible in the managed session')
+        with socket.socket(socket.AF_UNIX, kind) as connection:
+            connection.settimeout(1)
+            try:
+                connection.connect(path)
+            except OSError as error:
+                if error.errno not in (errno.ENOENT, errno.ENOTDIR, errno.EACCES, errno.EPERM):
+                    raise RuntimeError('the host-service refusal was not an isolation denial') from error
+            else:
+                raise RuntimeError('the managed session connected to a host journal socket')
+    for name in ('fonts', 'local-fonts', 'fonts-cache', 'user-fonts', 'user-fonts-cache',
+                 'share/icons', 'user-share/icons'):
+        path = Path('/run/host')/name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if (not stat.S_ISDIR(info.st_mode) or any(path.iterdir())
+                or not os.statvfs(path).f_flag & os.ST_RDONLY):
+            raise RuntimeError('host font/icon data is exposed in the managed session')
+    runtime = Path('/run/user')/str(os.getuid())
+    endpoints = list(runtime.glob('invariant-gate-*'))
+    if len(endpoints) != 1:
+        raise RuntimeError('the managed session exposes unexpected preparation channels')
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as connection:
+        connection.settimeout(1)
+        try:
+            connection.connect(str(endpoints[0]))
+        except OSError as error:
+            if error.errno not in (errno.ENOENT, errno.ECONNREFUSED):
+                raise
+        else:
+            raise RuntimeError('the launch approval channel remained reachable')
+    print('Host integration isolation checks passed.', flush=True)
 
 
 def check_editor(window, screenshot: Path | None = None) -> None:
@@ -69,6 +116,8 @@ def check_editor(window, screenshot: Path | None = None) -> None:
 
 
 def main() -> int:
+    if '--isolation-test' in sys.argv[1:]:
+        check_host_integrations()
     compiler = Path(__file__).with_name('ivcompiler.py')
     print('Invariant Terminal\nPTY + UTF-8: café', flush=True)
     with tempfile.TemporaryDirectory(prefix='invariant-programming-') as temporary:

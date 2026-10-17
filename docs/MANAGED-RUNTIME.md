@@ -33,6 +33,15 @@ Flatpak's documented system/user/configuration directory settings isolate its
 search before runtime helpers can execute. Actual mounted deployment identities
 must still match during the blocked-guard checks.
 
+The current source additionally creates a filtered preparation namespace before
+Flatpak executes: journal and host font/icon/cache directories become empty
+read-only mounts, while preparatory home/config/data/cache use private tmpfs.
+An independently authenticated OS guard checks this view before releasing the
+trusted Flatpak client. The app guard then checks the final profile, absence
+of those integrations and resource budget. This expanded route still needs its
+new installed VM gate; the successful b09a1e0 gate below predates it. Limited
+system identity/network configuration remains a separate privacy review.
+
 The root registration is published atomically after successful construction.
 Preflight reads fixed OS paths, rejects writable/non-root paths and symlinks,
 and checks the host package-status digest and installed Invariant source hashes.

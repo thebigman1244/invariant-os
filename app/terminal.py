@@ -378,17 +378,23 @@ def main():
                         help='With --smoke-test, keep painting briefly for a development capture')
     parser.add_argument('--programming-test', action='store_true',
                         help='With --smoke-test, exercise both languages, C and Git in private projects')
+    parser.add_argument('--isolation-test', action='store_true',
+                        help='With the programming check, attempt host journal/font/channel access')
     args = parser.parse_args()
     if not 0 <= args.hold_seconds <= 10 or (args.hold_seconds and not args.smoke_test):
         parser.error('--hold-seconds requires --smoke-test and a value from 0 to 10')
     if args.programming_test and not args.smoke_test:
         parser.error('--programming-test requires --smoke-test')
+    if args.isolation_test and not args.programming_test:
+        parser.error('--isolation-test requires --smoke-test --programming-test')
     app = QApplication([sys.argv[0]])
     app.setApplicationName('Invariant Terminal')
     app.setDesktopFileName('invariant-terminal')
     command = ['/bin/sh', '-c', "printf '\033[32mInvariant Terminal\033[0m\\nPTY + UTF-8: café\\n'; sleep 0.2"] if args.smoke_test else None
     if args.programming_test:
         command = [sys.executable, str(Path(__file__).with_name('programming_check.py'))]
+        if args.isolation_test:
+            command.append('--isolation-test')
     window = Terminal(args.directory, command)
     window.show()
     if args.smoke_test:
@@ -404,6 +410,9 @@ def main():
         assert 'café' in '\n'.join(view.screen.display), 'UTF-8 output missing'
         if args.programming_test:
             assert 'Managed programming checks passed.' in '\n'.join(view.screen.display), 'Programming workflow failed'
+            if args.isolation_test:
+                assert 'Host integration isolation checks passed.' in '\n'.join(view.screen.display), 'Host integration probe missing'
+                print('Managed host integration isolation checks passed.', flush=True)
             from programming_check import check_editor
             editor_frame = args.screenshot.with_name('invariant-editor-proof.png') if args.screenshot else None
             check_editor(window, editor_frame)

@@ -216,6 +216,11 @@ def main() -> dict:
         report['checks']['managed_editor_native_workflow'] = (managed.returncode == 0
             and b'Invariant Editor edit/save/run workflow passed for both languages.' in managed.stdout
             and bool(managed.evidence['editor_frame']['sha256']))
+        report['checks']['managed_host_integrations_filtered'] = (managed.returncode == 0
+            and b'Managed host integration isolation checks passed.' in managed.stdout
+            and managed.evidence['preparation']['private_state'] is True
+            and managed.evidence['profile']['filtered_host_integrations_required'] is True
+            and '/run/systemd/journal' in managed.evidence['preparation']['filtered_directories'])
         scratch = Path(tempfile.mkdtemp(prefix='invariant-wayland-check-'))
         script = scratch/'probe.py'
         script.write_text(GUI_PROBE)

@@ -109,7 +109,7 @@ def _read(path: Path, maximum: int) -> bytes:
 class OfflineInstance:
     """Hold approved deployment directories and the one launch socket identity."""
     def __init__(self, expected: ExpectedDeployment, endpoint: Path, *, wayland: Path | None = None,
-                 private_home: Path | None = None):
+                 private_home: Path | None = None, require_filtered_host: bool = False):
         if sys.platform != 'linux':
             raise InstanceProfileError('isolated app instances require Linux')
         if type(expected) is not ExpectedDeployment:
@@ -124,6 +124,9 @@ class OfflineInstance:
         self.expected, self.endpoint = expected, endpoint
         self._socket_identity = info.st_dev, info.st_ino
         self.private_home = private_home
+        if type(require_filtered_host) is not bool:
+            raise InstanceProfileError('the implicit host integration policy is invalid')
+        self.require_filtered_host = require_filtered_host
         if private_home is not None:
             if (private_home.parent.parent != runtime or private_home.name != 'home'
                     or not re.fullmatch(r'invariant-launch-[a-z0-9_]{8}', private_home.parent.name)):
@@ -161,7 +164,10 @@ class OfflineInstance:
     def __exit__(self, *_):
         self.close()
 
-    def verify(self, peer: LaunchPeer, guard: SystemGuard, *, launcher_pid: int | None = None) -> dict:
+    def verify(self, peer: LaunchPeer, guard: SystemGuard, *, launcher_pid: int | None = None,
+               preparation_filesystem: int | None = None) -> dict:
+        if self.require_filtered_host and (type(preparation_filesystem) is not int or preparation_filesystem < 0):
+            raise InstanceProfileError('the verified preparation filesystem identity is required')
         if len(self._directories) != 2:
             raise InstanceProfileError('the pinned instance profile is closed')
         guard.assert_peer(peer)
@@ -241,12 +247,15 @@ class OfflineInstance:
         runtime = self.endpoint.parent
         for original in (home, Path('/tmp'), runtime):
             private = root/original.relative_to('/')
-            if (private.stat().st_dev == original.stat().st_dev
+            if (private.stat().st_dev in (original.stat().st_dev, preparation_filesystem)
                     or os.statvfs(private).f_flag & os.ST_RDONLY):
                 raise InstanceProfileError('the offline instance does not have fresh writable private directories')
         if _identity(root/'dev') == _identity(Path('/dev')):
             raise InstanceProfileError('the offline instance shares the host device directory')
-        forbidden = ('run/dbus/system_bus_socket', str(runtime.relative_to('/')/'bus'))
+        forbidden = ['run/dbus/system_bus_socket', str(runtime.relative_to('/')/'bus')]
+        if self.require_filtered_host:
+            forbidden += ['run/systemd/journal/socket', 'run/systemd/journal/stdout',
+                          'run/systemd/journal/dev-log', 'dev/log']
         for name in forbidden:
             if (root/name).exists() or (root/name).is_symlink():
                 raise InstanceProfileError('the offline instance exposes a host service or device path: '+name)
@@ -261,6 +270,19 @@ class OfflineInstance:
                 raise InstanceProfileError('the offline instance exposes a shared or populated service/device path: '+name)
             info = path.stat()
             private_empty_paths[name] = {'filesystem': info.st_dev, 'inode': info.st_ino}
+        filtered_integrations = {}
+        if self.require_filtered_host:
+            for name in ('fonts', 'local-fonts', 'fonts-cache', 'user-fonts', 'user-fonts-cache',
+                         'share/icons', 'user-share/icons'):
+                relative = 'run/host/'+name
+                path = root/relative
+                if not path.exists() and not path.is_symlink():
+                    continue
+                if (not _private_empty_directory(path, root/'tmp', Path('/')/relative, private_mounts)
+                        or not os.statvfs(path).f_flag & os.ST_RDONLY):
+                    raise InstanceProfileError('the instance exposes implicit host fonts/icons: '+relative)
+                info = path.stat()
+                filtered_integrations[relative] = {'filesystem': info.st_dev, 'inode': info.st_ino}
         peer.assert_alive()
         guard.assert_peer(peer)
         return {'application': expected.application, 'instance_id': instance_id,
@@ -269,4 +291,7 @@ class OfflineInstance:
                 'host_bus_and_device_paths_absent': True, 'privileges_dropped': True,
                 'native_wayland': self.wayland is not None,
                 'wayland_binding': wayland_binding,
+                'filtered_host_integrations_required': self.require_filtered_host,
+                'preparation_state_not_shared': self.require_filtered_host,
+                'filtered_integrations': filtered_integrations,
                 'private_empty_paths': private_empty_paths}
