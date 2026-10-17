@@ -528,6 +528,8 @@ def main():
     if args.draft_test and (connection is None or not args.smoke_test or not connection.editable or args.project_test):
         parser.error('--draft-test requires a separate editable development project session')
     app = QApplication([sys.argv[0]])
+    from programming_style import apply_programming_style
+    apply_programming_style(app)
     app.setApplicationName('Invariant Terminal')
     app.setDesktopFileName('invariant-terminal')
     client = None

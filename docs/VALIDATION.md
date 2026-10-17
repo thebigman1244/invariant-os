@@ -41,6 +41,18 @@ user manager. The test now probes the actual sandbox, checks the same hard
 refusal in environments without it, and requires success when the mandatory
 sandbox-test flag is set.
 
+## Programming window appearance
+
+Terminal, Editor and recovery entry points now apply the same native Qt dark
+palette, including menus, toolbars, dialogs, disabled controls and selections.
+This corrects the light fallback menus visible in the earlier isolated-session
+captures. The style module is packaged and pinned with the managed application
+inputs. Actual target-Qt Terminal/Editor/menu/save-dialog renders were viewed;
+no desktop-wide preference is written. The full local suite passes 607 cases
+with 36 expected skips in 44.403 seconds, all 27 root/runtime cases pass with one
+expected ordinary-user skip, and the desktop package builds. These appearance
+changes follow the running image at `e28be5d`; native installed review is pending.
+
 ## Alpha6 image — built, first offline installation refused
 
 Private candidate `candidate-0.5.0-alpha6-eae5638-39059883497-1` was built from

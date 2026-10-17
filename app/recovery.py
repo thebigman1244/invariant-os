@@ -272,6 +272,8 @@ def main():
     from frontend_guard import harden_frontend
     harden_frontend()
     application = QApplication(['invariant-recover'])
+    from programming_style import apply_programming_style
+    apply_programming_style(application)
     project = args.project
     if project is None:
         chosen = QFileDialog.getExistingDirectory(None, 'Choose project to recover', str(Path.home()))

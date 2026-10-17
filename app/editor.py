@@ -387,6 +387,8 @@ def main():
     parser.add_argument('file', nargs='?', type=Path)
     args = parser.parse_args()
     app = QApplication([sys.argv[0]])
+    from programming_style import apply_programming_style
+    apply_programming_style(app)
     app.setApplicationName('Invariant Editor')
     try:
         window = Editor(args.file)
