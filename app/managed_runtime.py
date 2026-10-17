@@ -230,6 +230,7 @@ def _make_runtime(generation: Path, inputs: dict[str, str]) -> tuple[str, str]:
     sysroot = generation/'sysroot'
     _run(['/usr/bin/mmdebstrap', '--variant=apt', '--mode=root', '--format=directory',
           '--architectures=amd64', '--skip=cleanup/apt/lists',
+          '--aptopt=Acquire::Retries "3"',
           '--keyring=/usr/share/keyrings/debian-archive-keyring.gpg',
           '--include='+','.join(PACKAGES), 'trixie', str(sysroot), *SOURCES])
     # This is a clean APT-created root. Never copy the host's /usr or /etc.

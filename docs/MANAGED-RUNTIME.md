@@ -7,8 +7,9 @@ networking, update UI and wider application compatibility remain open.
 An administrator runs `sudo invariant-runtime refresh` **inside Invariant OS**.
 The command creates a new Debian 13 root using mmdebstrap and APT, with main,
 updates and security repositories and the Debian archive keyring. Signature and
-release-expiry verification remain enabled. It imports neither the host's
-`/usr` nor its administrator configuration. The runtime includes Python/Qt,
+release-expiry verification remain enabled. Package downloads have up to three
+retries for transient transport failures. It imports neither the host's `/usr`
+nor its administrator configuration. The runtime includes Python/Qt,
 Kate, GCC/G++, Make, Git and ripgrep. Package versions, source entries and the
 three signed release-record hashes accompany the runtime; Debian licenses and
 copyright files remain included.
