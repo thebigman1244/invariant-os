@@ -36,7 +36,9 @@ stale-input invalidation, restricted runtime search and a guarded Wayland
 Terminal launcher. Actual runtime construction and GUI execution have their own
 VM acceptance gate; source fixtures do not substitute for it. Ordinary desktop
 entries remain unchanged until useful project/persistence flows and their
-permissions are verified. App code can be untrusted; preparatory runtime code
+permissions are verified. The [project access design](PROJECT-ACCESS.md) records
+the next flow and its required conflict, recovery and channel tests; it is not
+an implemented permission service. App code can be untrusted; preparatory runtime code
 cannot be an arbitrary app-supplied runtime.
 
 GUI profiles need native Wayland, useful per-launch project/file access and

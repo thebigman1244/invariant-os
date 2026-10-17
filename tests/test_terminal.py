@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import platform
 import select
+import shlex
 import sys
 import tempfile
 import threading
@@ -63,7 +64,7 @@ class PtyTests(unittest.TestCase):
             rc = Path(temporary)/'bashrc'
             rc.write_text("PS1='INVARIANT_INTERRUPT_READY> '\nPROMPT_COMMAND=()\nHISTFILE=/dev/null\n")
             session = PtySession(['/bin/bash', '--noprofile', '--rcfile', str(rc), '-i'])
-            def wait_prompt():
+            def wait_output(marker):
                 output = bytearray()
                 deadline = time.monotonic()+5
                 while time.monotonic() < deadline:
@@ -71,27 +72,35 @@ class PtyTests(unittest.TestCase):
                     data = session.read()
                     if data:
                         output.extend(data)
-                    if b'INVARIANT_INTERRUPT_READY> ' in output:
-                        return
-                self.fail('The shell did not become ready: '+repr(bytes(output)))
-            try:
-                wait_prompt()
-                session.write(b'sleep 30\n')
-                deadline = time.monotonic()+5
-                while time.monotonic() < deadline:
-                    if os.tcgetpgrp(session.fd) not in (0, session.pid):
+                    if marker in output:
+                        return bytes(output)
+                    if data == b'':
                         break
-                    select.select([session.fd], [], [], .01)
-                    session.read()
-                else:
-                    self.fail('Sleep did not acquire the terminal foreground process group')
+                self.fail('The terminal did not reach '+repr(marker)+': '+repr(bytes(output)))
+            pin = -1
+            try:
+                wait_output(b'INVARIANT_INTERRUPT_READY> ')
+                # Foreground process-group transfer alone can precede exec
+                # and signal initialization. Wait for the program itself to
+                # announce readiness with default SIGINT handling installed.
+                # Split the marker so the echoed command cannot satisfy it.
+                code = ('import os,signal,time;signal.signal(signal.SIGINT,signal.SIG_DFL);'
+                        'print("INVARIANT_FOREGROUND_"+"READY",flush=True);time.sleep(30)')
+                session.write((shlex.join([sys.executable, '-I', '-c', code])+'\n').encode())
+                wait_output(b'INVARIANT_FOREGROUND_READY\r\n')
+                foreground = os.tcgetpgrp(session.fd)
+                self.assertNotIn(foreground, (0, session.pid))
+                pin = os.pidfd_open(foreground)
                 session.write(b'\x03')
                 # SIGINT flushes input. A following command must wait for the
                 # actual new prompt, not race the shell's interrupt handler.
-                wait_prompt()
+                wait_output(b'INVARIANT_INTERRUPT_READY> ')
+                self.assertTrue(select.select([pin], [], [], 0)[0], 'the foreground program survived Ctrl+C')
                 session.write(b'printf "INTERRUPT_%s\\n" DONE\nexit\n')
                 self.assertIn(b'INTERRUPT_DONE', self.collect(session))
             finally:
+                if pin >= 0:
+                    os.close(pin)
                 session.close()
             self.assertEqual(session.status, 0)
 
