@@ -25,6 +25,15 @@ on target Qt 6.8.2.1 in 40.735 seconds. The root-owned runtime fixture passes
 harness checks pass 17 and 20 cases, and candidate packaging passes six cases.
 Shell syntax checks pass; strict tool checks remain assigned to Debian CI.
 
+The explicit fail-safe boot harness now selects the third entry and verifies
+its actual kernel options, matching X11 desktop and programming checks. Normal
+entries cannot satisfy that gate by booting fail-safe, or vice versa. All 19
+focused boot-harness cases pass, including refusal of missing flags and wrong
+backends. No actual fail-safe image result is claimed yet. Source/package/Debian
+GUI and security CI passed at image-build source `5b7ae12`; its new image run
+[39058266760](https://github.com/thebigman1244/invariant-os/actions/runs/39058266760)
+is still building.
+
 ## Unsaved drafts — installed crash acceptance passed
 
 The [corrected installed draft gate](https://github.com/thebigman1244/invariant-os/actions/runs/39056120084)

@@ -59,6 +59,35 @@ class ReadinessTests(unittest.TestCase):
             self.assertFalse(harness.ready_report(report,'wayland',True))
             report['managed_runtime'][field]=True
 
+    def test_failsafe_requires_actual_kernel_flags_and_matching_desktop_not_just_x11(self):
+        report={'passed':True,'native_high':True,'native_low':True,'session_requested':'x11',
+            'errors':[],'desktop_checks':dict.fromkeys(('plasma_login','compositor','splash_finished',
+                'session_environment','display_socket','login_session'),True),
+            'managed_runtime':{'passed':True,'image_verified':True,'scope_empty_after_exit':True,'native_wayland':False}}
+        self.assertFalse(harness.ready_report(report,'x11-failsafe',True))
+        flags='memtest noapic noapm nodma nomce nosmp nosplash vga=788 invariant.session=x11'
+        report['boot_command_line']='boot=live '+flags
+        self.assertTrue(harness.ready_report(report,'x11-failsafe',True))
+        self.assertFalse(harness.ready_report(report,'x11',True))
+        self.assertFalse(harness.ready_report(report,'wayland',True))
+        for flag in flags.split():
+            report['boot_command_line']='boot=live '+' '.join(value for value in flags.split() if value!=flag)
+            self.assertFalse(harness.ready_report(report,'x11-failsafe',True),flag)
+        report['boot_command_line']='boot=live '+flags
+        report['managed_runtime']['native_wayland']=True
+        self.assertFalse(harness.ready_report(report,'x11-failsafe',True))
+
+    def test_plain_x11_and_wayland_cannot_accept_failsafe_kernel_options(self):
+        for backend in ('x11','wayland'):
+            report={'passed':True,'native_high':True,'native_low':True,'session_requested':backend,
+                'errors':[],'desktop_checks':dict.fromkeys(('plasma_login','compositor','splash_finished',
+                    'session_environment','display_socket','login_session'),True)}
+            self.assertTrue(harness.ready_report(report,backend))
+            for flag in ('noapic','nosmp'):
+                report['boot_command_line']='boot=live '+flag
+                self.assertFalse(harness.ready_report(report,backend))
+            self.assertFalse(harness.ready_report(report,'unknown'))
+
     def test_terminal_probe_requires_the_selected_native_backend(self):
         for session in ('wayland', 'x11'):
             probe = harness.terminal_probe(session)

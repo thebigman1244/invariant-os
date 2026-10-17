@@ -23,7 +23,7 @@ name: Build Invariant OS ISO
       live_session:
         description: Live desktop entry to boot-test (new images default to native Wayland)
         type: choice
-        options: [wayland, x11]
+        options: [wayland, x11, x11-failsafe]
         default: wayland
       boot_timeout_seconds:
         description: Maximum seconds per firmware boot

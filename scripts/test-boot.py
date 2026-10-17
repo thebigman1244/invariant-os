@@ -19,6 +19,9 @@ import tempfile
 import time
 
 
+LIVE_ENTRIES = {'wayland': ('wayland', 0), 'x11': ('x11', 1), 'x11-failsafe': ('x11', 2)}
+FAILSAFE_FLAGS = frozenset(('memtest', 'noapic', 'noapm', 'nodma', 'nomce', 'nosmp', 'nosplash', 'vga=788'))
+
 def raw_readiness_record(contents: str) -> tuple[bool, dict] | None:
     # A serial login prompt may precede the marker without a newline. Readiness
     # can also be observed while the final serial write is still incomplete.
@@ -61,23 +64,33 @@ def file_readiness_record(contents: bytes, nonce: str) -> dict | None:
 
 
 def ready_report(report: dict, session: str, require_managed_runtime: bool = False) -> bool:
+    if session not in LIVE_ENTRIES:
+        return False
+    backend=LIVE_ENTRIES[session][0]
+    command=report.get('boot_command_line')
+    options=set(command.split()) if isinstance(command,str) else set()
+    if session=='x11-failsafe':
+        if not FAILSAFE_FLAGS <= options or 'invariant.session=x11' not in options:
+            return False
+    elif {'noapic','nosmp'} & options:
+        return False
     desktop = report.get('desktop_checks', {})
     managed=report.get('managed_runtime',{})
     return (report.get('passed') is True and report.get('native_high') is True
-            and report.get('native_low') is True and report.get('session_requested') == session
+            and report.get('native_low') is True and report.get('session_requested') == backend
             and report.get('errors') == [] and isinstance(desktop, dict)
             and all(desktop.get(key) is True for key in ('plasma_login', 'compositor',
                 'splash_finished', 'session_environment', 'display_socket', 'login_session'))
             and (not require_managed_runtime or (isinstance(managed,dict)
                 and managed.get('passed') is True and managed.get('image_verified') is True
                 and managed.get('scope_empty_after_exit') is True
-                and managed.get('native_wayland') is (session=='wayland'))))
+                and managed.get('native_wayland') is (backend=='wayland'))))
 
 
 def guest_readiness_file(channel: socket.socket, destination: Path) -> dict | None:
-    """Read the actual root-owned report; checksum framing rejects serial damage."""
+    """Read the root-owned report plus actual kernel options; reject serial damage."""
     nonce = secrets.token_hex(16)
-    script = '''import base64,hashlib,os,stat,time
+    script = '''import base64,hashlib,json,os,stat,time
 fd=os.open('/run/invariant/live-check.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
 try:
     info=os.fstat(fd)
@@ -85,6 +98,15 @@ try:
         raise RuntimeError('The live readiness file is not trusted')
     data=os.read(fd,32769)
 finally: os.close(fd)
+# This extra evidence comes from the running kernel, not the stored readiness
+# file or the boot menu text. It also works with already-built older images.
+report=json.loads(data)
+with open('/proc/cmdline',encoding='utf-8') as stream:
+    command=stream.read(4097)
+if len(command)>4096: raise RuntimeError('Unexpected kernel command line size')
+report['boot_command_line']=command.strip()
+data=json.dumps(report,separators=(',',':')).encode()
+if len(data)>32768: raise RuntimeError('The augmented live report is too large')
 chunks=[data[i:i+48] for i in range(0,len(data),48)]
 for index,chunk in enumerate(chunks):
     message='\\nINVARIANT_READINESS_CHUNK __NONCE__ '+str(index)+' '+str(len(chunks))+' '+hashlib.sha256(data).hexdigest()+' '+base64.b64encode(chunk).decode()+'\\n'
@@ -279,8 +301,9 @@ def guest_terminal_check(channel: socket.socket, destination: Path, session: str
 
 def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'wayland',
          require_managed_runtime: bool = False) -> dict:
-    if session not in ('wayland', 'x11'):
+    if session not in LIVE_ENTRIES:
         raise ValueError('Unsupported desktop session')
+    backend,entry_index=LIVE_ENTRIES[session]
     serial = output / f'{firmware}-serial.log'
     emulator_log = output / f'{firmware}-qemu.log'
     with tempfile.TemporaryDirectory(prefix='invariant-qemu-') as temporary:
@@ -305,7 +328,7 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'w
                         '-drive', f'if=pflash,format=raw,file={scratch / "vars.fd"}']
         result = {'firmware': firmware, 'acceleration': 'kvm' if accelerated else 'tcg',
                   'cpu_model': 'host' if accelerated else 'Nehalem',
-                  'session_requested': session,
+                  'session_requested': backend, 'entry_requested':session,
                   'passed': False, 'physical_disks_attached': False, 'secure_boot_tested': False}
         start = time.monotonic()
         with emulator_log.open('wb') as log:
@@ -328,10 +351,10 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'w
                         connection.settimeout(1)
                         connection.connect(str(monitor))
                     if connection and time.monotonic() >= next_key and time.monotonic() - start < 80:
-                        # The second live entry is explicitly X11 compatibility.
-                        if session == 'x11' and not entry_selected:
-                            connection.sendall(b'sendkey down\n')
-                            time.sleep(.3)
+                        if not entry_selected:
+                            for _ in range(entry_index):
+                                connection.sendall(b'sendkey down\n')
+                                time.sleep(.3)
                         connection.sendall(b'sendkey ret\n')
                         entry_selected = True
                         next_key += 20
@@ -388,7 +411,7 @@ def boot(iso: Path, firmware: str, output: Path, timeout: int, session: str = 'w
                 if channel and process.poll() is None and 'guest' in result:
                     if result['passed']:
                         result['terminal_native_examples'] = logged_in and guest_terminal_check(
-                            channel, output / f'{firmware}-terminal.log', session)
+                            channel, output / f'{firmware}-terminal.log', backend)
                         if connection and result['terminal_native_examples']:
                             time.sleep(3)  # Let the final PTY output paint before capture.
                             capture = output / f'{firmware}-terminal.ppm'
@@ -426,7 +449,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('iso', type=Path)
     parser.add_argument('--firmware', choices=('bios', 'uefi', 'all'), default='all')
-    parser.add_argument('--session', choices=('wayland', 'x11'), default='wayland')
+    parser.add_argument('--session', choices=tuple(LIVE_ENTRIES), default='wayland')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=900)
     parser.add_argument('--require-managed-runtime',action='store_true')

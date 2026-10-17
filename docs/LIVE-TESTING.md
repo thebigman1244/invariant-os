@@ -68,6 +68,18 @@ these are not a final file-level ISO inventory or a signed Invariant release.
 Older retained alpha5 images do not include this feature. Actual new-image
 build/live/offline installed acceptance is still pending.
 
+## Explicit graphics-entry checks
+
+The image workflow accepts `live_session=wayland`, `x11` or `x11-failsafe`.
+Fail-safe testing selects the third live entry and requires all of its actual
+kernel options, including `noapic` and `nosmp`, alongside the matching X11
+desktop, native Qt example run and bundled offscreen programming check. The
+serial reader augments the root-owned readiness report with `/proc/cmdline`
+from the running guest, with bounded checksum-framed transfer. Menu labels alone
+do not establish which options booted. Normal Wayland/X11 checks reject fail-safe
+options. This harness can test an already-retained image; an actual fail-safe
+boot still needs acceptance.
+
 ## Verify the downloaded image
 
 Use the ISO row from `SHA256SUMS`, not the checksum of the download ZIP. On
