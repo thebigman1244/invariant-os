@@ -479,6 +479,9 @@ def main():
             if args.isolation_test:
                 assert 'Host integration isolation checks passed.' in '\n'.join(view.screen.display), 'Host integration probe missing'
                 print('Managed host integration isolation checks passed.', flush=True)
+            if connection is not None:
+                assert 'Project child authority checks passed.' in '\n'.join(view.screen.display), 'Project child authority probe missing'
+                print('Project child authority checks passed.', flush=True)
             from programming_check import check_editor, check_project_editor
             editor_frame = args.screenshot.with_name('invariant-editor-proof.png') if args.screenshot else None
             if args.project_test:

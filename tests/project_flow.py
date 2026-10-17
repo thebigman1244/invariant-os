@@ -1,5 +1,6 @@
 """Disposable end-to-end projects for both headless and native installed gates."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -56,15 +57,19 @@ def exercise_persistent_projects(*, wayland=None, capture=False):
                     result = run_terminal(smoke=True, wayland=wayland, hold_seconds=2 if screenshots else 0,
                         smoke_capture=screenshots, project=selected, editable=True, project_test=True,
                         on_started=observe)
-                    if (result.returncode != 0 or source.read_bytes() != expected
-                            or result.evidence['project']['durable_saves'] != 2
-                            or not result.evidence['project'].get('frontend_approved')
-                            or not result.evidence['profile']['project_workspace_granted']
-                            or not result.evidence['scope_empty_after_exit']
-                            or not result.evidence['project'].get('worker_scope_empty_after_exit')
-                            or b'Persistent Editor durable save/new-edit/PTY workflow passed: '+language.encode() not in result.stdout
-                            or b'Project child authority checks passed.' not in result.stdout):
-                        raise RuntimeError('Persistent '+language+' project failed: '+result.stderr.decode(errors='replace'))
+                    checks = {'returncode': result.returncode == 0, 'host_source': source.read_bytes() == expected,
+                        'two_durable_saves': result.evidence['project']['durable_saves'] == 2,
+                        'frontend_approved': bool(result.evidence['project'].get('frontend_approved')),
+                        'workspace_granted': bool(result.evidence['profile']['project_workspace_granted']),
+                        'app_scope_empty': bool(result.evidence['scope_empty_after_exit']),
+                        'worker_scope_empty': bool(result.evidence['project'].get('worker_scope_empty_after_exit')),
+                        'editor_workflow': b'Persistent Editor durable save/new-edit/PTY workflow passed: '+language.encode() in result.stdout,
+                        'child_authority': b'Project child authority checks passed.' in result.stdout}
+                    if not all(checks.values()):
+                        raise RuntimeError('Persistent '+language+' project failed: '+json.dumps({
+                            'instance': number+1, 'checks': checks, 'returncode': result.returncode,
+                            'stdout': result.stdout.decode(errors='replace')[-4000:],
+                            'stderr': result.stderr.decode(errors='replace')[-4000:]}))
                     if outside.read_bytes() != b'outside project selection':
                         raise RuntimeError('A programming instance changed a file outside its selected project.')
                     if (selected/'build').exists() or (selected/'c-program').exists():
