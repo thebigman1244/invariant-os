@@ -4,6 +4,10 @@ import hashlib
 import os
 from pathlib import Path
 import secrets
+import select
+import shutil
+import signal
+import socket
 import stat
 import sys
 import tempfile
@@ -211,3 +215,85 @@ class DraftStoreTests(unittest.TestCase):
                     self.assertEqual(os.pread(version.descriptor,100,0),b'retained version')
         finally:
             os.close(fd)
+
+    def _observe_real_frontend(self, *, malformed=False):
+        from draft_flow import TerminationWatch
+        from launch_peer import receive_peer
+        from scope_lease import ScopeLease
+        from isolation_scope import ScopeBudget, ScopeError, manager_environment
+        if not shutil.which('bwrap'):
+            self.skipTest('actual namespace backend required')
+        try:
+            manager_environment()
+        except (OSError,ScopeError) as error:
+            if os.environ.get('INVARIANT_REQUIRE_SANDBOX_TESTS')=='1':
+                raise
+            self.skipTest(str(error))
+        endpoint=self.root/'observer-gate'
+        token=secrets.token_hex(32)
+        listener=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET)
+        self.addCleanup(listener.close)
+        listener.bind(str(endpoint))
+        listener.listen(1)
+        listener.settimeout(3)
+        code=r'''import ctypes,json,os,socket,sys,time
+assert ctypes.CDLL(None).prctl(4,0,0,0,0)==0
+connection=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET)
+connection.connect(sys.argv[1])
+connection.send(('IVG1 '+sys.argv[2]+'\n').encode())
+assert connection.recv(1)==b'G'
+path='/tmp/invariant-draft-ready.json'
+if sys.argv[3]=='bad': os.mkfifo(path)
+else:
+    with open(path,'w') as stream: json.dump({'v':1,'mode':'kill','sha256':'a'*64},stream)
+while True: time.sleep(.05)
+'''
+        lease=ScopeLease(['/usr/bin/bwrap','--ro-bind','/','/','--tmpfs','/tmp',
+            '--unshare-user','--uid',str(os.getuid()),'--gid',str(os.getgid()),'--cap-drop','ALL',
+            '--unshare-pid','--as-pid-1','--die-with-parent','--','/usr/bin/python3','-I','-c',
+            code,str(endpoint),token,'bad' if malformed else 'valid'],(),ScopeBudget()).start()
+        process=lease.process
+        peer=watch=None
+        try:
+            try:
+                connection,_=listener.accept()
+            except TimeoutError:
+                lease.close()
+                output,error=lease.output
+                if os.environ.get('INVARIANT_REQUIRE_SANDBOX_TESTS')=='1':
+                    self.fail('Required namespace observer fixture failed: '+error.decode(errors='replace'))
+                self.skipTest('namespace observer fixture unavailable: '+error.decode(errors='replace')[:200])
+            with connection:
+                peer=receive_peer(connection,token)
+                watch=TerminationWatch(peer,'kill','a'*64)
+                self.assertFalse(watch.ready)
+                self.assertFalse(select.select([peer.descriptor],[],[],0)[0])
+                connection.send(b'G')
+                watch.thread.join(3)
+                self.assertFalse(watch.thread.is_alive())
+                if malformed:
+                    self.assertIsNotNone(watch.error)
+                    self.assertFalse(watch.signal_sent)
+                    self.assertFalse(watch.ready)
+                    self.assertFalse(select.select([peer.descriptor],[],[],0)[0])
+                else:
+                    self.assertIsNone(watch.error)
+                    self.assertTrue(watch.ready)
+                    self.assertTrue(watch.signal_sent)
+                    self.assertTrue(select.select([peer.descriptor],[],[],2)[0])
+        finally:
+            if watch is not None:
+                watch.close()
+            if peer is not None:
+                try:
+                    signal.pidfd_send_signal(peer.descriptor,signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                peer.close()
+            lease.close()
+
+    def test_observer_waits_for_exact_private_readiness_before_killing_only_its_pinned_frontend(self):
+        self._observe_real_frontend()
+
+    def test_observer_refuses_a_private_fifo_without_blocking_or_signaling_the_frontend(self):
+        self._observe_real_frontend(malformed=True)

@@ -86,3 +86,12 @@ class ManagedLaunchTests(unittest.TestCase):
         self.assertEqual(len(proof['sessions']), 6)
         if output := os.environ.get('INVARIANT_FLATPAK_EVIDENCE'):
             (Path(output)/'persistent-projects.json').write_text(json.dumps(proof, indent=2))
+
+    def test_acknowledged_drafts_survive_real_sigkill_and_group_oom_then_reopen_separately(self):
+        from draft_flow import exercise_draft_termination
+        proof=exercise_draft_termination()
+        self.assertTrue(proof['passed'])
+        self.assertEqual([row['mode'] for row in proof['terminations']],['kill','oom'])
+        self.assertTrue(proof['fresh_instance'])
+        if output := os.environ.get('INVARIANT_FLATPAK_EVIDENCE'):
+            (Path(output)/'draft-termination.json').write_text(json.dumps(proof,indent=2))

@@ -328,6 +328,20 @@ class RecoveryWindowTests(unittest.TestCase):
         self.assertEqual((self.project/'main.iv').read_bytes(),b'print(42);\n')
         self.assertEqual((self.project/RECOVERY/('draft-'+receipt.key)).read_bytes(),data)
 
+    def test_draft_recovery_acceptance_helper_uses_the_actual_window_and_workers(self):
+        from draft_flow import exercise_draft_recovery_window
+        from programming_check import draft_crash_source
+        from project_store import DraftStore
+        data=draft_crash_source('kill').encode('utf-8')
+        original=(self.project/'main.iv').read_bytes()
+        with ProjectStore(self.project,writable=True) as store:
+            receipt=DraftStore(store,secrets.token_hex(32)).save('main.iv',data,1,secrets.token_hex(32),hashlib.sha256(data).hexdigest())
+        proof=exercise_draft_recovery_window(self.app,{'project':str(self.project),'key':receipt.key,
+            'mode':'kill','source_sha256':hashlib.sha256(original).hexdigest()})
+        for name,value in proof['checks'].items():
+            self.assertEqual(value,self.app.platformName()=='wayland' if name=='draft_recovery_native_wayland' else True)
+        self.assertTrue(proof['frame']['sha256'])
+
     def test_close_waits_for_pending_preview_and_verified_worker_cleanup(self):
         entered, release = threading.Event(), threading.Event()
         preview = ProjectWorker.recovery_preview

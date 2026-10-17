@@ -30,7 +30,7 @@ def prepare(output: Path) -> None:
     for source in sorted((ROOT/'app').glob('*.py')):
         copy('app/'+source.name)
     for relative in ('tests/test_sandbox.py', 'tests/test_draft_store.py', 'tests/test_session_quiesce.py', 'tests/test_launch_guard.py', 'tests/test_guard_identity.py', 'tests/test_flatpak_runtime.py',
-                     'tests/test_flatpak_scope.py', 'tests/test_managed_launch.py', 'tests/test_preparation_view.py', 'tests/test_compiler.py', 'tests/test_project_store.py', 'tests/test_project_channel.py', 'tests/test_project_worker.py', 'tests/test_frontend_guard.py', 'tests/test_project_editor.py', 'tests/test_recovery.py', 'tests/test_project_tree.py', 'tests/test_workspace_changes.py', 'tests/project_flow.py', 'tests/recovery_flow.py',
+                     'tests/test_flatpak_scope.py', 'tests/test_managed_launch.py', 'tests/test_preparation_view.py', 'tests/test_compiler.py', 'tests/test_project_store.py', 'tests/test_project_channel.py', 'tests/test_project_worker.py', 'tests/test_frontend_guard.py', 'tests/test_project_editor.py', 'tests/test_recovery.py', 'tests/test_project_tree.py', 'tests/test_workspace_changes.py', 'tests/project_flow.py', 'tests/recovery_flow.py', 'tests/draft_flow.py',
                      'scripts/build-launch-guard.py', 'native/launch-guard.c',
                      'native/flatpak-probe.c',
                      'packaging/root/usr/lib/systemd/user/app-flatpak-.scope.d/50-invariant.conf'):

@@ -74,6 +74,8 @@ terminal.show()
 sys.path.insert(0,sys.argv[2])
 from recovery_flow import exercise_recovery_desktop
 recovery=exercise_recovery_desktop(app,scratch/'Recovery project')
+from draft_flow import exercise_draft_recovery_window
+draft_recovery=exercise_draft_recovery_window(app,json.loads((scratch/'draft-fixture.json').read_text()))
 started=time.monotonic()
 timer=QTimer()
 def check():
@@ -85,7 +87,9 @@ def check():
     if all(checks.values()) or time.monotonic()-started>60:
         timer.stop()
         checks.update(recovery['checks'])
+        checks.update(draft_recovery['checks'])
         report={'checks':checks,'qt_platform':app.platformName(),'terminal_text':text,'recovery':recovery,
+                'draft_recovery':draft_recovery,
                 'image_release':json.loads(Path('/usr/lib/invariant/release.json').read_text())}
         (scratch/'gui-result.json').write_text(json.dumps(report))
         QTimer.singleShot(120000,app.quit)
@@ -252,6 +256,12 @@ def main() -> dict:
         report['managed_baseline'] = baseline
         report['managed_terminal'] = projects['native_high']
         scratch = Path(tempfile.mkdtemp(prefix='invariant-wayland-check-'))
+        from draft_flow import exercise_draft_termination
+        draft_proof=exercise_draft_termination(wayland=display,capture=True,directory=scratch/'draft-check')
+        report['draft_termination']=draft_proof
+        report['checks']['managed_draft_crash_recovery']=draft_proof['passed']
+        report['checks']['managed_draft_fresh_instance']=draft_proof['fresh_instance']
+        (scratch/'draft-fixture.json').write_text(json.dumps(draft_proof['fixture']))
         script = scratch/'probe.py'
         script.write_text(GUI_PROBE)
         with (scratch/'gui.log').open('wb') as log:

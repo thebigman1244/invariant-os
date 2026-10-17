@@ -4,6 +4,21 @@ Updated: 2026-10-17. Development starts from `feature/system-0.4`, dc36aa8.
 
 ## Unsaved drafts — source checks, installed crash acceptance pending
 
+The expanded terminating-app gate is now implemented. An explicit disposable
+development mode types through the real Editor, waits for a matching recovery
+receipt while the document remains modified, and produces private readiness and
+frame records. A bounded host observer pins that exact frontend and sends SIGKILL
+only after the matching record. A second run allocates beyond the verified 1 GiB
+app limit and requires a real kernel group-OOM event. Separate recovery/export
+workers check exact bytes and refusal of an existing destination, followed by a
+fresh app that must import only the saved source and fresh private state.
+
+Current expanded source checks complete **582 tests with 27 expected environment
+skips** in 41.550 seconds. Two real namespace/pidfd observer cases confirm the
+readiness barrier and nonblocking FIFO refusal; the actual recovery-window helper
+also runs locally. The maintained managed-runtime termination cases are reserved
+for the installed gate and are not claimed from these local checks.
+
 Current source completes **579 tests with 27 expected environment skips** in
 39.581 seconds using the OS's pinned Qt 6.8.2.1 environment. Ten new draft cases
 exercise actual coalesced storage, independent namespaces after reopen, replay/

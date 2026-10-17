@@ -498,6 +498,7 @@ def main():
     parser.add_argument('--project-name')
     parser.add_argument('--project-editable', choices=('0', '1'))
     parser.add_argument('--project-test', action='store_true')
+    parser.add_argument('--draft-test',choices=('kill','oom'))
     parser.add_argument('--smoke-test', action='store_true')
     parser.add_argument('--screenshot', type=Path)
     parser.add_argument('--hold-seconds', type=float, default=0,
@@ -523,6 +524,8 @@ def main():
                                        args.project_name, args.project_editable == '1')
     if args.project_test and (connection is None or not args.smoke_test or not connection.editable):
         parser.error('--project-test requires an editable development project session')
+    if args.draft_test and (connection is None or not args.smoke_test or not connection.editable or args.project_test):
+        parser.error('--draft-test requires a separate editable development project session')
     app = QApplication([sys.argv[0]])
     app.setApplicationName('Invariant Terminal')
     app.setDesktopFileName('invariant-terminal')
@@ -565,6 +568,9 @@ def main():
                 print('Project child authority checks passed.', flush=True)
             from programming_check import check_editor, check_project_editor, check_project_review, check_project_checkpoint
             editor_frame = args.screenshot.with_name('invariant-editor-proof.png') if args.screenshot else None
+            if args.draft_test:
+                from programming_check import check_project_draft_crash
+                check_project_draft_crash(window,args.draft_test,args.screenshot)
             if args.project_test:
                 check_project_editor(window, editor_frame)
                 review_frame = args.screenshot.with_name('invariant-review-proof.png') if args.screenshot else None

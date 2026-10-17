@@ -168,7 +168,8 @@ def _capture_smoke_frame(peer, filename: str = 'invariant-terminal-proof.png', *
 
 def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                  hold_seconds: float = 0, smoke_capture: bool = False, on_started=None,
-                 project: Path | None = None, editable: bool = False, project_test: bool = False) -> ManagedRun:
+                 project: Path | None = None, editable: bool = False, project_test: bool = False,
+                 draft_test: str | None = None) -> ManagedRun:
     if sys.platform != 'linux' or os.getuid() == 0 or (wayland is None and not smoke):
         raise ManagedRuntimeError('use an ordinary native Wayland desktop session')
     if not 0 <= hold_seconds <= 10 or (hold_seconds and not smoke):
@@ -180,6 +181,9 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
             or (project is not None and (not isinstance(project, Path) or not project.is_absolute()))
             or (project_test and (not smoke or not editable))):
         raise ManagedRuntimeError('Select an absolute project folder and explicit access.')
+    if (draft_test not in (None,'kill','oom') or (draft_test is not None
+            and (not smoke or not editable or project is None or project_test))):
+        raise ManagedRuntimeError('Draft termination checks require a separate editable development fixture.')
     registration = open_registered_runtime()
     if not flatpak_fix_report()['passed']:
         raise ManagedRuntimeError('the reviewed Flatpak security fixes are required')
@@ -234,6 +238,8 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                     app_arguments += ['--smoke-test', '--programming-test', '--isolation-test', '--hold-seconds', str(hold_seconds)]
                     if project_test:
                         app_arguments += ['--project-test']
+                    if draft_test is not None:
+                        app_arguments += ['--draft-test',draft_test]
                     if smoke_capture:
                         app_arguments += ['--screenshot', '/tmp/invariant-terminal-proof.png']
                 arguments += app_arguments
@@ -253,7 +259,8 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                             editable=editable, workspace_context=workspace), evidence))
                         copied = worker.copy()
                         evidence['project'] = {'files': copied.files, 'bytes': copied.bytes,
-                            'editable': editable, 'durable_saves': 0, 'durable_mutations':0, 'workspace_identity': list(workspace.identity)}
+                            'editable': editable, 'durable_saves': 0, 'durable_drafts':0,
+                            'durable_mutations':0, 'workspace_identity': list(workspace.identity)}
                     preparation_listener.close()
                     registration.assert_current()
                     connection.send(b'G')
@@ -325,6 +332,8 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                                     reply = {'v': 1, 'id': request.request_id, 'ok': False, 'error': 'unavailable'}
                                 if reply['ok'] and request.operation == 'save':
                                     evidence['project']['durable_saves'] += 1
+                                elif reply['ok'] and request.operation == 'draft':
+                                    evidence['project']['durable_drafts'] += 1
                                 elif reply['ok'] and request.operation in ('mkdir','remove','rmdir'):
                                     evidence['project']['durable_mutations'] += 1
                                 if not _reply_project(project_connection, reply):

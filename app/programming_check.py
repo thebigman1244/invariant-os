@@ -234,6 +234,57 @@ def session_binary():
     return b'\x00\xffInvariant terminal work\n'+bytes(range(256))
 
 
+def draft_crash_source(mode):
+    if mode not in ('kill','oom'):
+        raise ValueError('Unknown disposable draft check.')
+    return '// Unsaved after '+mode+'\nprint("Recovered café");\nprint(8181);\n'
+
+
+def check_project_draft_crash(window,mode,screenshot=None):
+    """Only the explicit disposable-project gate calls this terminating check."""
+    import hashlib
+    import json
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    client = window.project_client
+    source = window.project.source
+    relative = client.connection.relative(source)
+    original = source.read_bytes()
+    editor = window.open_editor(source)
+    editor.text.selectAll()
+    editor.text.insertPlainText(draft_crash_source(mode))
+    expected = draft_crash_source(mode).encode('utf-8')
+    deadline = time.monotonic()+15
+    while editor.recovery_status.text() != 'Recovery copy saved' and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(.01)
+    if (editor.recovery_status.text() != 'Recovery copy saved' or not editor.text.document().isModified()
+            or editor.text.toPlainText().encode('utf-8') != expected or source.read_bytes() != original
+            or client.baseline.files[relative].sha256 != hashlib.sha256(original).hexdigest()):
+        raise RuntimeError('The actual unsaved draft was not acknowledged independently of project Save.')
+    if app.platformName() == 'wayland' and not editor.windowHandle().isExposed():
+        raise RuntimeError('The actual unsaved native editor was not exposed.')
+    if screenshot is not None:
+        if (not editor.grab().save(str(screenshot.with_name('invariant-editor-proof.png')))
+                or not window.grab().save(str(screenshot))):
+            raise RuntimeError('The terminating draft check could not capture its actual windows.')
+    print('Unsaved draft recovery receipt confirmed before '+mode+'.',flush=True)
+    marker = Path('/tmp/invariant-draft-ready.json')
+    staged = marker.with_suffix('.new')
+    staged.write_text(json.dumps({'v':1,'mode':mode,'sha256':hashlib.sha256(expected).hexdigest()}),encoding='utf-8')
+    staged.replace(marker)
+    if mode == 'oom':
+        # The whole verified app scope has a 1GiB cap, no swap and group OOM
+        # policy. This real child must exhaust that scope, not the IO worker.
+        window.new_tab(['/usr/bin/python3','-I','-c',
+            'import time; data=bytearray(2*1024*1024*1024); time.sleep(30)'],'Memory limit check')
+    deadline = time.monotonic()+20
+    while time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(.01)
+    raise RuntimeError('The terminating draft check was not killed as requested.')
+
+
 def check_project_review(window, screenshot: Path | None = None):
     """Opted-in disposable fixture only; real PTY, review and durable receipts."""
     from PySide6.QtCore import Qt
