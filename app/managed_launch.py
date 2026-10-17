@@ -63,6 +63,7 @@ def _reply_project(connection, reply) -> bool:
 
 def _finish_owned_launch(process, scope, captured, peers) -> None:
     """Attempt every owned cleanup even if the manager or one handle fails."""
+    peers = tuple(peers)
     errors = []
     if scope is not None:
         try:
@@ -96,6 +97,26 @@ def _finish_owned_launch(process, scope, captured, peers) -> None:
                         stream.close()
         except BaseException as error:
             errors.append(error)
+    # Signal delivery is asynchronous. Reaping the wrapper alone does not
+    # confirm that an independently pinned guard/frontend has exited.
+    try:
+        pending = {peer.descriptor for peer in peers if peer is not None and peer.descriptor >= 0}
+        poller = select.poll()
+        for descriptor in pending:
+            poller.register(descriptor, select.POLLIN)
+        deadline = time.monotonic()+5
+        while pending:
+            remaining = deadline-time.monotonic()
+            if remaining <= 0:
+                raise ManagedRuntimeError('an owned managed launch process did not exit')
+            for descriptor, events in poller.poll(max(1, int(remaining*1000))):
+                if events & select.POLLNVAL:
+                    raise ManagedRuntimeError('an owned process reference closed before exit confirmation')
+                if events & select.POLLIN:
+                    pending.remove(descriptor)
+                    poller.unregister(descriptor)
+    except BaseException as error:
+        errors.append(error)
     if errors:
         if not isinstance(errors[0], Exception):
             raise errors[0]

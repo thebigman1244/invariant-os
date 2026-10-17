@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -267,3 +268,38 @@ class PreparationViewTests(unittest.TestCase):
         self.assertIsNotNone(self.process.poll())
         with self.assertRaises(ValueError):
             self.peer.assert_alive()
+
+    def test_cleanup_waits_for_real_peer_exit_after_delayed_signal_delivery(self):
+        from managed_launch import _finish_owned_launch
+        from launch_peer import LaunchPeer
+        child = subprocess.Popen(['/usr/bin/sleep', '15'], start_new_session=True)
+        peer = LaunchPeer(child.pid, os.pidfd_open(child.pid))
+        actual_signal = signal.pidfd_send_signal
+        delivery, failures = [], []
+
+        def delayed(descriptor, number):
+            def send():
+                try:
+                    threading.Event().wait(.15)
+                    actual_signal(descriptor, number)
+                except BaseException as error:
+                    failures.append(error)
+            thread = threading.Thread(target=send)
+            delivery.append(thread)
+            thread.start()
+
+        try:
+            with patch('managed_launch.signal.pidfd_send_signal', side_effect=delayed):
+                _finish_owned_launch(None, None, None, (peer,))
+            # The old implementation returned while this real child was alive.
+            with self.assertRaises(ValueError):
+                peer.assert_alive()
+            self.assertEqual(child.wait(timeout=2), -signal.SIGKILL)
+        finally:
+            for thread in delivery:
+                thread.join(timeout=2)
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=2)
+            peer.close()
+        self.assertFalse(failures)

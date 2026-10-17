@@ -109,6 +109,7 @@ class RecoveryWindow(QMainWindow):
         layout = QVBoxLayout(central)
         layout.setContentsMargins(24, 20, 24, 20)
         heading = QLabel('Recover a file')
+        heading.setObjectName('recoveryTitle')
         heading.setFont(QFont('Sans Serif', 20, QFont.Weight.Bold))
         project_label = QLabel(display_name(self.project.name))
         description = QLabel('Choose a retained copy, preview it, then save it under a new name.\n'
@@ -145,6 +146,7 @@ class RecoveryWindow(QMainWindow):
         layout.addWidget(self.status)
         self.setCentralWidget(central)
         self.setStyleSheet('''QWidget { background: #161a24; color: #dce3ef; }
+            QLabel#recoveryTitle { font-size: 24px; font-weight: 600; }
             QListWidget, QPlainTextEdit { background: #10141c; border: 1px solid #30394a; border-radius: 5px; padding: 8px; }
             QPushButton { background: #273449; border: 1px solid #40516a; border-radius: 5px; padding: 7px 14px; }
             QPushButton:disabled { color: #748094; background: #1b2230; }
