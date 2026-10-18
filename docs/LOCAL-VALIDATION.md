@@ -1,0 +1,63 @@
+# Local VM validation
+
+Development must not incur cloud-service charges. The repository's three
+GitHub-hosted workflows are manually disabled. Keep the repository private and
+use local source, package and VM checks. A local VM consumes the computer's CPU,
+memory, storage and electricity; it does not need a paid runner or subscription.
+
+## Existing candidate
+
+The retained Alpha8 image is from b291faf. Verify its SHA-256 before testing:
+
+    4f4626c4d69fbd191d0b47199c0135f43bc774c7b620d526b23f23ba1cad8845
+
+The image predates private default entries, the fresh-profile shortcut and
+the shared resource policy. Testing a newer source package in that image
+does not prove those changes are embedded in the original ISO. A new image
+and fresh-profile acceptance are still required.
+
+## Linux or Windows with WSL
+
+The installation harness requires Python 3.11+, qemu-system-x86, qemu-utils,
+ovmf and xorriso. It selects KVM when available and software emulation otherwise.
+Software emulation takes longer; it is still a real x86-64 guest with its own
+kernel. No Windows feature, firmware or physical partition changes are needed.
+
+Use a Linux filesystem for the output and prepared payload. The harness uses
+Unix sockets, file permissions and read-only sharing. With a checkout on E:,
+an ext4 filesystem inside a newly created regular file on E: can provide those
+semantics. Format only that new file; never substitute a block device or an
+existing filesystem. Mounting the file is host setup, not a guest disk grant.
+Run QEMU and the harness as an ordinary user and bound their parent service's
+CPU and memory use. Keep credentials and the repository's .git directory out
+of the guest.
+
+From a clean checkout, prepare the allowlisted source payload in a new directory:
+
+```bash
+GITHUB_SHA=$(git rev-parse HEAD) python3 scripts/prepare-security-source.py /path/on/linux-fs/payload
+python3 -u scripts/test-install.py /path/to/verified-candidate.iso \
+  --output /path/on/linux-fs/new-install \
+  --security-source /path/on/linux-fs/payload \
+  --require-managed-runtime --desktop-session wayland --no-export \
+  --timeout 14400
+```
+
+The harness creates a new 32 GiB virtual disk file and refuses an existing
+output directory. The generated installer answers apply only to the VM's
+serial-numbered, exactly sized virtual disk. No physical disk is attached.
+The test account/password are public disposable fixtures, not user credentials.
+
+The test first uses the image's original tools offline. It then installs the
+prepared source package, rebuilds its registered programming runtime and runs
+security and native Wayland checks. Retain result.json, progress.json, serial
+logs, source-hashes.json, source/package hashes and all screenshots. Current
+shared-budget source requires 254 runtime cases without skips, 39 native
+checks, 16 installed-system checks, clean shutdown and actual review of six
+native frames. Preserve failures and incomplete results explicitly.
+
+The installer timeout above does not change application approval deadlines,
+resource limits or guest test deadlines. Do not weaken product enforcement
+to turn a slow-emulation failure into a pass. Compare paired performance only
+within the same guest and identify software emulation in the result; it is
+not a hardware performance measurement or dual-boot acceptance.

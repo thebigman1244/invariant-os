@@ -18,7 +18,10 @@ verified system policy and VPN leak tests remain open. See the
 Start with [START-HERE.md](START-HERE.md). See [validation](docs/VALIDATION.md)
 for completed checks and [installation status](docs/INSTALLATION.md) before
 considering an install. The installer and new developer features are alpha.
-Development continues on E: with Windows/WSL and x86-64 CI.
+Development continues on E: with Windows/WSL and free local x86-64 tests.
+GitHub-hosted workflows are disabled for this repository at the owner's request
+to avoid charges. Do not enable or dispatch paid runners, purchase services or
+make the repository public to obtain free minutes.
 Current source includes `ivc new`, manifest-based builds,
 terminal project actions and isolated execution. The saved alpha5 ISO passed
 BIOS/UEFI default Wayland and explicit X11 boots. Its fresh installed guest,
@@ -72,24 +75,8 @@ do not provide the POSIX FIFO/permission semantics used by several tests.
 
 ## Build the ISO
 
-Run **Build Invariant OS ISO** manually in GitHub Actions on the desired branch.
-The workflow builds the package and ISO, then boots the actual image through
-BIOS and UEFI in diskless QEMU VMs. It saves ISO parts, checksums, provenance,
-package versions, a compressed build log and boot evidence in a **private draft
-release**. Download its assets into one folder and run `python assemble-iso.py`.
-The helper verifies every part and the complete reconstructed image. Splitting
-keeps each asset below [GitHub's 2 GiB release-asset limit](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas). Optional Actions
-artifact uploads are off by default because this account reached its storage
-quota; upload failures do not skip boot tests. Failed boot checks still retain
-the candidate for diagnosis. A saved image alone is not a successful release.
-
-To retest a saved draft ISO without rebuilding it, dispatch the same workflow
-with its `candidate_tag` input. New boot evidence is attached to that draft and
-records both the image's build commit and the boot harness's commit.
-The firmware and timeout inputs support short BIOS-only or UEFI-only diagnostics.
-
-Alternatively, use a disposable amd64 Linux Docker builder with at least 40 GB
-free. The privileged container needs chroot/mount access. Start with empty `out`:
+Use a disposable local amd64 Linux Docker builder with at least 40 GB free.
+The privileged container needs chroot/mount access. Start with empty `out`:
 
 ```bash
 docker build --pull -t invariant-builder .
@@ -103,6 +90,9 @@ QEMU boot checks require qemu-system-x86 and ovmf. Local Windows/WSL live-build
 is not validated. The privileged build needs a disposable Linux machine; the
 build script does not target host partitions, but container privileges are not
 a disk-isolation guarantee. The diskless QEMU tests attach no hard disks.
+For free local installation and desktop checks of a retained image, see
+[local VM validation](docs/LOCAL-VALIDATION.md). Previous private draft releases
+retain historical hosted-run evidence; hosted workflows remain disabled.
 The ISO includes an
 interactive Debian live installer in a separate boot-menu entry, with no
 unattended partition answers. [Installation acceptance matrix](docs/INSTALLATION.md).
