@@ -53,7 +53,7 @@ def live_in_namespace(identity):
         try:
             if (entry/'ns/pid').stat().st_ino!=identity: continue
             rows=(entry/'status').read_text().splitlines()
-        except FileNotFoundError: continue
+        except (FileNotFoundError,ProcessLookupError): continue
         state=next((row.split()[1] for row in rows if row.startswith('State:')),None)
         if state not in ('Z','X'): live.append(int(entry.name))
     return live

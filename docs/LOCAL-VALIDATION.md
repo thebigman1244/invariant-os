@@ -72,9 +72,19 @@ must reach an empty live-process set during a two-second cleanup grace or it is
 refused. Six mandatory runtime cases cover
 the namespace/proc view, detached children, command timeout, caller termination,
 public CLI parent termination and namespace denial. The public CLI checks its
-parent before loading the fixed OS library. Actual image-builder and installed
-refresh compatibility remain required; this lifecycle layer grants no app
+parent before loading the fixed OS library. A process exiting during procfs
+inspection may report either a missing file or a missing process; both are
+treated as disappearance, while other inspection errors still refuse completion.
+Actual image-builder and installed refresh compatibility remain required; this lifecycle layer grants no app
 permissions and does not sandbox trusted administrator code.
+
+The recovered VirtualBox copy at 792d710 successfully rebuilt its runtime and
+verified empty root-service cleanup, then ran all 265 runtime cases without
+skips. One process-cleanup test failed on that disappearing-process read race;
+the other 264 passed. Clean shutdown passed with the kernel poweroff marker and
+no forced stop. Native desktop and benchmark gates were not started. The
+failure is retained separately; the corrected process inspection and later
+compiler operand changes require another installed-source run.
 
 The lifecycle follows the maintained [unshare interface](https://github.com/util-linux/util-linux/blob/master/sys-utils/unshare.1.adoc),
 [setpriv parent-death signal interface](https://github.com/util-linux/util-linux/blob/master/sys-utils/setpriv.1.adoc)

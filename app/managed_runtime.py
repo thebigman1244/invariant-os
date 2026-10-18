@@ -71,7 +71,8 @@ if status==0:
         for entry in Path('/proc').iterdir():
             if not entry.name.isdecimal() or entry.name=='1': continue
             try: rows=(entry/'status').read_text().splitlines()
-            except FileNotFoundError: continue
+            # procfs may report either error when the task exits during read.
+            except (FileNotFoundError,ProcessLookupError): continue
             state=next((row.split()[1] for row in rows if row.startswith('State:')),None)
             if state not in ('Z','X'): live=True
         if not live: break
