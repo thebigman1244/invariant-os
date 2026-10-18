@@ -49,7 +49,7 @@ Workers recheck process membership and kernel budgets before each file request.
 Root ownership/origin, actual kernel controls and scope
 membership are required before approval. Twelve local kernel/policy cases and
 actual worker/recovery-window checks pass; the complete local suite passes
-663 cases with 37 expected environment skips. Seventeen local preparation cases
+671 cases with 37 expected environment skips. Seventeen local preparation cases
 include actual scoped Flatpak version execution and altered-limit refusal.
 The current installed gate requires 259 runtime cases without skips and 41 native checks;
 installed maintained-Flatpak and performance acceptance is still pending.
@@ -60,9 +60,21 @@ an actual installed VirtualBox run. A separate empty firmware probe initialized
 the installed Windows hypervisor backend successfully. The retained Alpha8 ISO
 also booted Linux and displayed its actual desktop in a diskless, offline
 VirtualBox guest. This is original-image startup evidence; the corrected
-programming diagnostic and updated-source installed acceptance remain pending.
+offscreen programming check also passes with the bundled generation, verified
+limits and empty app cleanup. This does not validate updated source or native
+desktop interaction; the captured frame for that check is still a startup splash.
 See [shared programming resources](AGGREGATE-RESOURCES.md) for exact coverage,
 initial limits and outstanding aggregate/host work.
+
+The local software-emulated install finished with a failed offline programming
+check, a runtime-refresh timeout, a native Wayland startup timeout and failed
+clean shutdown. An APT descendant survived the old refresh timeout and inhibited
+power-off. Its raw failures are retained. The guest validation runner now uses a
+dedicated root service for refresh with the existing 1900-second deadline,
+whole-cgroup termination and inspected empty cleanup. Eight source cases include
+an actual systemd timeout that kills a child after it starts a new session.
+The revised runner still needs installed-VM acceptance. Standalone administrator
+refresh cancellation and build cleanup remain separate maintenance work.
 
 The local Alpha8 installer also exposed a missing zstd command: initramfs-tools
 falls back to gzip while rebuilding the installed boot files. The next image

@@ -14,6 +14,7 @@ import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from guest_fixture import test_vm_context
+from vm_refresh import refresh_runtime
 
 
 def main() -> dict:
@@ -55,8 +56,7 @@ def main() -> dict:
     report['checks']['source_package_installed'] = install.returncode == 0
     if install.returncode:
         return report
-    refresh = subprocess.run(['sudo', '-S', '-p', '', '/usr/bin/invariant-runtime', 'refresh'],
-        input='invariant-vm\n', text=True, capture_output=True, timeout=1900)
+    refresh = refresh_runtime(report)
     report['managed_runtime_refresh_log'] = (refresh.stdout+refresh.stderr)[-18000:]
     report['checks']['managed_runtime_built'] = refresh.returncode == 0
     if refresh.returncode:

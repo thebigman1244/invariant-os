@@ -58,6 +58,15 @@ shared-budget source, including preparation and recovery workers, requires
 checks, 16 installed-system checks, clean shutdown and actual review of six
 native frames. Preserve failures and incomplete results explicitly.
 
+The guest's runtime refresh runs in a uniquely named root service with
+RuntimeMaxSec=1900, TimeoutStopSec=20 and KillMode=control-group. The host-facing
+client also has a deadline; its exit or timeout always stops the owned service
+and inspects its state and actual kernel cgroup. The report retains partial
+output, service result and empty-cleanup evidence. The guest identity check
+precedes every privileged command. This is validation-runner cleanup, not a
+change to app budgets or approval/smoke deadlines. It does not prove cancellation
+of the separate administrator refresh path.
+
 The installer timeout above does not change application approval deadlines,
 resource limits or guest test deadlines. Do not weaken product enforcement
 to turn a slow-emulation failure into a pass. Compare paired performance only
