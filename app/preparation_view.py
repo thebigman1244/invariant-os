@@ -12,8 +12,11 @@ import re
 import stat
 
 from guard_identity import SystemGuard
+from aggregate_scope import AggregateScope
 from instance_profile import _private_tmpfs_mounts, _read
 from launch_peer import LaunchPeer
+from isolation_scope import ScopeBudget, verify_kernel_budget
+from scope_lease import ScopeLease
 from workspace_grant import ProjectWorkspace
 
 HIDDEN_DIRECTORIES = tuple(Path(name) for name in (
@@ -22,6 +25,7 @@ HIDDEN_DIRECTORIES = tuple(Path(name) for name in (
 BWRAP = Path('/usr/bin/bwrap')
 PRIVATE_BYTES = 128 * 1024 * 1024
 WORKSPACE_BYTES = 128 * 1024 * 1024
+PREPARATION_BUDGET = ScopeBudget(memory=512*1024*1024, tasks=32, cpu_percent=100)
 
 
 class PreparationError(ValueError):
@@ -82,6 +86,32 @@ class PreparationView:
         # Keep the host PID namespace: systemd's user manager expects host PIDs
         # when Flatpak creates the real app scope. The app unshares PID later.
         return arguments+['--chdir', self.environment['HOME'], '--', *self.guard_arguments]
+
+    def resource_lease(self, aggregate) -> ScopeLease:
+        if type(aggregate) is not AggregateScope:
+            raise PreparationError('The preparation needs a verified shared programming budget.')
+        # The generic resource bootstrap deliberately clears its environment.
+        # Recreate only this view's explicit whitelist inside bubblewrap.
+        command = self.command()
+        environment = ['--clearenv']
+        for name, value in self.environment.items():
+            environment += ['--setenv', name, value]
+        command[1:1] = environment
+        return ScopeLease(command, (), PREPARATION_BUDGET, aggregate=aggregate)
+
+    def verify_resources(self, peer: LaunchPeer, lease: ScopeLease) -> dict:
+        if (type(lease) is not ScopeLease or lease.aggregate is None or lease.closed
+                or lease.group is None or lease.budget != PREPARATION_BUDGET):
+            raise PreparationError('The preparation needs its owned shared resource lease.')
+        peer.assert_alive()
+        if _read(peer.proc/'cgroup', 4096).splitlines() != [('0::'+lease.relative).encode()]:
+            raise PreparationError('The preparation guard is outside its owned resource scope.')
+        verify_kernel_budget(lease.group, PREPARATION_BUDGET)
+        lease.aggregate.verify_member(lease.group)
+        return {'verified': True, 'scope': lease.relative, 'aggregate_group': lease.aggregate.relative,
+                'memory_max': PREPARATION_BUDGET.memory, 'memory_swap_max': 0,
+                'tasks_max': PREPARATION_BUDGET.tasks, 'cpu_percent': PREPARATION_BUDGET.cpu_percent,
+                'memory_oom_group': 1}
 
     def verify(self, peer: LaunchPeer, guard: SystemGuard, process) -> dict:
         guard.assert_peer(peer)

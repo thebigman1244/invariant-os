@@ -26,7 +26,7 @@ import time
 from flatpak_scope import apply_budget
 from guard_identity import open_system_guard
 from instance_profile import OfflineInstance, _read
-from isolation_scope import _CapturedPipes, _OutputLimit
+from isolation_scope import _OutputLimit
 from launch_peer import LaunchPeerError, open_launch_listener, receive_peer
 from managed_runtime import ManagedRuntimeError, launch_environment, open_registered_runtime
 from security_baseline import flatpak_fix_report
@@ -47,6 +47,18 @@ def _project_worker(resource, evidence):
     with resource as worker:
         yield worker
     evidence['project']['worker_scope_empty_after_exit'] = True
+
+
+@contextmanager
+def _preparation_scope(resource, evidence):
+    try:
+        with resource as lease:
+            yield lease
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        if isinstance(error, ManagedRuntimeError):
+            raise
+        raise ManagedRuntimeError('Could not confirm the private launch preparation and its cleanup: '+str(error)) from error
+    evidence['preparation_scope_empty_after_exit'] = True
 
 
 def _reply_project(connection, reply) -> bool:
@@ -259,13 +271,14 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                 frontend_arguments += app_arguments
                 preparation = PreparationView(guard, preparation_endpoint, secrets.token_hex(32),
                                                arguments, environment, workspace=project is not None)
-                process = subprocess.Popen(preparation.command(), env=environment, stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True, start_new_session=True,
-                    umask=0o077)
+                preparation_lease = resources.enter_context(
+                    _preparation_scope(preparation.resource_lease(aggregate), evidence))
+                process, captured = preparation_lease.process, preparation_lease.captured
                 with preparation_listener.accept()[0] as connection:
                     connection.settimeout(3)
                     preparation_peer = peers.enter_context(receive_peer(connection, preparation.guard_arguments[2]))
                     evidence['preparation'] = preparation.verify(preparation_peer, guard, process)
+                    evidence['preparation_resources'] = preparation.verify_resources(preparation_peer, preparation_lease)
                     evidence['timings_ms']['preparation_verified']=(time.perf_counter()-measurement_started)*1000
                     if project is not None:
                         workspace = resources.enter_context(preparation.pin_workspace(preparation_peer, guard, process))
@@ -327,7 +340,6 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                         evidence['project']['frontend_approved'] = True
                     if on_started is not None:
                         on_started(app_peer, process)
-                captured = _CapturedPipes(process)
                 deadline = time.monotonic()+30 if smoke else None
                 while True:
                     if select.select([app_peer.descriptor], [], [], 0)[0]:
@@ -452,7 +464,8 @@ def main() -> int:
             sys.stdout.buffer.flush()
             proof=result.evidence
             print('INVARIANT_SESSION_RESULT '+json.dumps({
-                'passed':result.returncode==0 and proof.get('scope_empty_after_exit') is True,
+                'passed':result.returncode==0 and proof.get('scope_empty_after_exit') is True
+                    and proof.get('preparation_scope_empty_after_exit') is True,
                 'generation':proof['generation'],'scope_empty_after_exit':proof.get('scope_empty_after_exit'),
                 'private_state':proof['preparation']['private_state'],
                 'private_state_filesystem':proof['preparation']['private_state_filesystem'],
@@ -460,6 +473,8 @@ def main() -> int:
                 'native_wayland':proof['profile']['native_wayland'],
                 'startup_editor_opened':proof.get('startup_editor_opened',False),
                 'aggregate':proof.get('aggregate'),
+                'preparation_resources':proof['preparation_resources'],
+                'preparation_scope_empty_after_exit':proof['preparation_scope_empty_after_exit'],
                 'kernel_limits':proof['kernel_limits'],'project':proof.get('project')}),flush=True)
         return result.returncode
     except (ManagedRuntimeError,FrontendGuardError) as error:

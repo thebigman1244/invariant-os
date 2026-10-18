@@ -58,7 +58,7 @@ class ScopeLease:
         try:
             self.process = subprocess.Popen(arguments, pass_fds=(*self.descriptors, self._write),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                start_new_session=True, env=self.environment, close_fds=True)
+                start_new_session=True, env=self.environment, close_fds=True, umask=0o077)
             self.captured = scopes._CapturedPipes(self.process)
             os.close(self._write)
             self._write = -1

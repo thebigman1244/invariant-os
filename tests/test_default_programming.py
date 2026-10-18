@@ -64,6 +64,8 @@ class ProgrammingEntryTests(unittest.TestCase):
         folder = Path('/chosen project').absolute()
         result = SimpleNamespace(returncode=0, stdout=b'private\n', stderr=b'', evidence={
             'generation':'test-generation', 'scope_empty_after_exit':True,
+            'preparation_scope_empty_after_exit':True,
+            'preparation_resources':{'verified':True,'tasks_max':32,'memory_max':512*1024*1024},
             'preparation':{'private_state':True, 'private_state_filesystem':123},
             'profile':{'native_wayland':False, 'instance_id':'test-instance'},
             'startup_editor_opened':True, 'kernel_limits':{}, 'project':{'editable':True}})

@@ -24,7 +24,26 @@ class ProgrammingMeasurementsTests(unittest.TestCase):
                 'self_max_rss_kib':120,'waited_child_max_rss_kib':200}}
         if mode=='managed':
             result.update(instance_id=identity,generation='fixed-generation',scope_empty_after_exit=True,private_state=True)
+            parent='/user.slice/user-1000.slice/user@1000.service/app.slice/app-invariant.slice'
+            result.update(aggregate={'verified':True,'group':parent},preparation_scope_empty_after_exit=True,
+                preparation_resources={'verified':True,'scope':parent+'/invariant-app-'+identity+'.scope',
+                    'aggregate_group':parent,'memory_max':512*1024*1024,'memory_swap_max':0,
+                    'tasks_max':32,'cpu_percent':100,'memory_oom_group':1})
         return result
+
+    def test_missing_changed_or_unclean_preparation_proof_is_refused(self):
+        for field,value in (('verified',False),('memory_max',1024*1024*1024),('tasks_max',64),
+                            ('scope','/outside/app.scope'),('aggregate_group','/outside')):
+            with self.subTest(field=field):
+                row=self.row('managed')
+                row['preparation_resources'][field]=value
+                with self.assertRaisesRegex(ValueError,'preparation'):
+                    benchmark.validate_row(row,'managed')
+        for field,value in (('preparation_resources',None),('preparation_scope_empty_after_exit',False)):
+            row=self.row('managed')
+            row[field]=value
+            with self.assertRaisesRegex(ValueError,'preparation'):
+                benchmark.validate_row(row,'managed')
 
     def test_representative_samples_exclude_first_observations_and_preserve_order(self):
         calls=[]

@@ -1,9 +1,9 @@
 # Shared programming resources
 
-Current source requires private Terminal sessions and all project/recovery/export
-file workers to share an OS-defined resource group for the account. This supplements each
-instance's existing controls. It does not move the desktop or trusted launch
-controllers into the group.
+Current source requires private Terminal sessions, their launch preparation and
+all project/recovery/export file workers to share an OS-defined resource group
+for the account. This supplements each instance's existing controls. The desktop
+and trusted host UI/controllers stay outside the group.
 
 The initial policy is:
 
@@ -17,6 +17,7 @@ The initial policy is:
 
 Individual app limits remain 1 GiB memory, no swap, 64 tasks and a 200% CPU
 quota. File workers retain their separate 256 MiB, 16-task and 100% CPU limits.
+Launch preparation has a separate 512 MiB, no-swap, 32-task and 100% CPU scope.
 The shared CPU weight allocates relative priority under contention; it is not
 a fixed percentage cap and does not add a new CPU quota. These are initial
 programming budgets, not accepted budgets for every application or project.
@@ -34,6 +35,12 @@ OS-owned scope drop-in. Flatpak 1.16.6 supplies only PIDs in its
 [transient-unit request](https://github.com/flatpak/flatpak/blob/1.16.6/common/flatpak-run.c),
 allowing that policy to apply before the entry guard runs. Every scope still
 needs its own authenticated process/profile verification and kernel limits.
+Before Flatpak runs, its filtered preparation view starts inside an owned scope
+in the same shared group. A resource bootstrap clears inherited environment;
+bubblewrap recreates only the approved whitelist. The blocked native guard's
+actual membership and limits are checked before approval. Flatpak may then move
+its process into the distinct app scope; app verification and limits still apply.
+Cleanup confirms both the owned preparation scope and app scope are empty.
 File workers join through their owned scope lease and verify their parent
 before the file-operation gate. A worker without an explicitly supplied verified
 group must prepare the fixed OS policy itself. Recovery and export therefore use
@@ -63,8 +70,15 @@ The later worker change also passes actual local recovery preview/export and
 Qt-window checks. Tests verify a default-policy refusal occurs before worker
 code is opened or a scope starts, changed shared limits refuse a copy while a
 sibling survives, and the recovery UI releases its controls after refusal.
-The full local suite passes 649 cases with 37 expected environment skips;
+The complete local suite passes 652 cases with 37 expected environment skips;
 the project-worker class now uses the prepared root fixture instead of skipping.
+
+The later preparation tests use actual Linux systemd, bubblewrap, the root-owned
+native guard and the host Flatpak version command. They verify the separate
+preparation budget/shared parent before execution, rejection of altered limits
+before Flatpak runs, and complete cleanup through the production owner. The
+benchmark and default-entry checks now require preparation-budget/cleanup proof.
+This is not installed maintained-Flatpak application acceptance.
 
 Installed maintained-Flatpak membership, full project/draft/recovery behavior
 and paired programming performance remain required for this source change.
@@ -72,8 +86,8 @@ The previous accepted Alpha8 installation predates this shared-budget code.
 The native gate checks real app membership; the programming benchmark retains
 the shared-policy proof for every managed sample.
 
-This policy covers the private programming entry and project/recovery/export
-workers. Other application/CLI/service routes,
+This policy covers the private programming entry, its preparation and
+project/recovery/export workers. Other application/CLI/service routes,
 aggregate admission for trusted launchers, other accounts, broader host policy,
 I/O pressure, resource-error UI and representative compatibility/performance
 budgets remain open. A parent task limit constrains forks and threads; privileged

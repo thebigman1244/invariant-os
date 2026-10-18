@@ -62,6 +62,8 @@ def worker(mode,wayland):
             'private_state':proof['preparation']['private_state'],
             'native_wayland':proof['profile']['native_wayland'],
             'aggregate':proof['aggregate'],
+            'preparation_resources':proof['preparation_resources'],
+            'preparation_scope_empty_after_exit':proof['preparation_scope_empty_after_exit'],
             'kernel_limits':proof['kernel_limits'],'launch_timings_ms':proof['timings_ms']}
         if (identity['scope_empty_after_exit'] is not True or identity['private_state'] is not True
                 or identity['native_wayland'] is not bool(wayland)
@@ -115,6 +117,20 @@ def validate_row(row,mode):
             or not isinstance(row.get('generation'),str) or not row['generation']
             or row.get('private_state') is not True or row.get('scope_empty_after_exit') is not True):
         raise ValueError('A measured managed instance has no fresh-state/cleanup proof.')
+    if mode=='managed':
+        preparation=row.get('preparation_resources')
+        if (not isinstance(preparation,dict) or preparation.get('verified') is not True
+                or row.get('preparation_scope_empty_after_exit') is not True
+                or preparation.get('memory_max')!=512*1024*1024 or preparation.get('memory_swap_max')!=0
+                or preparation.get('tasks_max')!=32 or preparation.get('cpu_percent')!=100
+                or preparation.get('memory_oom_group')!=1
+                or not isinstance(preparation.get('scope'),str)
+                or not isinstance(preparation.get('aggregate_group'),str)
+                or not isinstance(row.get('aggregate'),dict)
+                or preparation['aggregate_group']!=row['aggregate'].get('group')
+                or not Path(preparation['scope']).is_absolute()
+                or Path(preparation['scope']).parent.as_posix()!=preparation['aggregate_group']):
+            raise ValueError('A measured managed instance has no verified preparation budget/cleanup proof.')
 
 
 def measure(mode,wayland):

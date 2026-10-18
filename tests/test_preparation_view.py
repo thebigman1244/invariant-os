@@ -99,6 +99,55 @@ class PreparationViewTests(unittest.TestCase):
         self.assertIn(b'Flatpak ', output)
         self.assertEqual(marker.read_text(), 'host state must not be imported')
 
+    def test_scoped_preparation_verifies_shared_limits_before_flatpak_exec(self):
+        from isolation_scope import populated
+        from local_worker_policy import programming_group_for_test
+        from managed_launch import _finish_owned_launch, _preparation_scope
+        aggregate = programming_group_for_test()
+        evidence = {}
+        with _preparation_scope(self.view.resource_lease(aggregate), evidence) as lease:
+            with self.listener.accept()[0] as connection:
+                with receive_peer(connection, self.token) as peer:
+                    self.assertTrue(self.view.verify(peer, self.guard, lease.process)['private_state'])
+                    proof = self.view.verify_resources(peer, lease)
+                    self.assertTrue(proof['verified'])
+                    self.assertEqual(proof['aggregate_group'], aggregate.relative)
+                    self.assertEqual(lease.group.parent, aggregate.group)
+                    self.assertEqual((proof['memory_max'], proof['tasks_max'], proof['cpu_percent']),
+                                     (512*1024*1024, 32, 100))
+                    connection.send(b'G')
+                    lease.captured.pump(10)
+                    output, errors = lease.captured.output()
+                    self.assertEqual(lease.process.returncode, 0, errors)
+                    self.assertIn(b'Flatpak ', output)
+                    _finish_owned_launch(lease.process, None, lease.captured, (peer,))
+        self.assertTrue(evidence['preparation_scope_empty_after_exit'])
+        self.assertFalse(populated(lease.group))
+        aggregate.verify()
+
+    def test_changed_preparation_limit_refuses_before_flatpak_exec(self):
+        from isolation_scope import populated, ScopeError
+        from local_worker_policy import programming_group_for_test
+        with patch('preparation_view.ScopeLease') as constructor:
+            with self.assertRaises(PreparationError):
+                self.view.resource_lease(None)
+            constructor.assert_not_called()
+        aggregate = programming_group_for_test()
+        with self.view.resource_lease(aggregate) as lease:
+            with self.listener.accept()[0] as connection:
+                with receive_peer(connection, self.token) as peer:
+                    self.view.verify(peer, self.guard, lease.process)
+                    (lease.group/'pids.max').write_text('33\n')
+                    with self.assertRaises(ScopeError):
+                        self.view.verify_resources(peer, lease)
+                    connection.send(b'D')
+                    lease.captured.pump(5)
+                    output, errors = lease.captured.output()
+                    self.assertEqual(lease.process.returncode, 125, errors)
+                    self.assertNotIn(b'Flatpak ', output)
+        self.assertFalse(populated(lease.group))
+        aggregate.verify()
+
     def test_plain_root_bind_devices_are_refused_even_with_correct_modes(self):
         command = self.view.command()
         position = command.index('--dev')

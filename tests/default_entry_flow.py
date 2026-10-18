@@ -56,6 +56,12 @@ def exercise_default_entries(*, wayland=None):
             assert proof['aggregate']['tasks_max'] == 256
             assert proof['aggregate']['cpu_weight'] == 80
             assert Path(proof['aggregate']['app_scope']).parent.as_posix() == proof['aggregate']['group']
+            preparation = proof['preparation_resources']
+            assert preparation['verified'] is True and preparation['tasks_max'] == 32
+            assert preparation['memory_max'] == 512*1024*1024
+            assert preparation['aggregate_group'] == proof['aggregate']['group']
+            assert Path(preparation['scope']).parent.as_posix() == proof['aggregate']['group']
+            assert proof['preparation_scope_empty_after_exit'] is True
             access = proof['project']
             assert access['editable'] is True and access['frontend_approved'] is True
             assert access['worker_scope_empty_after_exit'] is True

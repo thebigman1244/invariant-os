@@ -74,6 +74,13 @@ class ManagedLaunchTests(unittest.TestCase):
         self.assertEqual(result.evidence['aggregate']['tasks_max'],256)
         self.assertEqual(result.evidence['aggregate']['cpu_weight'],80)
         self.assertTrue(result.evidence['scope_empty_after_exit'])
+        preparation = result.evidence['preparation_resources']
+        self.assertTrue(preparation['verified'])
+        self.assertEqual(preparation['aggregate_group'], result.evidence['aggregate']['group'])
+        self.assertEqual(Path(preparation['scope']).parent.as_posix(), preparation['aggregate_group'])
+        self.assertEqual(preparation['memory_max'], 512*1024*1024)
+        self.assertEqual(preparation['tasks_max'], 32)
+        self.assertTrue(result.evidence['preparation_scope_empty_after_exit'])
         self.assertTrue(result.evidence['profile']['private_directories'])
         self.assertFalse(result.evidence['profile']['native_wayland'])
         self.assertEqual(result.evidence['kernel_limits']['memory.oom.group'], '1')

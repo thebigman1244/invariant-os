@@ -220,6 +220,13 @@ def main() -> dict:
         report['checks']['managed_shared_budget'] = (shared['verified'] is True
             and shared['tasks_max']==256 and shared['cpu_weight']==80
             and Path(shared['app_scope']).parent.as_posix()==shared['group'])
+        preparation=managed.evidence['preparation_resources']
+        report['checks']['managed_preparation_budget'] = (preparation['verified'] is True
+            and preparation['memory_max']==512*1024*1024 and preparation['tasks_max']==32
+            and preparation['memory_swap_max']==0 and preparation['cpu_percent']==100
+            and preparation['aggregate_group']==shared['group']
+            and Path(preparation['scope']).parent.as_posix()==shared['group']
+            and managed.evidence['preparation_scope_empty_after_exit'] is True)
         report['checks']['managed_terminal_native_wayland'] = (managed.returncode == 0
             and b'Qt platform: wayland' in managed.stdout
             and managed.evidence['profile']['native_wayland'] is True
