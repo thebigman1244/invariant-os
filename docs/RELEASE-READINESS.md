@@ -49,10 +49,16 @@ Workers recheck process membership and kernel budgets before each file request.
 Root ownership/origin, actual kernel controls and scope
 membership are required before approval. Twelve local kernel/policy cases and
 actual worker/recovery-window checks pass; the complete local suite passes
-652 cases with 37 expected environment skips. Seventeen local preparation cases
+663 cases with 37 expected environment skips. Seventeen local preparation cases
 include actual scoped Flatpak version execution and altered-limit refusal.
 The current installed gate requires 259 runtime cases without skips and 41 native checks;
 installed maintained-Flatpak and performance acceptance is still pending.
+The guest harness now also supports dedicated VirtualBox fixtures, with actual
+DMI, ATA disk identity, exact disk size and ordinary-account checks. Eleven
+source cases cover accepted and refused fixture metadata; these do not replace
+an actual installed VirtualBox run. A separate empty firmware probe initialized
+the installed Windows hypervisor backend successfully. Linux startup, native
+desktop behavior, isolation and performance remain separate acceptance work.
 See [shared programming resources](AGGREGATE-RESOURCES.md) for exact coverage,
 initial limits and outstanding aggregate/host work.
 
