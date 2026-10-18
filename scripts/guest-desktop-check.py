@@ -216,6 +216,10 @@ def main() -> dict:
         managed = run_terminal(smoke=True, wayland=display, hold_seconds=2, smoke_capture=True)
         report['managed_terminal'] = dict(managed.evidence, returncode=managed.returncode,
             stdout=managed.stdout.decode(errors='replace'), stderr=managed.stderr.decode(errors='replace'))
+        shared=managed.evidence['aggregate']
+        report['checks']['managed_shared_budget'] = (shared['verified'] is True
+            and shared['tasks_max']==256 and shared['cpu_weight']==80
+            and Path(shared['app_scope']).parent.as_posix()==shared['group'])
         report['checks']['managed_terminal_native_wayland'] = (managed.returncode == 0
             and b'Qt platform: wayland' in managed.stdout
             and managed.evidence['profile']['native_wayland'] is True

@@ -71,7 +71,8 @@ def _mounts(proc: Path) -> dict:
 
 class ProjectWorker:
     def __init__(self, project: int, workspace: int | None = None, *, editable: bool = False,
-                 workspace_context: ProjectWorkspace | None = None, purpose: str = 'project'):
+                 workspace_context: ProjectWorkspace | None = None, purpose: str = 'project',
+                 aggregate=None):
         if (os.getuid() == 0 or type(editable) is not bool
                 or purpose not in ('project', 'recovery', 'export')
                 or type(project) is not int or project < 0
@@ -84,6 +85,7 @@ class ProjectWorker:
         self.channel = self.peer = self.lease = None
         self.editable, self.approved, self.closed = editable, False, False
         self.purpose = purpose
+        self.aggregate = aggregate
         self.nonce = secrets.token_hex(32)
         self.hashes = {}
         self.hidden = []
@@ -226,6 +228,8 @@ class ProjectWorker:
         if _read(proc/'cgroup', 4096).splitlines() != [('0::'+self.lease.relative).encode()]:
             raise ProjectStoreError('The project worker is outside its owned resource scope.')
         verify_kernel_budget(self.lease.group, BUDGET)
+        if self.aggregate is not None:
+            self.aggregate.verify_member(self.lease.group)
         if _read(proc/'cmdline', 32768).split(b'\0') != [*(os.fsencode(arg) for arg in self.arguments), b'']:
             raise ProjectStoreError('The project worker command was changed.')
         if _identity((proc/'exe').stat()) != _identity(Path('/usr/bin/python3').stat()):
@@ -304,7 +308,8 @@ class ProjectWorker:
             self.channel.settimeout(8)
             command = self._command(child.fileno(), modules)
             self.lease = ScopeLease(command, (child.fileno(), self.project,
-                *((self.workspace,) if self.workspace >= 0 else ()), *self.context, *modules.values()), BUDGET)
+                *((self.workspace,) if self.workspace >= 0 else ()), *self.context, *modules.values()), BUDGET,
+                aggregate=self.aggregate)
             self.lease.start()
             child.close()
             child = None

@@ -1,0 +1,9 @@
+[Unit]
+Description=Invariant private programming sessions
+
+[Slice]
+MemoryMax=60%
+MemorySwapMax=0
+TasksMax=256
+CPUWeight=80
+MemoryOOMGroup=no

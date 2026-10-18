@@ -190,10 +190,17 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
     registration = open_registered_runtime()
     if not flatpak_fix_report()['passed']:
         raise ManagedRuntimeError('the reviewed Flatpak security fixes are required')
+    from aggregate_scope import prepare_programming_group
+    try:
+        aggregate = prepare_programming_group()
+        aggregate_proof = aggregate.evidence()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise ManagedRuntimeError('The shared private-app limits are unavailable: '+str(error)) from error
     runtime = Path('/run/user')/str(os.getuid())
     token = secrets.token_hex(32)
     process = scope = captured = preparation_peer = app_peer = None
     evidence = {'generation': registration.generation.name, 'released': False,
+                'aggregate': aggregate_proof,
                 'scope_empty_after_exit': False,
                 'timings_ms':{'preflight_complete':(time.perf_counter()-measurement_started)*1000}}
     with tempfile.TemporaryDirectory(prefix='invariant-launch-', dir=runtime) as temporary, \
@@ -263,11 +270,13 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                     if project is not None:
                         workspace = resources.enter_context(preparation.pin_workspace(preparation_peer, guard, process))
                         worker = resources.enter_context(_project_worker(ProjectWorker(selected, workspace.descriptor,
-                            editable=editable, workspace_context=workspace), evidence))
+                            editable=editable, workspace_context=workspace, aggregate=aggregate), evidence))
                         copied = worker.copy()
                         evidence['project'] = {'files': copied.files, 'bytes': copied.bytes,
                             'editable': editable, 'durable_saves': 0, 'durable_drafts':0,
                             'durable_mutations':0, 'workspace_identity': list(workspace.identity)}
+                        aggregate.verify_member(worker.lease.group)
+                        evidence['project']['aggregate_group'] = worker.lease.relative
                     preparation_listener.close()
                     registration.assert_current()
                     connection.send(b'G')
@@ -280,12 +289,14 @@ def run_terminal(*, smoke: bool = False, wayland: str | None = None,
                     preparation_filesystem = evidence['preparation']['private_state_filesystem']
                     verified = profile.verify(app_peer, guard, launcher_pid=preparation_peer.pid,
                                               preparation_filesystem=preparation_filesystem)
-                    scope = apply_budget(app_peer, registration.expected.application, verified['instance_id'])
+                    scope = apply_budget(app_peer, registration.expected.application, verified['instance_id'],
+                                         aggregate=aggregate)
                     listener.close()
                     registration.assert_current()
                     evidence['profile'] = profile.verify(app_peer, guard, launcher_pid=preparation_peer.pid,
                                                         preparation_filesystem=preparation_filesystem)
                     scope.verify(app_peer)
+                    evidence['aggregate']['app_scope'] = scope.relative
                     evidence['kernel_limits'] = {name: (scope.group/name).read_text().strip() for name in
                         ('memory.max', 'memory.swap.max', 'pids.max', 'cpu.max', 'memory.oom.group')}
                     evidence['guard_sha256'] = guard.sha256
@@ -448,6 +459,7 @@ def main() -> int:
                 'instance_id':proof['profile']['instance_id'],
                 'native_wayland':proof['profile']['native_wayland'],
                 'startup_editor_opened':proof.get('startup_editor_opened',False),
+                'aggregate':proof.get('aggregate'),
                 'kernel_limits':proof['kernel_limits'],'project':proof.get('project')}),flush=True)
         return result.returncode
     except (ManagedRuntimeError,FrontendGuardError) as error:

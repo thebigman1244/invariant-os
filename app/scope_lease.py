@@ -18,11 +18,18 @@ import isolation_scope as scopes
 
 
 class ScopeLease:
-    def __init__(self, command: list[str], descriptors: tuple[int, ...], budget: scopes.ScopeBudget):
+    def __init__(self, command: list[str], descriptors: tuple[int, ...], budget: scopes.ScopeBudget, *,
+                 aggregate=None):
         if (os.getuid() == 0 or type(budget) is not scopes.ScopeBudget or not command
                 or not Path(command[0]).is_absolute() or any(type(fd) is not int or fd < 0 for fd in descriptors)):
             raise scopes.ScopeError('an ordinary user, fixed command and budget are required')
         self.command, self.descriptors, self.budget = command, descriptors, budget
+        if aggregate is not None:
+            from aggregate_scope import AggregateScope
+            if type(aggregate) is not AggregateScope:
+                raise scopes.ScopeError('A verified shared programming budget is required.')
+            aggregate.verify()
+        self.aggregate = aggregate
         self.unit = 'invariant-app-'+uuid.uuid4().hex+'.scope'
         self.environment = scopes.manager_environment()
         self.process = self.captured = None
@@ -35,6 +42,8 @@ class ScopeLease:
     def start(self) -> 'ScopeLease':
         if self.process is not None or self.closed:
             raise scopes.ScopeError('use a fresh resource lease')
+        if self.aggregate is not None:
+            self.aggregate.verify()
         self._read, self._write = os.pipe2(os.O_CLOEXEC)
         os.set_blocking(self._read, False)
         bootstrap = str(Path(scopes.__file__).resolve())
@@ -44,6 +53,8 @@ class ScopeLease:
             '--property=OOMPolicy=kill', '--property=TimeoutStopSec=2s', '/usr/bin/python3', '-I', bootstrap,
             self.unit, str(self.budget.memory), str(self.budget.tasks), str(self.budget.cpu_percent),
             str(self._write), *self.command]
+        if self.aggregate is not None:
+            arguments.insert(6, '--slice='+self.aggregate.unit)
         try:
             self.process = subprocess.Popen(arguments, pass_fds=(*self.descriptors, self._write),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -63,6 +74,8 @@ class ScopeLease:
                     self.relative = message['group']
                     self.group = scopes.group_path(self.relative, self.unit)
                     scopes.verify_kernel_budget(self.group, self.budget)
+                    if self.aggregate is not None:
+                        self.aggregate.verify_member(self.group)
                     return self
             raise scopes.ScopeError('the resource bootstrap timed out')
         except BaseException:

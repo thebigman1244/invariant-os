@@ -61,9 +61,11 @@ def worker(mode,wayland):
             'scope_empty_after_exit':proof['scope_empty_after_exit'],
             'private_state':proof['preparation']['private_state'],
             'native_wayland':proof['profile']['native_wayland'],
+            'aggregate':proof['aggregate'],
             'kernel_limits':proof['kernel_limits'],'launch_timings_ms':proof['timings_ms']}
         if (identity['scope_empty_after_exit'] is not True or identity['private_state'] is not True
-                or identity['native_wayland'] is not bool(wayland)):
+                or identity['native_wayland'] is not bool(wayland)
+                or identity['aggregate']['verified'] is not True):
             raise RuntimeError('The measured managed instance did not verify its profile and cleanup.')
     else:
         identity={}

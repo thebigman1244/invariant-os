@@ -52,9 +52,14 @@ def exercise_default_entries(*, wayland=None):
             assert proof['kernel_limits']['memory.max'] == '1073741824'
             assert proof['kernel_limits']['pids.max'] == '64'
             assert proof['kernel_limits']['memory.oom.group'] == '1'
+            assert proof['aggregate']['verified'] is True
+            assert proof['aggregate']['tasks_max'] == 256
+            assert proof['aggregate']['cpu_weight'] == 80
+            assert Path(proof['aggregate']['app_scope']).parent.as_posix() == proof['aggregate']['group']
             access = proof['project']
             assert access['editable'] is True and access['frontend_approved'] is True
             assert access['worker_scope_empty_after_exit'] is True
+            assert Path(access['aggregate_group']).parent.as_posix() == proof['aggregate']['group']
             assert access['durable_saves'] == access['durable_mutations'] == 0
             assert before == {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
             sessions.append({'desktop_entry': name, **proof})

@@ -1,0 +1,70 @@
+# Shared programming resources
+
+Current source requires private Terminal sessions and their project file workers
+to share an OS-defined resource group for the account. This supplements each
+instance's existing controls. It does not move the desktop or trusted launch
+controllers into the group.
+
+The initial policy is:
+
+| Resource | Shared limit |
+| --- | --- |
+| Memory | 60% of installed physical memory |
+| Swap | 0 |
+| Forked processes and threads | 256 across member scopes |
+| CPU scheduling weight | 80, relative to sibling groups |
+| Group OOM behavior | Each app scope retains whole-instance termination; the parent does not kill every session together |
+
+Individual app limits remain 1 GiB memory, no swap, 64 tasks and a 200% CPU
+quota. File workers retain their separate 256 MiB, 16-task and 100% CPU limits.
+The shared CPU weight allocates relative priority under contention; it is not
+a fixed percentage cap and does not add a new CPU quota. These are initial
+programming budgets, not accepted budgets for every application or project.
+
+## Approval and ownership
+
+The public factory reads only fixed root-owned unit/policy files, walking
+directories without following symlinks. It checks exact content and ownership.
+The local user manager must load the expected root fragment without overrides.
+The controller then verifies the actual cgroup-v2 memory, swap, task, CPU weight
+and OOM controls, the account hierarchy and the group's pinned identity.
+
+The specific Terminal Flatpak scope gets its parent at creation through an
+OS-owned scope drop-in. Flatpak 1.16.6 supplies only PIDs in its
+[transient-unit request](https://github.com/flatpak/flatpak/blob/1.16.6/common/flatpak-run.c),
+allowing that policy to apply before the entry guard runs. Every scope still
+needs its own authenticated process/profile verification and kernel limits.
+Project workers join through their owned scope lease and verify their parent
+before the file-operation gate. Membership and controls are rechecked during
+approved work.
+
+A missing, changed, shadowed or unenforced shared policy refuses the private
+launch. There is no host-terminal fallback. Cleanup terminates only the owned
+instance/worker scopes, preserving unrelated sessions and the shared group.
+
+## Evidence and remaining work
+
+Twelve actual local Linux cases exercise the production controller with disposable
+root-owned test policy: pinned policy and native execution, user-owned/symlink
+refusal, a matching user fragment refused by origin, changed kernel limits,
+wrong membership, a misplaced blocked guard denied before its marker runs,
+file-worker lease membership, combined memory exhaustion and a combined fork
+limit, the actual manager/kernel result for the percentage-based policy, and
+policy-change refusal without leaking descriptors or starting an IO process.
+Two sibling scopes share a 160 MiB test parent; one whole scope dies
+under combined memory pressure while the other survives. A separate 32-task
+parent stops both fork loops before their individual 64-task limits.
+
+Installed maintained-Flatpak membership, full project/draft/recovery behavior
+and paired programming performance remain required for this source change.
+The previous accepted Alpha8 installation predates this shared-budget code.
+The native gate checks real app membership; the programming benchmark retains
+the shared-policy proof for every managed sample.
+
+This policy covers the private programming entry and its selected-project
+workers. Other application/CLI/service routes, standalone recovery workers,
+aggregate admission for trusted launchers, other accounts, broader host policy,
+I/O pressure, resource-error UI and representative compatibility/performance
+budgets remain open. A parent task limit constrains forks and threads; privileged
+organizational migration can temporarily attach additional existing processes.
+This is not whole-desktop or whole-host resource-exhaustion acceptance.

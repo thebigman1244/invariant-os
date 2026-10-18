@@ -85,12 +85,25 @@ def main() -> dict:
     os.environ['INVARIANT_REQUIRE_RECOVERY_TESTS'] = '1'
     os.environ['INVARIANT_REQUIRE_PROJECT_TREE_TESTS'] = '1'
     os.environ['INVARIANT_REQUIRE_WORKSPACE_CHANGE_TESTS'] = '1'
+    fixture = subprocess.run(['sudo','-S','-p','','/usr/bin/python3',
+        str(root/'tests/test_aggregate_scope.py'),'--prepare-fixture'],
+        input='invariant-vm\n',capture_output=True,text=True,timeout=30)
+    fixture_path=Path(fixture.stdout.strip())
+    report['checks']['aggregate_test_policy_prepared'] = (fixture.returncode==0
+        and fixture_path.parent==Path('/run') and fixture_path.name.startswith('invariant-aggregate-'))
+    if not report['checks']['aggregate_test_policy_prepared']:
+        report['aggregate_fixture_error']=fixture.stderr[-4000:]
+        return report
+    os.environ['INVARIANT_AGGREGATE_TEST_ROOT']=str(fixture_path)
+    os.environ['INVARIANT_REQUIRE_AGGREGATE_TESTS']='1'
+    from aggregate_scope import prepare_programming_group
+    report['aggregate_policy']=prepare_programming_group().evidence()
     os.environ['INVARIANT_FLATPAK_EVIDENCE'] = '/tmp/invariant-flatpak-evidence'
     stream = io.StringIO()
     suite = unittest.TestSuite()
     report['test_module_case_counts'] = {}
     for pattern in ('test_sandbox.py', 'test_launch_guard.py', 'test_guard_identity.py',
-                    'test_flatpak_runtime.py', 'test_flatpak_scope.py', 'test_session_quiesce.py',
+                    'test_flatpak_runtime.py', 'test_flatpak_scope.py', 'test_aggregate_scope.py', 'test_session_quiesce.py',
                     'test_managed_launch.py', 'test_preparation_view.py', 'test_compiler.py', 'test_runtime_bytecode.py', 'test_project_store.py', 'test_project_channel.py', 'test_project_worker.py', 'test_frontend_guard.py', 'test_project_editor.py', 'test_recovery.py', 'test_project_tree.py', 'test_workspace_changes.py', 'test_draft_store.py'):
         cases = unittest.defaultTestLoader.discover(str(root/'tests'), pattern=pattern)
         count = cases.countTestCases()

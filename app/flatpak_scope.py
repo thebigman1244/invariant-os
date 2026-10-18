@@ -14,6 +14,7 @@ import time
 from isolation_scope import (CGROUP_ROOT, DEFAULT_BUDGET, ScopeBudget, ScopeError,
                              control, manager_environment, populated, verify_kernel_budget)
 from launch_peer import LaunchPeer
+from aggregate_scope import AggregateScope
 
 
 def scope_name(application: str, instance: str) -> str:
@@ -55,12 +56,15 @@ class FlatpakScope:
     group: Path
     environment: dict
     budget: ScopeBudget
+    aggregate: AggregateScope | None = None
 
     def verify(self, peer: LaunchPeer) -> None:
         relative, group = peer_group(peer, self.unit)
         if relative != self.relative or group != self.group:
             raise ScopeError('the app changed its process scope')
         verify_kernel_budget(self.group, self.budget)
+        if self.aggregate is not None:
+            self.aggregate.verify_member(self.group)
         peer.assert_alive()
 
     def finish(self) -> None:
@@ -83,8 +87,10 @@ class FlatpakScope:
 
 
 def apply_budget(peer: LaunchPeer, application: str, instance: str,
-                 budget: ScopeBudget = DEFAULT_BUDGET) -> FlatpakScope:
-    if os.getuid() == 0 or type(budget) is not ScopeBudget:
+                 budget: ScopeBudget = DEFAULT_BUDGET, *,
+                 aggregate: AggregateScope | None = None) -> FlatpakScope:
+    if (os.getuid() == 0 or type(budget) is not ScopeBudget
+            or (aggregate is not None and type(aggregate) is not AggregateScope)):
         raise ScopeError('an ordinary user and a validated app budget are required')
     unit = scope_name(application, instance)
     relative, group = peer_group(peer, unit)
@@ -94,7 +100,7 @@ def apply_budget(peer: LaunchPeer, application: str, instance: str,
             or properties.get('ActiveState') != 'active' or properties.get('OOMPolicy') != 'kill'):
         raise ScopeError('the app scope or its creation-time OOM policy was not enforced')
     peer.assert_alive()
-    scope = FlatpakScope(unit, relative, group, environment, budget)
+    scope = FlatpakScope(unit, relative, group, environment, budget, aggregate)
     try:
         result = control(environment, 'set-property', '--runtime', unit,
             f'MemoryMax={budget.memory}', 'MemorySwapMax=0', f'TasksMax={budget.tasks}',

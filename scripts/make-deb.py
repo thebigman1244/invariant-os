@@ -45,7 +45,7 @@ def build(output: Path) -> Path:
         # Host-side storage core; it is not imported into the untrusted app.
         shutil.copyfile(ROOT/'app/project_store.py', library/'project_store.py')
         shutil.copyfile(ROOT/'app/project_channel.py', library/'project_channel.py')
-        for name in ('scope_lease.py', 'project_worker.py', 'project_worker_host.py', 'workspace_grant.py', 'frontend_guard.py', 'recovery_io.py', 'recovery.py', 'session_quiesce.py'):
+        for name in ('aggregate_scope.py', 'scope_lease.py', 'project_worker.py', 'project_worker_host.py', 'workspace_grant.py', 'frontend_guard.py', 'recovery_io.py', 'recovery.py', 'session_quiesce.py'):
             shutil.copyfile(ROOT/'app'/name, library/name)
         for name in ('editor.py', 'editor_files.py', 'programming_style.py', 'project_client.py', 'workspace_changes.py', 'project_review.py'):
             shutil.copyfile(ROOT/'app'/name, library/name)
