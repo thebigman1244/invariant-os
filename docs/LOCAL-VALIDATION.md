@@ -63,3 +63,33 @@ resource limits or guest test deadlines. Do not weaken product enforcement
 to turn a slow-emulation failure into a pass. Compare paired performance only
 within the same guest and identify software emulation in the result; it is
 not a hardware performance measurement or dual-boot acceptance.
+
+## VirtualBox guest checks
+
+The guest security, desktop and programming-measurement scripts also recognize
+a dedicated VirtualBox test machine. This is guest-check support; an actual
+VirtualBox acceptance run is still required. It does not change app confinement,
+resource limits, approval deadlines or programming smoke deadlines.
+
+The account must be the ordinary invariant test user on Linux x86-64. The
+helper rejects containers and requires matching hypervisor/DMI information,
+an actual block device and exactly one 32 GiB hard disk. QEMU retains its
+vda disk and INVARIANT_VM_TARGET serial. VirtualBox uses its actual VirtualBox
+DMI identity and a SATA sda disk whose udev ATA serial is INVARIANTVMTEST00001.
+Only loop, RAM, floppy and optical devices may accompany the one hard disk.
+The reported vm_fixture records the provider, raw hypervisor hint and disk
+identity; benchmark environment snapshots retain it too.
+
+For a newly created, dedicated test VM, the virtual SATA port's serial is set
+with the documented 20-character field:
+
+```powershell
+VBoxManage setextradata "NEW-TEST-VM" "VBoxInternal/Devices/ahci/0/Config/Port0/SerialNumber" "INVARIANTVMTEST00001"
+```
+
+Use a new file-backed virtual disk and keep the default manufacturer/DMI data.
+Do not attach a physical disk or change the identity to pretend to be QEMU.
+See [Oracle's disk identity settings](https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/AdvancedTopics.html)
+and [systemd virtualization detection](https://www.freedesktop.org/software/systemd/man/latest/systemd-detect-virt.html).
+The guest checks accept VirtualBox's KVM paravirtualization hint only alongside
+its actual VirtualBox DMI and ATA test-disk identity.

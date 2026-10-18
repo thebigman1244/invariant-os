@@ -6,12 +6,14 @@ import json
 import os
 from pathlib import Path
 import platform
-import pwd
 import statistics
 import subprocess
 import sys
 import time
 import unittest
+
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from guest_fixture import test_vm_context
 
 
 def main() -> dict:
@@ -20,10 +22,12 @@ def main() -> dict:
               'architecture': platform.machine(), 'passed': False}
     if not report['checks']['ordinary_user']:
         return report
-    report['checks']['disposable_vm'] = (pwd.getpwuid(os.getuid()).pw_name == 'invariant'
-        and Path('/sys/block/vda/serial').read_text().strip() == 'INVARIANT_VM_TARGET'
-        and Path('/sys/block/vda/size').read_text().strip() == '67108864')
-    if not report['checks']['disposable_vm']:
+    try:
+        report['vm_fixture'] = test_vm_context()
+        report['checks']['disposable_vm'] = True
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        report['checks']['disposable_vm'] = False
+        report['fixture_error'] = str(error)
         return report
     manifest = json.loads((root/'source-hashes.json').read_text())
     report['source_commit'] = manifest['commit']

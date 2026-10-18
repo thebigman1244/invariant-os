@@ -139,8 +139,11 @@ class ProgrammingMeasurementsTests(unittest.TestCase):
         import os,pwd
         if os.getuid()!=0 and pwd.getpwuid(os.getuid()).pw_name=='invariant':
             self.skipTest('reserved disposable VM account')
-        result=subprocess.run([sys.executable,str(ROOT/'scripts/programming_benchmark.py'),
-            '--worker','native'],capture_output=True,text=True,timeout=10)
-        self.assertEqual(result.returncode,1)
-        self.assertIn('ordinary disposable VM account',result.stdout)
+        for isolation in ([],['-I']):
+            with self.subTest(isolated=bool(isolation)):
+                result=subprocess.run([sys.executable,*isolation,str(ROOT/'scripts/programming_benchmark.py'),
+                    '--worker','native'],capture_output=True,text=True,timeout=10)
+                self.assertEqual(result.returncode,1)
+                self.assertIn('ordinary disposable VM account',result.stdout)
+                self.assertNotIn('ModuleNotFoundError',result.stderr)
         self.assertNotIn('Qt/PTY smoke test passed',result.stdout)

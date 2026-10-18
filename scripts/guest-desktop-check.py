@@ -11,12 +11,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import pwd
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from guest_fixture import test_vm_context
 
 USER = 'invariant'
 PASSWORD = 'invariant-vm\n'  # Public account on the new disposable test disk only.
@@ -147,10 +149,12 @@ def wait_splash() -> float:
 def main() -> dict:
     root = Path(__file__).resolve().parent
     report = {'passed': False, 'checks': {}, 'session_requested': 'wayland'}
-    report['checks']['disposable_vm'] = (os.getuid() != 0 and pwd.getpwuid(os.getuid()).pw_name == USER
-        and Path('/sys/block/vda/serial').read_text().strip() == 'INVARIANT_VM_TARGET'
-        and Path('/sys/block/vda/size').read_text().strip() == '67108864')
-    if not report['checks']['disposable_vm']:
+    try:
+        report['vm_fixture'] = test_vm_context()
+        report['checks']['disposable_vm'] = True
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        report['checks']['disposable_vm'] = False
+        report['fixture_error'] = str(error)
         return report
     manifest_bytes = (root/'source-hashes.json').read_bytes()
     manifest = json.loads(manifest_bytes)

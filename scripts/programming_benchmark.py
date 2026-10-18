@@ -12,7 +12,6 @@ import math
 import os
 from pathlib import Path
 import platform
-import pwd
 import re
 import resource
 import statistics
@@ -21,14 +20,15 @@ import sys
 import tempfile
 import time
 
+# Workers run with -I; import only the sibling helper in this trusted test tree.
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from guest_fixture import test_vm_context
+
 MODES=('native','managed')
 
 
 def require_test_vm():
-    if (sys.platform!='linux' or os.getuid()==0 or pwd.getpwuid(os.getuid()).pw_name!='invariant'
-            or Path('/sys/block/vda/serial').read_text().strip()!='INVARIANT_VM_TARGET'
-            or Path('/sys/block/vda/size').read_text().strip()!='67108864'):
-        raise ValueError('Programming measurements require the ordinary disposable VM account.')
+    return test_vm_context()
 
 
 def application_resources(output):
@@ -222,6 +222,7 @@ def environment_snapshot(wayland):
         memory=next((line.partition(':')[2].strip() for line in stream.read(65536).splitlines()
             if line.startswith('MemTotal:')),'unknown')
     return {'kernel':platform.release(),'architecture':platform.machine(),'logical_cpus':os.cpu_count(),
+        'vm_fixture':require_test_vm(),
         'virtual_cpu_model':cpu,'guest_memory_total':memory,'controller_python':platform.python_version(),
         'backend':'wayland' if wayland else 'offscreen','native_tool_packages':package_versions(result.stdout),
         'managed_generation':runtime.generation.name,'managed_app_commit':runtime.expected.app_commit,
