@@ -24,7 +24,7 @@ their scope; a green source build is not a publication decision.
 | Host protections | Maintained backends selected; no enforcement claim | AppArmor coverage, conservative kernel policy, host ingress firewall, signed security updates and service restrictions; inspect active state in live and installed images |
 | VPN and privacy | Network settings shortcut; WireGuard/OpenVPN backends selected | Private profile import; IPv4/IPv6 routing, DNS, reconnect, suspend/resume and optional fail-closed networking; controlled endpoint/leak tests; no bundled provider/account |
 | Programming environment | Two native language frontends, ELF emitter, project workflow, PTYs and built-in source editor; actual managed edit/save/run for both languages. Static position-independent ELF and actual app address probes pass installed acceptance, including21 installed native compiler cases with real syscall interruption/short-write injection and explicit output-error handling | Functions/modules, diagnostics/editor support, terminal compatibility, ABI/spec versioning and fuzz tests; wider runtime/ELF protections and memory-safety review |
-| Current bootable image | Alpha8 image b291faf passes all six Wayland/X11/failsafe BIOS/UEFI pairs; all 18 actual frames were checksum-verified and reviewed. Full run39072488232 at0602e62 passes original-image offline first use,242runtime cases without skips,38native checks,16disk checks and clean shutdown687.9sec. All six native programming/recovery frames were reviewed. The original image and later package/runtime provenance are separate. First run39071289709 remains failed at the corrected released-identifier test | The newer shared-budget source requires254runtime cases,39native checks,16disk checks and clean shutdown. Build another image to embed private default entries, fresh-profile keyboard setting and shared policy; verify actual key delivery, project selection and concurrency/performance |
+| Current bootable image | Alpha8 image b291faf passes all six Wayland/X11/failsafe BIOS/UEFI pairs; all 18 actual frames were checksum-verified and reviewed. Full run39072488232 at0602e62 passes original-image offline first use,242runtime cases without skips,38native checks,16disk checks and clean shutdown687.9sec. All six native programming/recovery frames were reviewed. The original image and later package/runtime provenance are separate. First run39071289709 remains failed at the corrected released-identifier test | The newer shared-budget source requires257runtime cases,40native checks,16disk checks and clean shutdown. Build another image to embed private default entries, fresh-profile keyboard setting and shared policy; verify actual key delivery, project selection and concurrency/performance |
 | Safe installation/recovery | New isolated virtual disk install works | BIOS install, chosen-disk isolation, existing Windows/EFI/encryption preservation, cancellation/interruption, backup/restore and recovery media; actual hardware before approved dual boot |
 | Upgrade/supply chain | Signed Debian repositories, private draft artifacts, source checks; 555-package runtime build-root inventory exported and validated against SPDX 2.3 schema | Audited build inputs/dependencies, final runtime/ISO file SBOM and license review, signed images/manifests, authenticated Invariant updates, key ownership/rotation, upgrade/rollback tests and reproducibility limits |
 | Public maintenance | Private draft only | Security reporting/support policy, known limits, release notes and user/install docs, name/license review and final user publication decision |
@@ -41,9 +41,14 @@ Debian KDE parser, and existing user bindings are not rewritten. Actual keyboard
 delivery still requires native acceptance in a new image. General default
 terminal execution, MIME handlers and other activation routes remain open.
 
-The newer shared programming budget covers private Terminal scopes and their
-project file workers. Root ownership/origin, actual kernel controls and scope
-membership are required before approval. Twelve local kernel/policy cases pass;
+The newer shared programming budget covers private Terminal scopes and all
+project/recovery/export file workers, including standalone recovery windows.
+Workers recheck process membership and kernel budgets before each file request.
+Root ownership/origin, actual kernel controls and scope
+membership are required before approval. Twelve local kernel/policy cases and
+actual worker/recovery-window checks pass; the complete local suite passes
+649 cases with 37 expected environment skips. The current installed gate requires
+257 runtime cases without skips and 40 native checks;
 installed maintained-Flatpak and performance acceptance is still pending.
 See [shared programming resources](AGGREGATE-RESOURCES.md) for exact coverage,
 initial limits and outstanding aggregate/host work.

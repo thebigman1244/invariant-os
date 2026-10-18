@@ -44,6 +44,8 @@ if platform.system() == 'Linux':
 class ProjectEditorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from local_worker_policy import use_local_worker_policy
+        use_local_worker_policy(cls)
         fixture = os.environ.get('INVARIANT_TEST_PROJECT_WORKER_ROOT') or os.environ.get('INVARIANT_TEST_SYSTEM_GUARD_ROOT')
         if fixture:
             replacement = patch('project_worker_host.LIBRARY', Path(fixture))

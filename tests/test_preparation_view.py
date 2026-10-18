@@ -24,6 +24,8 @@ class PreparationViewTests(unittest.TestCase):
         try:
             if platform.system() != 'Linux' or os.getuid() == 0:
                 raise GuardIdentityError('ordinary Linux user required')
+            from local_worker_policy import use_local_worker_policy
+            use_local_worker_policy(cls)
             if fixture := os.environ.get('INVARIANT_TEST_SYSTEM_GUARD_ROOT'):
                 for name, filename in (('GUARD_PATH', 'guard'), ('MANIFEST_PATH', 'manifest.json')):
                     replacement = patch('guard_identity.'+name, Path(fixture)/filename)

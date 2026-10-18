@@ -52,7 +52,7 @@ The test first uses the image's original tools offline. It then installs the
 prepared source package, rebuilds its registered programming runtime and runs
 security and native Wayland checks. Retain result.json, progress.json, serial
 logs, source-hashes.json, source/package hashes and all screenshots. Current
-shared-budget source requires 254 runtime cases without skips, 39 native
+shared-budget source, including standalone recovery workers, requires 257 runtime cases without skips, 40 native
 checks, 16 installed-system checks, clean shutdown and actual review of six
 native frames. Preserve failures and incomplete results explicitly.
 

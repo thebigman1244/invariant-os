@@ -30,7 +30,9 @@ class ProjectWorkerTests(unittest.TestCase):
     def setUpClass(cls):
         if platform.system() != 'Linux' or os.getuid() == 0:
             raise unittest.SkipTest('ordinary Linux user with systemd scopes required')
-        fixture = os.environ.get('INVARIANT_TEST_PROJECT_WORKER_ROOT')
+        from local_worker_policy import use_local_worker_policy
+        use_local_worker_policy(cls)
+        fixture = os.environ.get('INVARIANT_TEST_PROJECT_WORKER_ROOT') or os.environ.get('INVARIANT_TEST_SYSTEM_GUARD_ROOT')
         if fixture:
             replacement = patch('project_worker_host.LIBRARY', Path(fixture))
             replacement.start()
@@ -115,6 +117,9 @@ class ProjectWorkerTests(unittest.TestCase):
             worker.start()
         self.assertEqual(observed, [False]*4)
         verify_kernel_budget(worker.lease.group, host.BUDGET)
+        proof = worker.resource_evidence()
+        self.assertTrue(proof['verified'])
+        self.assertEqual(Path(proof['worker_scope']).parent.as_posix(), proof['group'])
         proc = worker.peer.proc
         root = proc/'root'
         self.assertFalse((root/self.base.relative_to('/')).exists())
@@ -133,6 +138,44 @@ class ProjectWorkerTests(unittest.TestCase):
         self.assertFalse(reply['ok'])
         self.assertFalse((self.project/RECOVERY).exists())
         self.assertEqual((self.project/'src/main.iv').read_bytes(), b'print(42);\n')
+
+    def test_default_policy_refusal_precedes_worker_code_and_process_creation(self):
+        from isolation_scope import ScopeError
+        before = len(os.listdir('/proc/self/fd'))
+        worker = host.ProjectWorker(*self.fds)
+        with patch('project_worker_host.prepare_programming_group', side_effect=ScopeError('policy refused')), \
+                patch('project_worker_host._open_root_file') as snapshot, \
+                patch('project_worker_host.ScopeLease') as lease:
+            with self.assertRaisesRegex(ScopeError, 'policy refused'):
+                worker.start()
+            snapshot.assert_not_called()
+            lease.assert_not_called()
+        self.assertTrue(worker.closed)
+        self.assertIsNone(worker.lease)
+        self.assertEqual(len(os.listdir('/proc/self/fd')), before)
+        self.assertEqual(list(self.workspace.iterdir()), [])
+
+    def test_changed_shared_limit_refuses_io_and_cleans_only_its_worker(self):
+        from isolation_scope import ScopeError
+        worker = self.worker()
+        parent = worker.aggregate
+        sibling = self.worker(editable=False)
+        group = worker.lease.group
+        path = parent.group/'pids.max'
+        original = path.read_text()
+        try:
+            path.write_text(str(parent.policy.tasks+1)+'\n')
+            with self.assertRaisesRegex(ScopeError, 'pids.max'):
+                worker.copy()
+            self.assertTrue(worker.closed)
+            self.assertFalse(populated(group))
+            self.assertTrue(populated(sibling.lease.group))
+            self.assertEqual(list(self.workspace.iterdir()), [])
+        finally:
+            path.write_text(original)
+        sibling.copy()
+        self.assertEqual((self.workspace/'src/main.iv').read_bytes(), b'print(42);\n')
+        parent.verify()
 
     def test_outside_change_keeps_original_revision_and_refuses_overwrite(self):
         worker = self.worker()

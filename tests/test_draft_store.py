@@ -24,6 +24,11 @@ if sys.platform == 'linux':
 @unittest.skipUnless(sys.platform == 'linux' and hasattr(os,'getuid') and os.getuid() != 0,
                      'ordinary Linux user and real POSIX filesystem required')
 class DraftStoreTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from local_worker_policy import use_local_worker_policy
+        use_local_worker_policy(cls)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)

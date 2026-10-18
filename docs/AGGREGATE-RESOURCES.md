@@ -1,7 +1,7 @@
 # Shared programming resources
 
-Current source requires private Terminal sessions and their project file workers
-to share an OS-defined resource group for the account. This supplements each
+Current source requires private Terminal sessions and all project/recovery/export
+file workers to share an OS-defined resource group for the account. This supplements each
 instance's existing controls. It does not move the desktop or trusted launch
 controllers into the group.
 
@@ -34,9 +34,13 @@ OS-owned scope drop-in. Flatpak 1.16.6 supplies only PIDs in its
 [transient-unit request](https://github.com/flatpak/flatpak/blob/1.16.6/common/flatpak-run.c),
 allowing that policy to apply before the entry guard runs. Every scope still
 needs its own authenticated process/profile verification and kernel limits.
-Project workers join through their owned scope lease and verify their parent
-before the file-operation gate. Membership and controls are rechecked during
-approved work.
+File workers join through their owned scope lease and verify their parent
+before the file-operation gate. A worker without an explicitly supplied verified
+group must prepare the fixed OS policy itself. Recovery and export therefore use
+the same shared budget even when opened outside a managed programming session.
+Actual process membership and individual/shared kernel controls are rechecked
+before every file request. A failed check closes the owned worker without
+performing that request or stopping sibling workers.
 
 A missing, changed, shadowed or unenforced shared policy refuses the private
 launch. There is no host-terminal fallback. Cleanup terminates only the owned
@@ -55,14 +59,21 @@ Two sibling scopes share a 160 MiB test parent; one whole scope dies
 under combined memory pressure while the other survives. A separate 32-task
 parent stops both fork loops before their individual 64-task limits.
 
+The later worker change also passes actual local recovery preview/export and
+Qt-window checks. Tests verify a default-policy refusal occurs before worker
+code is opened or a scope starts, changed shared limits refuse a copy while a
+sibling survives, and the recovery UI releases its controls after refusal.
+The full local suite passes 649 cases with 37 expected environment skips;
+the project-worker class now uses the prepared root fixture instead of skipping.
+
 Installed maintained-Flatpak membership, full project/draft/recovery behavior
 and paired programming performance remain required for this source change.
 The previous accepted Alpha8 installation predates this shared-budget code.
 The native gate checks real app membership; the programming benchmark retains
 the shared-policy proof for every managed sample.
 
-This policy covers the private programming entry and its selected-project
-workers. Other application/CLI/service routes, standalone recovery workers,
+This policy covers the private programming entry and project/recovery/export
+workers. Other application/CLI/service routes,
 aggregate admission for trusted launchers, other accounts, broader host policy,
 I/O pressure, resource-error UI and representative compatibility/performance
 budgets remain open. A parent task limit constrains forks and threads; privileged

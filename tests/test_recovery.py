@@ -41,6 +41,8 @@ if LINUX:
 class RecoveryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from local_worker_policy import use_local_worker_policy
+        use_local_worker_policy(cls)
         if INSTALLED:
             for name in (*MODULES, 'project_worker_host.py'):
                 path = LIBRARY/name
@@ -187,6 +189,7 @@ class RecoveryTests(unittest.TestCase):
         replacement = patch('project_worker_host.LIBRARY', Path(fixture)) if fixture else patch.dict(os.environ, {})
         with replacement:
             with ProjectWorker(self.fds[0], purpose='recovery') as reader:
+                reader_proof = reader.resource_evidence()
                 self.assertEqual(reader.recovery_page()['items'][0]['key'], self.key)
                 self.assertTrue(os.statvfs(reader.peer.proc/'root/project').f_flag & os.ST_RDONLY)
                 self.assertFalse((reader.peer.proc/'root/workspace').exists())
@@ -195,6 +198,10 @@ class RecoveryTests(unittest.TestCase):
                 with reader.recovery_preview(self.key) as preview:
                     self.version.write_bytes(b'outside mutation after snapshot')
                     with ProjectWorker(self.fds[1], purpose='export', editable=True) as writer:
+                        writer_proof = writer.resource_evidence()
+                        self.assertEqual(writer_proof['group'], reader_proof['group'])
+                        self.assertEqual(writer.lease.group.parent, reader.lease.group.parent)
+                        self.assertTrue(reader_proof['verified'] and writer_proof['verified'])
                         self.assertEqual(writer.export_copy('recovered.iv', preview), preview.sha256)
                         with self.assertRaises(ProjectStoreError):
                             writer.export_copy('recovered.iv', preview)
@@ -235,6 +242,8 @@ class RecoveryTests(unittest.TestCase):
 class RecoveryWindowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from local_worker_policy import use_local_worker_policy
+        use_local_worker_policy(cls)
         fixture = os.environ.get('INVARIANT_TEST_PROJECT_WORKER_ROOT') or os.environ.get('INVARIANT_TEST_SYSTEM_GUARD_ROOT')
         if fixture:
             replacement = patch('project_worker_host.LIBRARY', Path(fixture))
@@ -306,6 +315,27 @@ class RecoveryWindowTests(unittest.TestCase):
         self.assertTrue(self.window.save.isEnabled())
         self.assertEqual(path.read_bytes(), b'print(41);\n')
         self.assertEqual(self.version.read_bytes(), b'changed after the preview')
+        self.assertEqual((self.project/'main.iv').read_bytes(), b'print(42);\n')
+        proofs = self.window.io.resource_proofs
+        self.assertEqual(set(proofs), {'reader', 'export'})
+        self.assertEqual(proofs['reader']['group'], proofs['export']['group'])
+        self.assertTrue(all(proof['verified'] for proof in proofs.values()))
+
+    def test_refused_shared_policy_releases_ui_without_starting_a_scope(self):
+        from isolation_scope import ScopeError
+        self.finish()
+        count = len(self.groups)
+        with patch('project_worker_host.prepare_programming_group', side_effect=ScopeError('policy refused')), \
+                patch('project_worker_host.ScopeLease') as lease:
+            self.window = RecoveryWindow(self.project)
+            self.window.show()
+            self.until(lambda: not self.window.busy)
+            lease.assert_not_called()
+            self.assertEqual(len(self.groups), count)
+            self.assertEqual(self.window.io.resource_proofs, {})
+            self.assertIn('could not be confirmed', self.window.status.text())
+            self.assertTrue(self.window.refresh.isEnabled())
+            self.assertFalse(self.window.save.isEnabled())
         self.assertEqual((self.project/'main.iv').read_bytes(), b'print(42);\n')
 
     def test_actual_unsaved_draft_is_labeled_previewed_and_exported_without_replacing_source(self):

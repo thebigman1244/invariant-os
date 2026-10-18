@@ -19,6 +19,7 @@ import stat
 import struct
 
 from guard_identity import _open_root_file, _read as _read_owned
+from aggregate_scope import AggregateScope, prepare_programming_group
 from instance_profile import _read
 from isolation_scope import ScopeBudget, verify_kernel_budget
 from launch_peer import LaunchPeer
@@ -225,11 +226,7 @@ class ProjectWorker:
         for name, original in self.namespaces.items():
             if os.readlink(proc/'ns'/name) == original:
                 raise ProjectStoreError('The project worker namespace is shared: '+name)
-        if _read(proc/'cgroup', 4096).splitlines() != [('0::'+self.lease.relative).encode()]:
-            raise ProjectStoreError('The project worker is outside its owned resource scope.')
-        verify_kernel_budget(self.lease.group, BUDGET)
-        if self.aggregate is not None:
-            self.aggregate.verify_member(self.lease.group)
+        self._verify_resources()
         if _read(proc/'cmdline', 32768).split(b'\0') != [*(os.fsencode(arg) for arg in self.arguments), b'']:
             raise ProjectStoreError('The project worker command was changed.')
         if _identity((proc/'exe').stat()) != _identity(Path('/usr/bin/python3').stat()):
@@ -287,6 +284,11 @@ class ProjectWorker:
             raise ProjectStoreError('Use a fresh project worker for each session.')
         modules, child = {}, None
         try:
+            if self.aggregate is None:
+                self.aggregate = prepare_programming_group()
+            if type(self.aggregate) is not AggregateScope:
+                raise ProjectStoreError('The worker needs a verified shared programming budget.')
+            self.aggregate.verify()
             for name in MODULES:
                 source = _open_root_file(LIBRARY/name, 1024*1024, 0o644)
                 try:
@@ -332,6 +334,17 @@ class ProjectWorker:
             for descriptor in modules.values():
                 os.close(descriptor)
 
+    def _verify_resources(self):
+        self.peer.assert_alive()
+        if _read(self.peer.proc/'cgroup', 4096).splitlines() != [('0::'+self.lease.relative).encode()]:
+            raise ProjectStoreError('The project worker is outside its owned resource scope.')
+        verify_kernel_budget(self.lease.group, BUDGET)
+        self.aggregate.verify_member(self.lease.group)
+
+    def resource_evidence(self):
+        self._verify_resources()
+        return dict(self.aggregate.evidence(), worker_scope=self.lease.relative)
+
     def _exchange(self, value: dict, descriptor=-1, *, timeout=8, contents=False):
         if not self.approved or self.closed:
             raise ProjectStoreError('The project worker is not approved for this session.')
@@ -339,7 +352,7 @@ class ProjectWorker:
             raise ProjectStoreError('A bounded project deadline is required.')
         received = -1
         try:
-            self.peer.assert_alive()
+            self._verify_resources()
             self.channel.settimeout(timeout)
             encoded = json.dumps(value, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
             ancillary = [] if descriptor < 0 else [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [descriptor]))]

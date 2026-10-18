@@ -23,16 +23,16 @@ GitHub-hosted workflows are disabled for this repository at the owner's request
 to avoid charges. Do not enable or dispatch paid runners, purchase services or
 make the repository public to obtain free minutes.
 Current source includes `ivc new`, manifest-based builds,
-terminal project actions and isolated execution. The saved alpha5 ISO passed
-BIOS/UEFI default Wayland and explicit X11 boots. Its fresh installed guest,
-with newer source packages, passed 114 runtime cases without skips, 19 native
-desktop checks, 16 disk checks and clean shutdown. Current source adds an
-experimental [Open Project and persistent Editor route](docs/PROJECT-ACCESS.md)
-using the [managed Debian runtime](docs/MANAGED-RUNTIME.md). Its installed
-project-flow gate passed 155 runtime cases without skips, 21 native desktop
-checks and clean shutdown, including fresh-session reopening for both original
-languages and C/Git. The retained ISO predates
-these source changes. See the validation record for exact provenance.
+terminal project actions and isolated execution. The saved Alpha8 ISO passed
+Wayland, X11 and failsafe boots on BIOS and UEFI. Its full installed gate,
+with later 0602e62 source packages, passed 242 runtime cases without skips,
+38 native desktop checks, 16 disk checks and clean shutdown. All six native
+programming/recovery frames were reviewed. Current source extends the
+[managed programming sessions](docs/PROJECT-ACCESS.md) with a
+[shared resource budget](docs/AGGREGATE-RESOURCES.md), including standalone
+recovery/export workers. This later source passes 649 local cases with 37
+expected environment skips and still requires installed acceptance. The retained
+image predates these changes; see the validation record for exact provenance.
 
 ## Development features
 
@@ -49,8 +49,11 @@ these source changes. See the validation record for exact provenance.
   guards saves against outside changes and respects unsaved work at exit.
 - **Open Project**: the trusted picker opens a selected folder in a fresh offline
   programming session. Editor saves are kept through an authenticated file
-  service; other shell changes remain temporary. Default desktop confinement
-  and complete shell persistence remain open work.
+  service. Review changes keeps selected shell files, folders, renames and
+  removals; Review and close stops detached commands before its final snapshot.
+  Recovery previews retained versions and unsaved drafts, then exports a copy
+  without replacing an existing destination. Private Terminal/Editor launchers
+  are the default; desktop-wide confinement remains open work.
 - GCC/G++, Clang, GDB, CMake/Ninja, Python venv/pip, Rust/Cargo, Node/npm and Git.
 - Existing Center, launcher, software/startup/activity controls, notes and session kits.
 

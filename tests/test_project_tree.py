@@ -25,6 +25,8 @@ if LINUX:
 class ProjectTreeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from local_worker_policy import use_local_worker_policy
+        use_local_worker_policy(cls)
         if INSTALLED:
             path = LIBRARY/'project_store.py'
             info = path.stat()

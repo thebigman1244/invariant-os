@@ -37,6 +37,7 @@ def prepare(output: Path) -> None:
         copy(relative)
     copy('tests/default_entry_flow.py')
     copy('tests/test_aggregate_scope.py')
+    copy('tests/local_worker_policy.py')
     for name in ('guest-security-check.py', 'guest-desktop-check.py', 'programming_benchmark.py'):
         source = ROOT/'scripts'/name
         if source.is_symlink() or not source.resolve(strict=True).is_relative_to(ROOT.resolve()):

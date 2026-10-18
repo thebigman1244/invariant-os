@@ -58,6 +58,12 @@ def exercise_recovery_desktop(application, directory):
         wait(lambda: not window.busy)
         existing = 'not confirmed' in window.status.text() and destination.read_bytes() == b'print(41);\n'
         originals = source.read_bytes() == b'print(42);\n' and retained.read_bytes() == b'changed after preview'
+        resource_proofs = dict(window.io.resource_proofs)
+        shared_budget = (set(resource_proofs) == {'reader', 'export'}
+            and all(row.get('verified') is True
+                    and Path(row['worker_scope']).parent.as_posix() == row['group']
+                    for row in resource_proofs.values())
+            and resource_proofs['reader']['group'] == resource_proofs['export']['group'])
     finally:
         window.close()
         wait(lambda: not window.io.isRunning())
@@ -67,5 +73,6 @@ def exercise_recovery_desktop(application, directory):
         QCoreApplication.sendPostedEvents(None,QEvent.Type.DeferredDelete)
     return {'checks': {'recovery_native_wayland': application.platformName() == 'wayland',
         'recovery_saved_preview': confirmed and exact, 'recovery_existing_preserved': existing,
-        'recovery_originals_preserved': originals, 'recovery_scopes_empty': cleanup_complete},
+        'recovery_originals_preserved': originals, 'recovery_scopes_empty': cleanup_complete,
+        'recovery_shared_budget': shared_budget}, 'resources': resource_proofs,
         'frame': {'sha256': hashlib.sha256(png).hexdigest(), 'png_base64': base64.b64encode(png).decode('ascii')}}

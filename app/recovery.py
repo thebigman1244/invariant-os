@@ -29,6 +29,7 @@ class RecoveryIO(QThread):
         self.commands = queue.Queue(maxsize=1)
         self.stopping = threading.Event()
         self.cleanup_complete = False
+        self.resource_proofs = {}
 
     def submit(self, operation, value):
         if self.stopping.is_set() or not self.isRunning():
@@ -57,6 +58,7 @@ class RecoveryIO(QThread):
                             preview, key = None, None
                         if reader is None or reader.closed:
                             reader = ProjectWorker(self.project, purpose='recovery').start()
+                            self.resource_proofs['reader'] = reader.resource_evidence()
                     if operation == 'list':
                         result = reader.recovery_page(value)
                     elif operation == 'preview':
@@ -72,6 +74,7 @@ class RecoveryIO(QThread):
                         target = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
                         try:
                             with ProjectWorker(target, purpose='export', editable=True) as writer:
+                                self.resource_proofs['export'] = writer.resource_evidence()
                                 writer.export_copy(path.name, preview)
                         finally:
                             os.close(target)
