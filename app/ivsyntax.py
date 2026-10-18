@@ -245,9 +245,17 @@ def parse_low(source: str) -> Program:
             program.ops.append(Op(op, integer(args[0], number), number))
             continue
         if op == 'syscall' and len(args) == 2 and all(a.isdecimal() for a in args):
-            syscall, count = map(int, args)
-            if syscall > 0x7fffffff or not 0 <= count <= 6:
-                raise CompileError(f'{number}: syscall needs a nonnegative number and 0..6 arguments')
+            # Accumulate within each instruction bound, without constructing
+            # an unbounded integer or depending on Python's digit limit.
+            values = []
+            for argument, maximum in zip(args, (0x7fffffff, 6)):
+                value = 0
+                for digit in argument:
+                    value = value * 10 + int(digit)
+                    if value > maximum:
+                        raise CompileError(f'{number}: syscall needs a nonnegative number and 0..6 arguments')
+                values.append(value)
+            syscall, count = values
             program.ops.append(Op(op, (syscall, count), number))
             continue
         if op == 'text' and len(args) == 2 and IDENTIFIER.fullmatch(args[0]) and args[1].startswith('"'):

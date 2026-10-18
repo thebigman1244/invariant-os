@@ -199,6 +199,26 @@ class CompilerTests(unittest.TestCase):
         for source, expected in cases.items():
             with self.subTest(source=source), self.assertRaisesRegex(CompileError, expected):
                 parse(source, 'low')
+        for argument in ('9' * 5000, '\u0669' * 5000):
+            for source in (f'syscall {argument} 0', f'syscall 1 {argument}'):
+                with self.subTest(argument=argument[:10], source=source[:20]):
+                    with self.assertRaisesRegex(CompileError, '0..6'):
+                        parse(source, 'low')
+        for zero in ('0', '\u0660'):
+            source = f'syscall {zero * 5000}39 {zero * 5000}\ndrop'
+            self.assertEqual(parse(source, 'low').ops[0].arg, (39, 0))
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / 'bad syscall.ivl'
+            output = Path(temporary) / 'previous build'
+            output.write_bytes(b'previous executable')
+            for text in ('syscall ' + '9' * 5000 + ' 0', 'syscall 1 ' + '9' * 5000):
+                source.write_text(text)
+                error = io.StringIO()
+                with contextlib.redirect_stderr(error):
+                    self.assertEqual(main(['build', str(source), '-o', str(output)]), 1)
+                self.assertIn('syscall needs', error.getvalue())
+                self.assertNotIn('Traceback', error.getvalue())
+                self.assertEqual(output.read_bytes(), b'previous executable')
 
     def test_elf_permissions_and_header(self):
         binary = compile_source('print(42);')

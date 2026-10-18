@@ -102,7 +102,10 @@ exit
 | `exit` | Pop process exit status; the data stack must then be empty |
 
 Push syscall arguments in their natural order (fd, address, byte count for
-write). Compile-time control-flow analysis rejects stack underflows,
+write). The instruction's syscall number is limited to 0..2147483647 and its
+argument count to 0..6. These decimal operands are checked as they are read;
+oversized numbers report a compiler diagnostic, and leading zeros remain valid.
+Compile-time control-flow analysis rejects stack underflows,
 inconsistent depths at joins/back edges, unknown symbols, duplicate labels,
 and unused stack values at exit. The initial data stack limit is 4096 values.
 `read64`, `write64` and syscalls intentionally expose unsafe native operations.
