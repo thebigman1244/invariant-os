@@ -2,6 +2,8 @@
 linux-image-amd64
 # initramfs-tools defaults to zstd; this image disables APT recommends.
 zstd
+# FAT/EFI filesystem checks after an interrupted shutdown.
+dosfstools
 live-boot
 live-config
 live-config-systemd

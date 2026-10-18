@@ -34,7 +34,7 @@ class VMCompatibilityTests(unittest.TestCase):
                 value = line.partition("#")[0].strip()
                 if value:
                     package_names.add(value)
-        for name in ("user-setup", "firefox-esr", "libgl1-mesa-dri", "ark", "unzip"):
+        for name in ("user-setup", "firefox-esr", "libgl1-mesa-dri", "ark", "unzip", "dosfstools"):
             self.assertIn(name, package_names)
 
     def test_live_autologin_uses_the_explicit_session_policy(self):

@@ -25,7 +25,7 @@ their scope; a green source build is not a publication decision.
 | Host protections | Maintained backends selected; no enforcement claim | AppArmor coverage, conservative kernel policy, host ingress firewall, signed security updates and service restrictions; inspect active state in live and installed images |
 | VPN and privacy | Network settings shortcut; WireGuard/OpenVPN backends selected | Private profile import; IPv4/IPv6 routing, DNS, reconnect, suspend/resume and optional fail-closed networking; controlled endpoint/leak tests; no bundled provider/account |
 | Programming environment | Two native language frontends, ELF emitter, project workflow, PTYs and built-in source editor; actual managed edit/save/run for both languages. Static position-independent ELF and actual app address probes pass installed acceptance, including21 installed native compiler cases with real syscall interruption/short-write injection and explicit output-error handling | Functions/modules, diagnostics/editor support, terminal compatibility, ABI/spec versioning and fuzz tests; wider runtime/ELF protections and memory-safety review |
-| Current bootable image | Alpha8 image b291faf passes all six Wayland/X11/failsafe BIOS/UEFI pairs; all 18 actual frames were checksum-verified and reviewed. Full run39072488232 at0602e62 passes original-image offline first use,242runtime cases without skips,38native checks,16disk checks and clean shutdown687.9sec. All six native programming/recovery frames were reviewed. The original image and later package/runtime provenance are separate. First run39071289709 remains failed at the corrected released-identifier test | The newer shared-budget source requires259runtime cases,41native checks,16disk checks and clean shutdown. Build another image to embed private default entries, fresh-profile keyboard setting and shared policy; verify actual key delivery, project selection and concurrency/performance |
+| Current bootable image | Alpha8 image b291faf passes all six Wayland/X11/failsafe BIOS/UEFI pairs; all 18 actual frames were checksum-verified and reviewed. Full run39072488232 at0602e62 passes original-image offline first use,242runtime cases without skips,38native checks,16disk checks and clean shutdown687.9sec. All six native programming/recovery frames were reviewed. The original image and later package/runtime provenance are separate. First run39071289709 remains failed at the corrected released-identifier test | The newer shared-budget and maintenance source requires265runtime cases,41native checks,16disk checks and clean shutdown. Build another image to embed private default entries, fresh-profile keyboard setting and shared policy; verify actual key delivery, project selection and concurrency/performance |
 | Safe installation/recovery | New isolated virtual disk install works | BIOS install, chosen-disk isolation, existing Windows/EFI/encryption preservation, cancellation/interruption, backup/restore and recovery media; actual hardware before approved dual boot |
 | Upgrade/supply chain | Signed Debian repositories, private draft artifacts, source checks; 555-package runtime build-root inventory exported and validated against SPDX 2.3 schema | Audited build inputs/dependencies, final runtime/ISO file SBOM and license review, signed images/manifests, authenticated Invariant updates, key ownership/rotation, upgrade/rollback tests and reproducibility limits |
 | Public maintenance | Private draft only | Security reporting/support policy, known limits, release notes and user/install docs, name/license review and final user publication decision |
@@ -49,9 +49,9 @@ Workers recheck process membership and kernel budgets before each file request.
 Root ownership/origin, actual kernel controls and scope
 membership are required before approval. Twelve local kernel/policy cases and
 actual worker/recovery-window checks pass; the complete local suite passes
-671 cases with 37 expected environment skips. Seventeen local preparation cases
+677 cases with 37 expected environment skips. Seventeen local preparation cases
 include actual scoped Flatpak version execution and altered-limit refusal.
-The current installed gate requires 259 runtime cases without skips and 41 native checks;
+The current installed gate requires 265 runtime cases without skips and 41 native checks;
 installed maintained-Flatpak and performance acceptance is still pending.
 The guest harness now also supports dedicated VirtualBox fixtures, with actual
 DMI, ATA disk identity, exact disk size and ordinary-account checks. Eleven
@@ -73,8 +73,13 @@ power-off. Its raw failures are retained. The guest validation runner now uses a
 dedicated root service for refresh with the existing 1900-second deadline,
 whole-cgroup termination and inspected empty cleanup. Eight source cases include
 an actual systemd timeout that kills a child after it starts a new session.
-The revised runner still needs installed-VM acceptance. Standalone administrator
-refresh cancellation and build cleanup remain separate maintenance work.
+The revised runner still needs installed-VM acceptance. Administrator commands
+now use a stable supervisor in private PID/mount namespaces with parent-death
+signals. A zero-exit command with live descendants is refused; interruption,
+client death and namespace denial do not retry an unwrapped command. Six local
+cases use actual nested namespaces, including detached children and public CLI
+parent termination. Image-builder and installed refresh compatibility, failed
+generation recovery and remaining maintenance policy still need acceptance.
 
 The compiler CLI also rejects FIFO/device inputs and bounds its actual UTF-8
 source read at the existing 1 MiB limit. The former FIFO input was reproduced
@@ -82,6 +87,17 @@ blocking in a separate process. Expanded compiler cases now exercise an actual
 unwritten FIFO and /dev/zero, oversized/invalid UTF-8 input, retained output and
 UTF-8 Windows line endings. Linux native compiler checks pass; a fresh maintained
 runtime and installed-source run must still exercise the updated compiler.
+
+The recovery copy boots and powers off cleanly on actual VirtualBox, with its
+real SATA/DMI identity, consistent host package database and both native language
+examples. This is recovery health only. Its boot log reports an unclean EFI
+filesystem and the installed image has no dosfstools package or checker at the
+fixed system paths. The next image explicitly includes dosfstools and checks
+the package and fsck.fat path during its image hook. After installing that tool
+in the test copy, a compressed whole-ESP backup was verified by full readback;
+the filesystem check now returns zero, both bootloader file hashes match and
+the copy shuts down cleanly. This is disposable-VM recovery evidence, not
+Windows-preserving recovery or acceptance of the next image's build/boot.
 
 The local Alpha8 installer also exposed a missing zstd command: initramfs-tools
 falls back to gzip while rebuilding the installed boot files. The next image

@@ -54,7 +54,7 @@ prepared source package, rebuilds its registered programming runtime and runs
 security and native Wayland checks. Retain result.json, progress.json, serial
 logs, source-hashes.json, source/package hashes and all screenshots. Current
 shared-budget source, including preparation and recovery workers, requires
-259 runtime cases without skips, 41 native
+265 runtime cases without skips, 41 native
 checks, 16 installed-system checks, clean shutdown and actual review of six
 native frames. Preserve failures and incomplete results explicitly.
 
@@ -64,8 +64,21 @@ client also has a deadline; its exit or timeout always stops the owned service
 and inspects its state and actual kernel cgroup. The report retains partial
 output, service result and empty-cleanup evidence. The guest identity check
 precedes every privileged command. This is validation-runner cleanup, not a
-change to app budgets or approval/smoke deadlines. It does not prove cancellation
-of the separate administrator refresh path.
+change to app budgets or approval/smoke deadlines.
+
+Administrator refresh commands additionally use a private PID namespace and
+mount view, a stable supervisor and parent-death signals. A zero-exit command
+must reach an empty live-process set during a two-second cleanup grace or it is
+refused. Six mandatory runtime cases cover
+the namespace/proc view, detached children, command timeout, caller termination,
+public CLI parent termination and namespace denial. The public CLI checks its
+parent before loading the fixed OS library. Actual image-builder and installed
+refresh compatibility remain required; this lifecycle layer grants no app
+permissions and does not sandbox trusted administrator code.
+
+The lifecycle follows the maintained [unshare interface](https://github.com/util-linux/util-linux/blob/master/sys-utils/unshare.1.adoc),
+[setpriv parent-death signal interface](https://github.com/util-linux/util-linux/blob/master/sys-utils/setpriv.1.adoc)
+and [Linux PID namespace rules](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html).
 
 The installer timeout above does not change application approval deadlines,
 resource limits or guest test deadlines. Do not weaken product enforcement

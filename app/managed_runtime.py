@@ -51,6 +51,48 @@ ROOT_ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root',
             'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8', 'DEBIAN_FRONTEND': 'noninteractive'}
 MOUNTINFO = Path('/proc/self/mountinfo')
 
+# Keep PID 1 separate from the command: a package tool may change credentials,
+# which can clear its own parent-death signal. This supervisor never does.
+RUNTIME_JOB_INIT = r'''
+import os,signal,subprocess,sys,time
+from pathlib import Path
+if os.getpid()!=1:
+    raise SystemExit(125)
+def interrupted(signum,frame):
+    raise SystemExit(128+signum)
+signal.signal(signal.SIGINT,interrupted)
+signal.signal(signal.SIGTERM,interrupted)
+process=subprocess.Popen(sys.argv[1:])
+status=process.wait()
+if status==0:
+    deadline=time.monotonic()+2
+    while True:
+        live=False
+        for entry in Path('/proc').iterdir():
+            if not entry.name.isdecimal() or entry.name=='1': continue
+            try: rows=(entry/'status').read_text().splitlines()
+            except FileNotFoundError: continue
+            state=next((row.split()[1] for row in rows if row.startswith('State:')),None)
+            if state not in ('Z','X'): live=True
+        if not live: break
+        if time.monotonic()>=deadline:
+            print('runtime command left a live descendant; generation not completed',file=sys.stderr)
+            status=125
+            break
+        time.sleep(.02)
+raise SystemExit(status if status>=0 else 128-status)
+'''
+
+# setpriv installs the parent-death signal before this bootstrap runs. Check
+# the expected parent too, covering death before setpriv could install it.
+RUNTIME_JOB_BOOTSTRAP = r'''
+import os,sys
+if os.getppid()!=int(sys.argv[1]):
+    raise SystemExit(125)
+os.execv('/usr/bin/unshare',['/usr/bin/unshare','--pid','--fork','--mount-proc',
+    '--kill-child=KILL','--','/usr/bin/python3','-I','-c',sys.argv[2],*sys.argv[3:]])
+'''
+
 # Run with the clean target's own interpreter, before its /usr is exported.
 # OSTree normalizes source mtimes, so Debian's timestamp pycs become stale.
 # Checked hashes retain source validation without creating writable user caches.
@@ -330,7 +372,14 @@ def open_image_runtime() -> RegisteredRuntime:
 
 
 def _run(arguments: list[str], *, environment=None, capture=False, timeout=1800):
-    return subprocess.run(arguments, env=environment or ROOT_ENV, check=True, timeout=timeout,
+    if not arguments or not os.path.isabs(arguments[0]):
+        raise ManagedRuntimeError('runtime commands require an absolute executable')
+    # The namespace init owns every descendant, including new process sessions.
+    # Killing this wrapper on timeout/cancellation also kills that init. Normal
+    # init exit removes any leftover descendants before unshare returns.
+    command = ['/usr/bin/setpriv','--pdeathsig','KILL','/usr/bin/python3','-I','-c',
+               RUNTIME_JOB_BOOTSTRAP,str(os.getpid()),RUNTIME_JOB_INIT,*arguments]
+    return subprocess.run(command, env=environment or ROOT_ENV, check=True, timeout=timeout,
                           stdin=subprocess.DEVNULL, text=True,
                           stdout=subprocess.PIPE if capture else None,
                           stderr=subprocess.PIPE if capture else None)
@@ -589,6 +638,9 @@ def main() -> int:
                           'app_commit': runtime.expected.app_commit,
                           'runtime_commit': runtime.expected.runtime_commit}, indent=2))
         return 0
+    except KeyboardInterrupt:
+        print('Invariant managed runtime: interrupted; inspect runtime status before launching',file=sys.stderr)
+        return 130
     except ManagedRuntimeError as error:
         print('Invariant managed runtime: '+str(error), file=sys.stderr)
         return 1

@@ -108,7 +108,7 @@ def main() -> dict:
     report['test_module_case_counts'] = {}
     for pattern in ('test_sandbox.py', 'test_launch_guard.py', 'test_guard_identity.py',
                     'test_flatpak_runtime.py', 'test_flatpak_scope.py', 'test_aggregate_scope.py', 'test_session_quiesce.py',
-                    'test_managed_launch.py', 'test_preparation_view.py', 'test_compiler.py', 'test_runtime_bytecode.py', 'test_project_store.py', 'test_project_channel.py', 'test_project_worker.py', 'test_frontend_guard.py', 'test_project_editor.py', 'test_recovery.py', 'test_project_tree.py', 'test_workspace_changes.py', 'test_draft_store.py'):
+                    'test_managed_launch.py', 'test_preparation_view.py', 'test_compiler.py', 'test_runtime_bytecode.py', 'test_runtime_jobs.py', 'test_project_store.py', 'test_project_channel.py', 'test_project_worker.py', 'test_frontend_guard.py', 'test_project_editor.py', 'test_recovery.py', 'test_project_tree.py', 'test_workspace_changes.py', 'test_draft_store.py'):
         cases = unittest.defaultTestLoader.discover(str(root/'tests'), pattern=pattern)
         count = cases.countTestCases()
         report['test_module_case_counts'][pattern] = count
