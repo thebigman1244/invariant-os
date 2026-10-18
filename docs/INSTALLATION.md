@@ -120,9 +120,14 @@ checks do not authenticate a graphical desktop session.
 Without `--no-export`, a successful test also creates a VirtualBox VDI. The
 manual image workflow exposes `test_install=true` for the same installation
 test, with `install_timeout_seconds=7200` by default. A software-emulated run
-exceeded the former 40-minute limit during final initramfs generation. The
-workflow gives its disposable runner user access to `/dev/kvm` when that device
-exists; ARM hosts still use TCG for this x86 guest.
+exceeded the former 40-minute limit during final initramfs generation. Current
+development uses free local tests; repository-level GitHub Actions is disabled.
+The retained Alpha8 image omits the zstd command, so initramfs-tools reports a
+gzip fallback when rebuilding the installed boot files. The next-image package
+list explicitly includes zstd because APT recommends are disabled. The image
+hook checks the installed package and runs its compression/decompression binary
+on a small known input. This change still requires a new image and installed boot verification; no timing improvement
+has been measured. Local QEMU uses KVM when available and TCG otherwise.
 
 Per-run progress and evidence are retained on the private draft candidate.
 Set `export_vdi=true` to additionally split a successful compressed VDI into

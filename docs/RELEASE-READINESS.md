@@ -56,6 +56,12 @@ installed maintained-Flatpak and performance acceptance is still pending.
 See [shared programming resources](AGGREGATE-RESOURCES.md) for exact coverage,
 initial limits and outstanding aggregate/host work.
 
+The local Alpha8 installer also exposed a missing zstd command: initramfs-tools
+falls back to gzip while rebuilding the installed boot files. The next image
+explicitly includes zstd and its image hook checks the package and a binary
+compression round trip. A new-image build, installed boot and timing evidence
+are still required; the retained Alpha8 image is unchanged.
+
 1. Establish and attack-test isolated execution, then add aggregate containment
    before treating it as a robust defense against resource-exhausting code.
 2. Build the desktop permission/session model on maintained Flatpak/Linux

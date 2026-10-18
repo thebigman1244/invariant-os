@@ -1,5 +1,7 @@
 # Core live system; installer is a separate boot-menu entry. No SSH server.
 linux-image-amd64
+# initramfs-tools defaults to zstd; this image disables APT recommends.
+zstd
 live-boot
 live-config
 live-config-systemd
