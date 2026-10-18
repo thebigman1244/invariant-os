@@ -57,8 +57,10 @@ The guest harness now also supports dedicated VirtualBox fixtures, with actual
 DMI, ATA disk identity, exact disk size and ordinary-account checks. Eleven
 source cases cover accepted and refused fixture metadata; these do not replace
 an actual installed VirtualBox run. A separate empty firmware probe initialized
-the installed Windows hypervisor backend successfully. Linux startup, native
-desktop behavior, isolation and performance remain separate acceptance work.
+the installed Windows hypervisor backend successfully. The retained Alpha8 ISO
+also booted Linux and displayed its actual desktop in a diskless, offline
+VirtualBox guest. This is original-image startup evidence; the corrected
+programming diagnostic and updated-source installed acceptance remain pending.
 See [shared programming resources](AGGREGATE-RESOURCES.md) for exact coverage,
 initial limits and outstanding aggregate/host work.
 
