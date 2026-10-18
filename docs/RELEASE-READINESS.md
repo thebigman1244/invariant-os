@@ -6,8 +6,9 @@ maintenance. Continue on E: with Windows/WSL and free local x86-64 tests. The Pi
 emulation is not the daily development environment. Keep the repository and
 images private until the user chooses to publish.
 
-The owner requires development without paid services. All three existing
-GitHub-hosted workflows are manually disabled; do not dispatch hosted jobs or
+The owner requires development without paid services. Repository-level GitHub
+Actions is disabled, and all three existing workflows are manually disabled;
+do not dispatch hosted jobs or
 change billing, spending limits or repository visibility. Historical hosted
 results remain evidence for their recorded source only. New validation uses
 local tools with bounded resources and artifacts on E:.

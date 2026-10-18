@@ -1,7 +1,8 @@
 # Local VM validation
 
-Development must not incur cloud-service charges. The repository's three
-GitHub-hosted workflows are manually disabled. Keep the repository private and
+Development must not incur cloud-service charges. GitHub Actions is disabled
+for the repository, and its three workflows are also manually disabled. This
+prevents a newly added workflow from starting a runner. Keep the repository private and
 use local source, package and VM checks. A local VM consumes the computer's CPU,
 memory, storage and electricity; it does not need a paid runner or subscription.
 

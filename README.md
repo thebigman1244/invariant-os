@@ -19,8 +19,9 @@ Start with [START-HERE.md](START-HERE.md). See [validation](docs/VALIDATION.md)
 for completed checks and [installation status](docs/INSTALLATION.md) before
 considering an install. The installer and new developer features are alpha.
 Development continues on E: with Windows/WSL and free local x86-64 tests.
-GitHub-hosted workflows are disabled for this repository at the owner's request
-to avoid charges. Do not enable or dispatch paid runners, purchase services or
+GitHub Actions is disabled at the repository level, and the three existing
+workflows are also manually disabled, at the owner's request to avoid charges.
+Do not enable or dispatch paid runners, purchase services or
 make the repository public to obtain free minutes.
 Current source includes `ivc new`, manifest-based builds,
 terminal project actions and isolated execution. The saved Alpha8 ISO passed
