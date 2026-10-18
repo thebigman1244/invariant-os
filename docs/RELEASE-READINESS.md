@@ -76,6 +76,13 @@ an actual systemd timeout that kills a child after it starts a new session.
 The revised runner still needs installed-VM acceptance. Standalone administrator
 refresh cancellation and build cleanup remain separate maintenance work.
 
+The compiler CLI also rejects FIFO/device inputs and bounds its actual UTF-8
+source read at the existing 1 MiB limit. The former FIFO input was reproduced
+blocking in a separate process. Expanded compiler cases now exercise an actual
+unwritten FIFO and /dev/zero, oversized/invalid UTF-8 input, retained output and
+UTF-8 Windows line endings. Linux native compiler checks pass; a fresh maintained
+runtime and installed-source run must still exercise the updated compiler.
+
 The local Alpha8 installer also exposed a missing zstd command: initramfs-tools
 falls back to gzip while rebuilding the installed boot files. The next image
 explicitly includes zstd and its image hook checks the package and a binary

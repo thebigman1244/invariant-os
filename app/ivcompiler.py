@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import stat
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,23 @@ from sandbox import SandboxError, run_isolated
 
 def compile_source(source: str, language: str = 'high') -> bytes:
     return emit_elf(parse(source, language))
+
+
+def read_source(source: Path) -> str:
+    # A nonblocking open lets us reject a FIFO before waiting for a writer.
+    flags = os.O_RDONLY | getattr(os,'O_NONBLOCK',0) | getattr(os,'O_CLOEXEC',0) | getattr(os,'O_BINARY',0)
+    descriptor = os.open(source, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise CompileError('source must be a regular file')
+        with os.fdopen(descriptor, 'rb', closefd=False) as stream:
+            # Bound the actual read, including a file that grows after opening.
+            data = stream.read(1024*1024+1)
+    finally:
+        os.close(descriptor)
+    if len(data) > 1024*1024:
+        raise CompileError('source exceeds the 1 MiB limit')
+    return data.decode('utf-8')
 
 
 def write_executable(destination: Path, binary: bytes) -> None:
@@ -69,9 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         if project and args.language and args.language != project.language:
             raise ProjectError('--language conflicts with the project manifest')
         language = args.language or (project.language if project else ('low' if source.suffix == '.ivl' else 'high'))
-        if source.stat().st_size > 1024 * 1024:
-            raise CompileError('source exceeds the 1 MiB limit')
-        program = parse(source.read_text(encoding='utf-8'), language)
+        program = parse(read_source(source), language)
         if args.command == 'check':
             print(f'{source}: valid {language} program')
         elif args.command == 'ir':

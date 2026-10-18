@@ -275,6 +275,30 @@ class CompilerTests(unittest.TestCase):
         for source in (' '*1048577, 'print(' + '('*2000 + '1' + ')'*2000 + ');'):
             with self.assertRaises(CompileError):
                 parse(source, 'high')
+        with tempfile.TemporaryDirectory() as temporary:
+            source, output = Path(temporary)/'source.iv', Path(temporary)/'program'
+            output.write_bytes(b'previous executable')
+            for data in (b' '*1048577,b'print(1);\xff'):
+                source.write_bytes(data)
+                with contextlib.redirect_stderr(io.StringIO()) as diagnostic:
+                    self.assertEqual(main(['build',str(source),'-o',str(output)]),1)
+                self.assertNotIn('Traceback',diagnostic.getvalue())
+                self.assertEqual(output.read_bytes(),b'previous executable')
+            source.write_bytes('print("café");\r\n'.encode('utf-8'))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(['check',str(source)]),0)
+            if sys.platform=='linux':
+                source.unlink(); os.mkfifo(source)
+                result=subprocess.run([sys.executable,str(ROOT/'app/ivcompiler.py'),
+                    'build',str(source),'-o',str(output)],capture_output=True,text=True,timeout=3)
+                self.assertEqual(result.returncode,1)
+                self.assertIn('source must be a regular file',result.stderr)
+                self.assertNotIn('Traceback',result.stderr)
+                self.assertEqual(output.read_bytes(),b'previous executable')
+                result=subprocess.run([sys.executable,str(ROOT/'app/ivcompiler.py'),
+                    'check','/dev/zero'],capture_output=True,text=True,timeout=3)
+                self.assertEqual(result.returncode,1)
+                self.assertIn('source must be a regular file',result.stderr)
 
     @unittest.skipUnless(NATIVE, 'native execution requires Linux x86-64')
     def test_run_timeout(self):

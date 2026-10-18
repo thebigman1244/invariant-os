@@ -8,6 +8,12 @@ linker, libc, or interpreter is needed to run them. The small built-in runtime
 uses Linux syscalls. This is the first language implementation, not a finished
 general-purpose language or a self-hosting compiler.
 
+Source files use UTF-8 and have a 1 MiB byte limit. The CLI checks the opened
+file's type and bounds the actual read, including a file that grows after opening.
+On Linux, named pipes and device files are rejected before reading. Invalid
+input leaves an existing build output intact. Ordinary UTF-8 files with Windows
+line endings are supported.
+
 ## Invariant (`.iv`)
 
 ```text
