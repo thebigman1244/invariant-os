@@ -21,8 +21,17 @@ pass, including both languages, bundled private-runtime checks, the real global
 Terminal shortcut and picker cancellation, four viewed frames and clean shutdown.
 See the [current image record](VALIDATION.md#current-local-iso-and-desktop-boot)
 for exact source/hash bindings, the retained failed first audit transfer and
-remaining firmware/session/install coverage. New boot artwork has separate
+remaining firmware/session coverage. New boot artwork has separate
 menu-only BIOS/UEFI visual evidence; it is not yet embedded in this ISO.
+
+The same ISO now completes a fresh UEFI installation and passes original
+installed offline first use, with clean shutdown and an independent review that
+retains the controller's cursor-framing failure. A snapshot preserves that state
+before updates or refresh. The later full installed run passes 265 runtime cases
+without skips and all 16 basics, but fails native C-project persistence. An
+unchanged-app diagnostic passes all 41 desktop checks; the intermittent failure
+remains open. See the [fresh-install record](VALIDATION.md#fresh-installation-of-the-local-iso)
+for exact scope, retained failures and source/package bindings.
 
 Run the supplied Debian builder only inside a disposable Linux VM or container
 host. Keep its output on the dedicated development drive. The image build

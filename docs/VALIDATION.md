@@ -64,7 +64,75 @@ acceptance, not a replacement OS image or installation test. Evidence:
 `E:\Invariant-OS-builds\boot-branding-probe` and the two
 `Invariant-Boot-Branding-*` folders under `virtualbox-qa`. The two affected boot-menu
 cases and all 21 installer-harness cases pass locally. Other new-image boot paths
-and fresh-install/original-offline acceptance remain pending.
+remain pending. Fresh-install and original-offline evidence follows.
+
+## Fresh installation of the local ISO
+
+The unchanged `4f2c616` ISO completes a fresh UEFI installation onto a new,
+dedicated 32 GiB virtual disk. Before partitioning, the actual installer checks
+VirtualBox DMI, one ATA disk, its fixed test serial and exact size. The original
+ISO kernel/initrd are selected through its real GRUB console. No physical or
+existing user disk is attached. The complete controller takes 624.141 seconds,
+with kernel-confirmed clean shutdown and no forced poweroff.
+
+The raw controller remains failed: its newline-only parser missed real guard
+and completion output immediately following curses cursor sequences. A separate
+review accepts only this identified framing difference, checks the guard precedes
+system copying, and verifies completion and actual shutdown. Seven positive and
+negative framing fixtures cover complete cursor boundaries, quoted/logged markers,
+partial lines/escapes and wrong markers. Raw results are preserved. The first
+review also refuses a hypervisor network flag that did not persist; a second
+review passes all 17 checks after explicitly disconnecting the stopped VM's
+virtual cable. The earlier installation attempt, which could not fetch its
+local preseed, remains failed and stopped before partitioning.
+
+The installed disk then passes the original image's offline first-use check
+before any package updates, source-package installation or runtime refresh.
+The DVD is detached; the virtual cable is off and actual guest link-down is
+verified. Bundled generation `22182b457d1c4f16b4bc5a4c6e044567` is image-verified,
+both languages run, actual app limits pass and the app scope is empty after exit.
+All five guest checks and 13 independent review checks pass. The controller
+takes 81.578 seconds and shuts down cleanly without a forced stop. This is an
+offscreen programming check, not native desktop acceptance. A powered-off
+snapshot preserves this original installed state before subsequent test setup.
+
+The subsequent full installed run uses the exact Debian-built image package,
+SHA-256 `e9bd4b0ee056cfec55a359a5ecfde3bf7f5aa0d86854b9bdcf4e1609043ba944`,
+and frozen `4f2c616` tests on a read-only, nonbootable source DVD. Its 265 runtime
+cases pass without skips, all 16 basic installed checks pass, and runtime-refresh
+root-service cleanup passes. A controlled connection to an owned host-loopback
+probe is refused, while Debian network access works. These observations apply
+to that running guest; persistence of the hypervisor's localhost flag is not
+established.
+
+That full run remains **failed** at native C-project persistence: the expected
+final-checkpoint file is absent. The old fixture reads that file before reporting
+the app's result, masking the underlying error. Shutdown is clean without a
+forced stop; total duration is 884.859 seconds. A failed-state snapshot preserves
+the disk. An unchanged-app diagnostic subsequently passes all 41 desktop checks,
+including C saves, default entries, crash/OOM recovery and the 20-pair benchmark,
+in 276.954 seconds with clean shutdown. That diagnostic does not override the
+earlier failure or establish its cause. Repeated native persistence testing is
+required before accepting this installed image. Source reporting now preserves
+the app's status/output when a failed session produces no saved tree, and still
+refuses missing output after a zero exit.
+
+All six actual diagnostic programming/recovery frames were independently
+hash-verified and viewed. Source reporting has two passing regression cases;
+the full strict local suite passes 680 cases with 37 expected environment skips
+in 75.515 seconds, plus syntax, ShellCheck and desktop-file checks. Node remains
+unavailable. The first local source attempt used a Windows-backed temporary
+directory without Unix FIFO/mode support and lacked the active Linux user
+session; its failed log is retained. The subsequent check uses Linux temporary
+storage and the actual user session. No app policy or deadline is relaxed.
+
+Evidence: `E:\Invariant-OS-builds\virtualbox-qa\Invariant-Install-4f2c616-uefi-v2`,
+including `reviewed-installation-network-disconnected.json`,
+`offline-first-use/reviewed-offline-acceptance.json`, `installed-gates-4f2c616`
+and `native-c-diagnostic-1`. The source DVD SHA-256 is
+`52e9a7352e4bccc51b4a2806490fd5721028a379d26c188d896a290ff611661d`;
+its 92 files were independently extracted and byte-verified. None of these runs
+uses a paid runner, the Pi, existing user VMs or physical disks.
 
 ## Local installer input audit
 
