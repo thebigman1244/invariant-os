@@ -90,9 +90,10 @@ blocking in a separate process. Expanded compiler cases now exercise an actual
 unwritten FIFO and /dev/zero, oversized/invalid UTF-8 input, retained output and
 UTF-8 Windows line endings. Low syscall operands also enforce their numeric
 bounds while accumulating digits, without Python conversion-limit tracebacks.
-All 21 compiler cases pass inside the freshly rebuilt maintained runtime at
-6cdd401, including long ASCII/Unicode operands and retained output. A new ISO
-is still required.
+All 21 compiler cases pass in the installed guest at 6cdd401, including long
+ASCII/Unicode operands and retained output. Separate private-session workflows
+edit, save, build and run both languages in the freshly rebuilt maintained
+runtime. A new ISO is still required.
 
 The recovery copy boots and powers off cleanly on actual VirtualBox, with its
 real SATA/DMI identity, consistent host package database and both native language
