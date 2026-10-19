@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#141e29"/>
+  <g transform="translate(76 58) scale(.5)">
+    <rect x="4" y="4" width="120" height="120" rx="28" fill="#1d2b38"/>
+    <path d="M32 34H96M32 64H96M32 94H96" fill="none" stroke="#b3dccd" stroke-width="10" stroke-linecap="round"/>
+    <path d="M48 34V94M80 34V94" fill="none" stroke="#b3dccd" stroke-width="7" stroke-linecap="round"/>
+  </g>
+  <g font-family="DejaVu Sans, sans-serif">
+    <text x="164" y="87" font-size="28" font-weight="600" fill="#edf3f1">Invariant OS</text>
+    <text x="165" y="115" font-size="15" fill="#a7b6bf">Programming desktop</text>
+  </g>
+  <path d="M80 158H720" stroke="#30404e" stroke-width="1"/>
+</svg>

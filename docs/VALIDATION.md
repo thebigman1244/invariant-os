@@ -11,9 +11,64 @@ Plasma mock checks remain unavailable. The complete `f561ce5` image build stoppe
 at the original namespace error, with empty root/container groups and clean
 shutdown; it produced no replacement ISO. See [local image builds](LOCAL-VALIDATION.md#local-image-builds).
 
+The corrected `4f2c616` local build completes successfully in 3151.75 seconds,
+including 585 cases with 185 expected environment skips inside its minimal
+Debian builder. Actual final-SquashFS verification passes with bundled runtime
+generation `22182b457d1c4f16b4bc5a4c6e044567`. Root/container service groups are
+empty, and the build VM shuts down cleanly without forced poweroff. It produces
+a 3,248,422,912-byte ISO and the amd64 desktop package. Read-only export,
+new-image boot and fresh-install acceptance are separate gates.
+
+## Current local ISO and desktop boot
+
+Read-only userspace export of all 12 build outputs passes. Image and package
+hashes match the builder's manifest, the filesystem is clean, write-open is
+refused, and all export processes close. The entire 29,386,342,400-byte source
+VDI has the same hash before and after extraction, and the builder stays off.
+ISO SHA-256:
+`629c3333a9c2df3d37db5a1098d5f4c3aa5f7689380433637af7bc0a48a147be`.
+Artifacts: `E:\Invariant-OS-builds\local-iso-4f2c616`.
+
+The actual unchanged ISO passes one offline, diskless UEFI Wayland boot in a new
+4 GiB/two-vCPU VirtualBox guest. Its root-owned readiness record, six desktop
+conditions, both language examples and exact bundled private generation pass.
+Actual app kernel limits and empty cleanup are verified. Both examples also run
+in the visible native terminal. Real Ctrl+Alt+T opens the private Terminal
+project picker; Escape exits the observed client and leaves no launcher behind.
+All four actual desktop/terminal/session/picker frames were hash-verified and
+visually reviewed. Shutdown is kernel-confirmed clean, without forced poweroff;
+200.813 seconds is the complete harness duration, not a hardware boot benchmark.
+Raw and separately reviewed results are retained under
+`E:\Invariant-OS-builds\virtualbox-qa\Invariant-Live-4f2c616-uefi-wayland-v2`.
+
+The first attempt remains an overall failure: the extra activation audit's
+multiline command transfer timed out, followed by clean shutdown. Desktop/private
+readiness and a viewed desktop frame passed in that attempt, but it did not reach
+the later terminal/shortcut checks. The local harness now waits for a nonce-named
+shell continuation prompt after each source line. A real ordinary-user Bash/PTY
+probe receives 47,282 bytes across 240 source lines with the exact expected
+checksum and clean shell exit; the subsequent actual VM run above passes.
+
+The activation audit records missing `xdg-mime`/`xdg-settings` and an unset KDE
+TerminalApplication. Files, browser and archive catalog entries still invoke
+native host tools. This does not accept all default handlers or app isolation.
+Source now explicitly includes `xdg-utils` with APT recommends disabled, and the
+installed-system gate requires its three commands. That package-list correction
+needs a new image; the accepted `4f2c616` image remains unchanged.
+
+Source also supplies Invariant's own SVG boot artwork and a restrained GRUB
+layout. A separate 13,158,400-byte menu-only fixture displays the actual new
+artwork under both BIOS and UEFI, with both final frames hash-verified and viewed.
+The fixture has no kernel, installer or root filesystem. This is boot-menu visual
+acceptance, not a replacement OS image or installation test. Evidence:
+`E:\Invariant-OS-builds\boot-branding-probe` and the two
+`Invariant-Boot-Branding-*` folders under `virtualbox-qa`. The two affected boot-menu
+cases and all 21 installer-harness cases pass locally. Other new-image boot paths
+and fresh-install/original-offline acceptance remain pending.
+
 ## Local installer input audit
 
-The running `4f2c616` build uses live-build `1:20250505+deb13u1`. Its actual
+The completed `4f2c616` build uses live-build `1:20250505+deb13u1`. Its actual
 four cached installer boot-file digests were read from the labelled disposable
 build container and compared with independently retrieved Debian metadata.
 GnuPG verified the signed trixie Release, which authenticates the SHA-256 and
@@ -40,6 +95,24 @@ Three actual tamper checks reject an altered signed Release, an altered checksum
 manifest and a substituted cached-input hash. Raw metadata, signature status,
 captured build-tool source and the result are retained under
 `E:\Invariant-OS-builds\build-input-audit-4f2c616`.
+
+All four corresponding files were also independently extracted from the
+completed ISO. Their bytes and sizes match the authenticated downloads above.
+The actual text-installer archive contains the tools needed for the dedicated
+VM disk guard. Twelve controlled shell cases accept its two expected VirtualBox
+vendors and refuse wrong product/vendor/size/serial/bus, an extra or absent disk,
+missing or failed udev and missing size data. These are guard-condition fixtures;
+actual guest-side refusal and installation remain separate acceptance work.
+The four-file ISO comparison and archive inspection are retained under
+`E:\Invariant-OS-builds\installer-layout-4f2c616`.
+
+This image's recorded 555-package managed-runtime build-root inventory also
+validates against the pinned official SPDX 2.3 schema. Its input SHA-256 is
+`5b620e7d1f172c9e3510f8a28211e65755aee0ec0d206869c27486cb1412d00b`;
+the generated document SHA-256 is
+`9521990d3c5f8da3e99afbb83d04602f61bec936dcf4645a2715cfcd199de928`.
+Evidence is under `E:\Invariant-OS-builds\runtime-inventory-4f2c616`. This
+describes the recorded build root, without final-file or license conclusions.
 
 Scope: these four downloaded inputs, checked after download. Automatic
 verification before live-build uses them remains required, along with final

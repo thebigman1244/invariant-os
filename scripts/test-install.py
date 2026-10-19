@@ -283,7 +283,7 @@ checks['no_live_autologin'] = not Path('/run/invariant/sddm-live.conf').exists()
 checks['sudo_password'] = run(['sudo', '-S', '-k', '-p', '', 'true'], input='invariant-vm\n').returncode == 0
 checks['native_high'] = run(['ivc', 'run', '/usr/share/invariant/examples/hello.iv']).stdout == 'Hello from Invariant OS\n42\n'
 checks['native_low'] = run(['ivc', 'run', '/usr/share/invariant/examples/hello.ivl']).stdout == 'Hello from Invariant Low\n'
-tools = ['gcc', 'g++', 'clang', 'gdb', 'make', 'cmake', 'ninja', 'python3', 'rustc', 'cargo', 'node', 'npm', 'git', 'rg', 'strace', 'invariant-terminal']
+tools = ['gcc', 'g++', 'clang', 'gdb', 'make', 'cmake', 'ninja', 'python3', 'rustc', 'cargo', 'node', 'npm', 'git', 'rg', 'strace', 'invariant-terminal', 'xdg-open', 'xdg-mime', 'xdg-settings']
 checks['development_tools'] = all(shutil.which(tool) for tool in tools)
 checks['terminal_smoke'] = run(['invariant-terminal','--smoke-test'], env=dict(os.environ,QT_QPA_PLATFORM='offscreen')).returncode == 0
 with tempfile.TemporaryDirectory() as temporary:

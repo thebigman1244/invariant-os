@@ -8,6 +8,22 @@ memory, storage and electricity; it does not need a paid runner or subscription.
 
 ## Local image builds
 
+The corrected `4f2c616` build now completes locally: 3,248,422,912-byte ISO,
+successful final-SquashFS runtime verification, empty root/container service
+groups and clean VM shutdown without forced poweroff. Its actual minimal Debian
+source checks pass 585 cases with 185 expected environment skips. Build duration
+is 3151.75 seconds; service accounting excludes daemon-owned Docker children and
+does not establish whole-build CPU or peak memory. The successful construction
+does not by itself accept export, new-image boots or fresh installation.
+
+Its subsequent read-only export and one actual offline UEFI Wayland boot now
+pass, including both languages, bundled private-runtime checks, the real global
+Terminal shortcut and picker cancellation, four viewed frames and clean shutdown.
+See the [current image record](VALIDATION.md#current-local-iso-and-desktop-boot)
+for exact source/hash bindings, the retained failed first audit transfer and
+remaining firmware/session/install coverage. New boot artwork has separate
+menu-only BIOS/UEFI visual evidence; it is not yet embedded in this ISO.
+
 Run the supplied Debian builder only inside a disposable Linux VM or container
 host. Keep its output on the dedicated development drive. The image build
 script caps inherited open-file limits at 65,536 and preserves a lower limit.
