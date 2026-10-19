@@ -1,6 +1,15 @@
 # Validation record — 0.5 development
 
-Updated: 2026-10-18. Development starts from `feature/system-0.4`, dc36aa8.
+Updated: 2026-10-19. Development starts from `feature/system-0.4`, dc36aa8.
+
+The later image-builder namespace correction passes 678 strict local source
+cases with 37 expected environment skips in 68.129 seconds. Its actual chroot
+case reproduces the original propagation failure and verifies private PID/mount
+supervision plus mount/directory cleanup after successful and failed jobs.
+Python/shell syntax, ShellCheck and desktop-file validation pass. Node-based
+Plasma mock checks remain unavailable. The complete `f561ce5` image build stopped
+at the original namespace error, with empty root/container groups and clean
+shutdown; it produced no replacement ISO. See [local image builds](LOCAL-VALIDATION.md#local-image-builds).
 
 ## Free local VirtualBox source acceptance
 

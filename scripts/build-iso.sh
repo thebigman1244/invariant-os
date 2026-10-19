@@ -49,7 +49,9 @@ find /build/live/config/hooks -type f -name '*.hook.*' -exec chmod +x '{}' +
 
 cd /build/live
 lb config
-lb build
+# All live-build hooks inherit private mounts, including before they enter a
+# chroot whose root directory is not itself a mount point.
+/usr/bin/unshare --mount --propagation private -- /usr/bin/lb build
 # Inspect the filesystem that will actually boot, not live-build's temporary
 # outer chroot, which it replaces and modifies during binary-tool preparation.
 python3 /src/scripts/check-image-runtime.py binary/live/filesystem.squashfs --output /out

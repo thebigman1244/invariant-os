@@ -49,7 +49,7 @@ Workers recheck process membership and kernel budgets before each file request.
 Root ownership/origin, actual kernel controls and scope
 membership are required before approval. Twelve local kernel/policy cases and
 actual worker/recovery-window checks pass; the complete local suite passes
-677 cases with 37 expected environment skips. Seventeen local preparation cases
+678 cases with 37 expected environment skips. Seventeen local preparation cases
 include actual scoped Flatpak version execution and altered-limit refusal.
 The current installed gate requires 265 runtime cases without skips and 41 native checks;
 installed maintained-Flatpak and performance acceptance is still pending.

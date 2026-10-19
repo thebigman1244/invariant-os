@@ -28,6 +28,23 @@ A completed build still needs checksum/provenance verification, actual ISO
 boots, fresh installation and review of its resulting desktop. Build progress
 alone is not acceptance of a new image.
 
+That `f561ce5` build subsequently stopped at the managed-runtime image hook:
+the live-build chroot root was a directory rather than a mount point, so
+unshare could not set its propagation. All container/root service groups were
+empty and kernel-confirmed shutdown was clean, without a forced stop. Its
+negative result and logs are preserved; it produced no replacement ISO.
+
+Image builds now enter a private mount namespace before live-build starts.
+The runtime hook creates a temporary recursive bind in another mount namespace,
+enters that root mount and runs the unchanged administrator refresh. It checks
+unmount and directory cleanup on success or failure. This preserves the runtime
+job supervisor's normal private PID/proc/mount behavior and its refusal paths.
+An actual disposable chroot test reproduces the old error, exercises the new
+hook with the real job supervisor, checks distinct PID/mount identities and
+verifies unchanged parent mounts plus removed temporary roots after both zero
+and nonzero exits. The probe replaces refresh's downloads, so the full image
+build and boot remain separate requirements.
+
 ## Existing candidate
 
 The retained Alpha8 image is from b291faf. Verify its SHA-256 before testing:

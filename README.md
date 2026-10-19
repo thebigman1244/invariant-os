@@ -31,7 +31,7 @@ with later 0602e62 source packages, passed 242 runtime cases without skips,
 programming/recovery frames were reviewed. Current source extends the
 [managed programming sessions](docs/PROJECT-ACCESS.md) with a
 [shared resource budget](docs/AGGREGATE-RESOURCES.md), including launch preparation
-and recovery/export workers. This later source passes 677 local cases with 37
+and recovery/export workers. This later source passes 678 local cases with 37
 expected environment skips. Product source `6cdd401` also passes a free local
 VirtualBox regression: 265 runtime cases without skips, 41 native desktop
 checks, 16 basic system checks and clean shutdown. All six programming/recovery
