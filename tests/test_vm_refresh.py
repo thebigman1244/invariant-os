@@ -110,8 +110,16 @@ class VMRefreshTests(unittest.TestCase):
         runtime = Path('/run/user')/str(os.getuid())
         environment = dict(os.environ,XDG_RUNTIME_DIR=str(runtime),
             DBUS_SESSION_BUS_ADDRESS='unix:path='+str(runtime/'bus'))
-        probe = subprocess.run(['/usr/bin/systemctl','--user','show-environment'],
-            env=environment,capture_output=True,timeout=5)
+        try:
+            for program in ('/usr/bin/systemctl','/usr/bin/systemd-run'):
+                if not Path(program).is_file():
+                    raise FileNotFoundError('The systemd test tool is unavailable: '+program)
+            probe = subprocess.run(['/usr/bin/systemctl','--user','show-environment'],
+                env=environment,capture_output=True,timeout=5)
+        except (OSError,subprocess.SubprocessError) as error:
+            if os.environ.get('INVARIANT_REQUIRE_PREPARATION_TESTS') == '1':
+                self.fail('The required local systemd user/cgroup fixture is unavailable: '+str(error))
+            self.skipTest('A systemd user manager and cgroup v2 are required: '+str(error))
         if probe.returncode or not Path('/sys/fs/cgroup/cgroup.controllers').exists():
             if os.environ.get('INVARIANT_REQUIRE_PREPARATION_TESTS') == '1':
                 self.fail('The required local systemd user/cgroup fixture is unavailable.')
