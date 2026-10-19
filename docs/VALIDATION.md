@@ -11,6 +11,41 @@ Plasma mock checks remain unavailable. The complete `f561ce5` image build stoppe
 at the original namespace error, with empty root/container groups and clean
 shutdown; it produced no replacement ISO. See [local image builds](LOCAL-VALIDATION.md#local-image-builds).
 
+## Local installer input audit
+
+The running `4f2c616` build uses live-build `1:20250505+deb13u1`. Its actual
+four cached installer boot-file digests were read from the labelled disposable
+build container and compared with independently retrieved Debian metadata.
+GnuPG verified the signed trixie Release, which authenticates the SHA-256 and
+80,699-byte size of `main/installer-amd64/current/images/SHA256SUMS`. All four
+cached inputs match that manifest:
+
+| Input | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `cdrom/vmlinuz` and `cdrom/gtk/vmlinuz` | 12,142,528 each | `2b2358b37674d2505350528875bb17afae2a36522a9e8a9417eaca65a7da0e08` |
+| `cdrom/initrd.gz` | 24,361,578 | `8de544ab627ab794504c530c82de621814386b5b67a492f1e3133390c47ea933` |
+| `cdrom/gtk/initrd.gz` | 66,384,512 | `0c64f072959f7b841be9cbd323512da62818947a35a79c5c62430d3fabc2b3cb` |
+
+Both trixie archive/release primary signatures are required:
+`04B54C3CDCA79751B16BC6B5225629DF75B188BD` and
+`41587F7DB8C774BCCF131416762F67A0B2C39DE4`, matching the
+[Debian FTP team's published fingerprints](https://ftp-master.debian.org/keys.html).
+The public keyring came from the actual builder's `debian-archive-keyring`
+2025.1 package; its SHA-256 is
+`506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017`.
+The manifest SHA-256 is
+`31a1a4fc99c5b0a729d261f137cd7e1599bfa6f214f83fe4e596543d8ccf2dec`.
+
+Three actual tamper checks reject an altered signed Release, an altered checksum
+manifest and a substituted cached-input hash. Raw metadata, signature status,
+captured build-tool source and the result are retained under
+`E:\Invariant-OS-builds\build-input-audit-4f2c616`.
+
+Scope: these four downloaded inputs, checked after download. Automatic
+verification before live-build uses them remains required, along with final
+installer-tree/ISO inventories, reproducibility and release signing. Build and
+boot acceptance of the resulting ISO remain separate gates.
+
 ## Free local VirtualBox source acceptance
 
 Product source `6cdd40143e73ad1f10f8c6931f9d36fea3e68732` passes the complete
