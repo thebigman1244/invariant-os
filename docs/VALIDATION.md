@@ -152,14 +152,47 @@ The updated strict source suite passes 681 cases with 37 expected skips in
 source run lost its Linux user session and remains failed; the successful check
 temporarily keeps that session alive and restores its previous linger policy.
 Evidence includes `.work/checkpoint-writer-race-proof.json` and
-`.work/checkpoint-writer-handshake-source-user-session.log`. Updated installed
-runtime/native verification is still required; neither the passing diagnostic
-nor the controlled race experiment overrides the original failed image gate.
+`.work/checkpoint-writer-handshake-source-user-session.log`. The controlled
+race experiment does not override the original failed image gate.
 
-Evidence: `E:\Invariant-OS-builds\virtualbox-qa\Invariant-Install-4f2c616-uefi-v2`,
+Updated product source `db1c902ada5eafdc617e4455ced4e2602405db11` now passes
+the complete installed-source gate: **265 runtime cases without skips, all 41
+native desktop conditions, all 16 basics and clean shutdown without forced
+poweroff**, in 966.734 seconds. Its new source package SHA-256 is
+`136af0d3564cb88f8944d8de851111161184b4c95471adb0aa02e0da67248048`;
+this is a local WSL source build, separate from the original Debian-built ISO
+package. The read-only source DVD SHA-256 is
+`1ac7729aec1f1fae78762e59051609e8968e62d1341992f569987898c7712278`.
+Its 92 files and all 234 archived source files were independently verified.
+
+All 20 independent functional/provenance conditions pass. Six actual private
+programming/recovery frames and the overall desktop were hash-verified and
+viewed. Both language examples are visible in Terminal over Center. Native
+high/low/C flows retain 21 acknowledged saves and 12 tree operations across six
+fresh project instances; detached-command checkpoints, crash/OOM recovery,
+private preparation/app/worker limits and empty cleanup pass. Runtime-refresh
+service and kernel cgroup cleanup pass. The explicit `xdg-utils` prerequisite
+is installed before the updated basic-system check; this is updated-source
+setup, not proof those tools were in the original ISO.
+
+Twenty paired complete programming workflows are independently recomputed on
+the same local four-GiB/two-vCPU Wayland guest. Native median/p95 is
+2050.589/2136.302 ms; managed is 2421.354/2669.512 ms: 1.181x median,
+370.765 ms added. Actual app plus waited-child CPU medians are
+2263.216/2230.072 ms; that variance is not a speedup claim. Cold launch,
+whole-host resources and broader application performance remain open.
+
+Evidence is under `updated-source-db1c902/independent-acceptance.json` in the
+fresh-install VM folder. A powered-off `codex-db1c902-installed-pass` snapshot
+preserves this accepted state. Longer native persistence repetition is a
+separate reliability check. Original-image offline evidence and the original
+failed image-native gate remain preserved; a new ISO incorporating the source
+corrections still needs build and boot acceptance.
+
+Original-image evidence: `E:\Invariant-OS-builds\virtualbox-qa\Invariant-Install-4f2c616-uefi-v2`,
 including `reviewed-installation-network-disconnected.json`,
 `offline-first-use/reviewed-offline-acceptance.json`, `installed-gates-4f2c616`
-and `native-c-diagnostic-1`. The source DVD SHA-256 is
+and `native-c-diagnostic-1`. The original frozen-source DVD SHA-256 is
 `52e9a7352e4bccc51b4a2806490fd5721028a379d26c188d896a290ff611661d`;
 its 92 files were independently extracted and byte-verified. None of these runs
 uses a paid runner, the Pi, existing user VMs or physical disks.
@@ -216,6 +249,52 @@ Scope: these four downloaded inputs, checked after download. Automatic
 verification before live-build uses them remains required, along with final
 installer-tree/ISO inventories, reproducibility and release signing. Build and
 boot acceptance of the resulting ISO remain separate gates.
+
+## Installer verification before use
+
+Source now routes live-build through `scripts/verified-installer-build.py` inside
+the existing private mount namespace. The protected Debian keyring must verify
+both pinned trixie archive/release signatures; the signed Release binds the
+installer checksum manifest and all four component Release files. All four
+installer kernels/initrds are checked before a read-only cache is exposed to
+the reviewed vendor script. The completed build report requires both verification
+and cache cleanup. See [the input policy](INSTALLER-INPUTS.md) for scope and replay
+limits.
+
+An actual ordinary-user HTTPS/GnuPG probe authenticates all eight files against
+Debian's signed Release. The four boot-file cache keys and hashes match the
+previous actual Debian builder's captured inputs. A changed signed Release is
+refused by the real verifier with GPG status `BADSIG` and exit 1. Eleven focused
+source cases cover signature status/key requirements, changed vendor behavior,
+release identity/date/expiry, duplicate/unsafe metadata, literal configuration,
+download hash/size bounds and HTTPS refusal.
+
+A real private mount-namespace probe uses the pinned vendor's exact
+`Download_file` function. All eight cached copies succeed; modifying each output
+leaves both the authenticated source and cache unchanged. A cross-filesystem
+hardlink is refused. A controlled unverified fallback cannot populate the
+read-only cache or produce a target. Cache removal passes after success and an
+injected build failure, and the parent's mounts remain unchanged. The first
+probe incorrectly added shell `-u`, unlike the vendor's actual `-e`; its failed
+result and controller are retained. The corrected probe uses the vendor's
+actual shell behavior.
+
+Artifacts: `E:\Invariant-OS-builds\installer-preuse-probe-1`, including
+`authentication.json`, `tamper-and-cache-key-proof.json` and
+`cache-kernel-probe-v2.json`. A first tamper probe lost its temporary Linux
+keyring between invocations and did not retain its GPG status; that environment
+failure is recorded separately. The successful tamper test keeps the protected
+keyring alive for the complete operation and removes it afterward.
+
+These are actual download, signature and cache component checks. Complete ISO
+construction through the new verification wrapper remains pending; the retained
+`4f2c616` ISO is unchanged.
+
+The affected strict local suite passes 692 cases with 37 expected environment
+skips in 67.273 seconds. All 140 Python sources compile; 19 shell scripts,
+ShellCheck, desktop-file validation and workflow checks pass. Node remains
+unavailable. The temporary Linux user-session linger policy is restored after
+the check. Log: `.work/installer-auth-full-source-check.log`.
 
 ## Free local VirtualBox source acceptance
 

@@ -107,6 +107,13 @@ The ISO includes an
 interactive Debian live installer in a separate boot-menu entry, with no
 unattended partition answers. [Installation acceptance matrix](docs/INSTALLATION.md).
 
+The supplied builder now authenticates the installer boot downloads before
+live-build uses them and supplies a private read-only cache. Its
+`installer-inputs.json` report retains the verification evidence. Changed vendor
+download behavior requires review before rebuilding; see
+[installer input verification](docs/INSTALLER-INPUTS.md). Full image acceptance
+of this integration is still pending.
+
 ## Release model
 
 The Debian suite is fixed to trixie; package versions, Docker image digests and

@@ -27,10 +27,12 @@ menu-only BIOS/UEFI visual evidence; it is not yet embedded in this ISO.
 The same ISO now completes a fresh UEFI installation and passes original
 installed offline first use, with clean shutdown and an independent review that
 retains the controller's cursor-framing failure. A snapshot preserves that state
-before updates or refresh. The later full installed run passes 265 runtime cases
-without skips and all 16 basics, but fails native C-project persistence. An
-unchanged-app diagnostic passes all 41 desktop checks; the intermittent failure
-remains open. See the [fresh-install record](VALIDATION.md#fresh-installation-of-the-local-iso)
+before updates or refresh. The first full installed run passes 265 runtime cases
+without skips and all 16 basics, but fails native C-project persistence. Its
+negative result is retained. A corrected checkpoint-writer fixture at `db1c902`
+now passes 265 runtime cases without skips, 41 native checks, 16 basics and clean
+shutdown with seven actual frames reviewed. This updated-source package remains
+separate from original ISO acceptance. See the [fresh-install record](VALIDATION.md#fresh-installation-of-the-local-iso)
 for exact scope, retained failures and source/package bindings.
 
 Run the supplied Debian builder only inside a disposable Linux VM or container

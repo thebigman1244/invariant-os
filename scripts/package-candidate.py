@@ -55,7 +55,8 @@ def bundle(source: Path, output: Path, part_size: int = PART_SIZE) -> dict:
     for path in source.iterdir():
         if path.is_file() and (path.suffix == '.deb' or path.name in
                               {'release.json', 'build-info.json', 'boot-menu.json', 'packages.tsv', 'LIVE-TESTING.md',
-                               'managed-image.json', 'managed-runtime-provenance.json', 'image-runtime-verification.json'}):
+                               'managed-image.json', 'managed-runtime-provenance.json', 'image-runtime-verification.json',
+                               'installer-inputs.json'}):
             # GitHub normalizes '~' in asset names to '.'. Normalize before
             # generating the delivery checksums so downloaded names match them.
             shutil.copyfile(path, output / path.name.replace('~', '.'))
