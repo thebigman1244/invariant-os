@@ -6,6 +6,28 @@ prevents a newly added workflow from starting a runner. Keep the repository priv
 use local source, package and VM checks. A local VM consumes the computer's CPU,
 memory, storage and electricity; it does not need a paid runner or subscription.
 
+## Local image builds
+
+Run the supplied Debian builder only inside a disposable Linux VM or container
+host. Keep its output on the dedicated development drive. The image build
+script caps inherited open-file limits at 65,536 and preserves a lower limit.
+This bounds APT's descriptor scan when live-build invokes it after unmounting
+the chroot's proc filesystem; see the [APT 3.0.3 implementation](https://github.com/Debian/apt/blob/3.0.3/apt-pkg/contrib/fileutl.cc#L872-L892).
+The limit applies to the build and its children, not the booted OS's app policy.
+
+The free local `f561ce5` build exposed an inherited limit of 1,073,741,816 at
+cache cleanup. Its actual labelled container's six processes were bounded to
+65,536 in place, with the container identity and resulting limits recorded.
+The same build proceeded into the desktop package stage. It was not restarted;
+the running source remains `f561ce5` with that recorded environment adjustment.
+The source fix also passes shell syntax/ShellCheck and actual child-process
+checks for both a high inherited limit and a lower 1,024-file limit, while
+leaving the parent process's limits unchanged.
+
+A completed build still needs checksum/provenance verification, actual ISO
+boots, fresh installation and review of its resulting desktop. Build progress
+alone is not acceptance of a new image.
+
 ## Existing candidate
 
 The retained Alpha8 image is from b291faf. Verify its SHA-256 before testing:

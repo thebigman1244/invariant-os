@@ -15,6 +15,14 @@ if ! grep -q '^VERSION_CODENAME=trixie$' /etc/os-release; then
     echo "The builder must be Debian 13 (trixie)." >&2
     exit 2
 fi
+# live-build also invokes APT after unmounting the chroot's /proc. APT then
+# scans every possible descriptor when spawning a child; Docker can inherit
+# a billion-descriptor limit from its service. Bound that scan for this build.
+descriptor_limit=$(ulimit -S -n)
+if [[ "${descriptor_limit}" == "unlimited" || "${descriptor_limit}" -gt 65536 ]]; then
+    descriptor_limit=65536
+fi
+ulimit -n "${descriptor_limit}"
 if [[ -e /build/invariant-started ]]; then
     echo "This build directory was already used; create a fresh container." >&2
     exit 2
