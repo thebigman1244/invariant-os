@@ -1,9 +1,11 @@
 """PTY integration: real child processes, signals, resize, output and cleanup."""
+import ast
 import os
 from pathlib import Path
 import platform
 import select
 import shlex
+import subprocess
 import sys
 import tempfile
 import threading
@@ -19,6 +21,58 @@ if platform.system() == 'Linux':
 
 @unittest.skipUnless(platform.system() == 'Linux', 'Linux PTY required')
 class PtyTests(unittest.TestCase):
+    def test_checkpoint_writer_detaches_before_pty_leader_exits(self):
+        tree = ast.parse((ROOT/'app/programming_check.py').read_text(encoding='utf-8'))
+        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                        and node.name == 'check_project_checkpoint')
+        code = next(ast.literal_eval(node.value) for node in function.body if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == 'code' for target in node.targets))
+        # Force the child to be scheduled after its parent. The former parent
+        # exited first, and controlling-terminal SIGHUP killed the child before
+        # setsid. Exercise the actual fixture through the real PTY launcher.
+        code = code.replace('    os.setsid()', '    time.sleep(.05)\n    os.setsid()')
+        probe = r'''
+import ctypes,os,select,signal,sys,tempfile,time
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from terminal_pty import PtySession
+assert ctypes.CDLL(None,use_errno=True).prctl(36,1,0,0,0)==0
+children=Path('/proc/self/task/'+str(os.getpid())+'/children')
+assert not children.read_text().strip()
+with tempfile.TemporaryDirectory() as temporary:
+    root=Path(temporary);(root/'session-work').mkdir()
+    session=PtySession([sys.executable,'-I','-c',sys.argv[2]],root)
+    try:
+        deadline=time.monotonic()+3
+        while session.poll() is None and time.monotonic()<deadline:
+            if select.select([session.fd],[],[],.01)[0]:session.read()
+        assert session.poll()==0, 'The actual PTY leader did not finish successfully.'
+        counter=root/'session-work/final-counter.txt'
+        deadline=time.monotonic()+1
+        while not counter.exists() and time.monotonic()<deadline:time.sleep(.005)
+        assert counter.exists() and counter.read_bytes().strip().isdigit(), 'The detached writer was lost before its first file.'
+        adopted=list(map(int,children.read_text().split()))
+        assert len(adopted)==1 and os.getsid(adopted[0])==adopted[0], 'The surviving writer is not in its own session.'
+    finally:
+        session.close()
+        # This isolated subreaper owns only the PTY command and its writer.
+        # Pin, stop and reap every adopted child, including on assertion failure.
+        for value in children.read_text().split():
+            pid=int(value)
+            pin=os.pidfd_open(pid)
+            try:
+                if not select.select([pin],[],[],0)[0]:signal.pidfd_send_signal(pin,signal.SIGKILL)
+                assert select.select([pin],[],[],3)[0], 'The owned writer did not exit.'
+                os.waitpid(pid,0)
+            finally:os.close(pin)
+        assert not children.read_text().strip()
+print('Detached checkpoint writer survived PTY leader exit; owned cleanup complete.')
+'''
+        result = subprocess.run([sys.executable, '-I', '-c', probe, str(ROOT/'app'), code],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        self.assertIn('owned cleanup complete.', result.stdout)
+
     def collect(self, session, timeout=3):
         output = bytearray()
         deadline = time.monotonic() + timeout

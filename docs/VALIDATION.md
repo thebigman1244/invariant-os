@@ -126,6 +126,36 @@ directory without Unix FIFO/mode support and lacked the active Linux user
 session; its failed log is retained. The subsequent check uses Linux temporary
 storage and the actual user session. No app policy or deadline is relaxed.
 
+Repeated unchanged native testing then passes four rounds (24 persistent project
+sessions) before a fifth-round high-language instance produces no required test
+frame. A further read-only diagnostic preserves its underlying app result:
+status 134, with `check_project_checkpoint` timing out while waiting for the
+detached writer's first file. Screenshot collection had masked that traceback.
+Both diagnostic VMs shut down cleanly without forced poweroff; their complete
+controllers take 262.250 and 152.171 seconds. The earlier repeat attempt that
+failed importing its test module before any app ran is also retained.
+
+The checkpoint writer has a reproducible startup race: its PTY session leader
+can exit before the child calls `setsid`, delivering SIGHUP to the still-attached
+child. A real PTY/subreaper experiment with a delayed child reproduces that
+failure in all three controls and observes SIGHUP directly. Thirty naturally
+scheduled controls do not reproduce it. A pipe acknowledgment now holds the
+leader until its child has detached and closed its terminal descriptors. Ten
+delayed and 30 naturally scheduled handshake trials all create the counter file,
+and every owned child is pinned, stopped and reaped. A regression exercises the
+actual checkpoint writer with a delayed child through the real PTY launcher;
+all ten PTY cases pass. The 20-second file-readiness check and application/resource
+limits remain unchanged.
+
+The updated strict source suite passes 681 cases with 37 expected skips in
+68.833 seconds, plus syntax/ShellCheck/desktop/YAML validation. A preceding
+source run lost its Linux user session and remains failed; the successful check
+temporarily keeps that session alive and restores its previous linger policy.
+Evidence includes `.work/checkpoint-writer-race-proof.json` and
+`.work/checkpoint-writer-handshake-source-user-session.log`. Updated installed
+runtime/native verification is still required; neither the passing diagnostic
+nor the controlled race experiment overrides the original failed image gate.
+
 Evidence: `E:\Invariant-OS-builds\virtualbox-qa\Invariant-Install-4f2c616-uefi-v2`,
 including `reviewed-installation-network-disconnected.json`,
 `offline-first-use/reviewed-offline-acceptance.json`, `installed-gates-4f2c616`

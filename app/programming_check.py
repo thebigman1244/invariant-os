@@ -370,17 +370,27 @@ def check_project_checkpoint(window, screenshot=None):
     counter = root/'session-work/final-counter.txt'
     if counter.exists():
         raise RuntimeError('The disposable final-checkpoint fixture already exists.')
+    # Keep the PTY leader alive until its child has detached. Otherwise the
+    # leader's exit can deliver SIGHUP before the child reaches setsid.
     code = '''import os,time
+ready_read,ready_write=os.pipe()
 if os.fork()==0:
+    os.close(ready_read)
     os.setsid()
     for fd in (0,1,2): os.close(fd)
+    os.write(ready_write,b'1')
+    os.close(ready_write)
     number=0
     while True:
         number+=1
         with open('session-work/counter.tmp','w') as output: output.write(str(number)+'\\n')
         os.replace('session-work/counter.tmp','session-work/final-counter.txt')
         time.sleep(.005)
-else: print('Detached writer started',flush=True)
+else:
+    os.close(ready_write)
+    if os.read(ready_read,1)!=b'1': raise RuntimeError('Detached writer did not become ready.')
+    os.close(ready_read)
+    print('Detached writer started',flush=True)
 '''
     window.new_tab(['/usr/bin/python3','-I','-c',code],'Final checkpoint')
     def wait(condition):

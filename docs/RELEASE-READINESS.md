@@ -55,8 +55,12 @@ membership are required before approval. Twelve local kernel/policy cases and
 actual worker/recovery-window checks pass; the complete local suite passes
 678 cases with 37 expected environment skips. Seventeen local preparation cases
 include actual scoped Flatpak version execution and altered-limit refusal.
-The current installed gate requires 265 runtime cases without skips and 41 native checks;
-installed maintained-Flatpak and performance acceptance is still pending.
+The current installed gate requires 265 runtime cases without skips and 41 native checks.
+The fresh image passes runtime/basics but retains its native checkpoint failure.
+Repeated diagnosis reproduces a PTY writer-startup race; source now waits for
+the child to detach before its leader exits. All 681 local source cases pass
+with 37 expected skips, including a real delayed-child PTY regression. Updated
+installed acceptance of that correction is pending.
 The guest harness now also supports dedicated VirtualBox fixtures, with actual
 DMI, ATA disk identity, exact disk size and ordinary-account checks. Eleven
 source cases cover accepted and refused fixture metadata; these do not replace
