@@ -32,10 +32,14 @@ programming/recovery frames were reviewed. Current source extends the
 [managed programming sessions](docs/PROJECT-ACCESS.md) with a
 [shared resource budget](docs/AGGREGATE-RESOURCES.md), including launch preparation
 and recovery/export workers. This later source passes 677 local cases with 37
-expected environment skips and still requires installed acceptance. The retained
-image predates these changes; see the validation record for exact provenance.
-Dedicated QEMU and VirtualBox test guests use explicit account, hypervisor and
-virtual-disk identity checks. VirtualBox installed acceptance is still pending.
+expected environment skips. Product source `6cdd401` also passes a free local
+VirtualBox regression: 265 runtime cases without skips, 41 native desktop
+checks, 16 basic system checks and clean shutdown. All six programming/recovery
+frames were reviewed, and 20 paired workflows were independently checked.
+This uses a recovered test-disk copy; the retained ISO predates the changes
+and still needs a replacement image. See the validation record for exact
+provenance. Dedicated QEMU and VirtualBox fixtures require actual account,
+hypervisor and virtual-disk identities.
 
 ## Development features
 

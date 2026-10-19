@@ -1,6 +1,83 @@
 # Validation record — 0.5 development
 
-Updated: 2026-10-17. Development starts from `feature/system-0.4`, dc36aa8.
+Updated: 2026-10-18. Development starts from `feature/system-0.4`, dc36aa8.
+
+## Free local VirtualBox source acceptance
+
+Product source `6cdd40143e73ad1f10f8c6931f9d36fea3e68732` passes the complete
+local recovered-copy regression: **265 runtime cases without skips, 41 native
+Wayland checks, 16 basic installed-system checks and clean shutdown**. The full
+controller took 805.187 seconds; runtime tests took 77.234 seconds. No forced
+poweroff, paid service or GitHub runner was used. The separate local source suite
+passes 677 cases with 37 expected environment skips in 62.467 seconds.
+
+The exact nonbootable test DVD was independently extracted and byte-verified.
+Source manifest SHA-256 is
+`c90c4e1baea0977e4949bd808cebca0ec5a3d3aa5558d90abefbf474fc6dc8e9`;
+package SHA-256 is
+`a91cc21f8cd040dfa68910bff3843810466319e32105d65b5b40c3f53fbe3ccb`.
+The actual guest used its Oracle/innotek DMI, fixed ATA serial and one 32 GiB
+virtual disk; it was not a container. Independent review checked the exact raw
+serial result objects, source/package binding, module counts, kernel limits,
+root refresh cleanup and all six exported frame hashes before visual review.
+
+Both default programming desktop entries open private sessions. Durable reopen,
+review/final checkpoint, separate worker permissions, native compiler layout,
+shared preparation/app/project/recovery budgets and owned empty cleanup pass.
+The actual offscreen and Wayland high/low/C+Git flows retain 42 saves and 24 tree
+operations across repeated fresh instances. Actual SIGKILL/group-OOM flows retain
+four acknowledged unsaved drafts across 18 programming/recovery flow instances.
+These checks cover the programming workflows; other application, MIME, CLI and
+service activation routes remain open in the complete release ledger.
+
+All six actual frames were reviewed: Terminal, saved Editor, final project
+review, saved-version recovery, unsaved Editor and unsaved-draft recovery. Dark
+native controls, source text/previews and action/status rows are legible, and
+all controls fit the captured windows. The overall desktop capture also visibly
+shows both language outputs in Terminal over Center. This does not complete
+scaling, accessibility, light-theme or whole-desktop UI acceptance.
+
+| Frame | SHA-256 |
+| --- | --- |
+| managed-native-wayland-6cdd401 | `32209a7ca68996d6d22b4ff40c318cdad0512cfe5823fbea30b67a2e87a10a6f` |
+| managed-editor-wayland-6cdd401 | `facba866d722968f7557b43cf36ebe5ec4a2eed636324518b12a8f4409cf48d2` |
+| project-review-wayland-6cdd401 | `245c8f61825a23f7e6b44ebd414f1afa334c86e7f14f39ea5f77181dad5c44bb` |
+| recovery-wayland-6cdd401 | `8db2670484f127b690b5deb0a9168889681425223b30ca4ad0342ce99c6ab142` |
+| unsaved-editor-wayland-6cdd401 | `43eb188e2181204c322813a7d671af63e39d5caceb7ae40c4ffcd5644b39b943` |
+| unsaved-recovery-wayland-6cdd401 | `6f16792c77ad3030ebd241708f83a85c64f3bb1216600160149c7194920a9091` |
+
+The 20 paired complete programming workflows pass alternating sample order,
+fresh-state identity, actual application resource reports, generation, timing
+phases and cleanup verification. On this AMD Ryzen 7 5800XT two-vCPU VirtualBox
+Wayland guest with 3 GiB allocated, native median/p95 is 1709.674/1818.691 ms;
+managed is 2080.657/2265.378 ms, a 1.217x median ratio and 370.983 ms median difference.
+Actual app plus waited-child CPU medians are 1866.486/1844.148 ms; that difference
+is variance, not a speedup claim. Managed preflight, preparation and approval/
+release phase medians are 82.265, 104.799 and 166.518 ms. This is a cached complete
+workflow measurement, not cold/first-paint latency, aggregate peak RAM, admission
+under load, whole-host responsiveness or physical-hardware acceptance. Different
+historical hosts cannot establish an absolute improvement.
+
+The original local software-emulated install and its failed offline first-use
+result are unchanged. Its root disk was copied with every virtual byte compared
+and the original unchanged, then recovered separately. The preceding 792d710
+run successfully rebuilt its runtime but failed one of 265 cases when a process
+exited during a procfs read. Both missing-file and missing-process races are
+now handled without accepting other inspection errors; the failed raw run is
+retained. The corrected build verifies the root refresh service and its actual
+kernel cgroup are empty. The VM powers off with its kernel poweroff marker.
+
+This is installed-source acceptance on a recovered copy. **It is not fresh-ISO
+installation, original-image offline acceptance, Windows-preserving recovery or
+publication readiness.** A powered-off snapshot preserves the accepted test
+state before local image-builder preparation. The next image must still embed
+the current defaults/shared policy/shortcut and zstd/dosfstools contracts, then
+pass fresh live/installed tests. No local replacement ISO has been built yet.
+
+Raw records, six PNGs and independent review are under
+`E:/Invariant-OS-builds/virtualbox-qa/Invariant-QA-2fca451-HW/regression-6cdd401`.
+Earlier failures remain alongside it. Historical hosted results below retain
+their recorded scopes; hosted Actions remains disabled.
 
 ## Alpha7 source — installation-safe host records and application measurements
 
