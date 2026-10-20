@@ -2,6 +2,47 @@
 
 Updated: 2026-10-20. Development starts from `feature/system-0.4`, dc36aa8.
 
+## Function support in ivc 0.4
+
+Current source adds high/low functions with i64 arguments/results, forward and
+mutual calls, recursion and independent local storage. High functions have
+mutable parameters and lexical locals; Low functions have operand arguments,
+private labels, fresh zeroed slots and checked returns. Function ABI 1 is
+documented and packaged with both runnable recursive examples. Editor keywords
+and versioned IR output include the new constructs. Modules and external ABI
+interoperability remain open.
+
+All 39 compiler cases pass on local Linux x86-64, including 18 new function
+cases: recursive/mutual calls, 64 arguments, local/global separation, preserved
+pending operands, checked arithmetic, exact return depths, compiler diagnostics,
+retained prior output, both shipped examples and a deterministic 29-function
+call graph compared with an independent integer calculation. The actual 129th
+active call exits 70 with a controlled error; sequential calls reuse the budget.
+Six frontend/IR cases also pass on Windows; its 12 execution cases are correctly
+skipped because their output targets Linux.
+
+The complete strict local source suite passes 716 cases in 92.037 seconds with
+37 expected environment skips. All 143 Python files compile; shell syntax,
+ShellCheck, desktop-file and workflow checks pass. Node remains unavailable.
+This run includes the actual Qt/PTY programming probe executing both recursive
+examples. Temporary WSL user-session policy is restored after the check.
+
+Review reproduced a real pre-fix crash when a Low function named `main` shared
+an entry label: the generated program exited by SIGSEGV. Distinct entry/function
+label namespaces correct it; the same program now prints 41 and exits zero.
+The regression is part of the function-label native case. Before/after records
+are retained under `E:\Invariant-OS-builds\function-abi-1`.
+
+The real Terminal programming probe now builds and runs recursive programs in
+both languages using the app's own compiler. The next installed native gate
+requires this proof in addition to all earlier conditions, for 45 checks total.
+Local source/Qt checks do not accept a refreshed private runtime or new ISO.
+Full installed/image tests remain pending while the Windows host lacks the
+required free memory. No user processes, drivers or Windows settings are changed
+to work around that condition; GitHub Actions remains disabled.
+
+## Local image build checks
+
 The later image-builder namespace correction passes 678 strict local source
 cases with 37 expected environment skips in 68.129 seconds. Its actual chroot
 case reproduces the original propagation failure and verifies private PID/mount
@@ -205,9 +246,10 @@ KDE VM probe passes all six acquisition/handoff/release/configuration checks and
 shuts down cleanly in 63.375 seconds. It does not test updated application code.
 All 698 local source cases pass in 69.190 seconds with 37 expected environment
 skips; temporary WSL user-session configuration is restored. The updated native
-gate now requires 44 conditions, retaining all previous 41 and adding inhibitor
+gate at that checkpoint requires 44 conditions, retaining all previous 41 and adding inhibitor
 acquisition, capture handoff and controller release. Updated installed-source
-and long native repetition acceptance remain pending.
+and long native repetition acceptance remain pending. The later function probe
+raises the current native requirement to 45 conditions.
 
 Original-image evidence: `E:\Invariant-OS-builds\virtualbox-qa\Invariant-Install-4f2c616-uefi-v2`,
 including `reviewed-installation-network-disconnected.json`,

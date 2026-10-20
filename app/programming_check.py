@@ -104,6 +104,20 @@ def check_native_layout(compiler: Path, root: Path) -> None:
         addresses.add(address)
     if len(addresses) < 2:
         raise RuntimeError('the actual native app programs retained a fixed data address')
+    examples = {
+        'iv': 'fn factorial(n) { if n<=1 {return 1;} let saved=n; return saved*factorial(n-1); } print(factorial(6));',
+        'ivl': 'fn factorial 1\ndup\npush 1\nle\njz recurse\ndrop\npush 1\nret\nrecurse:\ndup\npush 1\nsub\ncall factorial\nmul\nret\nend\npush 6\ncall factorial\nprint\n',
+    }
+    for suffix, contents in examples.items():
+        source, output = root/('function-proof.'+suffix), root/('function-proof-'+suffix)
+        source.write_text(contents, encoding='utf-8')
+        subprocess.run([sys.executable, str(compiler), 'build', str(source), '-o', str(output)],
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=True)
+        result = subprocess.run([str(output)], stdin=subprocess.DEVNULL,
+            capture_output=True, timeout=3, check=True)
+        if result.stdout != b'720\n' or result.stderr:
+            raise RuntimeError('the actual app compiler did not preserve recursive function arguments and locals')
+    print('Native function call checks passed for both languages.', flush=True)
     print('Native compiler layout checks passed.', flush=True)
 
 

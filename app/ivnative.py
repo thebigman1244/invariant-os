@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import struct
 
-from ivsyntax import Program
+from ivsyntax import Program, MAX_CALL_DEPTH
 
 CODE_OFFSET = 0x1000
 
@@ -43,77 +43,126 @@ def emit_elf(program: Program) -> bytes:
     machine = Machine()
     m = machine
     conditions = {'eq': '94', 'ne': '95', 'lt': '9c', 'le': '9e', 'gt': '9f', 'ge': '9d'}
-    for index, op in enumerate(program.ops):
-        name, arg = op.name, op.arg
-        if name == 'label':
-            m.mark('label:' + arg)
-        elif name == 'push':
-            m.immediate(arg)
-            m.emit('50')
-        elif name in {'load', 'addr'}:
-            m.reference('48 8d 05' if name == 'addr' else '48 8b 05', 'data:' + arg)
-            m.emit('50')
-        elif name == 'store':
-            m.emit('58')
-            m.reference('48 89 05', 'data:' + arg)
-        elif name == 'dup':
-            m.emit('58 50 50')
-        elif name == 'drop':
-            m.emit('58')
-        elif name == 'swap':
-            m.emit('58 5b 50 53')
-        elif name in {'neg', 'not'}:
-            m.emit('58')
-            m.emit('48 f7 d8' if name == 'neg' else '48 85 c0 0f 94 c0 48 0f b6 c0')
-            m.emit('50')
-        elif name in {'add', 'sub', 'mul', 'div', 'mod', *conditions}:
-            m.emit('5b 58')  # rhs -> rbx, lhs -> rax
-            if name in conditions:
-                m.emit('48 39 d8 0f ' + conditions[name] + ' c0 48 0f b6 c0')
-            elif name in {'div', 'mod'}:
-                m.emit('48 85 db')
-                m.reference('0f 84', 'arithmetic_error')
-                # idiv also traps on INT64_MIN / -1. Turn that into exit 70.
-                m.emit('48 83 fb ff')
-                m.reference('0f 85', f'divide:{index}')
-                m.emit('48 b9 00 00 00 00 00 00 00 80 48 39 c8')
-                m.reference('0f 84', 'arithmetic_error')
-                m.mark(f'divide:{index}')
-                m.emit('48 99 48 f7 fb')
-                if name == 'mod':
-                    m.emit('48 89 d0')
+    # r12 tracks generated-language calls; Linux syscalls and our helpers preserve it.
+    m.emit('45 31 e4')
+
+    def emit_body(ops, function=None):
+        prefix = 'function:'+function.name+':' if function is not None else 'entry:'
+        offsets = {name: -8*(i+1) for i, name in enumerate(function.variables)} if function is not None else {}
+        if function is not None:
+            m.mark('function:'+function.name)
+            m.emit('41 81 fc')  # cmp r12d, MAX_CALL_DEPTH
+            m.code.extend(struct.pack('<I', MAX_CALL_DEPTH))
+            m.reference('0f 83', 'call_depth_error')
+            m.emit('49 ff c4 55 48 89 e5')  # inc r12; push rbp; mov rbp,rsp
+            if offsets:
+                m.emit('48 81 ec')
+                m.code.extend(struct.pack('<I', len(offsets)*8))
+                m.emit('48 89 e7 31 c0 b9')  # zero fresh frame storage
+                m.code.extend(struct.pack('<I', len(offsets)))
+                m.emit('fc f3 48 ab')
+            for i in range(function.arity):
+                # The caller evaluates and pushes arguments from left to right.
+                m.emit('48 8b 85')
+                m.code.extend(struct.pack('<i', 16+8*(function.arity-1-i)))
+                if function.stack_arguments:
+                    m.emit('50')
+                else:
+                    m.emit('48 89 85')
+                    m.code.extend(struct.pack('<i', -8*(i+1)))
+        for index, op in enumerate(ops):
+            name, arg = op.name, op.arg
+            if name == 'label':
+                m.mark('label:' + prefix + arg)
+            elif name == 'push':
+                m.immediate(arg)
+                m.emit('50')
+            elif name in {'load', 'addr'}:
+                if arg in offsets:
+                    m.emit('48 8d 85' if name == 'addr' else '48 8b 85')
+                    m.code.extend(struct.pack('<i', offsets[arg]))
+                else:
+                    m.reference('48 8d 05' if name == 'addr' else '48 8b 05', 'data:' + arg)
+                m.emit('50')
+            elif name == 'store':
+                m.emit('58')
+                if arg in offsets:
+                    m.emit('48 89 85')
+                    m.code.extend(struct.pack('<i', offsets[arg]))
+                else:
+                    m.reference('48 89 05', 'data:' + arg)
+            elif name == 'dup':
+                m.emit('58 50 50')
+            elif name == 'drop':
+                m.emit('58')
+            elif name == 'swap':
+                m.emit('58 5b 50 53')
+            elif name in {'neg', 'not'}:
+                m.emit('58')
+                m.emit('48 f7 d8' if name == 'neg' else '48 85 c0 0f 94 c0 48 0f b6 c0')
+                m.emit('50')
+            elif name in {'add', 'sub', 'mul', 'div', 'mod', *conditions}:
+                m.emit('5b 58')  # rhs -> rbx, lhs -> rax
+                if name in conditions:
+                    m.emit('48 39 d8 0f ' + conditions[name] + ' c0 48 0f b6 c0')
+                elif name in {'div', 'mod'}:
+                    m.emit('48 85 db')
+                    m.reference('0f 84', 'arithmetic_error')
+                    # idiv also traps on INT64_MIN / -1. Turn that into exit 70.
+                    m.emit('48 83 fb ff')
+                    m.reference('0f 85', f'divide:{prefix}{index}')
+                    m.emit('48 b9 00 00 00 00 00 00 00 80 48 39 c8')
+                    m.reference('0f 84', 'arithmetic_error')
+                    m.mark(f'divide:{prefix}{index}')
+                    m.emit('48 99 48 f7 fb')
+                    if name == 'mod':
+                        m.emit('48 89 d0')
+                else:
+                    m.emit({'add': '48 01 d8', 'sub': '48 29 d8', 'mul': '48 0f af c3'}[name])
+                m.emit('50')
+            elif name == 'read64':
+                m.emit('58 48 8b 00 50')
+            elif name == 'write64':
+                m.emit('5b 58 48 89 18')  # address, value -> *address = value
+            elif name == 'jmp':
+                m.reference('e9', 'label:' + prefix + arg)
+            elif name == 'jz':
+                m.emit('58 48 85 c0')
+                m.reference('0f 84', 'label:' + prefix + arg)
+            elif name == 'exit':
+                m.emit('5f b8 3c 00 00 00 0f 05')
+            elif name == 'call':
+                target = arg[0] if isinstance(arg, tuple) else arg
+                m.reference('e8', 'function:'+target)
+                arity = program.functions[target].arity
+                if arity:
+                    m.emit('48 81 c4')
+                    m.code.extend(struct.pack('<I', arity*8))
+                m.emit('50')
+            elif name == 'ret':
+                m.emit('58 c9 49 ff cc c3')  # result -> rax; leave; dec r12; ret
+            elif name == 'syscall':
+                number, count = arg
+                registers = ['5f', '5e', '5a', '41 5a', '41 58', '41 59']
+                for register in reversed(registers[:count]):
+                    m.emit(register)
+                m.immediate(number)
+                m.emit('0f 05 50')
+            elif name == 'print':
+                m.emit('58')
+                m.reference('e8', 'print_i64')
+            elif name == 'textout':
+                m.emit('b8 01 00 00 00 bf 01 00 00 00')
+                m.reference('48 8d 35', 'data:' + arg)
+                m.emit('ba')
+                m.code.extend(struct.pack('<I', len(program.strings[arg])))
+                m.reference('e8', 'write_all')
             else:
-                m.emit({'add': '48 01 d8', 'sub': '48 29 d8', 'mul': '48 0f af c3'}[name])
-            m.emit('50')
-        elif name == 'read64':
-            m.emit('58 48 8b 00 50')
-        elif name == 'write64':
-            m.emit('5b 58 48 89 18')  # address, value -> *address = value
-        elif name == 'jmp':
-            m.reference('e9', 'label:' + arg)
-        elif name == 'jz':
-            m.emit('58 48 85 c0')
-            m.reference('0f 84', 'label:' + arg)
-        elif name == 'exit':
-            m.emit('5f b8 3c 00 00 00 0f 05')
-        elif name == 'syscall':
-            number, count = arg
-            registers = ['5f', '5e', '5a', '41 5a', '41 58', '41 59']
-            for register in reversed(registers[:count]):
-                m.emit(register)
-            m.immediate(number)
-            m.emit('0f 05 50')
-        elif name == 'print':
-            m.emit('58')
-            m.reference('e8', 'print_i64')
-        elif name == 'textout':
-            m.emit('b8 01 00 00 00 bf 01 00 00 00')
-            m.reference('48 8d 35', 'data:' + arg)
-            m.emit('ba')
-            m.code.extend(struct.pack('<I', len(program.strings[arg])))
-            m.reference('e8', 'write_all')
-        else:
-            raise ValueError(f'Unsupported IR instruction: {name}')
+                raise ValueError(f'Unsupported IR instruction: {name}')
+
+    emit_body(program.ops)
+    for function in program.functions.values():
+        emit_body(function.ops, function)
 
     # Signed decimal formatter, including INT64_MIN; output includes a newline.
     m.mark('print_i64')
@@ -163,6 +212,15 @@ def emit_elf(program: Program) -> bytes:
     m.emit('0f 05 bf 46 00 00 00 b8 3c 00 00 00 0f 05')
     m.mark('error_message')
     m.code.extend(error)
+    m.mark('call_depth_error')
+    call_error = f'ivc runtime: call depth exceeds {MAX_CALL_DEPTH}\n'.encode('ascii')
+    m.emit('b8 01 00 00 00 bf 02 00 00 00')
+    m.reference('48 8d 35', 'call_depth_message')
+    m.emit('ba')
+    m.code.extend(struct.pack('<I', len(call_error)))
+    m.emit('0f 05 bf 46 00 00 00 b8 3c 00 00 00 0f 05')
+    m.mark('call_depth_message')
+    m.code.extend(call_error)
     for name, data in program.strings.items():
         m.mark('data:' + name)
         m.code.extend(data)

@@ -23,28 +23,25 @@ GitHub Actions is disabled at the repository level, and the three existing
 workflows are also manually disabled, at the owner's request to avoid charges.
 Do not enable or dispatch paid runners, purchase services or
 make the repository public to obtain free minutes.
-Current source includes `ivc new`, manifest-based builds,
-terminal project actions and isolated execution. The saved Alpha8 ISO passed
-Wayland, X11 and failsafe boots on BIOS and UEFI. Its full installed gate,
-with later 0602e62 source packages, passed 242 runtime cases without skips,
-38 native desktop checks, 16 disk checks and clean shutdown. All six native
-programming/recovery frames were reviewed. Current source extends the
-[managed programming sessions](docs/PROJECT-ACCESS.md) with a
-[shared resource budget](docs/AGGREGATE-RESOURCES.md), including launch preparation
-and recovery/export workers. This later source passes 678 local cases with 37
-expected environment skips. Product source `6cdd401` also passes a free local
-VirtualBox regression: 265 runtime cases without skips, 41 native desktop
-checks, 16 basic system checks and clean shutdown. All six programming/recovery
-frames were reviewed, and 20 paired workflows were independently checked.
-This uses a recovered test-disk copy; the retained ISO predates the changes
-and still needs a replacement image. See the validation record for exact
-provenance. Dedicated QEMU and VirtualBox fixtures require actual account,
-hypervisor and virtual-disk identities.
+Current source includes `ivc new`, manifest-based builds, recursive functions
+in both languages, terminal project actions and isolated execution. The
+[managed programming sessions](docs/PROJECT-ACCESS.md) use a
+[shared resource budget](docs/AGGREGATE-RESOURCES.md) for apps, launch preparation
+and project/recovery workers. A local `4f2c616` ISO passes one offline UEFI
+Wayland boot, fresh UEFI installation and original installed offline first use.
+The later `db1c902` package passes the complete installed-source gate: 265 runtime
+cases without skips, 41 native desktop checks, 16 basics, clean shutdown and
+seven reviewed frames. Later source changes, including functions and temporary
+test-display inhibition, still need updated installed/image acceptance. See
+[validation](docs/VALIDATION.md) for exact source bindings, retained failures,
+performance measurements and remaining firmware/session coverage.
 
 ## Development features
 
-- **Invariant** (`.iv`): i64 variables, expressions, loops, conditionals and printing.
-- **Invariant Low** (`.ivl`): stack instructions, memory access and Linux syscalls.
+- **Invariant** (`.iv`): i64 variables, expressions, loops, conditionals, functions,
+  recursion and printing.
+- **Invariant Low** (`.ivl`): stack instructions, functions with per-call local
+  slots, memory access and Linux syscalls.
 - **ivc**: original frontends, checked IR, x86-64 machine-code generation and ELF
   writing. Generated executables need no C compiler, assembler, linker or runtime
   interpreter. The compiler itself uses Python. [Language guide](docs/LANGUAGES.md).

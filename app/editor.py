@@ -19,7 +19,7 @@ class SourceHighlight(QSyntaxHighlighter):
     def __init__(self, document):
         super().__init__(document)
         self.enabled = False
-        words = 'let|print|if|else|while|return|i64|push|dup|drop|swap|add|sub|mul|div|mod|neg|not|eq|ne|lt|le|gt|ge|load|store|slot|addr|jmp|jz|label|exit|read64|write64|syscall|text'
+        words = 'let|print|if|else|while|return|i64|fn|call|ret|end|push|dup|drop|swap|add|sub|mul|div|mod|neg|not|eq|ne|lt|le|gt|ge|load|store|slot|addr|jmp|jz|label|exit|read64|write64|syscall|text'
         self.pattern = QRegularExpression(r'//[^\n]*|#[^\n]*|"(?:[^"\\]|\\.)*"|\b(?:'+words+r')\b|\b\d+\b')
         self.formats = []
         for color in ('#7d8799', '#8acb88', '#80aaff', '#e0ba72'):

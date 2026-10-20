@@ -261,6 +261,8 @@ def main() -> dict:
             and '/run/systemd/journal' in managed.evidence['preparation']['filtered_directories'])
         report['checks']['managed_native_compiler_layout'] = (managed.returncode == 0
             and b'Managed native compiler layout checks passed.' in managed.stdout)
+        report['checks']['managed_native_function_calls'] = (managed.returncode == 0
+            and b'Managed native function call checks passed for both languages.' in managed.stdout)
         sys.path.insert(0, str(Path(__file__).resolve().parent/'tests'))
         from project_flow import exercise_persistent_projects
         projects = exercise_persistent_projects(wayland=display, capture=True)

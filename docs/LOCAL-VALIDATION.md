@@ -6,6 +6,14 @@ prevents a newly added workflow from starting a runner. Keep the repository priv
 use local source, package and VM checks. A local VM consumes the computer's CPU,
 memory, storage and electricity; it does not need a paid runner or subscription.
 
+Current source also adds recursive functions to both original languages. The
+39 native compiler cases pass locally, including 18 function cases and the
+corrected entry/function-label collision. The 45-condition native gate requires
+the actual app compiler to execute both recursive examples. The new package,
+installed private runtime and replacement ISO retain their separate acceptance
+steps. Windows currently lacks the seven-GiB host headroom required by the local
+VM controller; leave that guard intact and continue bounded source work.
+
 ## Local image builds
 
 The corrected `4f2c616` build now completes locally: 3,248,422,912-byte ISO,
@@ -40,7 +48,7 @@ then failed after KDE's idle lock activated. That failure remains recorded.
 The harness now temporarily inhibits locking through an owned D-Bus connection;
 it releases that connection without changing lock configuration. The real KDE
 handoff/release probe and 698 local source cases pass (37 expected skips).
-The corrected 44-condition native gate and long repetition still need an actual
+The current 45-condition native gate and long repetition still need an actual
 updated-source run. GitHub Actions remains disabled; these checks run locally.
 
 Run the supplied Debian builder only inside a disposable Linux VM or container

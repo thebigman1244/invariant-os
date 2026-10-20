@@ -1,0 +1,10 @@
+// Recursive calls keep their own arguments and local variables.
+fn factorial(n: i64): i64 {
+    if n <= 1 {
+        return 1;
+    }
+    let saved = n;
+    return saved * factorial(n - 1);
+}
+
+print(factorial(6));

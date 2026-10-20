@@ -24,6 +24,12 @@ terminal screen model. Bash provides shell syntax, pipelines, job control and
 completion. The compiler implementation runs in Python, but its output does not.
 Upstream packages retain their own licenses, including pyte's LGPL license.
 
+ivc 0.4 adds functions in both languages with arguments, returned i64 values,
+recursion and per-call local storage. The checked internal calling convention is
+documented in [function ABI 1](LANGUAGE-ABI.md). Both recursive examples run with
+`ivc run /usr/share/invariant/examples/functions.iv` (or `.ivl`). This is current
+source work; a rebuilt ISO and installed private-runtime acceptance are required.
+
 ## Terminal alpha
 
 Current source opens the private project picker from the Terminal launcher,

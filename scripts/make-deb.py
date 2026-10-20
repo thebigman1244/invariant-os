@@ -69,7 +69,7 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT / "docs/VM-COMPATIBILITY-0.2.1.md", documentation / "VM-COMPATIBILITY-0.2.1.md")
         shutil.copyfile(ROOT / "docs/DESKTOP-0.3.md", documentation / "DESKTOP-0.3.md")
         shutil.copyfile(ROOT / "docs/CONTROLS-0.4.md", documentation / "CONTROLS-0.4.md")
-        for name in ("LANGUAGES.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md", "RELEASE-READINESS.md", "APP-ISOLATION.md", "MANAGED-RUNTIME.md", "PROJECT-ACCESS.md"):
+        for name in ("LANGUAGES.md", "LANGUAGE-ABI.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md", "RELEASE-READINESS.md", "APP-ISOLATION.md", "MANAGED-RUNTIME.md", "PROJECT-ACCESS.md"):
             content = (ROOT / "docs" / name).read_text(encoding="utf-8")
             content = content.replace("(../SECURITY.md)", "(SECURITY.md)")
             (documentation / name).write_text(content, encoding="utf-8")

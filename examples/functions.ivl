@@ -1,0 +1,21 @@
+# One operand argument and one return value, with a fresh frame per call.
+fn factorial 1
+    dup
+    push 1
+    le
+    jz recurse
+    drop
+    push 1
+    ret
+recurse:
+    dup
+    push 1
+    sub
+    call factorial
+    mul
+    ret
+end
+
+push 6
+call factorial
+print

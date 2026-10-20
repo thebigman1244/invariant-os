@@ -161,6 +161,7 @@ class TerminalGuiTests(unittest.TestCase):
             capture_output=True,timeout=40)
         self.assertEqual(result.returncode,0,result.stderr.decode(errors='replace'))
         self.assertIn(b'Invariant Terminal Qt/PTY smoke test passed.',result.stdout)
+        self.assertIn(b'Managed native function call checks passed for both languages.',result.stdout)
         matches=re.findall(rb'(?m)^INVARIANT_TERMINAL_RESOURCES (\{[^\r\n]*\})$',result.stdout)
         self.assertEqual(len(matches),1,result.stdout)
         report=json.loads(matches[0])

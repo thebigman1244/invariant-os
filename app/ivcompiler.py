@@ -54,7 +54,7 @@ def write_executable(destination: Path, binary: bytes) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='ivc', description=__doc__)
-    parser.add_argument('--version', action='version', version='ivc 0.3 (Linux x86-64 static PIE backend)')
+    parser.add_argument('--version', action='version', version='ivc 0.4 (Linux x86-64 static PIE; function ABI 1)')
     commands = parser.add_subparsers(dest='command', required=True)
     new = commands.add_parser('new', help='Create a new high- or low-level project')
     new.add_argument('directory', type=Path)
@@ -91,7 +91,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == 'check':
             print(f'{source}: valid {language} program')
         elif args.command == 'ir':
-            print(json.dumps([{'op': op.name, 'arg': op.arg, 'line': op.line} for op in program.ops], indent=2))
+            def operations(ops):
+                return [{'op': op.name, 'arg': op.arg, 'line': op.line} for op in ops]
+            print(json.dumps({'format': 1, 'function_abi': 1, 'entry': operations(program.ops),
+                'functions': {name: {'arity': function.arity, 'locals': function.variables,
+                    'stack_arguments': function.stack_arguments, 'ops': operations(function.ops)}
+                    for name, function in program.functions.items()}}, indent=2))
         elif args.command == 'build':
             output = args.output or (project.output_path() if project else None)
             if output is None:
