@@ -37,7 +37,7 @@ APPLICATION = 'org.invariant.Terminal'
 RUNTIME = 'org.invariant.Debian13'
 BRANCH = 'debian13'
 MODULES = ('terminal.py', 'terminal_pty.py', 'terminal_child.py', 'terminal_stream.py',
-           'ivcompiler.py', 'ivproject.py', 'ivsyntax.py', 'ivnative.py',
+           'ivcompiler.py', 'ivproject.py', 'ivsyntax.py', 'ivnative.py', 'ivfiles.py', 'ivwinfiles.py',
            'sandbox.py', 'isolation_scope.py', 'programming_check.py', 'programming_style.py', 'editor.py', 'editor_files.py',
            'frontend_guard.py', 'project_client.py', 'workspace_changes.py', 'project_review.py', 'release.json')
 PACKAGES = ('bash', 'coreutils', 'findutils', 'grep', 'sed', 'python3',

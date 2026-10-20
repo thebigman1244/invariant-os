@@ -14,6 +14,14 @@ installed private runtime and replacement ISO retain their separate acceptance
 steps. Windows currently lacks the seven-GiB host headroom required by the local
 VM controller; leave that guard intact and continue bounded source work.
 
+Compiler project I/O now has actual Linux descriptor and Windows NTFS
+directory-handle checks. The old FIFO hang and redirected outside-file overwrite
+are reproduced in temporary folders; corrected cases retain outside files.
+The Windows targeted group passes 62 cases with 36 expected Linux-only skips,
+including in-place junction attacks. The next installed gate requires 306
+runtime cases without skips, 45 native conditions and 16 basics. These local
+checks do not accept the updated private runtime or a replacement image.
+
 ## Local image builds
 
 The corrected `4f2c616` build now completes locally: 3,248,422,912-byte ISO,

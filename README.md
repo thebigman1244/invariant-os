@@ -51,6 +51,8 @@ performance measurements and remaining firmware/session coverage.
   Terminal's Project menu connects the built-in Invariant Editor with separate
   check/build/run tabs. The editor highlights both languages, searches files,
   guards saves against outside changes and respects unsaved work at exit.
+  [Compiler file checks](docs/PROJECT-IO.md) bound input reads and prevent
+  directory retargeting from redirecting project reads or build publication.
 - **Open Project**: the trusted picker opens a selected folder in a fresh offline
   programming session. Editor saves are kept through an authenticated file
   service. Review changes keeps selected shell files, folders, renames and

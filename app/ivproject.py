@@ -7,13 +7,11 @@ from pathlib import Path, PurePosixPath
 import re
 import tomllib
 
+from ivfiles import FileError as ProjectError, ProjectFiles
+
 MANIFEST = 'invariant.toml'
 NAME = re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,63}\Z')
 EXTENSIONS = {'high': '.iv', 'low': '.ivl'}
-
-
-class ProjectError(ValueError):
-    pass
 
 
 @dataclass(frozen=True)
@@ -22,6 +20,17 @@ class Project:
     name: str
     language: str
     source: Path
+    root_identity: tuple[int, int]
+
+    def read_source(self) -> str:
+        with ProjectFiles(self.root,self.root_identity) as files:
+            _path,text=files.read(self.source.relative_to(self.root),1024*1024,'source','1 MiB')
+        return text
+
+    def publish(self,binary: bytes) -> Path:
+        with ProjectFiles(self.root,self.root_identity) as files:
+            files.publish(self.name,binary)
+        return self.root/'build'/self.name
 
     def output_path(self) -> Path:
         output = self.root / 'build' / self.name
@@ -37,14 +46,11 @@ def load_project(directory: Path) -> Project:
     manifest = root / MANIFEST
     if not root.is_dir():
         raise ProjectError(f'not a project directory: {root}')
-    if not manifest.resolve().is_relative_to(root):
-        raise ProjectError('project manifest must stay inside the project directory')
-    if manifest.stat().st_size > 16384:
-        raise ProjectError(f'{manifest}: manifest exceeds the 16 KiB limit')
-    try:
-        data = tomllib.loads(manifest.read_text(encoding='utf-8'))
-    except tomllib.TOMLDecodeError as error:
-        raise ProjectError(f'{manifest}: {error}') from None
+    with ProjectFiles(root) as files:
+        _manifest,text=files.read(MANIFEST,16384,'manifest','16 KiB')
+        root_identity=files.identity
+    try:data=tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:raise ProjectError(f'{manifest}: {error}') from None
     if set(data) != {'format', 'project'} or type(data.get('format')) is not int or data['format'] != 1:
         raise ProjectError(f'{manifest}: expected format = 1 and a [project] table')
     config = data['project']
@@ -62,10 +68,9 @@ def load_project(directory: Path) -> Project:
         raise ProjectError('project entry must stay inside the project directory')
     if relative.suffix != EXTENSIONS[language]:
         raise ProjectError(f'project entry for {language} must end in {EXTENSIONS[language]}')
-    source = (root / relative).resolve(strict=True)
-    if not source.is_relative_to(root) or not source.is_file():
-        raise ProjectError('project entry must be a file inside the project directory')
-    return Project(root, name, language, source)
+    with ProjectFiles(root,root_identity) as files:
+        with files.open(relative) as (source,_descriptor):pass
+    return Project(root,name,language,source,root_identity)
 
 
 def find_project(directory: Path) -> Project:

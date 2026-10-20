@@ -41,6 +41,8 @@ def prepare(output: Path) -> None:
     copy('tests/local_worker_policy.py')
     copy('tests/native_desktop_lease.py')
     copy('tests/test_compiler_functions.py')
+    copy('tests/test_project_io.py')
+    copy('tests/test_ivproject.py')
     copy('examples/functions.iv')
     copy('examples/functions.ivl')
     for name in ('guest-security-check.py', 'guest-desktop-check.py', 'programming_benchmark.py', 'guest_fixture.py', 'vm_refresh.py'):

@@ -38,6 +38,8 @@ def build(output: Path) -> Path:
             shutil.copyfile(ROOT / "app" / name, library / name)
         for name in ("ivsyntax.py", "ivnative.py", "ivcompiler.py", "ivproject.py", "isolation_scope.py", "sandbox.py", "security_baseline.py", "launch_peer.py", "guard_identity.py", "flatpak_scope.py", "instance_profile.py", "managed_runtime.py", "managed_launch.py", "terminal_child.py", "terminal_pty.py", "terminal_stream.py", "terminal.py", "live_check.py", "live_session.py"):
             shutil.copyfile(ROOT / "app" / name, library / name)
+        shutil.copyfile(ROOT/'app/ivfiles.py',library/'ivfiles.py')
+        shutil.copyfile(ROOT/'app/ivwinfiles.py',library/'ivwinfiles.py')
         # The guard is independent of app deployments and has no interpreter.
         shutil.copyfile(ROOT/'app/programming_check.py', library/'programming_check.py')
         shutil.copyfile(ROOT/'app/wayland_binding.py', library/'wayland_binding.py')
@@ -69,7 +71,7 @@ def build(output: Path) -> Path:
         shutil.copyfile(ROOT / "docs/VM-COMPATIBILITY-0.2.1.md", documentation / "VM-COMPATIBILITY-0.2.1.md")
         shutil.copyfile(ROOT / "docs/DESKTOP-0.3.md", documentation / "DESKTOP-0.3.md")
         shutil.copyfile(ROOT / "docs/CONTROLS-0.4.md", documentation / "CONTROLS-0.4.md")
-        for name in ("LANGUAGES.md", "LANGUAGE-ABI.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md", "RELEASE-READINESS.md", "APP-ISOLATION.md", "MANAGED-RUNTIME.md", "PROJECT-ACCESS.md"):
+        for name in ("LANGUAGES.md", "LANGUAGE-ABI.md", "PROJECT-IO.md", "DEVELOPMENT-0.5.md", "INSTALLATION.md", "RELEASE-READINESS.md", "APP-ISOLATION.md", "MANAGED-RUNTIME.md", "PROJECT-ACCESS.md"):
             content = (ROOT / "docs" / name).read_text(encoding="utf-8")
             content = content.replace("(../SECURITY.md)", "(SECURITY.md)")
             (documentation / name).write_text(content, encoding="utf-8")

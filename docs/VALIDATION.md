@@ -41,6 +41,40 @@ Full installed/image tests remain pending while the Windows host lacks the
 required free memory. No user processes, drivers or Windows settings are changed
 to work around that condition; GitHub Actions remains disabled.
 
+## Compiler project filesystem checks
+
+Current source replaces manifest path reads with bounded regular-file reads and
+directory-relative source/output operations. The actual pre-fix CLI blocks on
+an unwritten manifest FIFO. A controlled build-directory swap also makes the
+old compiler report success while replacing a file outside the project. The
+corrected CLI refuses the FIFO and the directory-change case, retaining the
+outside file. Both attacks use owned temporary folders; before/after evidence
+is retained under `E:\Invariant-OS-builds\project-io-hardening`.
+
+Linux uses captured directory descriptors. Windows now uses `NtCreateFile` with
+parent handles and handle-relative rename/delete. Testing rejected two initial
+Windows assumptions: metadata-only handles do not prevent renames, and even
+read/list handles do not prevent in-place NTFS junction creation through a
+write-attributes handle. The final tests perform actual junction changes after
+capture and confirm no replacement source is read or outside file overwritten.
+Source/build-directory renames, growth after the metadata check, root
+replacement, internal links/link loops, Unicode paths, retained-output
+substitution, staging collisions and kernel handle cleanup have regressions.
+
+The Windows project/compiler group passes 62 cases with 36 expected Linux-only
+skips. The current installed runtime gate now requires 306 cases without skips,
+including all 13 project cases and 10 filesystem cases, plus the existing 45
+native conditions and 16 basics. Both new helper modules are package/runtime
+inputs. Full installed/private-runtime and replacement-ISO acceptance remain
+pending. See [compiler project files](PROJECT-IO.md) for behavior and limits.
+
+The final strict local suite passes 726 cases in 82.684 seconds with 37 expected
+environment skips. All 146 Python files compile; 19 shell scripts, ShellCheck,
+desktop-file and workflow validation pass. Node remains unavailable. The
+temporary WSL user-session policy is restored. A native function example also
+builds successfully onto the E: filesystem through WSL, separately from the
+direct Windows NTFS checks.
+
 ## Local image build checks
 
 The later image-builder namespace correction passes 678 strict local source

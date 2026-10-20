@@ -14,6 +14,7 @@ import tempfile
 
 from ivsyntax import CompileError, parse
 from ivnative import emit_elf
+from ivfiles import publish_file
 from ivproject import ProjectError, create_project, find_project, load_project
 from sandbox import SandboxError, run_isolated
 
@@ -40,16 +41,7 @@ def read_source(source: Path) -> str:
 
 
 def write_executable(destination: Path, binary: bytes) -> None:
-    destination = destination.absolute()
-    # Publish only a complete binary; failed compilation preserves existing output.
-    descriptor, temporary = tempfile.mkstemp(prefix='.ivc-', dir=destination.parent)
-    try:
-        with os.fdopen(descriptor, 'wb') as stream:
-            stream.write(binary)
-        os.chmod(temporary, 0o755)
-        os.replace(temporary, destination)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    publish_file(destination,binary)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -87,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
         if project and args.language and args.language != project.language:
             raise ProjectError('--language conflicts with the project manifest')
         language = args.language or (project.language if project else ('low' if source.suffix == '.ivl' else 'high'))
-        program = parse(read_source(source), language)
+        program = parse(project.read_source() if project else read_source(source), language)
         if args.command == 'check':
             print(f'{source}: valid {language} program')
         elif args.command == 'ir':
@@ -105,8 +97,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise CompileError('output must differ from the source file and project manifest')
             binary = emit_elf(program)
             if project and args.output is None:
-                output.parent.mkdir(parents=True, exist_ok=True)
-            write_executable(output, binary)
+                output=project.publish(binary)
+            else:write_executable(output, binary)
             print(output)
         else:
             if platform.system() != 'Linux' or platform.machine() not in ('x86_64', 'amd64'):
@@ -114,10 +106,12 @@ def main(argv: list[str] | None = None) -> int:
             if not 0 < args.timeout <= 3600:
                 raise CompileError('--timeout must be greater than 0 and at most 3600 seconds')
             with tempfile.TemporaryDirectory(prefix='ivc-run-') as temporary:
-                output = project.output_path() if project else Path(temporary) / 'program'
                 binary = emit_elf(program)
                 if project:
-                    output.parent.mkdir(parents=True, exist_ok=True)
+                    project.publish(binary)
+                # Execution uses this invocation's private build, independent of
+                # later changes to the retained project output pathname.
+                output = Path(temporary) / 'program'
                 write_executable(output, binary)
                 if args.isolated:
                     return run_isolated(output, timeout=args.timeout).returncode

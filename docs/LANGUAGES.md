@@ -198,6 +198,13 @@ the output. The default build directory cannot be redirected through a symlink.
 `-o PATH` overrides a project build's output; `run` keeps its default output.
 These are single-entry projects; multi-file modules and dependencies are future work.
 
+Project manifests and source are bounded regular UTF-8 files. Reads and build
+publication use captured directory handles, including protection against
+directory swaps and Windows junction retargeting. `run` keeps the project output
+but executes its own private build, so a changed retained file cannot substitute
+another executable. See [compiler project files](PROJECT-IO.md) for exact
+behavior, tested scope and remaining compatibility work.
+
 In Invariant Terminal, **Project → Open project** selects the folder. **Edit
 source** opens its entry file in Invariant Editor, with highlighting for both
 languages, find and guarded UTF-8 saves. **Check**, **Build** and **Run** create
