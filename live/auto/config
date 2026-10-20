@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 # Executed in a clean build directory by live-build. Keep all options together.
+# Invariant's runtime service owns explicit Wayland/X11 session selection.
+# live-config writes a higher-priority /etc/sddm.conf. Skip that component
+# and the alternate xinit path;
+# keep user creation, sudo, locale and the other live components enabled.
+invariant_live_options="boot=live live-config.nocomponents=sddm,xinit username=live hostname=invariant locales=en_US.UTF-8 keyboard-layouts=us noswap console=tty0 console=ttyS0,115200n8"
 lb config noauto \
   --mode debian \
   --distribution trixie \
@@ -15,14 +20,17 @@ lb config noauto \
   --security true \
   --updates true \
   --firmware-chroot true \
-  --debian-installer none \
+  --debian-installer live \
+  --debian-installer-gui true \
   --memtest none \
   --linux-flavours amd64 \
   --image-name invariant-os \
-  --iso-application "Invariant OS live prototype" \
+  --iso-application "Invariant OS development alpha" \
   --iso-publisher "Invariant OS project - unofficial Debian derivative" \
   --iso-volume "INVARIANT_LIVE" \
   --checksums sha256 \
-  --chroot-squashfs-compression-type xz \
-  --bootappend-live "boot=live components username=live hostname=invariant locales=en_US.UTF-8 keyboard-layouts=us noswap" \
+  --chroot-squashfs-compression-type zstd \
+  --chroot-squashfs-compression-level 6 \
+  --bootappend-live "$invariant_live_options" \
+  --bootappend-live-failsafe "$invariant_live_options invariant.session=x11 memtest noapic noapm nodma nomce nosmp nosplash vga=788" \
   "${@}"

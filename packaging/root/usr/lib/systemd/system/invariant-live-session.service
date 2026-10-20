@@ -1,0 +1,13 @@
+[Unit]
+Description=Configure the temporary Invariant live session
+ConditionKernelCommandLine=boot=live
+Before=display-manager.service
+After=live-config.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/lib/invariant/live-session.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical.target

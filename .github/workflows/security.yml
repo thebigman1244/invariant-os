@@ -1,0 +1,27 @@
+name: Security backends
+'on':
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backends:
+    name: Resolve Debian 13 security backends
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Resolve the image's actual package set
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker run --rm \
+            --mount "type=bind,source=${PWD},target=/src,readonly" \
+            --env DEBIAN_FRONTEND=noninteractive \
+            debian:trixie-slim bash -euc '
+              apt-get update
+              grep -vE "^(#|$)" /src/live/config/package-lists/security.list.chroot |
+                xargs apt-get -y --download-only --no-install-recommends install
+            '

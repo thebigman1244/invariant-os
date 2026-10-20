@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=System Terminal
+Comment=Host terminal for maintenance with access to your normal account and files
+Exec=invariant-system-terminal
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=host;maintenance;administration;

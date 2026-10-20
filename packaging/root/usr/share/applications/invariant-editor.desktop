@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Invariant Editor
+Comment=Choose a project for private editing with approved saves
+Exec=invariant-terminal --editor
+Icon=accessories-text-editor
+Terminal=false
+Categories=Development;TextEditor;
+StartupNotify=true

@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python3 -I -c 'import runpy, sys; sys.path.insert(0, "/usr/lib/invariant"); runpy.run_module("recovery", run_name="__main__")' "$@"

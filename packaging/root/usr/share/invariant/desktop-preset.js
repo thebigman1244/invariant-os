@@ -20,11 +20,11 @@
         var w = widgets[j];
         if (w.type === "org.kde.plasma.kickoff" || w.type === "org.kde.plasma.kicker") {
             w.currentConfigGroup = ["General"];
-            w.writeConfig("icon", "invariant-center");
+            w.writeConfig("icon", "file:///usr/share/icons/hicolor/scalable/apps/invariant-center.svg");
         }
         if (w.type === "org.kde.plasma.icontasks" || w.type === "org.kde.plasma.taskmanager") {
             w.currentConfigGroup = ["General"];
-            w.writeConfig("launchers", "applications:invariant-center.desktop,applications:invariant-launcher.desktop,applications:firefox-esr.desktop,applications:org.kde.dolphin.desktop,applications:org.kde.konsole.desktop,applications:org.kde.kate.desktop");
+            w.writeConfig("launchers", "applications:invariant-center.desktop,applications:invariant-launcher.desktop,applications:firefox-esr.desktop,applications:org.kde.dolphin.desktop,applications:invariant-terminal.desktop,applications:invariant-editor.desktop");
         }
     }
     print("INVARIANT_PRESET_OK");

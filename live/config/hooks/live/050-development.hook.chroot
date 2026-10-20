@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+test -x /usr/bin/ivc
+test -x /usr/bin/invariant-terminal
+test -x /usr/bin/invariant-system-terminal
+test -f /usr/share/doc/invariant-desktop/LANGUAGES.md
+ivc --version
+ivc run /usr/share/invariant/examples/hello.iv
+ivc run /usr/share/invariant/examples/hello.ivl
+smoke_home=$(mktemp -d /tmp/invariant-image-check.XXXXXXXX)
+cleanup() {
+    python3 - "$smoke_home" <<'PY'
+from pathlib import Path
+import shutil,sys
+target = Path(sys.argv[1])
+if target.parent != Path('/tmp') or not target.name.startswith('invariant-image-check.'):
+    raise ValueError('Unexpected image smoke-test directory')
+if target.exists():
+    shutil.rmtree(target)
+PY
+}
+trap cleanup EXIT
+chown nobody:nogroup "$smoke_home"
+runuser -u nobody -- env HOME="$smoke_home" XDG_RUNTIME_DIR="$smoke_home" \
+    QT_QPA_PLATFORM=offscreen invariant-system-terminal --smoke-test
+systemctl enable invariant-live-check.service

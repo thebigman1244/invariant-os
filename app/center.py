@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Invariant Center 0.4: local-first software and system controls."""
+"""Invariant Center: programming tools, workspaces and system controls."""
 from __future__ import annotations
 import argparse
 import json
@@ -24,7 +24,7 @@ except ImportError:
     raise SystemExit(1)
 
 from core import (ACTIONS, application_status, filter_actions, format_bytes,
-                  release_info, resolve_action, system_info)
+                  in_live_session, open_on_login, release_info, resolve_action, system_info)
 from storage import ScanResult, scan_folder
 from controlspane import SoftwarePane, StartupPane, UpdatesPane, ActivityPane, PermissionsPane
 from startup import StartupManager
@@ -128,7 +128,7 @@ class Center(QMainWindow):
         self.setWindowTitle("Invariant Center" + (" — preview" if preview else ""))
         self.setWindowIcon(QIcon.fromTheme("invariant-center", QIcon.fromTheme("preferences-system")))
         self.resize(1140, 790)
-        self.setMinimumSize(800, 590)
+        self.setMinimumSize(760, 480)
         container = QWidget()
         layout = QHBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -141,20 +141,15 @@ class Center(QMainWindow):
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(18, 30, 18, 18)
         side.setSpacing(15)
-        side.addWidget(label("INVARIANT", "brand"))
-        side.addWidget(label("CONTROLS / 0.4", "eyebrow"))
+        side.addWidget(label("Invariant", "brand"))
         self.navigation = QListWidget()
-        self.navigation.addItems(["Overview", "Software", "Apps & settings", "Workspaces", "Startup", "Updates", "Activity", "Storage", "System", "App permissions", "Appearance", "Notes & backup", "About"])
+        self.navigation.addItems(["Home", "Software", "Apps & settings", "Workspaces", "Startup", "Updates", "Activity", "Storage", "System", "App permissions", "Appearance", "Notes", "About"])
         side.addWidget(self.navigation, 1)
         search_button = QPushButton("Search    Ctrl+K")
         search_button.clicked.connect(self.focus_search)
         side.addWidget(search_button)
-        quick_button = QPushButton("Quick launcher")
-        quick_button.setToolTip("Ctrl+Space while Center is active; also available from the application menu.")
-        quick_button.clicked.connect(self.open_quick_launcher)
-        side.addWidget(quick_button)
         side.addWidget(label(self.release["version"], "muted"))
-        side.addWidget(label("PREVIEW" if preview else "LIVE PROTOTYPE", "eyebrow"))
+        side.addWidget(label("Preview" if preview else "Developer build", "muted"))
         layout.addWidget(sidebar)
 
         self.pages = QStackedWidget()
@@ -183,7 +178,7 @@ class Center(QMainWindow):
         self.search_shortcut.activated.connect(self.focus_search)
         self.launch_shortcut = QShortcut(QKeySequence("Ctrl+Space"), self)
         self.launch_shortcut.activated.connect(self.open_quick_launcher)
-        self.statusBar().showMessage("Preview: the installed OS is unchanged." if preview else "Local controls. No account required by Invariant Center.")
+        self.statusBar().showMessage("Preview" if preview else "")
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(4000)
@@ -206,37 +201,43 @@ class Center(QMainWindow):
         self.search.selectAll()
 
     def overview_page(self) -> QWidget:
-        widget, layout = page("Your workspace", "Controls 0.4 · Software, startup preferences, update status and live resource samples.")
-        note, note_layout = card()
-        note_layout.addWidget(label("LIVE SESSION / NOT A DISK INSTALLATION", "eyebrow"))
-        note_layout.addWidget(label("Files and settings may disappear at shutdown. Keep important work outside this VM's live session.", "muted"))
-        note_layout.addWidget(label("VM COMPATIBILITY PRESET: this image defaults Firefox hardware acceleration and X11 desktop effects to off. These are graphics workarounds, not a guarantee against every freeze.", "muted"))
-        if self.preview:
-            note_layout.addWidget(label("This runs the new Center from the download. It does not upgrade your OS or replace the installed app.", "muted"))
-        layout.addWidget(note)
+        widget, layout = page("Home", "Projects, apps and system controls.")
+        layout.addWidget(label("Your tools", "heading"))
+        tools = QHBoxLayout()
+        for key, title in (("terminal", "Terminal"), ("editor", "Code editor"), ("files", "Files")):
+            button = self.action_button(key, title)
+            button.setMinimumHeight(58)
+            tools.addWidget(button)
+        layout.addLayout(tools)
+        live = in_live_session()
+        if live:
+            note, note_layout = card()
+            note_layout.addWidget(label("Live session", "heading"))
+            note_layout.addWidget(label("Changes are temporary. Save important projects to another drive.", "muted"))
+            layout.addWidget(note)
+        stats, inner = card()
+        inner.addWidget(label("System", "heading"))
         grid = QGridLayout()
+        grid.setHorizontalSpacing(24)
+        grid.setVerticalSpacing(18)
         self.metrics: dict[str, QLabel] = {}
-        for i, (key, title) in enumerate((("memory", "MEMORY USED"), ("home", "HOME FILESYSTEM FREE"),
-                                        ("session", "SESSION"), ("uptime", "UPTIME"))):
-            tile, inner = card()
-            inner.addWidget(label(title, "eyebrow"))
+        for i, (key, title) in enumerate((("memory", "Memory used"), ("home", "Storage available"),
+                                        ("session", "Session"), ("uptime", "Uptime"))):
+            metric = QVBoxLayout()
+            metric.addWidget(label(title, "muted"))
             self.metrics[key] = label("Reading…", "metric")
-            inner.addWidget(self.metrics[key])
-            grid.addWidget(tile, i // 2, i % 2)
-        layout.addLayout(grid)
-        layout.addWidget(label("Pick up where you work", "heading"))
+            metric.addWidget(self.metrics[key])
+            grid.addLayout(metric, i // 2, i % 2)
+        inner.addLayout(grid)
+        layout.addWidget(stats)
         row = QHBoxLayout()
-        for title, target in (("Software", "software"), ("Activity", "activity"), ("Notes & backup", "notes")):
+        for title, target in (("Software", "software"), ("Updates", "updates"), ("Notes", "notes")):
             button = QPushButton(title)
             button.clicked.connect(lambda _checked=False, index=target: self.jump(index))
             row.addWidget(button)
         layout.addLayout(row)
-        row = QHBoxLayout()
-        for key in ("terminal", "files", "browser"):
-            row.addWidget(self.action_button(key))
-        layout.addLayout(row)
         self.show_on_login = QCheckBox("Open Invariant Center when I sign in")
-        self.show_on_login.setChecked(self.preferences.value("showOnLogin", True, type=bool))
+        self.show_on_login.setChecked(self.preferences.value("showOnLogin", False, type=bool))
         self.show_on_login.setEnabled(not self.preview)
         self.show_on_login.toggled.connect(lambda enabled: self.save_preference("showOnLogin", enabled))
         layout.addWidget(self.show_on_login)
@@ -244,7 +245,7 @@ class Center(QMainWindow):
         return widget
 
     def launch_page(self) -> QWidget:
-        widget, layout = page("Apps & settings", "Search curated shortcuts by what you need. Settings open the existing KDE control modules.")
+        widget, layout = page("Apps & settings", "Find an app or open system settings.")
         self.search = QLineEdit()
         self.search.setPlaceholderText("Try “startup”, “microphone”, “refresh rate”, or “code”…")
         self.search.setClearButtonEnabled(True)
@@ -277,12 +278,10 @@ class Center(QMainWindow):
         return widget
 
     def workspace_page(self) -> QWidget:
-        widget, layout = page("Workspaces", "Save a group of apps and open them together. No window-position or document restoration yet.")
+        widget, layout = page("Workspaces", "Open a saved group of apps.")
         if self.workspace_error:
             layout.addWidget(label(self.workspace_error, "warning"))
         self.workspace_list = QListWidget()
-        self.workspace_list.setMinimumHeight(140)
-        self.workspace_list.setMaximumHeight(200)
         self.workspace_list.currentTextChanged.connect(self.show_workspace)
         layout.addWidget(self.workspace_list)
         self.workspace_summary = label("Select a workspace.", "muted")
@@ -295,12 +294,12 @@ class Center(QMainWindow):
             grid.addWidget(choice, i // 2, i % 2)
             self.workspace_choices[key] = choice
         layout.addLayout(grid)
-        row = QHBoxLayout()
-        for title, function in (("New", self.new_workspace), ("Save selection", self.save_workspace),
-                                ("Remove", self.remove_workspace), ("Open workspace", self.open_workspace)):
+        row = QGridLayout()
+        for index, (title, function) in enumerate((("New", self.new_workspace), ("Save selection", self.save_workspace),
+                                                  ("Remove", self.remove_workspace), ("Open workspace", self.open_workspace))):
             button = QPushButton(title)
             button.clicked.connect(function)
-            row.addWidget(button)
+            row.addWidget(button, index // 2, index % 2)
         layout.addLayout(row)
         layout.addWidget(label("Stored only in this user's Center preferences. In a nonpersistent live session, saved workspaces disappear after shutdown. Opening again may open additional windows.", "muted"))
         layout.addStretch()
@@ -310,6 +309,8 @@ class Center(QMainWindow):
     def refresh_workspaces(self, selected: str = "") -> None:
         self.workspace_list.clear()
         self.workspace_list.addItems(sorted(self.workspaces))
+        rows = min(4, max(2, self.workspace_list.count()))
+        self.workspace_list.setFixedHeight(rows * (self.workspace_list.fontMetrics().height() + 24) + 8)
         matches = self.workspace_list.findItems(selected, Qt.MatchFlag.MatchExactly)
         if matches:
             self.workspace_list.setCurrentItem(matches[0])
@@ -390,7 +391,7 @@ class Center(QMainWindow):
             QMessageBox.warning(self, "Some apps could not start", "\n".join(failures))
 
     def storage_page(self) -> QWidget:
-        widget, layout = page("Storage, explained", "Inspect one local folder. Nothing is deleted, moved, uploaded or opened for content analysis.")
+        widget, layout = page("Storage", "Choose a folder to see how its space is used.")
         row = QHBoxLayout()
         self.scan_path = QLineEdit(str(Path.home()))
         self.scan_path.setReadOnly(True)
@@ -472,7 +473,21 @@ class Center(QMainWindow):
             self.close()
 
     def system_page(self) -> QWidget:
-        widget, layout = page("Know what is running", "Local diagnostics. Inside a VM, hardware values describe the virtual machine, not the whole PC.")
+        widget, layout = page("System", "Device and session information.")
+        box, inner = card()
+        self.system_fields = {}
+        details = QGridLayout()
+        details.setColumnStretch(1, 1)
+        for index, (key, title) in enumerate((('os', 'Operating system'), ('base', 'Base system'),
+                ('cpu', 'Processor'), ('memory', 'Memory'), ('kernel', 'Kernel'), ('session', 'Session'))):
+            details.addWidget(label(title, 'muted'), index, 0, Qt.AlignmentFlag.AlignTop)
+            value = label('Unavailable')
+            value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
+                                          Qt.TextInteractionFlag.TextSelectableByKeyboard)
+            details.addWidget(value, index, 1)
+            self.system_fields[key] = value
+        inner.addLayout(details)
+        layout.addWidget(box)
         self.memory_bar = QProgressBar()
         self.memory_bar.setRange(0, 100)
         layout.addWidget(self.memory_bar)
@@ -481,6 +496,13 @@ class Center(QMainWindow):
         self.diagnostics = QPlainTextEdit()
         self.diagnostics.setReadOnly(True)
         self.diagnostics.setMinimumHeight(300)
+        disclosure = QPushButton('Show diagnostic report')
+        disclosure.setCheckable(True)
+        disclosure.toggled.connect(self.diagnostics.setVisible)
+        disclosure.toggled.connect(lambda shown: disclosure.setText(
+            'Hide diagnostic report' if shown else 'Show diagnostic report'))
+        layout.addWidget(disclosure)
+        self.diagnostics.hide()
         layout.addWidget(self.diagnostics, 1)
         refresh_button = QPushButton("Refresh diagnostic report")
         refresh_button.clicked.connect(self.refresh_report)
@@ -503,7 +525,7 @@ class Center(QMainWindow):
         self.theme.blockSignals(False)
         self.apply_center_theme(self.theme.currentData(), persist=False)
         self.show_on_login.blockSignals(True)
-        self.show_on_login.setChecked(self.preferences.value("showOnLogin", True, type=bool))
+        self.show_on_login.setChecked(self.preferences.value("showOnLogin", False, type=bool))
         self.show_on_login.blockSignals(False)
 
     def open_quick_launcher(self) -> None:
@@ -511,7 +533,7 @@ class Center(QMainWindow):
         launcher.exec()
 
     def appearance_page(self) -> QWidget:
-        widget, layout = page("Make it yours", "Invariant Field wallpaper, Invariant Dark colors and a branded bottom panel for fresh live profiles. KDE Plasma remains the shell.")
+        widget, layout = page("Appearance", "Theme, wallpaper and desktop layout.")
         box, inner = card()
         inner.addWidget(label("Center appearance", "heading"))
         self.theme = QComboBox()
@@ -524,16 +546,20 @@ class Center(QMainWindow):
         inner.addWidget(label("Changes this app only. It does not overwrite your desktop theme or panel layout.", "muted"))
         layout.addWidget(box)
         for heading, body, keys in (
-            ("Desktop controls", "Use the desktop's existing configuration tools; no duplicate hidden settings.", ("appearance", "colors", "wallpaper")),
-            ("Fewer interruptions", "Choose what starts at login and which apps can notify you.", ("startup", "notifications")),
-            ("Review feedback settings", "Invariant Center has no telemetry client. KDE Plasma and other apps have separate settings.", ("feedback",)),
+            ("Desktop", "Choose a theme, color scheme or wallpaper.", ("appearance", "colors", "wallpaper")),
+            ("Startup and notifications", "Choose which apps open at login and send notifications.", ("startup", "notifications")),
+            ("Feedback", "Review Plasma's feedback preference.", ("feedback",)),
         ):
             box, inner = card()
             inner.addWidget(label(heading, "heading"))
             inner.addWidget(label(body, "muted"))
-            row = QHBoxLayout()
-            for key in keys:
-                row.addWidget(self.action_button(key))
+            row = QGridLayout()
+            for index, key in enumerate(keys):
+                if len(keys) == 3:
+                    position = (0, 0, 1, 2) if index == 0 else (1, index - 1, 1, 1)
+                else:
+                    position = (0, index, 1, 2 if len(keys) == 1 else 1)
+                row.addWidget(self.action_button(key), *position)
             inner.addLayout(row)
             layout.addWidget(box)
         layout.addStretch()
@@ -542,11 +568,10 @@ class Center(QMainWindow):
     def about_page(self) -> QWidget:
         widget, layout = page("Invariant OS", f"{self.release['version']} · Software & system controls")
         for heading, body in (
-            ("Built here", "Invariant Center, software inventory, per-user startup overrides, local update-cache viewer, resource sampling, Quick Launcher, session-kit format, scratchpad, workspace catalog, storage scanner, desktop artwork, initial panel preset, CLI and ISO recipe."),
-            ("Built on", "Debian 13, Linux and KDE Plasma. Invariant is an independent derivative, not an official release of those projects. Original credits and package licenses remain available under /usr/share/doc."),
-            ("Not shipped in this build", "A new desktop shell, full session restoration, installer, system rollback, signed Invariant update service and hardware-specific performance guarantees."),
-            ("No hidden promises", "No account is needed by this app. Diagnostics remain local unless you copy and share them. This is not a claim that all bundled applications have identical privacy behavior."),
-            ("Branding without broken compatibility", "The normal experience can become distinctly Invariant. This update keeps Debian's system identifiers, repositories, security infrastructure and credits intact, while packaging Invariant artwork and desktop defaults."),
+            ("Invariant tools", "Center, Terminal, Quick Launcher, the Invariant languages and native compiler, projects, app groups and desktop integration."),
+            ("Base system", "Debian 13, Linux and KDE Plasma. Invariant is an independent derivative. Upstream credits and licenses are available in /usr/share/doc."),
+            ("Development status", "This is an alpha. Offline console isolation is available; desktop-wide confinement, recovery and signed Invariant updates are still in development. Installation and hardware validation remain incomplete."),
+            ("Privacy", "Center runs locally and has no account or telemetry client. Other bundled apps have their own settings."),
         ):
             box, inner = card()
             inner.addWidget(label(heading, "heading"))
@@ -587,7 +612,7 @@ class Center(QMainWindow):
             self.metrics["home"].setText(format_bytes(free))
         except OSError:
             self.metrics["home"].setText("Unavailable")
-        self.metrics["session"].setText("Live / temporary" if data["live_session"] else "Development host")
+        self.metrics["session"].setText("Live / temporary" if data["live_session"] else "Standard session")
         uptime = data["uptime_seconds"]
         self.metrics["uptime"].setText(f"{uptime // 3600}h {(uptime // 60) % 60}m" if uptime is not None else "Unavailable")
         percent = round(100 * used / total) if total and used is not None else 0
@@ -597,7 +622,13 @@ class Center(QMainWindow):
         for key, button in self.launch_buttons.items():
             button.setEnabled(status[key])
             button.setToolTip("Executable found; settings module still requires runtime testing." if status[key] else "Required program not installed in this session.")
-        self.health_summary.setText(f"{sum(status.values())}/{len(status)} shortcut executables found. This is not a driver, session or boot certification.")
+        self.health_summary.setText(f"{sum(status.values())} of {len(status)} app shortcuts are available.")
+        values = {'os': f"Invariant {self.release['version']}", 'base': data['base_system'],
+                  'cpu': data['cpu'], 'memory': format_bytes(total),
+                  'kernel': f"{data['kernel']} · {data['architecture']}",
+                  'session': {'wayland': 'Wayland', 'x11': 'X11'}.get(data['session_type'], 'Unavailable')}
+        for key, value in values.items():
+            self.system_fields[key].setText(value)
         report = {"invariant": self.release, "preview": self.preview, "system": data, "launch_targets": status}
         self.latest_report = json.dumps(report, indent=2)
         # Do not replace the document while the user is reading/selecting it.
@@ -667,6 +698,7 @@ def main() -> int:
     args = parser.parse_args()
     app = QApplication([sys.argv[0]])
     app.setApplicationName("Invariant Center")
+    app.setDesktopFileName("invariant-center")
     app.setOrganizationName("Invariant OS")
     app.setStyle("Fusion")
     temporary = tempfile.TemporaryDirectory(prefix="invariant-ui-test-") if args.smoke_test else None
@@ -674,8 +706,10 @@ def main() -> int:
         settings = QSettings(str(Path(temporary.name) / "test.ini"), QSettings.Format.IniFormat)
     else:
         settings = QSettings("Invariant OS", "CenterPreview04" if args.preview else "Center")
-    if args.first_run and not settings.value("showOnLogin", True, type=bool):
-        return 0
+    if args.first_run:
+        preference = settings.value("showOnLogin", False, type=bool) if settings.contains("showOnLogin") else None
+        if not open_on_login(preference, settings.value("welcomeSeen", False, type=bool)):
+            return 0
     instance_lock = None
     if not args.smoke_test:
         Path(settings.fileName()).parent.mkdir(parents=True, exist_ok=True)
@@ -691,6 +725,9 @@ def main() -> int:
     if args.notes or args.page:
         window.jump("notes" if args.notes else args.page)
     window.show()
+    if not args.smoke_test and not args.preview:
+        settings.setValue("welcomeSeen", True)
+        settings.sync()
     if args.smoke_test:
         app.processEvents()
         assert window.pages.count() == len(PAGE_KEYS)

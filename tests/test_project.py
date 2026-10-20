@@ -1,4 +1,5 @@
 import configparser
+import shlex
 from pathlib import Path
 import unittest
 
@@ -6,9 +7,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ProjectTests(unittest.TestCase):
-    def test_installer_disabled(self):
+    def test_interactive_live_installer(self):
         content = (ROOT / "live/auto/config").read_text()
-        self.assertIn("--debian-installer none", content)
+        self.assertIn("--debian-installer live", content)
+        self.assertIn("--debian-installer-gui true", content)
         self.assertIn("--apt-secure true", content)
 
     def test_no_base_identity_replacement(self):
@@ -18,7 +20,7 @@ class ProjectTests(unittest.TestCase):
 
     def test_desktop_entries(self):
         entries = list((ROOT / "packaging/root").rglob("*.desktop"))
-        self.assertEqual(len(entries), 4)
+        self.assertEqual(len(entries), 9)
         for path in entries:
             config = configparser.ConfigParser(interpolation=None)
             config.read(path)
@@ -26,6 +28,8 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(entry["Type"], "Application")
             self.assertTrue(entry["Exec"].startswith("invariant-"))
             self.assertEqual(entry["Terminal"], "false")
+            command = shlex.split(entry['Exec'])[0]
+            self.assertTrue((ROOT/'packaging/root/usr/bin'/command).is_file(), path.name)
 
     def test_no_partition_commands_in_build_scripts(self):
         forbidden = ("mkfs.", "wipefs", "sgdisk", "parted ", "grub-install ", "dd if=")

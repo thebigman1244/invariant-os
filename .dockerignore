@@ -6,8 +6,11 @@
 **/__pycache__
 **/*.pyc
 out
+candidate
+**/*.iso.part-*
 *.iso
 *.deb
 *.zip
 *.tar.gz
 .venv
+.work

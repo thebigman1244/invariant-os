@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/setpriv --pdeathsig KILL /usr/bin/python3 -I -c 'import os, runpy, sys; expected=int(sys.argv.pop(1)); sys.exit(125) if os.getppid()!=expected else None; sys.path.insert(0, "/usr/lib/invariant"); runpy.run_module("managed_runtime", run_name="__main__")' "$PPID" "$@"

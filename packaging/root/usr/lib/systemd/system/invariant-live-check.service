@@ -1,0 +1,15 @@
+[Unit]
+Description=Check Invariant live VM desktop login and native languages
+ConditionKernelCommandLine=boot=live
+ConditionVirtualization=vm
+After=display-manager.service live-config.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/lib/invariant/live_check.py
+TimeoutStartSec=240
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical.target

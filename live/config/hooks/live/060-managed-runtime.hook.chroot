@@ -1,0 +1,56 @@
+#!/bin/sh
+set -eu
+# Build from signed Debian archives now, so Open Project needs no first-launch
+# download or administrator setup. Never snapshot the builder's /usr or /etc.
+test -x /usr/bin/invariant-runtime
+test -x /usr/bin/mmdebstrap
+test -x /usr/bin/flatpak
+test -f /usr/share/keyrings/debian-archive-keyring.gpg
+# build-iso.sh gives live-build private mounts before it enters this chroot.
+# Give refresh a temporary root mount too, preserving proc/dev submounts. Its
+# regular private PID/mount supervision can then run unchanged. Namespace exit
+# discards these binds before live-build replaces its chroot for binary tools.
+# Variables in this script belong to the child shell.
+# shellcheck disable=SC2016
+/usr/bin/unshare --mount --propagation unchanged -- /bin/sh -eu -c '
+    root=$(/usr/bin/mktemp -d /run/invariant-image-root.XXXXXX)
+    cleanup() {
+        status=$?
+        trap - EXIT
+        if ! /usr/bin/umount --recursive "$root"; then status=1; fi
+        if ! /usr/bin/rmdir "$root"; then status=1; fi
+        exit "$status"
+    }
+    trap cleanup EXIT
+    /usr/bin/mount --rbind / "$root"
+    /usr/bin/mount --make-rprivate "$root"
+    /usr/sbin/chroot "$root" /usr/bin/invariant-runtime refresh
+'
+/usr/bin/python3 -I - <<'PY'
+import hashlib,json,os,sys
+from pathlib import Path
+sys.path.insert(0,'/usr/lib/invariant')
+from managed_runtime import open_registered_runtime,REGISTRY,STATUS,_read_root
+runtime=open_registered_runtime()
+# Preserve the original package record only for diagnosing later differences.
+# Launch acceptance still checks the actual status against the registration.
+with (runtime.generation/'host-status').open('xb') as stream:
+    os.fchmod(stream.fileno(),0o644)
+    stream.write(_read_root(STATUS,32*1024*1024))
+    stream.flush()
+    os.fsync(stream.fileno())
+runtime.assert_current()
+data={'format':1,'generation':runtime.generation.name,
+      'app_commit':runtime.expected.app_commit,'runtime_commit':runtime.expected.runtime_commit,
+      'registry_sha256':hashlib.sha256(REGISTRY.read_bytes()).hexdigest()}
+destination=Path('/usr/share/invariant/managed-image.json')
+with destination.open('x',encoding='utf-8') as stream:
+    os.fchmod(stream.fileno(),0o644)
+    stream.write(json.dumps(data,indent=2)+'\n')
+    stream.flush()
+    os.fsync(stream.fileno())
+directory=os.open(destination.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_CLOEXEC)
+try: os.fsync(directory)
+finally: os.close(directory)
+PY
+/usr/bin/invariant-runtime status --image

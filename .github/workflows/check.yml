@@ -16,11 +16,25 @@ jobs:
       - name: Install validation tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-yaml shellcheck desktop-file-utils
+          sudo apt-get install -y python3-yaml python3-pyte python3-jsonschema shellcheck desktop-file-utils gcc binutils
+          python3 - <<'PY'
+          from pathlib import Path
+          import urllib.request
+          url = 'https://raw.githubusercontent.com/spdx/spdx-spec/v2.3/schemas/spdx-schema.json'
+          with urllib.request.urlopen(url, timeout=30) as response:
+              data = response.read(1024*1024+1)
+          if len(data) > 1024*1024:
+              raise ValueError('SPDX schema exceeds the expected size')
+          Path('/tmp/invariant-spdx-2.3.json').write_bytes(data)
+          PY
       - name: Validate source and run unit tests
+        env:
+          INVARIANT_SPDX_SCHEMA: /tmp/invariant-spdx-2.3.json
         run: python3 scripts/check.py --strict-tools
       - name: Build desktop package only
         run: python3 scripts/make-deb.py --output /tmp/invariant-package-check
+      - name: Build and inspect the native app entry guard
+        run: python3 scripts/build-launch-guard.py --output /tmp/invariant-guard-check/launch-guard
   gui:
     name: Debian 13 GUI smoke test
     needs: check
@@ -34,15 +48,47 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker run --rm \
+          docker run --rm -i \
             --mount "type=bind,source=${PWD},target=/src,readonly" \
             --env QT_QPA_PLATFORM=offscreen \
             --env PYTHONDONTWRITEBYTECODE=1 \
             --env DEBIAN_FRONTEND=noninteractive \
-            debian:trixie-slim bash -euc '
+            debian:trixie-slim bash -eu <<'DEBIAN_CHECK'
               apt-get update
-              apt-get install -y --no-install-recommends python3 python3-apt python3-pyside6.qtwidgets
+              apt-get install -y --no-install-recommends python3 python3-apt python3-pyside6.qtwidgets gcc binutils libc6-dev git
               cd /src
               python3 app/center.py --smoke-test
               python3 app/quicklaunch.py --smoke-test
-            '
+              apt-get install -y --no-install-recommends python3-pyte fonts-dejavu-core bubblewrap libseccomp2 util-linux systemd dbus-user-session live-build squashfs-tools
+              useradd --create-home --shell /bin/bash invariant-guard-test
+              runuser -u invariant-guard-test -- python3 app/terminal.py --smoke-test
+              runuser -u invariant-guard-test -- python3 app/terminal.py --smoke-test --programming-test
+              python3 -m unittest discover -s tests -p 'test_editor*.py' -v
+              runuser -u invariant-guard-test -- python3 -m unittest discover -s tests -p test_terminal_gui.py -v
+              python3 -m unittest discover -s tests -p test_terminal_stream.py -v
+              python3 scripts/make-deb.py --output /tmp/invariant-package
+              # Slim containers normally discard package docs; image hooks
+              # check our offline guides, so preserve this package's docs.
+              dpkg --path-include=/usr/share/doc/invariant-desktop --path-include="/usr/share/doc/invariant-desktop/*" -i /tmp/invariant-package/*.deb
+              python3 scripts/check-installed-guard.py
+              INVARIANT_GUARD_ROOT_TESTS=1 python3 -m unittest discover -s tests -p test_guard_store.py -v
+              INVARIANT_RUNTIME_ROOT_TESTS=1 python3 -m unittest discover -s tests -p test_managed_runtime.py -v
+              install -d -m 700 -o invariant-guard-test -g invariant-guard-test "/run/user/$(id -u invariant-guard-test)"
+              runuser -u invariant-guard-test -- env PYTHONDONTWRITEBYTECODE=1 INVARIANT_REQUIRE_SYSTEM_GUARD_TESTS=1 python3 -m unittest discover -s tests -p test_guard_identity.py -v
+              apt-get install -y --no-install-recommends qdbus-qt6 libkf6config-bin plasma-discover plasma-discover-backend-flatpak kde-config-flatpak packagekit appstream xdg-desktop-portal xdg-desktop-portal-kde user-setup
+              sh -x live/config/hooks/live/030-desktop-identity.hook.chroot
+              sh -x live/config/hooks/live/040-system-controls.hook.chroot
+              sh -x live/config/hooks/live/050-development.hook.chroot
+              ivc new /tmp/packaged-high
+              ivc check /tmp/packaged-high
+              ivc run /tmp/packaged-high
+              ivc new /tmp/packaged-low --language low
+              ivc check /tmp/packaged-low
+              ivc run /tmp/packaged-low
+              runuser -u invariant-guard-test -- invariant-system-terminal --smoke-test
+              runuser -u invariant-guard-test -- env INVARIANT_REQUIRE_INSTALLED_ENTRY_TESTS=1 python3 -m unittest discover -s tests -p test_default_programming.py -v
+              runuser -u invariant-guard-test -- env INVARIANT_REQUIRE_INSTALLED_ENTRY_TESTS=1 python3 scripts/check-programming-shortcuts.py
+              python3 scripts/prepare-installer.py /usr/share/live/build/data/debian-cd/trixie
+              ! grep -qxF apt-mirror-setup /usr/share/live/build/data/debian-cd/trixie/udeb_exclude
+              grep -qxF apt-mirror-setup /usr/share/live/build/data/debian-cd/trixie/amd64_netinst_udeb_include
+          DEBIAN_CHECK

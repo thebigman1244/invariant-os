@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Invariant Terminal
+Comment=Choose a project for a fresh private Terminal session
+Exec=invariant-terminal
+Icon=utilities-terminal
+Terminal=false
+Categories=TerminalEmulator;Development;
+Keywords=shell;console;programming;ivc;

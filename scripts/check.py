@@ -33,6 +33,7 @@ def main() -> int:
     shell_files = [ROOT / "scripts/build-iso.sh", ROOT / "live/auto/config"]
     shell_files.extend((ROOT / "live/config/hooks/live").glob("*.hook.*"))
     shell_files.extend((ROOT / "packaging/root/usr/bin").iterdir())
+    shell_files.extend((ROOT / "packaging/root/usr/lib/invariant").glob("*.sh"))
     for path in shell_files:
         contents = path.read_bytes()
         if b"\r" in contents:
@@ -66,6 +67,8 @@ def main() -> int:
             assert "on" in data and "jobs" in data
             assert data["permissions"] == {"contents": "read"}
             assert "pull_request_target" not in data["on"]
+            if any(job.get('permissions', {}).get('contents') == 'write' for job in data['jobs'].values()):
+                assert set(data['on']) == {'workflow_dispatch'}, 'Write-token jobs must be maintainer-dispatched'
             if path.name == "build-live.yml":
                 assert set(data["on"]) == {"workflow_dispatch"}
         print("PASS: workflow YAML and event/permission checks", flush=True)

@@ -2,18 +2,69 @@ name: Build Invariant OS ISO
 
 'on':
   workflow_dispatch:
+    inputs:
+      actions_artifacts:
+        description: Also upload optional Actions artifacts (requires available storage quota)
+        type: boolean
+        default: false
+      candidate_tag:
+        description: Existing draft candidate to boot-test again; leave empty to build a new ISO
+        type: string
+        default: ''
+      require_managed_runtime:
+        description: Require the image's bundled programming environment (always required for a new build)
+        type: boolean
+        default: false
+      boot_firmware:
+        description: Firmware path to test
+        type: choice
+        options: [all, bios, uefi]
+        default: all
+      live_session:
+        description: Live desktop entry to boot-test (new images default to native Wayland)
+        type: choice
+        options: [wayland, x11, x11-failsafe]
+        default: wayland
+      boot_timeout_seconds:
+        description: Maximum seconds per firmware boot
+        type: number
+        default: 600
+      test_install:
+        description: Install onto a NEW disposable VM disk instead of running diskless tests
+        type: boolean
+        default: false
+      test_security:
+        description: Require current sandbox tests inside the installed guest (requires test_install)
+        type: boolean
+        default: false
+      desktop_session:
+        description: Native desktop test (requires test_install and test_security)
+        type: choice
+        options: [none, wayland]
+        default: none
+      install_timeout_seconds:
+        description: Maximum installer seconds; software emulation can exceed 40 minutes
+        type: number
+        default: 7200
+      export_vdi:
+        description: Also export a successful installation as a VirtualBox VDI
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: invariant-live-${{ github.ref }}
+  group: invariant-live-${{ github.ref }}-${{ inputs.candidate_tag || 'new' }}-${{ inputs.test_install && 'install' || inputs.boot_firmware || 'all' }}-${{ inputs.live_session || 'wayland' }}
   cancel-in-progress: false
 
 jobs:
   build:
+    # Only this manually dispatched job can save private draft release assets.
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     defaults:
       run:
         shell: bash
@@ -25,8 +76,20 @@ jobs:
           persist-credentials: false
 
       - name: Check project layout
+        env:
+          TEST_SECURITY: ${{ inputs.test_security && 'true' || 'false' }}
+          TEST_INSTALL: ${{ inputs.test_install && 'true' || 'false' }}
+          DESKTOP_SESSION: ${{ inputs.desktop_session || 'none' }}
         run: |
           set -Eeuo pipefail
+          if [[ "$TEST_SECURITY" == true && "$TEST_INSTALL" != true ]]; then
+            echo '::error::Security tests require test_install=true.'
+            exit 1
+          fi
+          if [[ "$DESKTOP_SESSION" != none && "$TEST_SECURITY" != true ]]; then
+            echo '::error::Desktop tests require test_install=true and test_security=true.'
+            exit 1
+          fi
           for item in Dockerfile release.json scripts/build-iso.sh scripts/check.py scripts/make-deb.py live/auto/config app packaging tests docs/LIVE-TESTING.md; do
             if [[ ! -e "$item" ]]; then
               echo "::error::Missing $item. Upload the extracted starter contents to the repository root, not the ZIP or an extra outer folder."
@@ -34,7 +97,27 @@ jobs:
             fi
           done
 
+      - name: Check draft-release delivery access before building
+        id: delivery
+        if: inputs.candidate_tag == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          version=$(python3 -c 'import json; print(json.load(open("release.json"))["version"])')
+          tag="candidate-${version}-${GITHUB_SHA:0:7}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --draft --prerelease \
+              --title "Invariant OS ${version} candidate ${GITHUB_RUN_ID}" \
+              --notes "Build in progress. No boot or installation result is claimed."
+          fi
+          printf '{"source_commit":"%s","run_id":"%s"}\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > delivery-preflight.json
+          gh release upload "$tag" delivery-preflight.json --repo "$GITHUB_REPOSITORY" --clobber
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+
       - name: Prepare space on the GitHub build machine
+        if: inputs.candidate_tag == ''
         run: |
           set -Eeuo pipefail
           # These are unused SDKs on the disposable GitHub-hosted runner.
@@ -48,9 +131,12 @@ jobs:
           fi
 
       - name: Build Debian 13 builder container
+        if: inputs.candidate_tag == ''
         run: docker build --pull --progress=plain -t invariant-builder .
 
       - name: Build Invariant OS live ISO
+        id: image
+        if: inputs.candidate_tag == ''
         env:
           SOURCE_COMMIT: ${{ github.sha }}
         run: |
@@ -61,7 +147,24 @@ jobs:
             --mount "type=bind,source=${PWD}/out,target=/out" \
             invariant-builder
 
+      - name: Restore an existing private draft candidate
+        if: inputs.candidate_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$CANDIDATE_TAG" =~ ^candidate-[A-Za-z0-9.-]+$ ]]
+          test "$(gh release view "$CANDIDATE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          mkdir -p out
+          gh release download "$CANDIDATE_TAG" --repo "$GITHUB_REPOSITORY" --dir out \
+            --pattern '*.iso.part-*' --pattern iso-parts.json --pattern SHA256SUMS \
+            --pattern '*.deb' --pattern build-info.json --pattern release.json \
+            --pattern packages.tsv --pattern LIVE-TESTING.md
+          python3 scripts/assemble-iso.py out/iso-parts.json
+
       - name: Verify image and checksums
+        id: verify
         run: |
           set -Eeuo pipefail
           shopt -s nullglob
@@ -76,6 +179,8 @@ jobs:
           ls -lh ./*.iso
 
       - name: Upload ISO and supporting files
+        if: inputs.actions_artifacts
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: invariant-os-iso-${{ github.run_number }}-${{ github.run_attempt }}
@@ -86,13 +191,215 @@ jobs:
             out/packages.tsv
             out/release.json
             out/build-info.json
+            out/managed-image.json
+            out/managed-runtime-provenance.json
+            out/image-runtime-verification.json
             out/LIVE-TESTING.md
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
 
+      - name: Retain the verified ISO before running boot tests
+        id: candidate
+        if: steps.verify.outcome == 'success' && inputs.candidate_tag == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ steps.delivery.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          python3 scripts/package-candidate.py --input out --output candidate
+          gh release upload "$CANDIDATE_TAG" candidate/* --repo "$GITHUB_REPOSITORY" --clobber
+          printf 'release-tag=%s\n' "$CANDIDATE_TAG" >> "$GITHUB_OUTPUT"
+          printf 'Verified ISO saved in draft: `%s`\n\nBoot tests are still pending.\n' "$CANDIDATE_TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install diskless boot test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf acl
+          # This permission applies only to this disposable hosted runner user.
+          if [[ "$(uname -m)" == x86_64 && -c /dev/kvm ]]; then
+            # udev can recreate the node between the installer and disk boot.
+            printf 'KERNEL=="kvm", OWNER:="%s", MODE:="0600", OPTIONS+="static_node=kvm"\n' "$(id -un)" | sudo tee /etc/udev/rules.d/99-invariant-kvm.rules > /dev/null
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle
+            sudo chown "$(id -un)" /dev/kvm
+            sudo chmod 0600 /dev/kvm
+            echo 'KVM device available to the test user.'
+          else
+            echo 'No x86 KVM device; using software emulation and its longer timeout.'
+          fi
+
+      - name: Boot the ISO through BIOS and UEFI
+        id: boot
+        if: '!inputs.test_install'
+        env:
+          BOOT_FIRMWARE: ${{ inputs.boot_firmware || 'all' }}
+          BOOT_TIMEOUT: ${{ inputs.boot_timeout_seconds || 600 }}
+          LIVE_SESSION: ${{ inputs.live_session || 'wayland' }}
+          REQUIRE_MANAGED_RUNTIME: ${{ (inputs.candidate_tag == '' || inputs.require_managed_runtime) && 'true' || 'false' }}
+        run: |
+          managed_args=()
+          if [[ "$REQUIRE_MANAGED_RUNTIME" == true ]]; then
+            managed_args=(--require-managed-runtime)
+          fi
+          python3 scripts/test-boot.py out/*.iso --firmware "$BOOT_FIRMWARE" --session "$LIVE_SESSION" --timeout "$BOOT_TIMEOUT" --output out/boot-tests "${managed_args[@]}"
+
+      - name: Prepare disposable installation test
+        if: inputs.test_install
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-utils xorriso
+          # Unused SDKs on the disposable GitHub-hosted machine only.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          rm -f out/*.iso.part-*
+          df -h .
+
+      - name: Prepare credential-free read-only security payload
+        if: inputs.test_security
+        run: python3 scripts/prepare-security-source.py /tmp/invariant-security-source
+
+      - name: Install candidate and boot its virtual disk without ISO
+        id: install
+        if: inputs.test_install
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag || steps.delivery.outputs.tag }}
+          INSTALL_TIMEOUT: ${{ inputs.install_timeout_seconds || 7200 }}
+          EXPORT_VDI: ${{ inputs.export_vdi && 'true' || 'false' }}
+          TEST_SECURITY: ${{ inputs.test_security && 'true' || 'false' }}
+          DESKTOP_SESSION: ${{ inputs.desktop_session || 'none' }}
+          REQUIRE_MANAGED_RUNTIME: ${{ (inputs.candidate_tag == '' || inputs.require_managed_runtime) && 'true' || 'false' }}
+        run: |
+          set -Eeuo pipefail
+          export_args=(--no-export)
+          if [[ "$EXPORT_VDI" == true ]]; then
+            export_args=()
+          fi
+          security_args=()
+          if [[ "$TEST_SECURITY" == true ]]; then
+            security_args=(--security-source /tmp/invariant-security-source)
+          fi
+          managed_args=()
+          if [[ "$REQUIRE_MANAGED_RUNTIME" == true ]]; then
+            managed_args=(--require-managed-runtime)
+          fi
+          python3 -u scripts/test-install.py out/*.iso --output /tmp/invariant-install --timeout "$INSTALL_TIMEOUT" --desktop-session "$DESKTOP_SESSION" "${export_args[@]}" "${security_args[@]}" "${managed_args[@]}" &
+          test_pid=$!
+          while kill -0 "$test_pid" 2>/dev/null; do
+            sleep 60
+            python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('/tmp/invariant-install')
+          with ZipFile('install-progress-'+os.environ['GITHUB_RUN_ID']+'.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.glob('*')):
+                  if path.is_file() and path.suffix in ('.json', '.log', '.ppm'):
+                      archive.write(path, path.name)
+          PY
+            gh release upload "$CANDIDATE_TAG" "install-progress-${GITHUB_RUN_ID}.zip" --repo "$GITHUB_REPOSITORY" --clobber || true
+          done
+          wait "$test_pid"
+
+      - name: Retain installation evidence and successful VM disk
+        if: always() && inputs.test_install && steps.verify.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag || steps.delivery.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          test -d /tmp/invariant-install || exit 0
+          mkdir -p vm-delivery
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('/tmp/invariant-install')
+          (root/'provenance.json').write_text(json.dumps({'harness_commit': os.environ['GITHUB_SHA'], 'candidate_tag': os.environ['CANDIDATE_TAG'], 'run_id': os.environ['GITHUB_RUN_ID']}, indent=2)+'\n')
+          with ZipFile('vm-delivery/install-evidence-'+os.environ['GITHUB_RUN_ID']+'.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.iterdir()):
+                  if path.is_file() and path.suffix in ('.json', '.log', '.ppm'):
+                      archive.write(path, path.name)
+          PY
+          gh release upload "$CANDIDATE_TAG" vm-delivery/*.zip --repo "$GITHUB_REPOSITORY" --clobber
+          if test -s /tmp/invariant-install/Invariant-OS.vdi; then
+            gzip -1 -c /tmp/invariant-install/Invariant-OS.vdi | split -b 1900M -d - vm-delivery/Invariant-OS-installed-${GITHUB_RUN_ID}.vdi.gz.part-
+            (cd vm-delivery; sha256sum *.part-* > installed-vm-${GITHUB_RUN_ID}-SHA256SUMS)
+            gh release upload "$CANDIDATE_TAG" vm-delivery/*.part-* vm-delivery/*SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          fi
+          cat /tmp/invariant-install/result.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload boot evidence
+        if: always() && inputs.actions_artifacts
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: invariant-boot-evidence-${{ github.run_number }}-${{ github.run_attempt }}
+          path: out/boot-tests/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Save boot-test evidence on the candidate draft
+        if: always() && !inputs.test_install && steps.verify.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag || steps.delivery.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p out/boot-tests
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('out/boot-tests')
+          parts = Path('out/iso-parts.json')
+          if not parts.exists():
+              parts = Path('candidate/iso-parts.json')
+          provenance = {
+              'candidate_tag': os.environ['CANDIDATE_TAG'],
+              'harness_commit': os.environ['GITHUB_SHA'],
+              'image_build': json.loads(Path('out/build-info.json').read_text()),
+              'image_parts': json.loads(parts.read_text()),
+          }
+          (root/'validation-provenance.json').write_text(json.dumps(provenance, indent=2)+'\n')
+          with ZipFile('validation-boot-evidence.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(root))
+          PY
+          evidence="boot-evidence-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.zip"
+          mv validation-boot-evidence.zip "$evidence"
+          gh release upload "$CANDIDATE_TAG" "$evidence" --repo "$GITHUB_REPOSITORY" --clobber
+          printf 'Candidate: `%s`\n\nEvidence: `%s`\n\nBoot-test outcome: %s\n' "$CANDIDATE_TAG" "$evidence" '${{ steps.boot.outcome }}' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retain rejected-build diagnostics on the private draft
+        if: always() && inputs.candidate_tag == '' && steps.delivery.outcome == 'success' && steps.image.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ steps.delivery.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          report={'source_commit':os.environ['GITHUB_SHA'],'image_accepted':False,
+              'run_id':os.environ['GITHUB_RUN_ID'],'attempt':os.environ['GITHUB_RUN_ATTEMPT']}
+          Path('rejected-build.json').write_text(json.dumps(report,indent=2)+'\n')
+          with ZipFile('rejected-build.zip','w',ZIP_DEFLATED) as archive:
+              archive.write('rejected-build.json')
+              for name in ('build.log','image-runtime-verification.json'):
+                  path=Path('out')/name
+                  if path.is_file(): archive.write(path,name)
+          PY
+          evidence="rejected-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.zip"
+          mv rejected-build.zip "$evidence"
+          test "$(gh release view "$CANDIDATE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release upload "$CANDIDATE_TAG" "$evidence" --repo "$GITHUB_REPOSITORY" --clobber
+
       - name: Upload build log even if the build fails
-        if: always()
+        if: always() && inputs.actions_artifacts
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: invariant-build-log-${{ github.run_number }}-${{ github.run_attempt }}

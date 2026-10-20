@@ -7,6 +7,7 @@ from PySide6.QtCore import QSettings, QTimer, Qt
 from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel,
                                QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
+from core import in_live_session
 from sessionkit import (MAX_NOTES, atomic_write, backup_kit, encode_kit,
                         read_kit, validate_notes)
 from workspaces import DEFAULT_WORKSPACES, decode_workspaces, encode_workspaces
@@ -26,25 +27,28 @@ class SessionPane(QWidget):
         self.settings = settings
         self.version = version
         self.on_import = on_import
+        self.live_session = in_live_session()
         self.dirty = False
         self.last_backup: Path | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(30, 26, 30, 26)
         layout.setSpacing(16)
-        layout.addWidget(plain_label("Notes & session kit", "title"))
-        layout.addWidget(plain_label("Keep small notes here. Carry your Center setup between live images with an explicit export."))
+        layout.addWidget(plain_label("Notes", "title"))
+        layout.addWidget(plain_label("Write notes and export a copy of your Center preferences."))
         warning = QFrame()
         warning.setObjectName("card")
         inner = QVBoxLayout(warning)
-        inner.addWidget(plain_label("LOCAL DOES NOT MEAN PERSISTENT", "eyebrow"))
-        inner.addWidget(plain_label("In this live image, autosaved notes still disappear at shutdown. Export to a shared folder or other storage outside the live session. The kit is plain text, not encrypted; do not store passwords here."))
+        inner.addWidget(plain_label("Live notes" if self.live_session else "Saved on this system", "heading"))
+        inner.addWidget(plain_label(
+            "Notes are temporary. Export a copy to another drive before shutting down. Exports are plain text; do not store passwords here."
+            if self.live_session else "Notes are saved with your Center preferences. Export a separate copy for backup. Exports are plain text; do not store passwords here."))
         layout.addWidget(warning)
         self.notes = QPlainTextEdit()
         self.notes.setPlaceholderText("Notes, ideas, commands to remember… Nothing typed here is executed.")
         self.notes.setMinimumHeight(230)
         self.notes.setPlainText(settings.value("notes", "", type=str))
         layout.addWidget(self.notes, 1)
-        self.note_status = plain_label(f"{len(self.notes.toPlainText()):,} / {MAX_NOTES:,} characters. Saved only in this session.")
+        self.note_status = plain_label(f"{len(self.notes.toPlainText()):,} / {MAX_NOTES:,} characters. " + self.storage_hint())
         layout.addWidget(self.note_status)
         self.save_timer = QTimer(self)
         self.save_timer.setSingleShot(True)
@@ -57,15 +61,16 @@ class SessionPane(QWidget):
             button.clicked.connect(function)
             row.addWidget(button)
         layout.addLayout(row)
-        layout.addWidget(plain_label("Carry your setup", "heading"))
-        layout.addWidget(plain_label("A session kit contains notes, saved app groups, Center theme and its open-on-login choice. It does NOT include files, installed apps, desktop layouts, browser history or passwords. Import does not launch apps."))
+        layout.addWidget(plain_label("Notes and preferences", "heading"))
+        layout.addWidget(plain_label("Exports include notes, saved app groups, the Center theme and login preference. Back up project files and the system separately."))
         row = QHBoxLayout()
         for title, function in (("Export session kit", self.export_kit), ("Import session kit", self.import_kit)):
             button = QPushButton(title)
             button.clicked.connect(function)
             row.addWidget(button)
         layout.addLayout(row)
-        self.kit_status = plain_label("Before an import, the current Center settings are backed up locally. Save that backup externally to retain it after shutdown.")
+        self.kit_status = plain_label("Before an import, the current Center settings are backed up locally. " + (
+            "Save that backup externally to retain it after shutdown." if self.live_session else "Keep a separate copy of important backups on another disk."))
         self.kit_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.kit_status)
 
@@ -85,6 +90,9 @@ class SessionPane(QWidget):
         self.note_status.setText(f"{len(self.notes.toPlainText()):,} / {MAX_NOTES:,} characters. Saving locally…")
         self.save_timer.start()
 
+    def storage_hint(self) -> str:
+        return "Saved locally; export before shutting down the live session." if self.live_session else "Saved in your Center preferences."
+
     def save_notes(self) -> bool:
         self.save_timer.stop()
         try:
@@ -94,7 +102,7 @@ class SessionPane(QWidget):
             if self.settings.status() != QSettings.Status.NoError:
                 raise OSError("Unable to write Center preferences.")
             self.dirty = False
-            self.note_status.setText(f"{len(notes):,} / {MAX_NOTES:,} characters. Saved locally; export before shutting down the live session.")
+            self.note_status.setText(f"{len(notes):,} / {MAX_NOTES:,} characters. " + self.storage_hint())
             return True
         except (OSError, ValueError) as error:
             self.note_status.setText("NOT SAVED: " + str(error))
@@ -104,18 +112,18 @@ class SessionPane(QWidget):
         return {
             "notes": validate_notes(self.notes.toPlainText()),
             "theme": self.settings.value("theme", "dark", type=str),
-            "show_on_login": self.settings.value("showOnLogin", True, type=bool),
+            "show_on_login": self.settings.value("showOnLogin", False, type=bool),
             "workspaces": decode_workspaces(self.settings.value("workspaces", encode_workspaces(DEFAULT_WORKSPACES), type=str)),
         }
 
     def export_notes(self) -> None:
-        path, _filter = QFileDialog.getSaveFileName(self, "Export outside the live session", "invariant-notes.txt", "Text files (*.txt)")
+        path, _filter = QFileDialog.getSaveFileName(self, "Export outside the live session" if self.live_session else "Export notes", "invariant-notes.txt", "Text files (*.txt)")
         if not path:
             return
         try:
             raw = validate_notes(self.notes.toPlainText()).encode("utf-8")
             atomic_write(Path(path), raw)
-            self.kit_status.setText("Notes exported to: " + path + ". Verify that this location survives a live-session shutdown.")
+            self.kit_status.setText("Notes exported to: " + path + (". Verify that this location survives a live-session shutdown." if self.live_session else "."))
         except (OSError, ValueError) as error:
             self.message("Export failed", str(error))
 
@@ -123,7 +131,7 @@ class SessionPane(QWidget):
         atomic_write(path, encode_kit(self.snapshot(), self.version))
 
     def export_kit(self) -> None:
-        path, _filter = QFileDialog.getSaveFileName(self, "Export outside the live session", "invariant-session.json", "Session kits (*.json)")
+        path, _filter = QFileDialog.getSaveFileName(self, "Export outside the live session" if self.live_session else "Export session kit", "invariant-session.json", "Session kits (*.json)")
         if not path:
             return
         try:

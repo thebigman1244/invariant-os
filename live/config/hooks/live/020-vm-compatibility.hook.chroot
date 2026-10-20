@@ -13,12 +13,23 @@ config = configparser.ConfigParser()
 config.read("/etc/skel/.config/kwinrc")
 assert config.getboolean("Compositing", "Enabled") is False
 assert Path("/usr/share/xsessions/plasmax11.desktop").is_file(), "Missing X11 session"
+assert Path("/usr/share/wayland-sessions/plasma.desktop").is_file(), "Missing native Wayland session"
 assert Path("/usr/share/doc/invariant-desktop/VM-COMPATIBILITY-0.2.1.md").is_file()
-for package in ("user-setup", "firefox-esr", "libgl1-mesa-dri", "ark", "unzip"):
+for package in ("user-setup", "firefox-esr", "libgl1-mesa-dri", "ark", "unzip", "zstd", "dosfstools"):
     state = subprocess.check_output(
         ["dpkg-query", "-W", "-f=${Status}", package], text=True
     ).strip()
     if state != "install ok installed":
         raise RuntimeError(f"Required package is not configured: {package}: {state}")
+assert Path('/usr/sbin/fsck.fat').is_file(), 'Missing FAT/EFI filesystem checker'
+# initramfs-tools uses this command when it rebuilds the installed boot files.
+# Exercise the image's binary, not a compressor installed only on the builder.
+sample = b'Invariant installed boot files\n'
+compressed = subprocess.run(['/usr/bin/zstd', '-q', '-c'], input=sample,
+    capture_output=True, check=True, timeout=30).stdout
+restored = subprocess.run(['/usr/bin/zstd', '-q', '-d', '-c'], input=compressed,
+    capture_output=True, check=True, timeout=30).stdout
+if restored != sample:
+    raise RuntimeError('The image zstd command failed its compression round trip')
 print("PASS: VM compatibility files and packages. Browser runtime is not tested here.")
 PYCODE

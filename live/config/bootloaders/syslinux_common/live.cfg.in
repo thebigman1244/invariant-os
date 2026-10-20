@@ -1,0 +1,18 @@
+label live-@FLAVOUR@
+	menu label ^Invariant OS (Wayland)
+	menu default
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@
+
+label live-@FLAVOUR@-x11
+	menu label Invariant OS (X11 compatibility)
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@ invariant.session=x11
+
+label live-@FLAVOUR@-failsafe
+	menu label Invariant OS (X11 fail-safe graphics)
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE_FAILSAFE@

@@ -1,0 +1,9 @@
+# Invariant Low: explicit Linux write(1, message, 25).
+text message "Hello from Invariant Low\n"
+push 1
+addr message
+push 25
+syscall 1 3
+drop
+push 0
+exit

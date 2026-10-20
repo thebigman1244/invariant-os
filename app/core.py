@@ -26,9 +26,12 @@ class Action:
 
 ACTIONS: tuple[Action, ...] = (
     Action("center", "Invariant Center", "System controls, diagnostics and saved workspaces.", "Invariant", ("invariant-center",), "invariant-center"),
-    Action("notes", "Notes & session kit", "Open the scratchpad, export notes or carry Center preferences to another live image.", "Invariant", ("invariant-center", "--notes"), "accessories-text-editor"),
-    Action("terminal", "Terminal", "A real shell in KDE Konsole.", "Develop", ("konsole",), "utilities-terminal"),
-    Action("files", "Files", "Browse the live session's files.", "Desktop", ("dolphin",), "system-file-manager"),
+    Action("notes", "Notes", "Write notes and back up Center preferences in a session kit.", "Invariant", ("invariant-center", "--notes"), "accessories-text-editor"),
+    Action("terminal", "Invariant Terminal", "Choose a project for a fresh private programming session.", "Develop", ("invariant-terminal",), "utilities-terminal"),
+    Action("system-terminal", "System Terminal", "Host terminal for maintenance; accesses your normal account and files.", "System", ("invariant-system-terminal",), "utilities-terminal"),
+    Action("konsole", "System terminal (Konsole)", "Host terminal with KDE features and access to your normal files.", "System", ("konsole",), "utilities-terminal"),
+    Action("language-guide", "Invariant languages", "Offline language and native compiler guide, including runnable examples.", "Develop", ("kate", "/usr/share/doc/invariant-desktop/LANGUAGES.md"), "help-contents"),
+    Action("files", "Files", "Browse files and folders.", "Desktop", ("dolphin",), "system-file-manager"),
     Action("settings", "Settings", "Displays, sound, networking and appearance.", "System", ("systemsettings",), "preferences-system"),
     Action("software", "Software", "Manage packages with KDE Discover.", "System", ("plasma-discover",), "system-software-install"),
     Action("software-installed", "Installed software", "Manage installed applications in KDE Discover.", "System", ("plasma-discover", "--mode", "installed"), "system-software-install"),
@@ -44,11 +47,13 @@ ACTIONS: tuple[Action, ...] = (
     Action("browser-recovery", "Browser recovery", "Open Firefox Troubleshoot Mode. Close other Firefox windows first; this does not erase your profile.", "System", ("firefox-esr", "-safe-mode"), "tools-report-bug"),
     Action("archives", "Archives", "Open and extract ZIP files locally with Ark.", "Desktop", ("ark",), "utilities-file-archiver"),
     Action("vm-guide", "VM compatibility guide", "Offline Invariant build notes, limits and graphics settings in Kate.", "System", ("kate", "/usr/share/doc/invariant-desktop/VM-COMPATIBILITY-0.2.1.md"), "help-contents"),
-    Action("editor", "Code editor", "Edit text and code in Kate.", "Develop", ("kate",), "accessories-text-editor"),
+    Action("editor", "Invariant Editor", "Choose a project for private code editing with approved saves.", "Develop", ("invariant-terminal", "--editor"), "accessories-text-editor"),
+    Action("system-editor", "System Editor (Kate)", "Edit host files directly for maintenance.", "System", ("kate",), "accessories-text-editor"),
     Action("htop", "Terminal monitor", "Open htop in its own terminal.", "Develop", ("konsole", "-e", "htop"), "utilities-system-monitor"),
     Action("display", "Displays", "Resolution, scaling, refresh rate and monitor arrangement.", "Settings", ("systemsettings", "kcm_kscreen"), "preferences-desktop-display"),
     Action("audio", "Sound", "Speakers, microphone, input, output and volume.", "Settings", ("systemsettings", "kcm_pulseaudio"), "audio-volume-high"),
     Action("network", "Network", "Wi-Fi, wireless and Ethernet connections.", "Settings", ("systemsettings", "kcm_networkmanagement"), "network-wireless"),
+    Action("vpn", "VPN connections", "Add or manage WireGuard and OpenVPN connections.", "Settings", ("systemsettings", "kcm_networkmanagement"), "network-vpn"),
     Action("startup", "Startup apps", "Choose which programs start when you log in.", "Settings", ("systemsettings", "kcm_autostart"), "system-run"),
     Action("notifications", "Notifications", "Control interruptions and per-app notifications.", "Settings", ("systemsettings", "kcm_notifications"), "preferences-desktop-notification"),
     Action("appearance", "Desktop appearance", "Choose a global desktop theme and visual style.", "Settings", ("systemsettings", "kcm_lookandfeel"), "preferences-desktop-theme"),
@@ -137,6 +142,15 @@ def is_live(cmdline: str) -> bool:
     return "boot=live" in cmdline.split()
 
 
+def in_live_session() -> bool:
+    return is_live(read_text(Path("/proc/cmdline")))
+
+
+def open_on_login(preference: bool | None, welcome_seen: bool) -> bool:
+    """Show a new profile's welcome once; explicit user choices always win."""
+    return not welcome_seen if preference is None else preference
+
+
 def filter_actions(query: str) -> tuple[Action, ...]:
     words = query.casefold().split()
     return tuple(action for action in ACTIONS if all(
@@ -187,5 +201,5 @@ def system_info() -> dict[str, Any]:
         "memory_used_bytes": memory[1] if memory else None,
         "uptime_seconds": uptime_seconds(read_text(Path("/proc/uptime"))),
         "session_type": os.environ.get("XDG_SESSION_TYPE", "unknown"),
-        "live_session": is_live(read_text(Path("/proc/cmdline"))),
+        "live_session": in_live_session(),
     }

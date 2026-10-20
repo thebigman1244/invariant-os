@@ -1,8 +1,11 @@
 """Source regression tests for a VM-first preset, not VM runtime tests."""
 import configparser
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -13,7 +16,7 @@ import core
 
 class VMCompatibilityTests(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(json.loads((ROOT / "release.json").read_text())["version"], "0.4.0-alpha1")
+        self.assertEqual(json.loads((ROOT / "release.json").read_text())["version"], "0.5.0-alpha8")
 
     def test_browser_policy_only_changes_acceleration(self):
         policy = json.loads((ROOT / "packaging/root/etc/firefox/policies/policies.json").read_text())
@@ -31,13 +34,48 @@ class VMCompatibilityTests(unittest.TestCase):
                 value = line.partition("#")[0].strip()
                 if value:
                     package_names.add(value)
-        for name in ("user-setup", "firefox-esr", "libgl1-mesa-dri", "ark", "unzip"):
+        for name in ("user-setup", "firefox-esr", "libgl1-mesa-dri", "ark", "unzip", "dosfstools"):
             self.assertIn(name, package_names)
 
-    def test_x11_live_autologin_retained(self):
-        source = (ROOT / "live/config/hooks/live/010-invariant.hook.chroot").read_text()
-        self.assertIn("User=live", source)
-        self.assertIn("Session=plasmax11.desktop", source)
+    def test_live_autologin_uses_the_explicit_session_policy(self):
+        source = (ROOT / "packaging/root/usr/lib/invariant/live-session.sh").read_text()
+        self.assertIn("exec /usr/bin/python3 /usr/lib/invariant/live_session.py", source)
+        service = (ROOT / "packaging/root/usr/lib/systemd/system/invariant-live-session.service").read_text()
+        self.assertIn("ConditionKernelCommandLine=boot=live", service)
+        self.assertIn("Before=display-manager.service", service)
+        hook = (ROOT / "live/config/hooks/live/010-invariant.hook.chroot").read_text()
+        self.assertIn("ln -s /run/invariant/sddm-live.conf", hook)
+
+    def test_live_config_cannot_replace_runtime_session(self):
+        # live-config 11 maps startplasma-x11 to plasma.desktop, which is now
+        # Wayland. It writes /etc/sddm.conf, overriding all drop-in settings.
+        config = (ROOT / "live/auto/config").read_text()
+        self.assertIn("live-config.nocomponents=sddm,xinit", config)
+        self.assertNotIn("boot=live components ", config)
+        overlay = ROOT / "packaging/root"
+        self.assertFalse((overlay / "etc/sddm.conf").exists())
+
+    def test_normal_and_failsafe_entries_keep_the_live_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            lb = directory / 'lb'
+            lb.write_text('#!/bin/sh\nprintf "%s\\0" "$@" > "$INVARIANT_TEST_ARGS"\n')
+            lb.chmod(0o755)
+            destination = directory / 'arguments'
+            env = dict(os.environ, PATH=str(directory)+os.pathsep+os.environ['PATH'],
+                       INVARIANT_TEST_ARGS=str(destination))
+            subprocess.run(['sh', str(ROOT/'live/auto/config')], cwd=directory, env=env, check=True)
+            arguments = destination.read_bytes().decode().rstrip('\0').split('\0')
+            for option in ('--bootappend-live', '--bootappend-live-failsafe'):
+                value = arguments[arguments.index(option)+1].split()
+                for required in ('boot=live', 'username=live', 'live-config.nocomponents=sddm,xinit',
+                                 'console=ttyS0,115200n8'):
+                    self.assertIn(required, value, option)
+                self.assertNotIn('components', value, option)
+            failsafe = arguments[arguments.index('--bootappend-live-failsafe')+1].split()
+            self.assertIn('noapic', failsafe)
+            self.assertIn('nosmp', failsafe)
+            self.assertIn('invariant.session=x11', failsafe)
 
     def test_guide_packaged(self):
         self.assertTrue((ROOT / "docs/VM-COMPATIBILITY-0.2.1.md").is_file())
