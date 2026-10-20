@@ -93,7 +93,11 @@ def main(argv: list[str] | None = None) -> int:
             output = args.output or (project.output_path() if project else None)
             if output is None:
                 raise CompileError('building a source file requires -o OUTPUT; projects have a default output')
-            if output.resolve() == source.resolve() or (project and output.resolve() == project.root / 'invariant.toml'):
+            try:
+                resolved_output=output.resolve()
+                protected_source=source if project else source.resolve()
+            except RuntimeError as error:raise CompileError('input or output contains a link loop') from error
+            if resolved_output == protected_source or (project and resolved_output in (project.manifest,project.root/'invariant.toml')):
                 raise CompileError('output must differ from the source file and project manifest')
             binary = emit_elf(program)
             if project and args.output is None:

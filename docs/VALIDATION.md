@@ -68,12 +68,19 @@ native conditions and 16 basics. Both new helper modules are package/runtime
 inputs. Full installed/private-runtime and replacement-ISO acceptance remain
 pending. See [compiler project files](PROJECT-IO.md) for behavior and limits.
 
-The final strict local suite passes 726 cases in 82.684 seconds with 37 expected
+The final strict local suite passes 726 cases in 87.811 seconds with 37 expected
 environment skips. All 146 Python files compile; 19 shell scripts, ShellCheck,
 desktop-file and workflow validation pass. Node remains unavailable. The
 temporary WSL user-session policy is restored. A native function example also
 builds successfully onto the E: filesystem through WSL, separately from the
 direct Windows NTFS checks.
+
+Final review also reproduces an explicit-output alias overwriting the actual
+manifest behind an internal link. The project now retains that resolved
+manifest path, and the guard preserves it. The same controlled command changes
+from success with an ELF-overwritten manifest to a normal refusal with unchanged
+configuration. Both records remain in the project-I/O evidence folder, and the
+native internal-link regression includes this case.
 
 ## Local image build checks
 

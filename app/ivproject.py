@@ -21,6 +21,7 @@ class Project:
     language: str
     source: Path
     root_identity: tuple[int, int]
+    manifest: Path
 
     def read_source(self) -> str:
         with ProjectFiles(self.root,self.root_identity) as files:
@@ -47,7 +48,7 @@ def load_project(directory: Path) -> Project:
     if not root.is_dir():
         raise ProjectError(f'not a project directory: {root}')
     with ProjectFiles(root) as files:
-        _manifest,text=files.read(MANIFEST,16384,'manifest','16 KiB')
+        manifest,text=files.read(MANIFEST,16384,'manifest','16 KiB')
         root_identity=files.identity
     try:data=tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:raise ProjectError(f'{manifest}: {error}') from None
@@ -70,7 +71,7 @@ def load_project(directory: Path) -> Project:
         raise ProjectError(f'project entry for {language} must end in {EXTENSIONS[language]}')
     with ProjectFiles(root,root_identity) as files:
         with files.open(relative) as (source,_descriptor):pass
-    return Project(root,name,language,source,root_identity)
+    return Project(root,name,language,source,root_identity,manifest)
 
 
 def find_project(directory: Path) -> Project:
