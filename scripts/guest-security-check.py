@@ -39,7 +39,7 @@ def main() -> dict:
     if not report['checks']['source_hashes']:
         return report
     setup = subprocess.run(['sudo', '-S', '-p', '', 'apt-get', '-o', 'DPkg::Lock::Timeout=120', 'install', '-y', '--no-install-recommends',
-                            'bubblewrap', 'libseccomp2', 'systemd', 'dbus-user-session', 'gcc', 'binutils', 'libc6-dev',
+                            'bubblewrap', 'libseccomp2', 'systemd', 'dbus-user-session', 'python3-dbus', 'gcc', 'binutils', 'libc6-dev',
                             'apparmor', 'apparmor-utils', 'apparmor-profiles', 'flatpak', 'libflatpak0',
                             'mmdebstrap', 'debian-archive-keyring'],
                            input='invariant-vm\n', text=True, capture_output=True, timeout=600,

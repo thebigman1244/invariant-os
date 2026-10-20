@@ -54,7 +54,7 @@ else: path.unlink()
 '''
 
 GUI_PROBE = r'''
-import json,sys,time
+import json,os,sys,time
 from pathlib import Path
 sys.path.insert(0,'/usr/lib/invariant')
 from frontend_guard import harden_frontend
@@ -74,6 +74,9 @@ command=('ivc run /usr/share/invariant/examples/hello.iv --isolated && '
 terminal=Terminal(command=['/bin/sh','-c',command])
 terminal.show()
 sys.path.insert(0,sys.argv[2])
+from native_desktop_lease import NativeDisplayLease
+capture_lease=NativeDisplayLease('unix:path='+os.environ['XDG_RUNTIME_DIR']+'/bus').acquire()
+app.aboutToQuit.connect(capture_lease.close)
 from recovery_flow import exercise_recovery_desktop
 recovery=exercise_recovery_desktop(app,scratch/'Recovery project')
 from draft_flow import exercise_draft_recovery_window
@@ -88,16 +91,19 @@ def check():
         'both_isolated_languages':'Hello from Invariant OS' in text and 'Hello from Invariant Low' in text and '42' in text}
     if all(checks.values()) or time.monotonic()-started>60:
         timer.stop()
+        capture_lease.verify()
         checks.update(recovery['checks'])
         checks.update(draft_recovery['checks'])
         report={'checks':checks,'qt_platform':app.platformName(),'terminal_text':text,'recovery':recovery,
                 'draft_recovery':draft_recovery,
+                'capture_display_lease':capture_lease.evidence(),
                 'image_release':json.loads(Path('/usr/lib/invariant/release.json').read_text())}
         (scratch/'gui-result.json').write_text(json.dumps(report))
         QTimer.singleShot(120000,app.quit)
 timer.timeout.connect(check)
 timer.start(100)
 app.exec()
+capture_lease.close()
 center.close()
 terminal.close()
 '''
@@ -173,6 +179,7 @@ def main() -> dict:
     if not all(report['checks'].values()):
         return report
     attempted_setup = False
+    display_lease = None
     try:
         attempted_setup = True
         setup = root_script(SDDM_SETUP)
@@ -216,6 +223,11 @@ def main() -> dict:
             'org.freedesktop.portal.FileChooser', 'version'], env=environment, capture_output=True, text=True, timeout=60)
         report['portal_version'] = (portal.stdout + portal.stderr)[-2000:]
         report['checks']['file_chooser_portal'] = portal.returncode == 0 and 'uint32' in portal.stdout
+        sys.path.insert(0, str(Path(__file__).resolve().parent/'tests'))
+        from native_desktop_lease import NativeDisplayLease
+        display_lease = NativeDisplayLease('unix:path='+str(runtime/'bus')).acquire()
+        report['native_display_lease'] = display_lease.evidence()
+        report['checks']['native_display_inhibitor'] = display_lease.held
         from managed_launch import run_terminal
         managed = run_terminal(smoke=True, wayland=display, hold_seconds=2, smoke_capture=True)
         report['managed_terminal'] = dict(managed.evidence, returncode=managed.returncode,
@@ -303,10 +315,24 @@ def main() -> dict:
         else:
             report['checks']['gui_result'] = False
         report['checks']['gui_still_visible_for_capture'] = child.poll() is None
+        capture_lease = report.get('gui', {}).get('capture_display_lease', {})
+        report['checks']['native_capture_inhibitor'] = (child.poll() is None
+            and capture_lease.get('held') is True and capture_lease.get('lock_settings_changed') is False)
+        display_lease.verify()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, TimeoutError) as error:
         report['checks']['runner_completed'] = False
         report['error'] = f'{type(error).__name__}: {error}'
     finally:
+        if display_lease is not None:
+            try:
+                display_lease.close()
+                report['native_display_lease'] = display_lease.evidence()
+                report['checks']['native_display_controller_released'] = (
+                    report['native_display_lease']['released'] is True
+                    and report['native_display_lease']['connection_closed'] is True)
+            except RuntimeError as error:
+                report['checks']['native_display_controller_released'] = False
+                report['display_lease_release_error'] = str(error)
         if attempted_setup:
             try:
                 restored = root_script(SDDM_RESTORE)

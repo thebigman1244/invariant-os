@@ -35,6 +35,14 @@ shutdown with seven actual frames reviewed. This updated-source package remains
 separate from original ISO acceptance. See the [fresh-install record](VALIDATION.md#fresh-installation-of-the-local-iso)
 for exact scope, retained failures and source/package bindings.
 
+The longer native repeat subsequently reached 66 successful fresh sessions,
+then failed after KDE's idle lock activated. That failure remains recorded.
+The harness now temporarily inhibits locking through an owned D-Bus connection;
+it releases that connection without changing lock configuration. The real KDE
+handoff/release probe and 698 local source cases pass (37 expected skips).
+The corrected 44-condition native gate and long repetition still need an actual
+updated-source run. GitHub Actions remains disabled; these checks run locally.
+
 Run the supplied Debian builder only inside a disposable Linux VM or container
 host. Keep its output on the dedicated development drive. The image build
 script caps inherited open-file limits at 65,536 and preserves a lower limit.

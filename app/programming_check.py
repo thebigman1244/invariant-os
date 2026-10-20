@@ -11,6 +11,21 @@ import tempfile
 import time
 
 
+def wait_for_window_exposed(window, message='Native Wayland window was not exposed', *, timeout=5):
+    """Pump real GUI events until exposure is confirmed, within a fixed bound."""
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    deadline = time.monotonic()+timeout
+    while True:
+        app.processEvents()
+        handle = window.windowHandle()
+        if window.isVisible() and handle is not None and handle.isExposed():
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError(message)
+        time.sleep(.01)
+
+
 def check_host_integrations(*, project_session: bool = False) -> None:
     """Attempt real host-service connections from the approved app instance."""
     for name, minor in (('null', 3), ('zero', 5), ('random', 8), ('urandom', 9)):
@@ -109,12 +124,13 @@ def check_editor(window, screenshot: Path | None = None) -> None:
                 window.set_project(project)
                 window.project_actions['edit'].trigger()
                 editor = window.editors[-1]
-                deadline = time.monotonic()+5
-                while (not editor.windowHandle() or not editor.windowHandle().isExposed()) and time.monotonic() < deadline:
-                    app.processEvents()
-                    time.sleep(.01)
-                if app.platformName() == 'wayland' and not editor.windowHandle().isExposed():
-                    raise RuntimeError('the native source editor was not exposed')
+                if app.platformName() == 'wayland':
+                    wait_for_window_exposed(editor, 'the native source editor was not exposed')
+                else:
+                    deadline = time.monotonic()+5
+                    while (not editor.windowHandle() or not editor.windowHandle().isExposed()) and time.monotonic() < deadline:
+                        app.processEvents()
+                        time.sleep(.01)
                 source = ('// Edited in Invariant Editor\nprint("Edited café");\nprint(6 * 7);\n' if language == 'high'
                           else '# Edited in Invariant Editor\npush 6\npush 7\nmul\nprint\npush 0\nexit\n')
                 editor.text.selectAll()
@@ -218,8 +234,8 @@ def check_project_editor(window, screenshot: Path | None = None) -> None:
             raise RuntimeError('The persistently saved project did not run in the real PTY.')
         if screenshot is not None:
             app.processEvents()
-            if app.platformName() == 'wayland' and not editor.windowHandle().isExposed():
-                raise RuntimeError('The persistent native editor was not exposed.')
+            if app.platformName() == 'wayland':
+                wait_for_window_exposed(editor, 'The persistent native editor was not exposed.')
             if not editor.grab().save(str(screenshot)):
                 raise RuntimeError('The persistent editor frame could not be captured.')
         if (window.project_client.root/'.invariant-recovery').exists():
@@ -262,8 +278,8 @@ def check_project_draft_crash(window,mode,screenshot=None):
             or editor.text.toPlainText().encode('utf-8') != expected or source.read_bytes() != original
             or client.baseline.files[relative].sha256 != hashlib.sha256(original).hexdigest()):
         raise RuntimeError('The actual unsaved draft was not acknowledged independently of project Save.')
-    if app.platformName() == 'wayland' and not editor.windowHandle().isExposed():
-        raise RuntimeError('The actual unsaved native editor was not exposed.')
+    if app.platformName() == 'wayland':
+        wait_for_window_exposed(editor, 'The actual unsaved native editor was not exposed.')
     if screenshot is not None:
         if (not editor.grab().save(str(screenshot.with_name('invariant-editor-proof.png')))
                 or not window.grab().save(str(screenshot))):
@@ -343,8 +359,8 @@ def check_project_review(window, screenshot: Path | None = None):
             raise RuntimeError('The renamed file was not previewed from its sealed copy.')
         if screenshot is not None:
             app.processEvents()
-            if app.platformName() == 'wayland' and not dialog.windowHandle().isExposed():
-                raise RuntimeError('The native terminal review window was not exposed.')
+            if app.platformName() == 'wayland':
+                wait_for_window_exposed(dialog, 'The native terminal review window was not exposed.')
             if not dialog.grab().save(str(screenshot)):
                 raise RuntimeError('The terminal review frame could not be captured.')
         dialog.keep_selected()
@@ -424,8 +440,8 @@ else:
         wait(lambda: not dialog.busy)
         if screenshot is not None:
             app.processEvents()
-            if app.platformName() == 'wayland' and not dialog.windowHandle().isExposed():
-                raise RuntimeError('The final native review window was not exposed.')
+            if app.platformName() == 'wayland':
+                wait_for_window_exposed(dialog, 'The final native review window was not exposed.')
             if not dialog.grab().save(str(screenshot)):
                 raise RuntimeError('The final checkpoint review frame could not be captured.')
         dialog.keep_selected()

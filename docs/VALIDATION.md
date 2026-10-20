@@ -1,6 +1,6 @@
 # Validation record — 0.5 development
 
-Updated: 2026-10-19. Development starts from `feature/system-0.4`, dc36aa8.
+Updated: 2026-10-20. Development starts from `feature/system-0.4`, dc36aa8.
 
 The later image-builder namespace correction passes 678 strict local source
 cases with 37 expected environment skips in 68.129 seconds. Its actual chroot
@@ -188,6 +188,26 @@ preserves this accepted state. Longer native persistence repetition is a
 separate reliability check. Original-image offline evidence and the original
 failed image-native gate remain preserved; a new ISO incorporating the source
 corrections still needs build and boot acceptance.
+
+The longer `db1c902` repetition is retained as a failure: 11 complete rounds
+(66 fresh project sessions) passed, then the final round stopped because the
+native Terminal was not exposed. The original error and app exit status 134
+are retained; the checkpoint writer and its cleanup had passed. The journal
+records KDE activating the lock screen during that run. This does not revoke
+the earlier complete installed-source pass or accept the longer repetition.
+
+Native checks now wait for actual Qt window exposure within a fixed five-second
+bound. The disposable VM harness holds a temporary ScreenSaver inhibitor on a
+dedicated local D-Bus connection and hands coverage to the final capture process.
+Normal lock settings are untouched. Four private-bus cases verify release,
+locked-display refusal, release-error cleanup and client-death cleanup. A real
+KDE VM probe passes all six acquisition/handoff/release/configuration checks and
+shuts down cleanly in 63.375 seconds. It does not test updated application code.
+All 698 local source cases pass in 69.190 seconds with 37 expected environment
+skips; temporary WSL user-session configuration is restored. The updated native
+gate now requires 44 conditions, retaining all previous 41 and adding inhibitor
+acquisition, capture handoff and controller release. Updated installed-source
+and long native repetition acceptance remain pending.
 
 Original-image evidence: `E:\Invariant-OS-builds\virtualbox-qa\Invariant-Install-4f2c616-uefi-v2`,
 including `reviewed-installation-network-disconnected.json`,

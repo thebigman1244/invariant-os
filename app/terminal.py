@@ -599,7 +599,8 @@ def main():
             elif connection is None:
                 check_editor(window, editor_frame)
         if app.platformName() == 'wayland':
-            assert window.windowHandle().isExposed(), 'Native Wayland window was not exposed'
+            from programming_check import wait_for_window_exposed
+            wait_for_window_exposed(window)
         if args.screenshot:
             window.grab().save(str(args.screenshot))
         deadline = time.monotonic() + args.hold_seconds

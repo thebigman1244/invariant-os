@@ -60,7 +60,12 @@ The fresh image passes runtime/basics but retains its native checkpoint failure.
 Repeated diagnosis reproduces a PTY writer-startup race; source now waits for
 the child to detach before its leader exits. All 681 local source cases pass
 with 37 expected skips, including a real delayed-child PTY regression. Updated product source `db1c902` passes the complete installed gate with seven
-actual frames reviewed. A longer repetition and new-image acceptance remain.
+actual frames reviewed. A longer repetition passes 66 fresh sessions before
+KDE's idle lock causes an unexposed native window; its failed result is retained.
+Source now waits for actual window exposure within five seconds, and the VM
+harness temporarily inhibits locking with a dedicated connection. The real KDE
+handoff/release probe and all 698 local cases pass with 37 expected skips.
+The updated 44-condition native gate, long repetition and new-image acceptance remain.
 The guest harness now also supports dedicated VirtualBox fixtures, with actual
 DMI, ATA disk identity, exact disk size and ordinary-account checks. Eleven
 source cases cover accepted and refused fixture metadata; these do not replace

@@ -16,6 +16,7 @@ if platform.system() == 'Linux':
     try:
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         from PySide6.QtGui import QFont, QFontInfo, QFontMetricsF
+        from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import QApplication, QMessageBox
         from terminal import INPUT_BYTES, REPLY_BYTES, Terminal, TerminalView
         from ivproject import create_project
@@ -55,6 +56,24 @@ class TerminalGuiTests(unittest.TestCase):
             time.sleep(.01)
         self.assertTrue(view.session.closed, 'project command did not finish')
         return '\n'.join(view.screen.display)
+
+    def test_exposure_check_waits_for_actual_queued_window_show(self):
+        from programming_check import wait_for_window_exposed
+        self.window.hide()
+        self.app.processEvents()
+        self.assertFalse(self.window.isVisible())
+        QTimer.singleShot(30, self.window.show)
+        wait_for_window_exposed(self.window)
+        self.assertTrue(self.window.isVisible())
+        self.assertTrue(self.window.windowHandle().isExposed())
+
+    def test_exposure_check_refuses_window_that_remains_hidden(self):
+        from programming_check import wait_for_window_exposed
+        self.window.hide()
+        self.app.processEvents()
+        with self.assertRaisesRegex(RuntimeError, 'still hidden'):
+            wait_for_window_exposed(self.window, 'still hidden', timeout=.05)
+        self.assertFalse(self.window.isVisible())
 
     def test_project_menu_checks_builds_and_keeps_error_output(self):
         self.assertIn('hello', self.window.windowTitle())
