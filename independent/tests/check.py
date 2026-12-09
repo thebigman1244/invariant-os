@@ -132,7 +132,29 @@ def observe_idle(process, messages, *, connected=False):
     raise RuntimeError("CPU did not halt with interrupts disabled")
 
 
-def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fixture=None, data_readonly=False, capture_display=False, no_vga=False, keyboard_input=False):
+def inject_keyboard(process, messages):
+    for key_group in (("a",), ("shift", "a"), ("1",), ("backspace",), ("ret",)):
+        keys = [{"type": "qcode", "data": key} for key in key_group]
+        qmp_execute(process, messages, "send-key", {"keys": keys, "hold-time": 20})
+        sleep(0.07)
+
+
+def inject_mouse(process, messages):
+    qmp_execute(process, messages, "send-key",
+                {"keys": [{"type": "qcode", "data": "a"}], "hold-time": 20})
+    for dx, dy, down in ((-17, 23, True), (9, -12, False)):
+        events = [
+            {"type": "rel", "data": {"axis": "x", "value": dx}},
+            {"type": "rel", "data": {"axis": "y", "value": dy}},
+            {"type": "btn", "data": {"button": "left", "down": down}},
+        ]
+        qmp_execute(process, messages, "input-send-event", {"events": events})
+        sleep(0.07)
+
+
+def run_guest(configuration, image, scratch, memory, marker, timeout, *,
+              data_fixture=None, data_readonly=False, capture_display=False,
+              no_vga=False, keyboard_input=False, mouse_input=False):
     scratch.mkdir()
     serial = scratch / "serial.log"
     stderr = scratch / "qemu-error.log"
@@ -146,20 +168,22 @@ def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fi
             reader = Thread(target=collect_qmp, args=(process.stdout, messages), daemon=True)
             reader.start()
             start = monotonic()
-            keys_sent = False
+            input_sent = False
             try:
                 while monotonic() - start < timeout:
                     output = serial.read_bytes() if serial.is_file() else b""
-                    if keyboard_input and not keys_sent and b"INV input: waiting for QEMU keyboard" in output:
-                        connect_qmp(process, messages)
-                        for key_group in (("a",), ("shift", "a"), ("1",), ("backspace",), ("ret",)):
-                            keys = [{"type": "qcode", "data": key} for key in key_group]
-                            qmp_execute(process, messages, "send-key", {"keys": keys, "hold-time": 20})
-                            sleep(0.07)
-                        keys_sent = True
+                    if not input_sent:
+                        if keyboard_input and b"INV input: waiting for QEMU keyboard" in output:
+                            connect_qmp(process, messages)
+                            inject_keyboard(process, messages)
+                            input_sent = True
+                        elif mouse_input and b"INV input: waiting for QEMU mouse" in output:
+                            connect_qmp(process, messages)
+                            inject_mouse(process, messages)
+                            input_sent = True
                     if marker + b"\r\n" in output:
                         elapsed = monotonic() - start
-                        halted = observe_idle(process, messages, connected=keys_sent) if marker in (IDLE, PANIC) else None
+                        halted = observe_idle(process, messages, connected=input_sent) if marker in (IDLE, PANIC) else None
                         if capture_display:
                             screenshot = scratch / "display.ppm"
                             qmp_execute(process, messages, "screendump", {"filename": str(screenshot.resolve())})
@@ -267,6 +291,9 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     keyboard_image = scratch / "keyboard-input.img"
     write_disk(keyboard_image, loader, assemble_kernel(clang, scratch, test_mode=22))
     cases.append(("keyboard-input", keyboard_image, 256, IDLE))
+    mouse_image = scratch / "mouse-input.img"
+    write_disk(mouse_image, loader, assemble_kernel(clang, scratch, test_mode=24))
+    cases.append(("mouse-input", mouse_image, 256, IDLE))
     for name, payload, marker in fixtures:
         fixture = scratch / f"{name}.img"
         write_disk(fixture, loader, payload)
@@ -435,10 +462,14 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
                                           data_readonly=(name in volumes or name in generated_volumes or
                                                          name in ("volume-user-readonly", "volume-create-readonly")),
                                           capture_display=name == "framebuffer-calibration", no_vga=name == "boot-no-vga",
-                                          keyboard_input=name == "keyboard-input")
+                                          keyboard_input=name == "keyboard-input",
+                                          mouse_input=name == "mouse-input")
         if name == "keyboard-input":
             require(b"INV input: init verified native keyboard events" in output,
                     "native init did not receive the injected keyboard sequence")
+        if name == "mouse-input":
+            require(b"INV input: init verified native mouse and keyboard events" in output,
+                    "native init did not receive the injected mouse and keyboard events")
         if name == "boot-no-vga":
             require(b"INV kernel: GOP framebuffer calibration drawn" not in output,
                     "headless firmware unexpectedly admitted a framebuffer")
