@@ -41,6 +41,15 @@ task_validation_run:
 .elseif INVARIANT_TEST == 18
     lea rsi, [rip + task_root_readonly_message]
     call serial_string
+.elseif INVARIANT_TEST == 19
+    lea rsi, [rip + task_root_create_message]
+    call serial_string
+.elseif INVARIANT_TEST == 20
+    lea rsi, [rip + task_root_create_readonly_message]
+    call serial_string
+.elseif INVARIANT_TEST == 21
+    lea rsi, [rip + task_root_create_full_message]
+    call serial_string
 .endif
     lea rsi, [rip + task_validation_message]
     call serial_string
@@ -69,6 +78,9 @@ task_idle_message:           .asciz "INV sched: idle PIT ticks 0x"
 task_root_message:           .asciz "INV kernel: init verified its read-only file handle\r\n"
 task_root_write_message:     .asciz "INV kernel: init replaced a file through a writable handle\r\n"
 task_root_readonly_message:  .asciz "INV kernel: init read persisted bytes and was denied a write grant\r\n"
+task_root_create_message:    .asciz "INV kernel: init created a durable state file\r\n"
+task_root_create_readonly_message: .asciz "INV kernel: init read persisted state and was denied creation\r\n"
+task_root_create_full_message: .asciz "INV kernel: init was denied creation in a full root directory\r\n"
 task_validation_message:     .asciz "INV kernel: init supervised eight service cycles\r\n"
 task_result_message: .asciz "INV sched error: init exit status 0x"
 task_volume_message: .asciz "INV sched: volume executable exit 0x"

@@ -9,6 +9,7 @@
 .equ ROOT_LAUNCH_SYSCALL, 15
 .equ ROOT_OPEN_WRITE_SYSCALL, 16
 .equ ROOT_REPLACE_SYSCALL, 17
+.equ ROOT_CREATE_STATE_SYSCALL, 18
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -42,6 +43,8 @@ task_service_dispatch:
     je vfs_open_write
     cmp rax, ROOT_REPLACE_SYSCALL
     je vfs_replace_file
+    cmp rax, ROOT_CREATE_STATE_SYSCALL
+    je vfs_create_state
     mov rax, SERVICE_BAD_CALL
     ret
 .Lservice_spawn:

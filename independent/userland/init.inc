@@ -15,6 +15,7 @@
 .equ INIT_SYS_ROOT_LAUNCH, 15
 .equ INIT_SYS_ROOT_OPEN_WRITE, 16
 .equ INIT_SYS_ROOT_REPLACE, 17
+.equ INIT_SYS_ROOT_CREATE_STATE, 18
 .equ INIT_TRIALS, 8
 .equ INIT_FOREIGN_WRITE_HANDLE, 4
 .equ INIT_PIT_SPIN_CYCLES, 50000000
@@ -108,6 +109,9 @@ init_start:
 
 .if INVARIANT_TEST == 17 || INVARIANT_TEST == 18
     call .Linit_check_write
+.endif
+.if INVARIANT_TEST >= 19 && INVARIANT_TEST <= 21
+    call .Linit_check_creation
 .endif
 
     # The optional root volume may supply one startup program for init.
@@ -448,6 +452,156 @@ init_start:
     ret
 
 .endif
+.if INVARIANT_TEST >= 19 && INVARIANT_TEST <= 21
+.Linit_create_hello: .ascii "hello.txt"
+.Linit_create_state: .ascii "state.txt"
+.Linit_create_bytes: .ascii "State created by native init.\n"
+.Linit_create_end:
+.equ INIT_CREATE_BYTES, .Linit_create_end - .Linit_create_bytes
+
+.Linit_check_creation:
+    mov r9d, 50
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    lea rdi, [rip + .Linit_create_hello]
+    mov esi, 9
+    int 0x80
+    test rax, rax
+    jle .Linit_exit_error
+    mov r14, rax
+
+.if INVARIANT_TEST == 19
+    inc r9d
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    lea rdi, [rip + .Linit_create_state]
+    mov esi, 9
+    int 0x80
+    cmp rax, -2
+    jne .Linit_exit_error
+
+    inc r9d
+    mov eax, INIT_SYS_ROOT_CREATE_STATE
+    mov edi, 0x40000fff
+    mov esi, 2
+    int 0x80
+    cmp rax, -14
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_CREATE_STATE
+    lea rdi, [rip + .Linit_create_bytes]
+    xor esi, esi
+    int 0x80
+    cmp rax, -22
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_CREATE_STATE
+    mov esi, 513
+    int 0x80
+    cmp rax, -22
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_READ
+    mov rdi, r14
+    xor esi, esi
+    int 0x80
+    cmp rax, 'O'
+    jne .Linit_exit_error
+.endif
+
+    inc r9d
+    mov eax, INIT_SYS_ROOT_CREATE_STATE
+    lea rdi, [rip + .Linit_create_bytes]
+    mov esi, offset INIT_CREATE_BYTES
+    int 0x80
+.if INVARIANT_TEST == 19
+    cmp rax, offset INIT_CREATE_BYTES
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_READ
+    mov rdi, r14
+    xor esi, esi
+    int 0x80
+    cmp rax, -13
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    lea rdi, [rip + .Linit_create_hello]
+    mov esi, 9
+    int 0x80
+    test rax, rax
+    jle .Linit_exit_error
+    mov r14, rax
+.elseif INVARIANT_TEST == 20
+    cmp rax, -30
+    jne .Linit_exit_error
+.else
+    cmp rax, -28
+    jne .Linit_exit_error
+.endif
+    mov eax, INIT_SYS_ROOT_READ
+    mov rdi, r14
+    xor esi, esi
+    int 0x80
+    cmp rax, 'O'
+    jne .Linit_exit_error
+
+    inc r9d
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    lea rdi, [rip + .Linit_create_state]
+    mov esi, 9
+    int 0x80
+.if INVARIANT_TEST == 21
+    cmp rax, -2
+    jne .Linit_exit_error
+    ret
+.else
+    test rax, rax
+    jle .Linit_exit_error
+    mov r15, rax
+
+.if INVARIANT_TEST == 19
+    inc r9d
+    mov eax, INIT_SYS_ROOT_CREATE_STATE
+    lea rdi, [rip + .Linit_create_bytes]
+    mov esi, offset INIT_CREATE_BYTES
+    int 0x80
+    cmp rax, -17
+    jne .Linit_exit_error
+.endif
+
+    inc r9d
+    push r10
+    sub rsp, 64
+    mov eax, INIT_SYS_ROOT_BULK
+    mov rdi, r15
+    xor esi, esi
+    mov rdx, rsp
+    mov r10d, 64
+    int 0x80
+    cmp rax, offset INIT_CREATE_BYTES
+    jne .Linit_exit_error
+    mov rdi, rsp
+    lea rsi, [rip + .Linit_create_bytes]
+    mov ecx, offset INIT_CREATE_BYTES
+    repe cmpsb
+    jne .Linit_exit_error
+    add rsp, 64
+    pop r10
+
+    inc r9d
+    mov eax, INIT_SYS_ROOT_OPEN_WRITE
+    lea rdi, [rip + .Linit_create_state]
+    mov esi, 9
+    int 0x80
+.if INVARIANT_TEST == 19
+    test rax, rax
+    jle .Linit_exit_error
+    mov rdi, rax
+    mov eax, INIT_SYS_ROOT_CLOSE
+    int 0x80
+    test rax, rax
+    jne .Linit_exit_error
+.else
+    cmp rax, -30
+    jne .Linit_exit_error
+.endif
+    ret
+.endif
+.endif
 init_end:
 
 receiver_start:
@@ -484,6 +638,14 @@ receiver_start:
     cmp rax, -13
     jne .Lreceiver_fail
 .endif
+.if INVARIANT_TEST == 19
+    mov eax, INIT_SYS_ROOT_CREATE_STATE
+    lea rdi, [rip + .Lreceiver_create_bytes]
+    mov esi, 1
+    int 0x80
+    cmp rax, -13
+    jne .Lreceiver_fail
+.endif
 
     mov eax, INIT_SYS_SEND
     mov edi, 1
@@ -510,6 +672,8 @@ receiver_start:
     ud2
 .if INVARIANT_TEST == 17
 .Lreceiver_write_name: .ascii "hello.txt"
+.elseif INVARIANT_TEST == 19
+.Lreceiver_create_bytes: .byte 'X'
 .endif
 receiver_end:
 

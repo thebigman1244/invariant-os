@@ -334,6 +334,25 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     user_write_marker = b"INV kernel: init replaced a file through a writable handle"
     user_readonly_marker = b"INV kernel: init read persisted bytes and was denied a write grant"
 
+    initial_create_volume = create_volume({"hello.txt": initial_file})
+    created_state = b"State created by native init.\n"
+    expected_created_volume = replace_volume(
+        initial_create_volume, {"hello.txt": initial_file, "state.txt": created_state})
+    full_root_volume = create_volume({"hello.txt": initial_file,
+                                     **{f"entry{i}": b"Occupied.\n" for i in range(7)}})
+    create_fixture = scratch / "volume-user-create.img"
+    create_readonly_fixture = scratch / "volume-create-readonly.img"
+    create_full_fixture = scratch / "volume-create-full.img"
+    for fixture, mode in ((create_fixture, 19), (create_readonly_fixture, 20), (create_full_fixture, 21)):
+        write_disk(fixture, loader, assemble_kernel(clang, scratch, test_mode=mode))
+    cases.extend((
+        ("volume-user-create", create_fixture, 256, IDLE),
+        ("volume-create-readonly", create_readonly_fixture, 256, IDLE),
+        ("volume-create-full", create_full_fixture, 256, IDLE),
+    ))
+    creation_marker = b"INV kernel: init created a durable state file"
+    creation_readonly_marker = b"INV kernel: init read persisted state and was denied creation"
+    creation_full_marker = b"INV kernel: init was denied creation in a full root directory"
 
     root_volume = volume_image({"hello.txt": b"Invariant read from a persistent volume.\n",
                                 "readme.txt": b"Native volume format 1.\n"})
@@ -349,6 +368,12 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
             data_fixture = expected_user_volume
         elif name == "volume-user-v1":
             data_fixture = old_format_volume
+        elif name == "volume-user-create":
+            data_fixture = initial_create_volume
+        elif name == "volume-create-readonly":
+            data_fixture = expected_created_volume
+        elif name == "volume-create-full":
+            data_fixture = full_root_volume
         elif name in generated_volumes:
             data_fixture = generated_volumes[name][0]
         elif name in volume_programs:
@@ -363,7 +388,7 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
         output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker,
                                           timeout, data_fixture=data_fixture,
                                           data_readonly=(name in volumes or name in generated_volumes or
-                                                         name == "volume-user-readonly"))
+                                                         name in ("volume-user-readonly", "volume-create-readonly")))
         if name == "generation-write":
             require(b"INV kernel: flushed replacement volume generation" in output,
                     "guest did not complete its durable volume replacement")
@@ -401,6 +426,29 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
                     "\n".join(serial_lines) + "\n", encoding="utf-8")
         if name in ("volume-user-readonly", "volume-user-v1"):
             require(user_readonly_marker in output, "init did not enforce the read-only policy")
+            require((scratch / name / "data.raw").read_bytes() == data_fixture,
+                    f"{name} unexpectedly changed the secondary disk")
+        if name == "volume-user-create":
+            require(creation_marker in output, "init's user-mode creation checks did not complete")
+            persisted = (scratch / name / "data.raw").read_bytes()
+            require(persisted == expected_created_volume,
+                    "user-created state file differed from the expected volume image")
+            reboot_out, _, reboot_idle = run_guest(
+                configuration, create_readonly_fixture, scratch / "volume-create-reboot", memory,
+                IDLE, timeout, data_fixture=persisted, data_readonly=True)
+            require(creation_readonly_marker in reboot_out,
+                    "init could not read the created state file after reboot")
+            verify_output(reboot_out, True)
+            if evidence:
+                serial_lines = [line.decode("ascii") for line in reboot_out.splitlines()
+                                if line.startswith((b"INV ", b"Invariant OS "))]
+                serial_lines.append(reboot_idle)
+                (evidence / "volume-create-reboot.txt").write_text(
+                    "\n".join(serial_lines) + "\n", encoding="utf-8")
+        if name in ("volume-create-readonly", "volume-create-full"):
+            expected_marker = (creation_readonly_marker if name == "volume-create-readonly"
+                               else creation_full_marker)
+            require(expected_marker in output, f"{name} did not verify the creation denial")
             require((scratch / name / "data.raw").read_bytes() == data_fixture,
                     f"{name} unexpectedly changed the secondary disk")
         if name in generated_volumes:
