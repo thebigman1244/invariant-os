@@ -88,7 +88,20 @@ lookup error.
 
 ## Host fixture
 
-Run from `independent/` to produce an image for a future guest fixture.
+From `independent/`, format a directory tree as a typed volume:
+
+```sh
+mkdir -p build/tree/examples
+printf 'Hello from a typed volume.\n' > build/tree/examples/hello.txt
+python3 tools/mkvolume.py build/directory-v3.raw --tree build/tree
+```
+
+The tool includes empty directories and empty regular files. The whole tree
+has room for eight records. Files can hold up to 512 bytes. Symbolic links
+and other special files are rejected. Keep the disk image outside its input
+tree.
+
+For fixtures that assign object IDs explicitly, use the Python codec:
 
 ```sh
 mkdir -p build

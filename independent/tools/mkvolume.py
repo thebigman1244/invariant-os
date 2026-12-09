@@ -1,6 +1,7 @@
 """Create an Invariant root volume as a regular virtual disk image."""
 
 import argparse
+from itertools import islice
 from pathlib import Path
 import struct
 import tempfile
@@ -36,17 +37,55 @@ def volume_image(files):
     return header.ljust(SECTOR, b"\0") + directory + data
 
 
+def directory_image(root):
+    from directory_volume import Entry, EntryType, ROOT_ID, Snapshot, create_volume
+
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("tree input must be a directory")
+    entries = []
+
+    def add_children(directory, parent_id):
+        children = sorted(islice(directory.iterdir(), MAX_FILES + 1))
+        if len(entries) + len(children) > MAX_FILES:
+            raise ValueError(f"a directory volume supports at most {MAX_FILES} records")
+        for child in children:
+            if len(entries) == MAX_FILES:
+                raise ValueError(f"a directory volume supports at most {MAX_FILES} records")
+            object_id = ROOT_ID + 1 + len(entries)
+            if child.is_symlink():
+                raise ValueError(f"symbolic links are unsupported: {child}")
+            if child.is_dir():
+                entries.append(Entry(object_id, parent_id, EntryType.DIRECTORY, child.name))
+                add_children(child, object_id)
+            elif child.is_file():
+                with child.open("rb") as stream:
+                    data = stream.read(SECTOR + 1)
+                entries.append(Entry(object_id, parent_id, EntryType.FILE, child.name, data))
+            else:
+                raise ValueError(f"input is not a file or directory: {child}")
+
+    add_children(root, ROOT_ID)
+    return create_volume(Snapshot(tuple(entries), ROOT_ID + 1 + len(entries)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("disk", type=Path)
     parser.add_argument("files", nargs="*", type=Path)
     parser.add_argument("--generations", action="store_true",
                         help="create a two-generation volume")
+    parser.add_argument("--tree", type=Path, metavar="DIRECTORY",
+                        help="format a directory tree as an experimental typed volume")
     parser.add_argument("--previous", type=Path,
                         help="copy a prior generation volume and commit a new snapshot")
     args = parser.parse_args()
     if args.disk.is_symlink() or (args.disk.exists() and not args.disk.is_file()):
         parser.error("disk output must be a regular image file")
+    if args.tree is not None:
+        if args.files or args.generations or args.previous:
+            parser.error("--tree cannot be combined with flat files or generation options")
+        if args.disk.resolve().is_relative_to(args.tree.resolve()):
+            parser.error("disk output must be outside the input tree")
     if args.previous and not args.generations:
         parser.error("--previous requires --generations")
     names = {path.name for path in args.files}
@@ -62,7 +101,9 @@ def main():
                 raise ValueError("disk output and source file must be different")
             with source.open("rb") as stream:
                 files[source.name] = stream.read(SECTOR + 1)
-        if args.generations:
+        if args.tree is not None:
+            disk = directory_image(args.tree)
+        elif args.generations:
             from generations import DISK_SIZE, create_volume, replace_volume
 
             if args.previous:
