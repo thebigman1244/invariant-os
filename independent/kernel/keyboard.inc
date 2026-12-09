@@ -163,10 +163,13 @@ keyboard_poll:
     in al, KBD_STATUS
     test al, KBD_OUTPUT_FULL
     jz .Lkbd_no_key
-.if INVARIANT_TEST == 24
-    # Leave a queued auxiliary byte for the mouse poll.
+.if INVARIANT_TEST == 24 || INVARIANT_CONSOLE
+    # Leave auxiliary bytes for the active mouse poll.
+    cmp byte ptr [r8 + MOUSE_READY], 1
+    jne .Lkbd_poll_read
     test al, KBD_OUTPUT_AUX
     jnz .Lkbd_no_key
+.Lkbd_poll_read:
 .endif
     mov ah, al
     in al, KBD_DATA

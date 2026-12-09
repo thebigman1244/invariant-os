@@ -5,15 +5,25 @@ console_boot:
     mov byte ptr [rbx + CONSOLE_ACTIVE], 1
     mov rdi, [rbx + FB_VIRTUAL_ADDRESS]
     call text_screen_init
+    jc .Lconsole_start
+    cmp byte ptr [rbx + KBD_READY], 1
+    jne .Lconsole_start
+    call console_pointer_init
+.Lconsole_start:
     lea rdi, [rip + console_start]
     lea rsi, [rip + console_end]
     sub rsi, rdi
     call tasks_run
     mov byte ptr [rbx + CONSOLE_ACTIVE], 0
-    jc .Lconsole_boot_return
+    jc .Lconsole_boot_failed
+    call console_pointer_restore
     lea rsi, [rip + console_closed_message]
     call serial_string
     clc
+    jmp .Lconsole_boot_return
+.Lconsole_boot_failed:
+    call console_pointer_restore
+    stc
 .Lconsole_boot_return:
     pop rbx
     ret
@@ -186,6 +196,9 @@ console_putchar:
 console_getchar:
     call console_check_terminal
     jc .Lconsole_denied
+    sub rsp, 8
+    call console_pointer_poll
+    add rsp, 8
     mov dx, 0x3fd
     in al, dx
     test al, 1

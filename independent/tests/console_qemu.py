@@ -76,8 +76,7 @@ def qmp_call(monitor, command_name, arguments=None):
     raise RuntimeError("QMP closed while the console was active")
 
 
-def capture_console(monitor, scratch, evidence):
-    screenshot = scratch / "console.ppm"
+def capture_frame(monitor, screenshot):
     qmp_call(monitor, "screendump", {"filename": str(screenshot.resolve())})
     raster = screenshot.read_bytes()
     header = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\n", raster)
@@ -85,7 +84,89 @@ def capture_console(monitor, scratch, evidence):
         raise RuntimeError("displayed console did not return a binary RGB frame")
     width, height = (int(value) for value in header.groups())
     pixels = raster[header.end():]
-    if len(pixels) != width * height * 3 or pixels[:3] != b"\x15\x1d\x24":
+    if len(pixels) != width * height * 3:
+        raise RuntimeError("displayed console returned an incomplete RGB frame")
+    return width, height, pixels
+
+
+def check_console_pointer(monitor, scratch, evidence):
+    screenshot = scratch / "pointer.ppm"
+
+    def sample(name):
+        width, height, pixels = capture_frame(monitor, screenshot)
+        if evidence:
+            shutil.copyfile(screenshot, evidence / f"native-pointer-{name}.ppm")
+        return width, height, pixels
+
+    def key(name):
+        qmp_call(monitor, "send-key", {"keys": [{"type": "qcode", "data": name}], "hold-time": 20})
+        sleep(0.09)
+
+    def move(dx, dy):
+        while dx or dy:
+            step_x = max(-90, min(90, dx))
+            step_y = max(-90, min(90, dy))
+            events = [{"type": "rel", "data": {"axis": axis, "value": value}}
+                      for axis, value in (("x", step_x), ("y", step_y)) if value]
+            qmp_call(monitor, "input-send-event", {"events": events})
+            dx -= step_x
+            dy -= step_y
+            sleep(0.04)
+
+    def check_overlay(reference, rendered, x, y, minimum_changes):
+        if len(rendered) != len(reference):
+            raise RuntimeError("console resolution changed during pointer test")
+        changes = 0
+        overlay_colors = (b"\xf5\xf5\xf5", b"\0\0\0")
+        for row in range(height):
+            start = row * width * 3
+            end = start + width * 3
+            if y <= row < y + 16:
+                first = start + x * 3
+                last = min(end, first + 12 * 3)
+                for pixel in range(first, last, 3):
+                    if reference[pixel:pixel + 3] != rendered[pixel:pixel + 3]:
+                        if rendered[pixel:pixel + 3] not in overlay_colors:
+                            raise RuntimeError("pointer composited an unexpected color")
+                        changes += 1
+                if reference[start:first] == rendered[start:first] and reference[last:end] == rendered[last:end]:
+                    continue
+            elif reference[start:end] == rendered[start:end]:
+                continue
+            raise RuntimeError("QEMU pointer left changed pixels outside the current sprite")
+        tip = (y * width + x) * 3
+        if changes < minimum_changes or rendered[tip:tip + 3] != overlay_colors[0]:
+            raise RuntimeError(f"pointer tip or arrow missing at ({x}, {y})")
+
+    width, height, untouched = sample("before")
+    key("v")
+    typed = sample("keyboard-reference")[2]
+    if typed == untouched:
+        raise RuntimeError("PS/2 keyboard did not draw the reference character")
+    key("backspace")
+    if capture_frame(monitor, screenshot)[2] != untouched:
+        raise RuntimeError("the reference character was not erased")
+
+    move(-(width // 2 + 90), -(height // 2 + 90))
+    check_overlay(untouched, sample("top-left")[2], 0, 0, 70)
+    # The first input cell follows eleven 12-pixel characters in the prompt.
+    input_x, input_y = 16 + 11 * 12, 16
+    move(input_x, input_y)
+    check_overlay(untouched, sample("over-input")[2], input_x, input_y, 70)
+    key("v")
+    check_overlay(typed, sample("over-typed-glyph")[2], input_x, input_y, 70)
+
+    move(width - input_x + 90, height - input_y + 90)
+    check_overlay(typed, sample("bottom-right")[2], width - 1, height - 1, 1)
+    key("backspace")
+    check_overlay(untouched, sample("restored")[2], width - 1, height - 1, 1)
+    print("PASS QMP console pointer movement, corner clipping, keyboard and pixel restoration", flush=True)
+
+
+def capture_console(monitor, scratch, evidence):
+    screenshot = scratch / "console.ppm"
+    width, height, pixels = capture_frame(monitor, screenshot)
+    if pixels[:3] != b"\x15\x1d\x24":
         raise RuntimeError("console background was not displayed")
     foreground = b"\xe4\xed\xf1"
     # The first two cells hold the 'in' in the opening prompt.
@@ -149,14 +230,16 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
 
             try:
                 read_until(PROMPT, 0)
-                enter(b"help\r", expected=(b"help", b"version", b"ls", b"cat", b"run", b"exit"))
-                enter(b"verx\x08sion\n", expected=(b"Invariant OS 0.2.0",))
                 connection, _ = listener.accept()
                 with connection, connection.makefile("rwb") as monitor:
                     connection.settimeout(timeout)
                     if "QMP" not in json.loads(monitor.readline()):
                         raise RuntimeError("missing QMP startup greeting")
                     qmp_call(monitor, "qmp_capabilities")
+                    if not no_vga:
+                        check_console_pointer(monitor, scratch, evidence)
+                    enter(b"help\r", expected=(b"help", b"version", b"ls", b"cat", b"run", b"exit"))
+                    enter(b"verx\x08sion\n", expected=(b"Invariant OS 0.2.0",))
                     start = len(transcript)
                     for key in ("l", "s", "ret"):
                         qmp_call(monitor, "send-key",
