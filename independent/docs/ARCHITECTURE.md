@@ -25,6 +25,13 @@ The kernel drives a legacy Virtio block device and mounts the [Invariant root vo
 
 The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its file commands use root-volume system calls under init's authority. The launcher disables networking and attaches temporary copies of volumes read-only by default. Explicit export mode opens the copy for permitted writes, then validates the committed generation after a clean guest exit before publishing a new host image.
 
+`edit` starts a built-in assembly editor as a separate CPL3 task. Console init
+waits while the editor holds exclusive terminal access. The kernel transfers
+a read handle for the selected file and, when authorized, a replacement
+handle for that same file. The editor uses its private stack for the text
+buffer and saves through the ordinary generation commit path. Exit releases
+its handles and returns terminal control to console init.
+
 ## Trust boundaries and limits
 
 The development configuration trusts the host, emulator, firmware, and supplied boot artifacts. Boot images are unsigned. File and generation CRCs detect corruption. The guest checks executable structure, task identity, and user address ranges. Isolation still shares a privileged kernel, which includes the display, input, and block drivers. Fault containment has been tested for selected exceptions and does not cover every architectural fault. The current target has one CPU, integer-only task contexts, and a fixed capability and service policy.

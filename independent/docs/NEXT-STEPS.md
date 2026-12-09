@@ -19,7 +19,8 @@ python3 tests/check.py --jobs 2 --evidence-dir build/evidence
 
 The native console accepts PS/2 or UART input and displays output in the
 QEMU window and on serial. Its `run` command starts a validated IVX1 child
-from the selected root volume.
+from the selected root volume. The built-in line editor now runs as a
+separate task with scoped terminal and file access.
 
 The console can now create or replace designated state on an explicitly
 writable volume copy and export it after a clean exit. Ordinary volume
