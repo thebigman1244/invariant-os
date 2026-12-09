@@ -292,6 +292,8 @@ vfs_remove_state:
 .Lvfs_state_mutation:
     cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
     jne .Lvfs_state_denied
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    je vfs_note_mutation
     push rbp
     push r14
     push r15
@@ -408,6 +410,172 @@ vfs_state_name:
 state_backup_file_name: .asciz "state-backup.txt"
 .equ STATE_BACKUP_NAME_LENGTH, . - state_backup_file_name - 1
     .zero VOLUME_NAME_BYTES - STATE_BACKUP_NAME_LENGTH - 1
+
+.equ VFS_NOTE_SOURCE_NAME, VOLUME_NAME_BYTES
+.equ VFS_NOTE_DEST_PATH, VOLUME_TYPED_PATH_BYTES
+.equ VFS_NOTE_DEST_NAME, VFS_NOTE_DEST_PATH + VOLUME_NAME_BYTES
+.equ VFS_NOTE_RENAME, 2 * VOLUME_TYPED_PATH_BYTES
+.equ VFS_NOTE_PARENT, VFS_NOTE_RENAME + 4
+.equ VFS_NOTE_OBJECT, VFS_NOTE_PARENT + 4
+.equ VFS_NOTE_NEXT_ID, VFS_NOTE_OBJECT + 4
+.equ VFS_NOTE_COUNT, VFS_NOTE_NEXT_ID + 4
+.equ VFS_NOTE_EXTENT, VFS_NOTE_COUNT + 8
+.equ VFS_NOTE_CONTENT, VFS_NOTE_EXTENT + 8
+.equ VFS_NOTE_LOCALS, 2 * VOLUME_TYPED_PATH_BYTES + 48
+
+# Typed 24/25 accept only paths to direct children of the root notes
+# directory. R8D is one for rename and zero for remove.
+vfs_note_mutation:
+    cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
+    jne .Lvfs_state_denied
+    push rbp
+    push r14
+    push r15
+    sub rsp, VFS_NOTE_LOCALS
+    mov [rsp + VFS_NOTE_RENAME], r8d
+    mov rbp, rdx
+    mov r15, r10
+
+    mov rdx, rsp
+    call vfs_read_typed_path
+    test rax, rax
+    js .Lvfs_note_mutation_return
+    mov rdi, rsp
+    call vfs_check_note_scope
+    jc .Lvfs_note_mutation_denied
+    cmp dword ptr [rsp + VFS_NOTE_RENAME], 0
+    je .Lvfs_note_mutation_parent
+    mov rdi, rbp
+    mov rsi, r15
+    lea rdx, [rsp + VFS_NOTE_DEST_PATH]
+    call vfs_read_typed_path
+    test rax, rax
+    js .Lvfs_note_mutation_return
+    lea rdi, [rsp + VFS_NOTE_DEST_PATH]
+    call vfs_check_note_scope
+    jc .Lvfs_note_mutation_denied
+
+.Lvfs_note_mutation_parent:
+    call vfs_check_generation_writer
+    jc .Lvfs_note_mutation_readonly
+    mov rdi, rsp
+    mov esi, 1
+    call volume_typed_resolve
+    call volume_typed_directory_id
+    test rax, rax
+    js .Lvfs_note_mutation_return
+    mov [rsp + VFS_NOTE_PARENT], eax
+    lea rdi, [rsp + VFS_NOTE_SOURCE_NAME]
+    mov esi, eax
+    call volume_typed_find_child
+    test rax, rax
+    jz .Lvfs_note_mutation_missing
+    cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
+    jne .Lvfs_note_mutation_directory
+
+    movzx edx, word ptr [rax + VOLUME_TYPED_ID]
+    mov [rsp + VFS_NOTE_OBJECT], edx
+    mov rdx, [rax + VOLUME_LBA_FIELD]
+    mov [rsp + VFS_NOTE_EXTENT], rdx
+    mov rdx, [rax + VOLUME_LENGTH_FIELD]
+    mov [rsp + VFS_NOTE_CONTENT], rdx
+    lea rcx, [rbx + VOLUME_DIRECTORY]
+    sub rax, rcx
+    shr rax, 6
+    mov rbp, rax
+    mov eax, [rbx + VOLUME_NEXT_OBJECT_ID]
+    mov [rsp + VFS_NOTE_NEXT_ID], eax
+    mov rax, [rbx + VOLUME_STATE]
+    mov [rsp + VFS_NOTE_COUNT], rax
+
+    xor r15d, r15d
+    cmp dword ptr [rsp + VFS_NOTE_RENAME], 0
+    je .Lvfs_note_mutation_remove
+    lea r15, [rsp + VFS_NOTE_DEST_NAME]
+    mov rdi, r15
+    mov esi, [rsp + VFS_NOTE_PARENT]
+    call volume_typed_find_child
+    test rax, rax
+    jnz .Lvfs_note_mutation_exists
+    jmp .Lvfs_note_mutation_commit
+.Lvfs_note_mutation_remove:
+    dec qword ptr [rsp + VFS_NOTE_COUNT]
+
+.Lvfs_note_mutation_commit:
+    mov r14, [rbx + VOLUME_GENERATION]
+    inc r14
+    js .Lvfs_note_mutation_io
+    call vfs_revoke_handles
+    mov rdi, rbp
+    xor ebp, ebp
+    test r15, r15
+    jz .Lvfs_note_mutation_commit_remove
+    mov rsi, r15
+    call volume_commit_typed_rename
+    jmp .Lvfs_note_mutation_verify
+.Lvfs_note_mutation_commit_remove:
+    call volume_commit_typed_remove
+
+.Lvfs_note_mutation_verify:
+    call vfs_remount_transaction
+    test rax, rax
+    jnz .Lvfs_note_mutation_return
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lvfs_note_mutation_io
+    mov eax, [rsp + VFS_NOTE_NEXT_ID]
+    cmp [rbx + VOLUME_NEXT_OBJECT_ID], eax
+    jne .Lvfs_note_mutation_io
+    mov rax, [rsp + VFS_NOTE_COUNT]
+    cmp [rbx + VOLUME_STATE], rax
+    jne .Lvfs_note_mutation_io
+    mov esi, [rsp + VFS_NOTE_PARENT]
+    test r15, r15
+    jz .Lvfs_note_mutation_verify_remove
+    mov rdi, r15
+    call volume_typed_find_child
+    test rax, rax
+    jz .Lvfs_note_mutation_io
+    cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
+    jne .Lvfs_note_mutation_io
+    mov edx, [rsp + VFS_NOTE_OBJECT]
+    cmp [rax + VOLUME_TYPED_ID], dx
+    jne .Lvfs_note_mutation_io
+    mov rdx, [rsp + VFS_NOTE_EXTENT]
+    cmp [rax + VOLUME_LBA_FIELD], rdx
+    jne .Lvfs_note_mutation_io
+    mov rdx, [rsp + VFS_NOTE_CONTENT]
+    cmp [rax + VOLUME_LENGTH_FIELD], rdx
+    jne .Lvfs_note_mutation_io
+    xor eax, eax
+    jmp .Lvfs_note_mutation_return
+.Lvfs_note_mutation_verify_remove:
+    lea rdi, [rsp + VFS_NOTE_SOURCE_NAME]
+    call volume_typed_find_child
+    test rax, rax
+    jz .Lvfs_note_mutation_return
+.Lvfs_note_mutation_io:
+    mov rax, -5
+    jmp .Lvfs_note_mutation_return
+.Lvfs_note_mutation_denied:
+    mov rax, -13
+    jmp .Lvfs_note_mutation_return
+.Lvfs_note_mutation_readonly:
+    mov rax, -30
+    jmp .Lvfs_note_mutation_return
+.Lvfs_note_mutation_missing:
+    mov rax, -2
+    jmp .Lvfs_note_mutation_return
+.Lvfs_note_mutation_directory:
+    mov rax, -21
+    jmp .Lvfs_note_mutation_return
+.Lvfs_note_mutation_exists:
+    mov rax, -17
+.Lvfs_note_mutation_return:
+    add rsp, VFS_NOTE_LOCALS
+    pop r15
+    pop r14
+    pop rbp
+    ret
 
 .equ VFS_NODE_OBJECT, VOLUME_TYPED_PATH_BYTES
 .equ VFS_NODE_PARENT, VFS_NODE_OBJECT + 4
