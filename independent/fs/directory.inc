@@ -187,8 +187,8 @@ volume_mount_typed:
     ret
 
 # RDI/RSI describe a trusted, nonempty counted path of up to 256 bytes.
-# Return its record, zero for the implicit root, or a negative errno.
-volume_typed_resolve:
+# RDX points to space for eight padded names. Return a component count or -22.
+volume_typed_parse_path:
     cmp byte ptr [rdi], '/'
     jne .Ltyped_path_invalid
     cmp rsi, 1
@@ -196,13 +196,12 @@ volume_typed_resolve:
     push rbp
     push r14
     push r15
-    sub rsp, VOLUME_TYPED_PATH_BYTES
 
-    # Parse every component before lookup, using the same padded-name
-    # validator as the mount. Reject embedded NULs in the counted input.
+    # Reuse the mount's padded-name rules after splitting the counted input.
     lea r14, [rdi + 1]
     lea r15, [rdi + rsi]
-    mov rdi, rsp
+    mov r11, rdx
+    mov rdi, r11
     mov ecx, VOLUME_TYPED_PATH_BYTES / 8
     xor eax, eax
     rep stosq
@@ -212,7 +211,7 @@ volume_typed_resolve:
     jae .Ltyped_path_bad
     mov edx, ebp
     shl edx, 5
-    lea r9, [rsp + rdx]
+    lea r9, [r11 + rdx]
     xor ecx, ecx
 .Ltyped_path_byte:
     cmp r14, r15
@@ -234,47 +233,15 @@ volume_typed_resolve:
     jc .Ltyped_path_bad
     inc ebp
     cmp r14, r15
-    je .Ltyped_path_lookup
+    je .Ltyped_path_parsed
     inc r14
     jmp .Ltyped_path_component
-
-.Ltyped_path_lookup:
-    mov r14, rsp
-    mov r15d, VOLUME_ROOT_ID
-.Ltyped_path_child:
-    mov r8, [rbx + VOLUME_STATE]
-    lea rax, [rbx + VOLUME_DIRECTORY]
-.Ltyped_path_record:
-    dec r8
-    jz .Ltyped_path_missing
-    cmp [rax + VOLUME_TYPED_PARENT], r15w
-    jne .Ltyped_path_next
-    mov rdi, r14
-    mov rsi, rax
-    mov ecx, VOLUME_NAME_BYTES / 8
-    repe cmpsq
-    je .Ltyped_path_match
-.Ltyped_path_next:
-    add rax, VOLUME_ENTRY_BYTES
-    jmp .Ltyped_path_record
-.Ltyped_path_match:
-    dec ebp
-    jz .Ltyped_path_return
-    cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_DIRECTORY
-    jne .Ltyped_path_not_directory
-    movzx r15d, word ptr [rax + VOLUME_TYPED_ID]
-    add r14, VOLUME_NAME_BYTES
-    jmp .Ltyped_path_child
-.Ltyped_path_missing:
-    mov rax, -2
-    jmp .Ltyped_path_return
-.Ltyped_path_not_directory:
-    mov rax, -20
-    jmp .Ltyped_path_return
+.Ltyped_path_parsed:
+    mov eax, ebp
+    jmp .Ltyped_path_parse_return
 .Ltyped_path_bad:
     mov rax, -22
-.Ltyped_path_return:
-    add rsp, VOLUME_TYPED_PATH_BYTES
+.Ltyped_path_parse_return:
     pop r15
     pop r14
     pop rbp
@@ -284,6 +251,67 @@ volume_typed_resolve:
     ret
 .Ltyped_path_root:
     xor eax, eax
+    ret
+
+# RDI points to padded path components and RSI is their count. Return a
+# record, zero for root, or a negative errno.
+volume_typed_resolve:
+    test rsi, rsi
+    jz .Ltyped_path_root
+    push rbp
+    push r14
+    push r15
+    mov r14, rdi
+    mov rbp, rsi
+    mov r15d, VOLUME_ROOT_ID
+.Ltyped_path_lookup:
+    mov rdi, r14
+    mov esi, r15d
+    call volume_typed_find_child
+    test rax, rax
+    jz .Ltyped_path_missing
+    dec ebp
+    jz .Ltyped_path_return
+    cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_DIRECTORY
+    jne .Ltyped_path_not_directory
+    movzx r15d, word ptr [rax + VOLUME_TYPED_ID]
+    add r14, VOLUME_NAME_BYTES
+    jmp .Ltyped_path_lookup
+.Ltyped_path_missing:
+    mov rax, -2
+    jmp .Ltyped_path_return
+.Ltyped_path_not_directory:
+    mov rax, -20
+.Ltyped_path_return:
+    pop r15
+    pop r14
+    pop rbp
+    ret
+
+# RDI addresses a padded name and SI is the parent ID. Search both kinds.
+# Return the matching record or zero.
+volume_typed_find_child:
+    mov r10, rdi
+    mov r8d, esi
+    mov r9, [rbx + VOLUME_STATE]
+    lea rax, [rbx + VOLUME_DIRECTORY]
+.Ltyped_find_record:
+    cmp r9, 1
+    jbe .Ltyped_find_missing
+    dec r9
+    cmp [rax + VOLUME_TYPED_PARENT], r8w
+    jne .Ltyped_find_next
+    mov rdi, r10
+    mov rsi, rax
+    mov ecx, VOLUME_NAME_BYTES / 8
+    repe cmpsq
+    je .Ltyped_find_done
+.Ltyped_find_next:
+    add rax, VOLUME_ENTRY_BYTES
+    jmp .Ltyped_find_record
+.Ltyped_find_missing:
+    xor eax, eax
+.Ltyped_find_done:
     ret
 
 # Preserve RSI for the legacy root-file name copyout.

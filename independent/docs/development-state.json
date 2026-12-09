@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "6268320314e67f8d90709d42315a5532b03b9ae4",
+  "latest_verified_code_commit": "37d9b4c72fa1f57e322354c714bb283c73c2a13a",
   "status": "in_development",
-  "current_milestone": "atomic root directory creation and advancing typed volume export",
+  "current_milestone": "atomic nested directory creation and advancing typed volume export",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -32,11 +32,12 @@
     "legacy guest open and list expose regular typed root files and read empty files through EOF",
     "console init enumerates typed directories with ls / and ls /path and opens nested files for read-only cat and edit",
     "launcher validates typed image copies, preserves format and source, and publishes a byte-identical copy after clean exit",
-    "console init creates a root directory atomically in a writable typed copy and exports the advanced generation for a fresh read-only boot"
+    "console init creates a root directory atomically in a writable typed copy and exports the advanced generation for a fresh read-only boot",
+    "console init creates typed nested directories after resolving the existing parent, with no export after interruption"
   ],
   "next_dependencies": [
-    "typed nested directory creation with scoped permissions",
-    "typed file mutations and permission policy beyond the fixed flat state namespace",
+    "typed regular-file mutations with scoped permissions and atomic commits",
+    "directory management and general file permissions beyond the fixed state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting"
   ],
   "known_limits": [
@@ -50,7 +51,7 @@
     "editor opens existing printable ASCII files with LF or CRLF line endings and saves 1 to 512 bytes",
     "cp can only create a new state.txt on a writable generation volume",
     "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes",
-    "typed volumes support nested read-only browsing and root-only directory creation on a writable copy; nested mkdir and typed file mutations are pending"
+    "typed volumes support directory creation on a writable copy; typed regular-file mutations are pending"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -104,8 +105,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "7639a2e07358bcc86c90e684c091bd213d1fc2030781551d25f6be790fe99cbd",
-      "KERNEL.BIN": "b350a32d16623c6c19f824c93988becd03aa4c93d97a611184a6e0d75c985921",
-      "invariant-os.img": "1a4a3aac6727378c1654b5733495093abcf700a9bdd820e660098cbde8da4b82"
+      "KERNEL.BIN": "7687a5347daa0a7186dd8c74085ce1e03013a2ef6200b6184868ed6dafb30493",
+      "invariant-os.img": "7ab5cc68e6bdfcf23d840f39a9f73511e9f1697c6a51d988f71bcdac48351504"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -156,7 +157,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 54,
+    "integrated_pass_markers": 55,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -187,6 +188,11 @@
     "qemu_typed_mkdir_sessions": [
       "writable guest rejects invalid paths and collisions, creates a root directory, and exports an advanced generation with its source and prior snapshot preserved",
       "fresh read-only guest lists the newly created directory and rejects directory creation"
+    ],
+    "qemu_typed_nested_mkdir_sessions": [
+      "writable guest creates a nested directory and rejects missing or non-directory parents and a same-parent collision",
+      "fresh read-only guest lists the nested directory, reads the unchanged regular file and denies creation",
+      "interrupted guest preserves its source and publishes no export after nested directory creation"
     ]
   },
   "work_directory": "independent",

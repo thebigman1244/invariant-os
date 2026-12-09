@@ -265,6 +265,9 @@ console_start:
     lea rsi, [rip + console_directory_path_error]
     cmp rax, -22
     je .Lconsole_report
+    lea rsi, [rip + console_parent_not_directory]
+    cmp rax, -20
+    je .Lconsole_report
     lea rsi, [rip + console_directory_created]
     jmp .Lconsole_mutation_result
 
@@ -729,7 +732,7 @@ console_puts:
 console_prompt: .asciz "invariant> "
 console_newline: .asciz "\r\n"
 console_erase: .asciz "\b \b"
-console_help_text: .asciz "help  version  ls [/<directory>]  cat <name>  run <name>  edit <name>  rm <name>  mkdir /name  exit\r\nfsinfo  write <name> <text>  create <text>  cp <source> state.txt  mv <source> <destination>\r\n"
+console_help_text: .asciz "help  version  ls [/<directory>]  cat <name>  run <name>  edit <name>  rm <name>  mkdir /path  exit\r\nfsinfo  write <name> <text>  create <text>  cp <source> state.txt  mv <source> <destination>\r\n"
 console_version_text: .asciz "Invariant OS 0.2.0\r\n"
 console_unknown_text: .asciz "Unknown command\r\n"
 console_usage_text: .asciz "Usage: cat <name>\r\n"
@@ -753,14 +756,15 @@ console_write_error: .asciz "Cannot save file\r\n"
 console_state_exists: .asciz "state.txt already exists\r\n"
 console_volume_full: .asciz "Volume is full\r\n"
 console_volume_typed_ro: .asciz "Typed volume (read-only)\r\n"
-console_volume_typed_mkdir: .asciz "Typed volume (root directory creation enabled)\r\n"
+console_volume_typed_mkdir: .asciz "Typed volume (directory creation enabled)\r\n"
 console_volume_missing: .asciz "No mounted volume\r\n"
 console_volume_v1: .asciz "V1 volume (read-only)\r\n"
 console_volume_generation_ro: .asciz "Generation volume (read-only)\r\n"
 console_volume_generation_rw: .asciz "Generation volume (writable)\r\n"
 console_list_path_usage: .asciz "Usage: ls /directory\r\n"
 console_list_path_error: .asciz "Cannot list directory\r\n"
-console_mkdir_usage: .asciz "Usage: mkdir /name\r\n"
+console_mkdir_usage: .asciz "Usage: mkdir /path\r\n"
+console_parent_not_directory: .asciz "Parent path is not a directory\r\n"
 console_directory_created: .asciz "Directory created\r\n"
 console_directory_path_error: .asciz "Invalid directory path\r\n"
 console_remove_usage: .asciz "Usage: rm <name>\r\n"

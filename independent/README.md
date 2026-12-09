@@ -143,14 +143,15 @@ new export destination:
 python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/dir.raw --export-volume build/dir-copy.raw
 ```
 
-At the console, use `fsinfo` to check directory creation is enabled. Enter
-`mkdir /notes`, then `ls /` to see `notes/`. Each name must be a single
-root component. An existing file or directory with that name is preserved.
-Nested directory creation and typed file writes are pending.
+At the console, `fsinfo` reports `Typed volume (directory creation enabled)`.
+Enter `mkdir /notes`, then `mkdir /notes/projects`. Use `ls /notes` to see
+`projects/`. The parent must already exist and be a directory. The command
+preserves any file or directory with the same name under that parent.
+Typed regular-file mutations are pending.
 
 Enter `exit` to export the committed image. The source image stays intact.
 For a fresh read-only check, boot with `--volume build/dir-copy.raw` and
-enter `ls /` again.
+enter `ls /notes` again.
 
 ### Save console changes
 

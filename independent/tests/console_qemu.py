@@ -360,13 +360,13 @@ def check_export(configuration, scratch, image, timeout, evidence):
     ), 4))
     typed_source.write_bytes(typed_volume)
     mkdir_log = session(typed_source, [
-        (b"fsinfo", b"Typed volume (root directory creation enabled)"),
+        (b"fsinfo", b"Typed volume (directory creation enabled)"),
         (b"mkdir /", b"Invalid directory path"),
         (b"mkdir /state.txt", b"Destination already exists"),
         (b"mkdir /existing", b"Destination already exists"),
         (b"mkdir /notes", b"Directory created"),
         (b"mkdir /notes", b"Destination already exists"),
-        (b"mkdir /notes/nested", b"Invalid directory path"),
+        (b"mkdir /notes//nested", b"Invalid directory path"),
         (b"ls /", b"notes/"),
         (b"write state.txt denied", b"Write denied"),
     ], export=typed_destination, generation=2)
@@ -388,3 +388,35 @@ def check_export(configuration, scratch, image, timeout, evidence):
         (evidence / "console-typed-mkdir.txt").write_bytes(mkdir_log + cold_mkdir_log)
         shutil.copyfile(typed_destination, evidence / "console-typed-mkdir.raw")
     print("PASS typed mkdir, collisions, preserved prior snapshot, export and cold boot", flush=True)
+
+    nested_destination = scratch / "typed-nested-export.raw"
+    nested_log = session(typed_destination, [
+        (b"mkdir /notes/projects", b"Directory created"),
+        (b"mkdir /notes/projects", b"Destination already exists"),
+        (b"mkdir /missing/child", b"File not found"),
+        (b"mkdir /state.txt/child", b"Parent path is not a directory"),
+        (b"ls /notes", b"projects/"),
+    ], export=nested_destination, generation=3)
+    nested_export = nested_destination.read_bytes()
+    _, nested_snapshot = directory_volume.recover_volume(nested_export)
+    notes = nested_snapshot.lookup("/notes")
+    projects = nested_snapshot.lookup("/notes/projects")
+    if (nested_export[12 * SECTOR:] != exported[12 * SECTOR:]
+            or typed_destination.read_bytes() != exported
+            or projects.parent_id != notes.object_id
+            or projects.kind != directory_volume.EntryType.DIRECTORY):
+        raise RuntimeError("nested mkdir did not preserve the prior snapshot or parent link")
+    cold_nested_log = session(nested_destination, [
+        (b"ls /notes", b"projects/"),
+        (b"cat /state.txt", b"unchanged typed file"),
+        (b"mkdir /notes/denied", b"Write denied"),
+    ])
+    aborted_nested = scratch / "typed-nested-interrupted.raw"
+    session(typed_destination, [(b"mkdir /notes/aborted", b"Directory created")],
+            export=aborted_nested, interrupt=True)
+    if aborted_nested.exists() or typed_destination.read_bytes() != exported:
+        raise RuntimeError("interrupted typed session changed or exported the source image")
+    if evidence:
+        (evidence / "console-typed-nested-mkdir.txt").write_bytes(nested_log + cold_nested_log)
+        shutil.copyfile(nested_destination, evidence / "console-typed-nested-mkdir.raw")
+    print("PASS nested typed mkdir parent scoping, persistence and read-only cold boot", flush=True)
