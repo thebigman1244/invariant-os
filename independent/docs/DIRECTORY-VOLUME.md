@@ -3,7 +3,7 @@
 Format 3 stores typed file and directory records with stable object IDs.
 The guest validates these volumes before init enumerates directories or
 opens regular files by absolute path, including empty files. Ordinary
-attachments are read-only. Console init can create a root directory when an
+attachments are read-only. Console init can create directories when an
 explicitly writable typed copy is attached. The launcher can export the
 committed image after a clean console exit.
 
@@ -26,13 +26,14 @@ before ranking a slot. Choose the highest valid generation from 1 through
 2⁶³−1. Two valid slots with the same generation make the volume ambiguous.
 A torn or invalid newer slot leaves the older committed snapshot mountable.
 
-The guest and host fixture writers select the inactive slot and write all ten payload sectors,
-flushes, writes the new footer, then flushes again. Object IDs in each
+The guest and host fixture writers select the inactive slot, write all ten
+payload sectors, flush, write the new footer, then flush again. Object IDs in each
 committed slot must remain meaningful when mounted alone. The format
 keeps an issued object's ID and type across renames or changes to data.
-Root directory creation appends an extent-free directory record whose ID
-equals the previous high-water mark. It increments the record count and
-high-water mark and keeps existing records and data unchanged.
+Directory creation appends an extent-free record whose ID equals the
+previous high-water mark. Its parent is the resolved directory ID, or 1
+when the path names a root child. The operation increments the record count
+and high-water mark while preserving existing records and data.
 
 ## Slot payload
 
@@ -115,10 +116,11 @@ the root. Directory labels include a trailing slash. Use `ls /examples`,
 `cat /examples/nested.txt`, or `edit /examples/nested.txt` to browse and view
 the sample. The editor opens the example read-only. Append
 `--export-volume build/directory-copy.raw` when starting the launcher to
-use a writable temporary copy. Enter `mkdir /notes` to create an empty root
-directory and `exit` to publish the verified image. The original stays
-intact, and the launcher rejects an existing destination. Guest nested
-directory creation and typed file mutations are pending.
+use a writable temporary copy. Enter `mkdir /notes` and then
+`mkdir /notes/projects`. Each command requires an existing parent directory.
+Enter `exit` to publish the verified image. The original stays intact,
+and the launcher rejects an existing destination. Typed regular-file
+mutations are pending.
 
 For fixtures that assign object IDs explicitly, use the Python codec:
 
@@ -146,5 +148,5 @@ latest valid slot, falling back from invalid typed metadata, rejecting
 duplicate valid generations, and preserving the image during guest reads.
 They also cover nested listings, absolute reads, path errors, and the
 read-only editor. Export checks cover unchanged copies and committed
-root directories, source and destination protection, and reading the
-exported directory after a fresh boot.
+root and nested directories, source and destination protection, and directory
+visibility after reboot. Interrupting the guest discards its temporary copy.
