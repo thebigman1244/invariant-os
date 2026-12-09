@@ -1,0 +1,150 @@
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from language.assembler import AssemblyError, assemble_source
+from language.compiler import HEADER, IMAGE_LIMIT, SOURCE_LIMIT
+
+
+def task(body):
+    return ".entry start\nstart:\n" + body
+
+
+class AssemblerTests(unittest.TestCase):
+    def test_explicit_entry_and_relative_targets_in_both_directions(self):
+        source = """.entry start
+early: ret
+start: call worker
+       jmp finish
+worker: jne early
+        ret
+finish: ud2
+"""
+        image = assemble_source(source)
+        self.assertEqual(HEADER.unpack_from(image), (b"IVX1", 1, len(image), HEADER.size + 1))
+        code = image[HEADER.size:]
+        self.assertEqual(code[0], 0xc3)
+        self.assertEqual(code[1], 0xe8)
+        self.assertEqual(6 + struct.unpack_from("<i", code, 2)[0], 11)
+        self.assertEqual(code[6], 0xe9)
+        self.assertEqual(11 + struct.unpack_from("<i", code, 7)[0], 18)
+        self.assertEqual(code[11:13], b"\x0f\x85")
+        self.assertEqual(17 + struct.unpack_from("<i", code, 13)[0], 0)
+        self.assertEqual(code[18:], b"\x0f\x0b")
+
+    def test_register_and_literal_encodings(self):
+        cases = {
+            "mov edi, 73": "bf 49 00 00 00",
+            "mov r15d, 0xffffffff": "41 bf ff ff ff ff",
+            "mov r8, -9223372036854775808": "49 b8 00 00 00 00 00 00 00 80",
+            "mov r15, 0xffffffffffffffff": "49 bf ff ff ff ff ff ff ff ff",
+            "mov r10d, -0X80": "41 ba 80 ff ff ff",
+            "mov eax, +00009": "b8 09 00 00 00",
+            "mov r9, r12": "4d 89 e1",
+            "mov eax, r9d": "44 89 c8",
+            "add r12, rdx": "49 01 d4",
+            "sub r9d, r12d": "45 29 e1",
+            "xor rax, rax": "48 31 c0",
+            "cmp r15, r14": "4d 39 f7",
+            "test edi, edi": "85 ff",
+            "push rax": "50",
+            "push r15": "41 57",
+            "pop r12": "41 5c",
+            "int 128": "cd 80",
+            "nop": "90",
+            "ret": "c3",
+            "ud2": "0f 0b",
+        }
+        for statement, encoded in cases.items():
+            with self.subTest(statement=statement):
+                self.assertEqual(assemble_source(task(statement))[HEADER.size:], bytes.fromhex(encoded))
+
+    def test_conditional_opcodes(self):
+        for direction, opcode in (("jo", 0x80), ("jno", 0x81), ("jb", 0x82), ("jae", 0x83),
+                                  ("je", 0x84), ("jne", 0x85), ("jbe", 0x86), ("ja", 0x87),
+                                  ("jl", 0x8c), ("jge", 0x8d), ("jle", 0x8e), ("jg", 0x8f)):
+            with self.subTest(direction=direction):
+                self.assertEqual(assemble_source(task(f"{direction} start"))[HEADER.size:],
+                                 bytes((0x0f, opcode, 0xfa, 0xff, 0xff, 0xff)))
+
+    def test_comments_case_and_label_aliases_are_deterministic(self):
+        formatted = ".ENTRY Start # declaration\n\nStart: ; alias\nSame:\tMOV\tEDI, 0x49\n"
+        self.assertEqual(assemble_source(formatted), assemble_source(task("mov edi, 73")))
+        with self.assertRaisesRegex(AssemblyError, "undefined entry label"):
+            assemble_source(formatted.replace("Start:", "start:"))
+
+    def test_invalid_labels_and_bad_entry(self):
+        cases = {
+            "ret": "missing .entry",
+            ".entry nowhere\nret": "^1: undefined entry label",
+            ".entry start\nstart:": "^2: label.*precede an instruction",
+            ".entry start\nstart: jmp end\nend:": "^3: label.*precede an instruction",
+            ".entry start\nstart: nop\nstart: ret": "^3: duplicate label",
+            ".entry start\n.entry start\nstart: ret": "^2: duplicate .entry",
+            ".entry start, other\nstart: ret": "^1: .entry expects 1 operand",
+            ".entry 5start\n5start: ret": "^1: invalid label",
+            ".entry start\nstart: ret\nr8: nop": "^3: label.*register name",
+            task("jmp missing"): "^3: undefined branch label",
+            task("jmp 12"): "^3: invalid label",
+            task("jmp rax"): "^3: branch requires a label",
+        }
+        for source, pattern in cases.items():
+            with self.subTest(source=source), self.assertRaisesRegex(AssemblyError, pattern):
+                assemble_source(source)
+
+    def test_invalid_instructions_operands_and_widths(self):
+        cases = {
+            "div ecx": "unknown instruction",
+            "mov bl, 1": "expected a 32-bit or 64-bit register",
+            "mov rax, eax": "register widths must match",
+            "cmp ecx, rax": "register widths must match",
+            "add eax, 2": "expected a 32-bit or 64-bit register",
+            "mov eax, [rax]": "expected a register or integer literal",
+            "mov eax, 0x": "expected a register or integer literal",
+            "mov eax, 4294967296": "literal does not fit 32 bits",
+            "mov eax, -2147483649": "literal does not fit 32 bits",
+            "mov rax, 18446744073709551616": "literal does not fit 64 bits",
+            "mov rax, -9223372036854775809": "literal does not fit 64 bits",
+            "mov rax, " + "9" * 10000: "literal does not fit 64 bits",
+            "mov eax,": "mov expects 2 operands",
+            "pop r8d": "pop requires a 64-bit register",
+            "int 0x81": "system call vector 0x80",
+            "ret 1": "ret expects 0 operands",
+        }
+        for statement, pattern in cases.items():
+            with self.subTest(statement=statement[:80]), self.assertRaisesRegex(AssemblyError, pattern):
+                assemble_source(task(statement))
+
+    def test_source_and_exact_image_bounds(self):
+        maximum_body = "nop\n" * (IMAGE_LIMIT - HEADER.size - 1) + "ret"
+        image = assemble_source(task(maximum_body))
+        self.assertEqual(len(image), IMAGE_LIMIT)
+        self.assertEqual(image[-1], 0xc3)
+        with self.assertRaisesRegex(AssemblyError, "executable exceeds one 4096-byte page"):
+            assemble_source(task(maximum_body + "\nnop"))
+        with self.assertRaisesRegex(AssemblyError, "source exceeds 65536 characters"):
+            assemble_source(" " * (SOURCE_LIMIT + 1))
+
+    def test_cli_output_is_atomic_and_sample_is_reproducible(self):
+        language = Path(__file__).resolve().parents[1] / "language"
+        sample = language / "examples" / "status.asm"
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.asm"
+            output = Path(directory) / "task.ivx"
+            source.write_bytes(sample.read_bytes())
+            command = [sys.executable, str(language / "assembler.py"), str(source), str(output)]
+            subprocess.run(command, check=True)
+            image = output.read_bytes()
+            self.assertEqual(image, assemble_source(sample.read_text(encoding="utf-8")))
+            source.write_text(task("mov rax, bl"), encoding="utf-8")
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(": 3: expected a register or integer literal", result.stderr)
+            self.assertEqual(output.read_bytes(), image)
+
+
+if __name__ == "__main__":
+    unittest.main()
