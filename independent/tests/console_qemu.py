@@ -332,7 +332,7 @@ def check_export(configuration, scratch, image, timeout, evidence):
         (b"rm state.txt", b"Write denied"),
     ])
     mutation_log = session(mutation_source, [
-        (b"rm", b"Usage: rm <name>"),
+        (b"rm", b"Usage: rm <path>"),
         (b"mv state.txt", b"Usage: mv <source> <destination>"),
         (b"rm hello.txt", b"Write denied"),
         (b"mv hello.txt state.txt", b"Write denied"),
@@ -493,3 +493,45 @@ def check_export(configuration, scratch, image, timeout, evidence):
         (evidence / "console-typed-notes-failed-save.txt").write_bytes(failure_log)
     print("PASS scoped typed file creation, writes, empty and failed saves, export and cold boot",
           flush=True)
+
+    renamed_destination = scratch / "typed-rename-export.raw"
+    renamed_path = b"/notes/revised.txt"
+    rename_log = session(notes_destination, [
+        (b"mkdir /notes/projects", b"Directory created"),
+        (b"rm /notes/projects", b"Expected a regular file"),
+        (b"rm /state.txt", b"Write denied"),
+        (b"mv " + notes_path + b" /notes/projects", b"Destination already exists"),
+        (b"mv " + notes_path + b" /elsewhere.txt", b"Write denied"),
+        (b"mv " + notes_path + b" " + renamed_path, b"Renamed"),
+        (b"cat " + renamed_path, b"final text"),
+        (b"cat " + notes_path, b"Cannot open file"),
+    ], export=renamed_destination, generation=8)
+    renamed_image = renamed_destination.read_bytes()
+    renamed_slot, renamed_snapshot = directory_volume.recover_volume(renamed_image)
+    renamed = renamed_snapshot.lookup(renamed_path.decode())
+    if (notes_destination.read_bytes() != notes_export or renamed.object_id != saved.object_id
+            or renamed.data != saved.data or renamed.parent_id != saved.parent_id):
+        raise RuntimeError("typed rename altered the source, object identity, parent, or contents")
+    removal_destination = scratch / "typed-removal-export.raw"
+    removal_log = session(renamed_destination, [
+        (b"rm " + renamed_path, b"Removed"),
+        (b"rm " + renamed_path, b"File not found"),
+        (b"ls /notes", b"projects/"),
+    ], export=removal_destination, generation=9)
+    removed_image = removal_destination.read_bytes()
+    _, removed_snapshot = directory_volume.recover_volume(removed_image)
+    if (renamed_destination.read_bytes() != renamed_image
+            or removed_image[renamed_slot.offset:] != renamed_image[renamed_slot.offset:]
+            or any(entry.object_id == renamed.object_id for entry in removed_snapshot.entries)
+            or removed_snapshot.next_object_id != renamed_snapshot.next_object_id):
+        raise RuntimeError("typed removal did not preserve its source, prior slot or ID high-water mark")
+    cold_removal_log = session(removal_destination, [
+        (b"cat " + renamed_path, b"Cannot open file"),
+        (b"cat /state.txt", b"unchanged typed file"),
+        (b"ls /notes", b"projects/"),
+    ])
+    if evidence:
+        (evidence / "console-typed-rename-remove.txt").write_bytes(
+            rename_log + removal_log + cold_removal_log)
+        shutil.copyfile(removal_destination, evidence / "console-typed-rename-remove.raw")
+    print("PASS typed file rename and removal, stable identity, and cold reboot", flush=True)
