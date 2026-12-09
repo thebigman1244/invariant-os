@@ -17,20 +17,18 @@ python3 tests/check.py --jobs 2 --evidence-dir build/evidence
 
 ## Next dependency
 
-Extend the read-only VFS from the one bootstrap object to multiple files
-and directory iteration. Keep the validated user-copy and per-task handle
-checks in the open path. Implement checked writes to user output buffers
-for bulk reads. Verify cross-page buffers when the address layout grows,
-alongside invalid mappings, revoked handles, and file length bounds.
-Compile a native program into the root volume, then teach init to launch
-it through a validated executable loader.
+Implement persistent file updates with a recoverable metadata commit.
+Specify an on-disk version with independent current and previous metadata
+records. Keep the existing read-only format mountable. Use the verified
+Virtio flush path and separate disposable backing files. Test lost or torn
+writes between each phase and verify the next boot recovers the previous
+or new committed file. Add directory nesting, permissions, and broader
+service startup after the update protocol has those guarantees.
 
-Then implement persistent changes to the volume. First specify a recoverable
-metadata update and on-disk version transition. Use the verified Virtio
-flush path and separate disposable backing files. Test lost or torn writes
-between phases and verify the next boot recovers the previous or new committed
-file. Directory nesting, permissions, and broader service startup follow
-those guarantees.
+The current read-only VFS opens multiple files by name, enumerates the
+root, checks whole user buffers for bulk output, and runs a validated
+`service.ivx` through native init. Keep the normal, malformed-image and
+fault-containment VM cases when advancing the format.
 
 The scheduler is single-CPU, runs integer state, and serves a static table
 of test services. Production service management needs restart policies,

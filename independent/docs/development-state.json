@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "7f3695f44fc08da1bd639bb54e84bbf62e2c65df",
+  "latest_verified_code_commit": "014436f0a32eb6d60f8636bb80976d2231127927",
   "status": "in_development",
-  "current_milestone": "read-only VFS with per-task file handles and checked path input",
+  "current_milestone": "read-only multi-file root, directory iteration, bulk reads, and native volume launch",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -13,13 +13,13 @@
     "IVX1 execution and host-side Invariant Language compiler",
     "Virtio block read, exact-LBA write, flush, and missing-device handling",
     "CRC-checked root volume and opaque task-owned read-only handles",
-    "checked user-read spans in code and stack pages with guard-page and high-address rejection"
+    "checked user-read spans in code and stack pages with guard-page and high-address rejection",
+    "init launches a CRC-checked IVX1 program from disk and reaps normal and fault exits",
+    "indexed root enumeration and whole-buffer bulk reads into writable user pages"
   ],
   "next_dependencies": [
-    "checked copying to user output buffers and bulk file reads",
-    "multiple named VFS objects and directory iteration",
-    "launch a native executable from the root volume",
-    "write transactions, crash recovery, and permissioned persistence",
+    "recoverable dual-generation volume metadata and fault-injected remount tests",
+    "permissioned file writes using Virtio flush",
     "input, display, networking, applications, package management, installation, and self-hosting"
   ],
   "known_limits": [
@@ -50,31 +50,34 @@
       "virtio-absent",
       "virtio-block",
       "volume-directory-crc",
+      "volume-exec",
+      "volume-exec-fault",
+      "volume-exec-invalid",
       "volume-file-crc",
       "volume-init-capability",
       "volume-read"
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "68b1bf60862eb68aa96c8d32f134e22271d5efde1b46d563f4ee4194e246003c",
-      "KERNEL.BIN": "c07353ed4d3e5680a8e4a4fbbd645ec125cdc1598b56e912e95ff50617603eb9",
-      "invariant-os.img": "24e5c138faaddd3ced3a01983d6f1bdc2ad8ded23e5ba9b9614c3a5de5899e64"
+      "KERNEL.BIN": "d6a93c2bc4efcf15ee1123e61d261e33efff472feb7867f99d140c7de02d924c",
+      "invariant-os.img": "eb367b932bbddcec1d5e5fa6d9c4f94824a65cea9e8143a55aa94d84303db47b"
     },
     "qemu_launch_to_idle_seconds": {
-      "boot-512": 2.22,
-      "boot-256": 2.26
+      "boot-256": 2.56,
+      "boot-512": 2.57
     },
     "scheduler_event_counts": {
-      "boot-512": {
-        "context switches": 101,
-        "PIT task switches": 45,
+      "boot-256": {
+        "context switches": 100,
+        "PIT task switches": 43,
         "IPC blocks": 8,
         "IPC wakes": 8,
         "launched": 25,
         "reaped": 25,
         "idle PIT ticks": 3
       },
-      "boot-256": {
-        "context switches": 103,
+      "boot-512": {
+        "context switches": 102,
         "PIT task switches": 45,
         "IPC blocks": 8,
         "IPC wakes": 8,
