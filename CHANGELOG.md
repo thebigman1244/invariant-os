@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added an isolated Virtio Ethernet round-trip test with exact transmit and receive frames on QEMU loopback.
+
 - Added `grant /directory` to select one writable directory for a typed-volume console session. `/notes` remains the default.
 - Added an opt-in QEMU test scene for app-owned pixel surfaces, with clipping, ownership checks, and cleanup on exit or fault.
 

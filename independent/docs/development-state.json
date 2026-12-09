@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "9898005c2f50cac13445c8812e9c47b0db863684",
+  "latest_verified_code_commit": "f6d7f0e698d30403c64b39ef3dc0e0ac5397991d",
   "status": "in_development",
-  "current_milestone": "session-selected typed directory grants and application-owned surfaces in profile 25",
+  "current_milestone": "isolated Virtio Ethernet round trip on the QEMU q35 test profile",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -42,9 +42,11 @@
     "graphical console uses PS/2 motion to draw a clipped pointer over GOP output and restores the underlying pixels while preserving keyboard input",
     "host Python assembles a bounded x86-64 subset to IVX1, and graphical and headless console fixtures run both assembled and compiled tasks",
     "console init selects one existing typed writable directory for the session; operations are direct-child scoped and committed remounts preserve the grant",
-    "profile 25 native applications own separate pixel surfaces with bounded row uploads, clipped presentation and task-exit cleanup"
+    "profile 25 native applications own separate pixel surfaces with bounded row uploads, clipped presentation and task-exit cleanup",
+    "profile 26 transmits and receives exact 60-byte Ethernet frames using legacy Virtio split queues and a loopback-only QEMU peer"
   ],
   "next_dependencies": [
+    "bounded ARP and IPv4 validation over the isolated Virtio link",
     "explicit writable-directory delegation for untrusted applications",
     "directory management and general file permissions beyond the fixed state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting",
@@ -66,7 +68,8 @@
     "typed regular-file mutations and new copy destinations are restricted to direct children of one session-selected directory on a writable typed copy",
     "mouse initializes in profile 24 and the graphical console when GOP and PS/2 are ready; click handling and desktop routing are pending",
     "the assembler is a host tool for bounded IVX1 tasks; bootloader and kernel still require Clang",
-    "application surfaces are available only in QEMU test profile 25; the normal graphical console retains its pointer"
+    "application surfaces are available only in QEMU test profile 25; the normal graphical console retains its pointer",
+    "Ethernet runs only in test profile 26, with no default network device, guest network API, ARP or IP stack"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -188,7 +191,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 63,
+    "integrated_pass_markers": 64,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -287,6 +290,14 @@
       "native_owners": 2,
       "framebuffer_marker": "QMP owned surface pixels and task-exit cleanup (1280x800)",
       "headless_marker": "headless surface creation denial"
+    },
+    "qemu_isolated_ethernet": {
+      "profile": 26,
+      "frame_bytes_each_direction": 60,
+      "host_peer_address": "127.0.0.1",
+      "guest_marker": "INV net: verified isolated Ethernet exchange",
+      "suite_marker": "isolated QEMU Virtio Ethernet transmit and receive",
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },
   "work_directory": "independent",

@@ -118,6 +118,18 @@ The pixel values carry 24-bit RGB in 32-bit words. The scene checks clipped
 draws, rejects cross-owner calls, and keeps the GOP aperture supervisor-only.
 Window interaction and pointer routing to applications are pending.
 
+## Isolated Ethernet test
+
+QEMU test profile 26 uses the legacy interface of a transitional Virtio PCI
+network device on q35. The guest uses separate transmit and receive split
+queues, a bounded DMA buffer, and bounded completion polling for one
+exchange. The QEMU socket backend connects to a Python peer listening only
+on `127.0.0.1`. The peer verifies all 60 transmit bytes and replies with a
+60-byte Ethernet frame that the guest verifies before halt.
+
+The default QEMU launcher attaches no network device. The test has no guest
+network API, ARP, or IP stack.
+
 ## Trust boundaries and limits
 
 The development configuration trusts the host, emulator, firmware, and supplied boot artifacts. Boot images are unsigned. File and generation CRCs detect corruption. The guest checks executable structure, task identity, and user address ranges. Isolation still shares a privileged kernel, which includes the display, input, and block drivers. Fault containment has been tested for selected exceptions and does not cover every architectural fault. The current target has one CPU, integer-only task contexts, and a fixed capability and service policy.
