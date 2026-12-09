@@ -162,15 +162,20 @@ create, replace, rename, and remove direct regular-file children of
 its current writable directory on a writable typed copy. The default is
 `/notes`. For example, enter `mv /notes/draft.txt /notes/revised.txt` to rename
 when the destination is absent. Enter `rm /notes/revised.txt` to remove it.
-This scope
-excludes directories and files in nested folders. The editor can save
-files of 0–512 bytes in that scope. If a save fails, the editor keeps the
+This scope excludes directories and files in nested folders. Typed
+regular files can use up to eight contiguous sectors within the shared
+4,096-byte data area. `cat` streams supported text beyond the first
+sector. The `write` command is limited by the console's command-line
+length. The editor opens and saves files of at most 512 bytes and
+explicitly declines larger files. If a save fails, the editor keeps the
 text available to print or discard.
 
 Enter `cp /hello.txt /notes/hello-copy.txt` to copy a readable typed file
 into a new name under the default directory. The source can be elsewhere
-in the typed volume. Copy preserves all bytes, including an empty file, and
-rejects an existing destination.
+in the typed volume. Copy preserves all bytes, including an empty file,
+and rejects an existing destination. Creation and replacement need a
+contiguous run of sectors. If it cannot fit, the console reports
+`Volume is full`.
 
 Enter `grant /notes/projects` to select the existing `/notes/projects`
 directory for this session. Use `fsinfo` to see `Write scope: /notes/projects`.
@@ -235,8 +240,9 @@ for recovery.
 Enter `edit state.txt` at the `invariant>` prompt to open the file. File names
 must already exist. The editor accepts printable ASCII with LF or CRLF line
 endings, up to 512 bytes. On an explicitly writable generation volume, it can
-save changes to `hello.txt` or `state.txt`. Other readable ASCII files open
-in view-only mode.
+save changes to `hello.txt` or `state.txt` on a flat volume, or to an
+existing direct file child of the selected writable directory on a typed
+volume. Other readable ASCII files open in view-only mode.
 
 | At the `edit>` prompt | Action |
 | --- | --- |

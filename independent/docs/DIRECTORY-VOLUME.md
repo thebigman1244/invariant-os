@@ -57,7 +57,7 @@ object ID. Placement within the table never determines object identity.
 | Record byte offset | Field |
 | --- | --- |
 | 0–31 | NUL-terminated, zero-padded ASCII component with 1–31 name bytes |
-| 32 | u64 logical data LBA, or zero for an extent-free object |
+| 32 | u64 first logical data LBA, or zero for an extent-free object |
 | 40 | u32 file byte length |
 | 44 | u32 IEEE CRC32 of the file bytes |
 | 48 | u16 object ID |
@@ -66,10 +66,13 @@ object ID. Placement within the table never determines object identity.
 | 53–63 | Zero |
 
 Directories and zero-length files have zeroes in the LBA, length, and CRC
-fields. A nonempty file holds 1–512 bytes in a unique data sector from
-logical LBA 2 through 9. The bytes after its length and all bytes in unused
-sectors must be zero. Empty files and directories are distinguished by
-type.
+fields. A nonempty file holds 1–4,096 bytes in `ceil(length / 512)`
+contiguous sectors from logical LBA 2 through 9. Extents may not overlap.
+The total budget is eight sectors, including each file's last-sector
+padding. The file CRC covers exactly its logical bytes, and the remaining
+bytes of its final sector and all unused sectors must be zero. Empty files
+and directories are distinguished by type. Existing one-sector records use
+the same representation.
 
 ## Identity and paths
 
@@ -111,7 +114,7 @@ python3 tools/mkvolume.py build/directory-v3.raw --tree build/tree
 ```
 
 The tool includes empty directories and empty regular files. The whole tree
-has room for eight records. Files can hold up to 512 bytes. Symbolic links
+has room for eight records and eight sectors of file data. Symbolic links
 and other special files are rejected. Keep the disk image outside its input
 tree. Boot with `--volume build/directory-v3.raw` and enter `ls /` to list
 the root. Directory labels include a trailing slash. Use `ls /examples`,
@@ -126,8 +129,11 @@ and the launcher rejects an existing destination. On a writable copy, use
 to modify it. Use `mv /notes/draft.txt /notes/revised.txt` to rename to an
 absent destination or `rm /notes/revised.txt` to remove the file. Rename
 changes only the name. Removal preserves the ID high-water mark and clears
-any released data sector in the new generation. The previous generation
-can retain the file and its data. Use
+every released data sector in the new generation. Replacement can grow,
+shrink, or relocate an extent while preserving the file's identity. An
+allocation that cannot find a contiguous run fails without publishing a
+generation. The previous generation can retain replaced or removed file
+data. Use
 `cp /hello.txt /notes/hello-copy.txt` to create a separate object directly
 under the default `/notes` scope with the same bytes as the readable source.
 Empty files copy without an extent, and an existing destination is

@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added contiguous multi-sector typed files and full-page IVX1 launch. Typed copy and replacement use the existing inactive-slot commit, and the editor reports files above its 512-byte limit.
+
 - Added a native UEFI installer for a fresh, marked QEMU disk. The host publishes the installed disk after a clean guest exit and a full byte comparison with the prepared image.
 
 - Added host-side provisioning of a fixed-layout virtual disk with UEFI boot files and an Invariant root partition. The native console can commit changes on a private writable copy and export that disk after a clean exit.

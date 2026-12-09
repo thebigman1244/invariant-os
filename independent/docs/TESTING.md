@@ -34,6 +34,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Binary copy | Exact 512-byte copy to a new `state.txt`, invalid arguments, denied writes, existing destination, unchanged source image, and readability after cold reboot |
 | State rename and remove | Read-only and protected-name denial, existing destination preservation, authorized rename and removal, and committed state after reboot |
 | Typed directory volume | Latest valid generation, fallback from invalid typed metadata, duplicate-generation rejection, legacy root-file visibility, empty file EOF, and denied writes |
+| Multi-sector typed files | Full read and launch, scoped copy, replace, rename and remove, contiguous capacity, cold boot, and fallback from invalid extents |
 | Typed paths | Root and nested directory listings, absolute reads, read-only editor open, malformed path errors, and paths beyond the legacy flat-name limit |
 | Typed directory creation | Root and nested creation, missing or non-directory parent, sibling collisions, read-only denial, export and cold reboot, and interruption without export |
 | Volume export | Console writes and editor saves survive a fresh read-only guest boot. The test also checks read-only denial, interruption without publication, and destination collisions. |
@@ -54,8 +55,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 79 host unit tests
-and 76 verification pass markers at code commit `4599fb9`. The markers cover
+The [development tracker](development-state.json) records 82 host unit tests
+and 77 verification pass markers at code commit `ba3acb7`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -130,6 +131,16 @@ The typed-volume checks cover path traversal, generation recovery, scoped file
 mutations, clean export, interruption, and cold boot. A separate QEMU syscall
 probe exercised the 256-byte path limit, caller permissions, and output-buffer
 bounds.
+
+The multi-sector fixture reads through the end of a second sector, runs a
+compiled 824-byte IVX1, and verifies a 4,096-byte IVX1 whose entry is at
+the end of the mapped page on an installed disk. It checks copy, rename,
+replacement, removal, the shared sector budget, a read-only cold boot,
+and editor refusal above 512 bytes. A newer generation with overlapping
+extents or an invalid logical file CRC falls back to the previous valid
+generation. Evidence includes `large-typed-volume.txt` and
+`large-typed-volume.raw`. A separate QEMU probe confirmed that
+`--deny-volume-exec` rejects the full 4,096-byte IVX1 before execution.
 
 The installed-disk test boots with one Virtio disk. It saves a file with
 the native editor, copies and runs an IVX1 program, and checks both after a
