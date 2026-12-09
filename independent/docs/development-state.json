@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "4ac4df280cf35cf750f56593b38d6d6ba9e308bb",
+  "latest_verified_code_commit": "a7aa30d1b20380adc4133541e28d7654366a13fa",
   "status": "in_development",
-  "current_milestone": "isolated static-neighbor IPv4 ICMP echo and checksum rejection",
+  "current_milestone": "isolated ARP address learning and multi-module IVX1 linking",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -44,10 +44,12 @@
     "console init selects one existing typed writable directory for the session; operations are direct-child scoped and committed remounts preserve the grant",
     "profile 25 native applications own separate pixel surfaces with bounded row uploads, clipped presentation and task-exit cleanup",
     "profile 26 transmits and receives exact 60-byte Ethernet frames using legacy Virtio split queues and a loopback-only QEMU peer",
-    "profile 27 verifies one IPv4 ICMP echo with static TEST-NET-1 peers and rejects separate IPv4 and ICMP checksum faults"
+    "profile 27 verifies one IPv4 ICMP echo with static TEST-NET-1 peers and rejects separate IPv4 and ICMP checksum faults",
+    "profile 28 learns a peer's non-default unicast MAC through checked ARP, uses it for IPv4 echo, and denies an inconsistent sender",
+    "host assembler emits IVXO objects and the host linker resolves relative external branches into IVX1; both module orders return 73 in the guest"
   ],
   "next_dependencies": [
-    "bounded ARP address resolution over the isolated Virtio link",
+    "bounded neighbor state, address configuration and transport over the isolated Virtio link",
     "explicit writable-directory delegation for untrusted applications",
     "directory management and general file permissions beyond the fixed state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting",
@@ -70,7 +72,8 @@
     "mouse initializes in profile 24 and the graphical console when GOP and PS/2 are ready; click handling and desktop routing are pending",
     "the assembler is a host tool for bounded IVX1 tasks; bootloader and kernel still require Clang",
     "application surfaces are available only in QEMU test profile 25; the normal graphical console retains its pointer",
-    "Ethernet and IPv4 echo are limited to isolated profiles 26 and 27; ordinary boots have no network device, and ARP, routing and the guest network API are pending"
+    "Ethernet, ARP and IPv4 echo remain isolated to QEMU profiles 26\u201328; ordinary boots have no network device, and routing and the guest network API are pending",
+    "IVXO linking runs on host Python and targets the bounded IVX1 task format"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -192,7 +195,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 65,
+    "integrated_pass_markers": 67,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -311,6 +314,40 @@
         "invalid IPv4 header checksum",
         "invalid ICMP checksum"
       ],
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
+    },
+    "host_linker_unit_tests": 10,
+    "qemu_isolated_arp_echo": {
+      "profile": 28,
+      "host_peer_address": "127.0.0.1",
+      "learned_mac": "02:44:25:91:78:33",
+      "guest_marker": "INV net: verified ARP resolution and IPv4 echo",
+      "suite_marker": "isolated QEMU ARP resolution, learned IPv4 destination and invalid-sender rejection",
+      "separate_qemu_probes": {
+        "accepted": [
+          "padded reply",
+          "unpadded reply"
+        ],
+        "rejected": [
+          "sender MAC differs from frame source",
+          "target MAC mismatch",
+          "unexpected echo-frame MAC",
+          "sender IPv4 mismatch",
+          "multicast sender MAC",
+          "zero sender MAC"
+        ]
+      }
+    },
+    "qemu_ivxo_linker": {
+      "module_orders": [
+        "entry then helper",
+        "helper then entry"
+      ],
+      "exit_statuses": [
+        73,
+        73
+      ],
+      "suite_marker": "linked IVX1 call and return in both module orders (status 73)",
       "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },

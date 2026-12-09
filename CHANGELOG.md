@@ -2,6 +2,9 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added checked ARP resolution before an isolated IPv4 echo. The QEMU fixture verifies the guest uses the learned peer address and rejects an inconsistent sender.
+- Added relocatable IVXO objects and a host linker. The linked example runs as IVX1 in both module orders.
+
 - Added an isolated IPv4 ICMP echo probe with static peers and separate rejection tests for invalid IPv4 and ICMP checksums.
 - Added an isolated Virtio Ethernet round-trip test with exact transmit and receive frames on QEMU loopback.
 

@@ -26,8 +26,8 @@ verified code commit and test evidence.
   Graphics testing covers the emulated GOP framebuffer and the graphical
   console's PS/2 pointer. Click interactions and a desktop remain pending.
   Writable storage tests use disposable images and a scoped init policy.
-  Separate QEMU profiles verify raw Ethernet and an IPv4 ICMP echo
-  exchange over a loopback-only peer. Ordinary boots leave networking disabled.
+  Separate QEMU profiles verify raw Ethernet, ARP resolution, and an IPv4
+  ICMP echo exchange over a loopback-only peer. Ordinary boots leave networking disabled.
 - **In development.** File management commands and broader filesystem permissions.
 - **Planned.** Graphical desktop, general IP networking, package management,
   virtual-disk installation, native development tools, and self-hosting.
@@ -41,7 +41,7 @@ verified code commit and test evidence.
 | Processes and IPC | Native init supervises ring-3 tasks. Each task has a private address space, and kernel checks enforce endpoint and handle permissions. |
 | Storage | A secondary Virtio block disk holds the original root-volume format. Its two-generation layout preserves a previous valid snapshot across an interrupted commit. |
 | Executables | The loader validates IVX1 headers and maps native x86-64 code and a private writable stack. |
-| Tools | The host compiler emits IVX1 from typed status tasks. A host assembler emits IVX1 from a bounded Intel-style x86-64 subset. |
+| Tools | The host compiler emits IVX1 from typed status tasks. The host assembler emits IVX1 or relocatable IVXO objects, and the host linker combines those objects into IVX1. |
 
 See the [architecture and threat model](independent/docs/ARCHITECTURE.md) and
 [volume format and system calls](independent/docs/VOLUME.md). The
@@ -133,6 +133,11 @@ Enter `run status.ivx` to see `Exit status 0x0049`. The assembler runs
 on host Python and handles register operands, literals, and direct label
 branches. The bootloader and kernel still build with Clang. See the
 [assembler reference](independent/language/ASSEMBLER.md).
+
+Use `assembler.py --object` to assemble separate modules, then pass their
+IVXO object files to `language/linker.py`. The linked example calls a
+function in another module and returns 73 in either input order. See the
+[linked example commands](independent/language/ASSEMBLER.md#assemble-and-link-multiple-modules).
 
 ## Security and isolation
 
