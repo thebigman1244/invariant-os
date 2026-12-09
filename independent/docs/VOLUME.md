@@ -24,8 +24,10 @@ python3 tools/run_qemu.py --volume build/root.img
 ```
 
 The launcher makes a temporary copy of the supplied image and attaches it
-read-only. The kernel offers handle 1 for the discoverable `hello.txt` to
-PID 1. Syscall 9 reads one byte at the supplied offset. The bootstrap ABI
-does not provide general file opens or a user pointer interface. The driver
+read-only. The kernel grants only PID 1 access to the bootstrap root object for `hello.txt`.
+Syscall 10 opens object 1 and returns an opaque file handle. Syscall 9
+takes the handle in RDI and byte offset in RSI. Syscall 11 closes the handle.
+All remaining handles owned by a task are released on exit. The bootstrap
+ABI uses a fixed object ID and integer arguments. The driver
 can write and flush sectors independently. The volume layer currently
 supports directory lookup and reads.

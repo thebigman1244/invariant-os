@@ -14,6 +14,13 @@ task_validation_run:
     call tasks_run
     jc .Ltask_validation_done
     mov rbx, [r12 + CTX_WORKSPACE]
+    lea rdi, [rbx + VFS_HANDLE_TABLE]
+    mov ecx, VFS_HANDLE_COUNT
+.Ltask_check_handles:
+    cmp qword ptr [rdi + VFS_HANDLE_ID], 0
+    jne .Ltask_handles_leaked
+    add rdi, VFS_HANDLE_STRIDE
+    loop .Ltask_check_handles
     task_counter task_switches_message, TASKS_SWITCHES
     task_counter task_timer_switches_message, TASKS_TIMER_SWITCHES
     task_counter task_blocks_message, TASKS_IPC_BLOCKS
@@ -28,6 +35,9 @@ task_validation_run:
     lea rsi, [rip + task_validation_message]
     call serial_string
     clc
+    jmp .Ltask_validation_done
+.Ltask_handles_leaked:
+    stc
 .Ltask_validation_done:
     pop rbx
     ret

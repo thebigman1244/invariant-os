@@ -434,6 +434,8 @@ tasks_schedule:
     lea r13, [rbx + TASKS_RECORDS]
     mov ebp, TASK_CAPACITY
 .Ltask_cleanup_next:
+    mov rdi, [r13 + TASK_PID]
+    call vfs_release_owner
     mov rdi, r13
     call tasks_release_resources
     adc qword ptr [rbx + TASKS_FAILURE], 0
@@ -629,6 +631,8 @@ task_terminate:
     mov rax, [rbx + VM_ROOT]
     mov cr3, rax
     mov rsp, [rbx + TASKS_RETURN_SP]
+    mov rdi, [r13 + TASK_PID]
+    call vfs_release_owner
     mov rdi, r13
     call tasks_release_resources
     adc qword ptr [rbx + TASKS_FAILURE], 0

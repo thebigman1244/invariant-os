@@ -7,6 +7,8 @@
 .equ INIT_SYS_YIELD, 6
 .equ INIT_SYS_SLEEP, 8
 .equ INIT_SYS_ROOT_READ, 9
+.equ INIT_SYS_ROOT_OPEN, 10
+.equ INIT_SYS_ROOT_CLOSE, 11
 .equ INIT_TRIALS, 8
 .equ INIT_PIT_SPIN_CYCLES, 50000000
 .equ INIT_FAULT_STATUS, 256 + 6
@@ -22,7 +24,12 @@ init_start:
     jne .Linit_exit_error
 .if INVARIANT_TEST == 15
     mov r9d, 22
+    mov eax, INIT_SYS_ROOT_OPEN
     mov edi, 1
+    int 0x80
+    test rax, rax
+    jle .Linit_exit_error
+    mov rdi, rax
     xor esi, esi
     lea r8, [rip + .Linit_root_expected]
     lea r11, [rip + .Linit_root_expected_end]
@@ -40,10 +47,24 @@ init_start:
     int 0x80
     cmp rax, -22
     jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_CLOSE
+    int 0x80
+    test rax, rax
+    jne .Linit_exit_error
     mov eax, INIT_SYS_ROOT_READ
-    mov edi, 2
+    xor esi, esi
     int 0x80
     cmp rax, -13
+    jne .Linit_exit_error
+    mov rdx, rdi
+    mov eax, INIT_SYS_ROOT_OPEN
+    mov edi, 1
+    int 0x80
+    test rax, rax
+    jle .Linit_exit_error
+    cmp rax, rdx
+    je .Linit_exit_error
+    cmp rax, 2
     jne .Linit_exit_error
 .endif
 
@@ -147,8 +168,13 @@ receiver_start:
     jne .Lreceiver_fail
 
     mov eax, INIT_SYS_ROOT_READ
-    mov edi, 1
+    mov edi, 2  # The fixture leaves this actual handle open in init.
     xor esi, esi
+    int 0x80
+    cmp rax, -13
+    jne .Lreceiver_fail
+    mov eax, INIT_SYS_ROOT_OPEN
+    mov edi, 1
     int 0x80
     cmp rax, -13
     jne .Lreceiver_fail

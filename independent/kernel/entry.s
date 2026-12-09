@@ -213,6 +213,7 @@ print_newline:
 .endif
 .include "kernel/services.inc"
 .include "fs/root.inc"
+.include "fs/handles.inc"
 .include "userland/init.inc"
 .include "tests/schedule.inc"
 
