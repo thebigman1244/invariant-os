@@ -1,45 +1,58 @@
+.equ VFS_IO_BUFFER, 105032
 .equ VFS_NEXT_HANDLE, 105600
 .equ VFS_HANDLE_TABLE, 105608
 .equ VFS_HANDLE_ID, 0
 .equ VFS_HANDLE_OWNER, 8
+.equ VFS_HANDLE_INDEX, 16
 .equ VFS_HANDLE_COUNT, 8
-.equ VFS_HANDLE_STRIDE, 16
+.equ VFS_HANDLE_STRIDE, 24
 .equ VFS_ROOT_OBJECT, 1
-.equ VFS_PATH_BUFFER, 105800
-.equ VFS_ROOT_NAME_BYTES, 9
+.equ VFS_PATH_BUFFER, VFS_HANDLE_TABLE + VFS_HANDLE_COUNT * VFS_HANDLE_STRIDE
 
-# Access is granted by the kernel's initial policy. The returned name is
-# opaque to user code and has a unique generation across task-ID reuse.
+# The initial policy grants PID 1 access to validated root files.
 vfs_open_path:
     cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
     jne .Lvfs_denied
     test rsi, rsi
     jz .Lvfs_bounds
-    cmp rsi, 31
+    cmp rsi, VOLUME_NAME_BYTES - 1
     ja .Lvfs_bounds
+
+    lea rax, [rbx + VFS_PATH_BUFFER]
+    xor ecx, ecx
+    mov [rax], rcx
+    mov [rax + 8], rcx
+    mov [rax + 16], rcx
+    mov [rax + 24], rcx
     mov rdx, rsi
     mov rsi, rdi
-    lea rdi, [rbx + VFS_PATH_BUFFER]
+    mov rdi, rax
     sub rsp, 8
     call copy_from_user
     lea rsp, [rsp + 8]
     jc .Lvfs_user_fault
-    cmp rdx, VFS_ROOT_NAME_BYTES
-    jne .Lvfs_missing
-    lea rdi, [rbx + VFS_PATH_BUFFER]
-    lea rsi, [rip + root_file_name]
-    mov ecx, VFS_ROOT_NAME_BYTES
-    repe cmpsb
-    jne .Lvfs_missing
-    mov edi, VFS_ROOT_OBJECT
 
+    # A counted path must not contain an embedded NUL.
+    lea rdi, [rbx + VFS_PATH_BUFFER]
+    mov ecx, edx
+    xor eax, eax
+    repne scasb
+    je .Lvfs_missing
+    lea rdi, [rbx + VFS_PATH_BUFFER]
+    jmp .Lvfs_open_name
+
+# The legacy fixed object remains bound to hello.txt.
 vfs_open_root:
     cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
     jne .Lvfs_denied
     cmp rdi, VFS_ROOT_OBJECT
     jne .Lvfs_missing
-    cmp qword ptr [rbx + ROOT_FILE_LENGTH], 0
-    je .Lvfs_missing
+    lea rdi, [rip + root_file_name]
+.Lvfs_open_name:
+    sub rsp, 8
+    call volume_find
+    lea rsp, [rsp + 8]
+    jc .Lvfs_missing
 
     lea rdx, [rbx + VFS_HANDLE_TABLE]
     mov ecx, VFS_HANDLE_COUNT
@@ -51,13 +64,15 @@ vfs_open_root:
     mov rax, -24
     ret
 .Lvfs_issue:
-    mov rax, [rbx + VFS_NEXT_HANDLE]
-    inc rax
+    mov rcx, [rbx + VFS_NEXT_HANDLE]
+    inc rcx
     js .Lvfs_exhausted
-    mov [rbx + VFS_NEXT_HANDLE], rax
-    mov [rdx + VFS_HANDLE_ID], rax
-    mov rcx, [r13 + TASK_PID]
-    mov [rdx + VFS_HANDLE_OWNER], rcx
+    mov [rdx + VFS_HANDLE_INDEX], rax
+    mov [rbx + VFS_NEXT_HANDLE], rcx
+    mov [rdx + VFS_HANDLE_ID], rcx
+    mov rax, [r13 + TASK_PID]
+    mov [rdx + VFS_HANDLE_OWNER], rax
+    mov rax, rcx
     ret
 .Lvfs_exhausted:
     mov rax, -28
@@ -83,15 +98,99 @@ vfs_find:
     jne .Lvfs_find_missing
     ret
 
-vfs_read_byte:
+# RDI handle, RSI trusted 512-byte buffer. Return checked size or errno.
+vfs_load_handle:
     sub rsp, 8
     call vfs_find
-    add rsp, 8
     test rdx, rdx
-    jz .Lvfs_denied
-    cmp rsi, [rbx + ROOT_FILE_LENGTH]
-    jae .Lvfs_bounds
-    movzx eax, byte ptr [rbx + ROOT_FILE_BYTES + rsi]
+    jz .Lvfs_load_denied
+    mov rdi, [rdx + VFS_HANDLE_INDEX]
+    call volume_read_index
+    jnc .Lvfs_load_done
+    mov rax, -5
+.Lvfs_load_done:
+    add rsp, 8
+    ret
+.Lvfs_load_denied:
+    add rsp, 8
+    jmp .Lvfs_denied
+
+vfs_read_byte:
+    push r14
+    mov r14, rsi
+    lea rsi, [rbx + VFS_IO_BUFFER]
+    call vfs_load_handle
+    test rax, rax
+    js .Lvfs_byte_done
+    cmp r14, rax
+    jae .Lvfs_byte_bounds
+    movzx eax, byte ptr [rbx + VFS_IO_BUFFER + r14]
+.Lvfs_byte_done:
+    pop r14
+    ret
+.Lvfs_byte_bounds:
+    pop r14
+    jmp .Lvfs_bounds
+
+# RDI handle, RSI offset, RDX user destination, R10 requested byte count.
+# Read up to EOF, returning zero at EOF. Validate the entire copied span.
+vfs_read_bulk:
+    push rbp
+    push r14
+    push r15
+    mov rbp, rsi
+    mov r14, rdx
+    mov r15, r10
+    lea rsi, [rbx + VFS_IO_BUFFER]
+    call vfs_load_handle
+    test rax, rax
+    js .Lvfs_bulk_done
+    cmp rbp, rax
+    ja .Lvfs_bulk_bounds
+    sub rax, rbp
+    cmp r15, rax
+    cmova r15, rax
+    lea rsi, [rbx + VFS_IO_BUFFER + rbp]
+    mov rdi, r14
+    mov rdx, r15
+    call copy_to_user
+    jc .Lvfs_bulk_user_fault
+    mov rax, r15
+.Lvfs_bulk_done:
+    pop r15
+    pop r14
+    pop rbp
+    ret
+.Lvfs_bulk_bounds:
+    mov rax, -22
+    jmp .Lvfs_bulk_done
+.Lvfs_bulk_user_fault:
+    mov rax, -14
+    jmp .Lvfs_bulk_done
+
+# RDI zero-based directory index, RSI user destination for a 32-byte name.
+vfs_read_dir:
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lvfs_denied
+    mov rax, [rbx + VOLUME_STATE]
+    test rax, rax
+    jz .Lvfs_missing
+    dec rax
+    cmp rdi, rax
+    jae .Lvfs_dir_end
+    shl rdi, 6
+    lea rax, [rbx + VOLUME_DIRECTORY + rdi]
+    mov rdi, rsi
+    mov rsi, rax
+    mov edx, VOLUME_NAME_BYTES
+    sub rsp, 8
+    call copy_to_user
+    lea rsp, [rsp + 8]
+    jc .Lvfs_user_fault
+    mov eax, 1
+    ret
+.Lvfs_dir_end:
+    xor eax, eax
     ret
 
 vfs_close:
@@ -131,7 +230,6 @@ vfs_release_owner:
 .Lvfs_bounds:
     mov rax, -22
     ret
-
 .Lvfs_user_fault:
     mov rax, -14
     ret

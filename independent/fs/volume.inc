@@ -156,32 +156,65 @@ volume_validate_name:
     clc
     ret
 
-# RDI points to a trusted NUL-padded 32-byte name, RSI to a kernel buffer of
-# at least one sector. Return the exact verified byte count in RAX, or CF.
-# A lookup miss leaves the mount valid. I/O and CRC failures invalidate it.
+# RDI is a trusted NUL-padded name. Return its zero-based index in RAX
+# with carry clear, or carry set when the volume or name is absent.
+volume_find:
+    mov rdx, [r12 + CTX_WORKSPACE]
+    mov r9, rdi
+    mov r8, [rdx + VOLUME_STATE]
+    lea rdx, [rdx + VOLUME_DIRECTORY]
+    xor eax, eax
+.Lvolume_find_next:
+    cmp r8, 1
+    jbe .Lvolume_not_found
+    dec r8
+    mov rdi, r9
+    mov rsi, rdx
+    mov ecx, VOLUME_NAME_BYTES / 8
+    repe cmpsq
+    je .Lvolume_find_done
+    inc eax
+    add rdx, VOLUME_ENTRY_BYTES
+    jmp .Lvolume_find_next
+.Lvolume_find_done:
+    clc
+    ret
+.Lvolume_not_found:
+    stc
+    ret
+
+# RDI is a trusted NUL-padded name, RSI a kernel buffer of at least one sector.
+# The boot checks use this interface. VFS resolves the name only at open time.
 volume_read:
+    push rsi
+    call volume_find
+    pop rsi
+    jc .Lvolume_read_missing
+    mov rdi, rax
+    jmp volume_read_index
+.Lvolume_read_missing:
+    xor eax, eax
+    stc
+    ret
+
+# RDI is a directory index and RSI points to a kernel buffer of one sector.
+# A miss leaves the mount valid. Any I/O or CRC failure invalidates it.
+volume_read_index:
     push rbx
     push r13
     push r14
     cld
     mov rbx, [r12 + CTX_WORKSPACE]
     mov r13, rsi
-    mov r9, rdi
-    mov r8, [rbx + VOLUME_STATE]
-    lea r14, [rbx + VOLUME_DIRECTORY]
-.Lvolume_read_lookup:
-    cmp r8, 1
-    jbe .Lvolume_read_bad
-    dec r8
-    mov rdi, r9
-    mov rsi, r14
-    mov ecx, VOLUME_NAME_BYTES / 8
-    repe cmpsq
-    je .Lvolume_read_found
-    add r14, VOLUME_ENTRY_BYTES
-    jmp .Lvolume_read_lookup
+    mov rax, [rbx + VOLUME_STATE]
+    test rax, rax
+    jz .Lvolume_read_bad
+    dec rax
+    cmp rdi, rax
+    jae .Lvolume_read_bad
+    shl rdi, 6
+    lea r14, [rbx + VOLUME_DIRECTORY + rdi]
 
-.Lvolume_read_found:
     mov rdi, [r14 + VOLUME_LBA_FIELD]
     lea rsi, [rbx + VOLUME_BUFFER]
     call virtio_block_read

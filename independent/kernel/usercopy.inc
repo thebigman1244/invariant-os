@@ -31,3 +31,23 @@ copy_from_user:
 .Lusercopy_invalid:
     stc
     ret
+
+# Write an entire span to the writable stack page, checking all bytes first.
+# R13: task, RSI: trusted source, RDI: user output, RDX: byte count.
+copy_to_user:
+    test rdx, rdx
+    jz .Lusercopy_valid
+    mov rax, rdi
+    sub rax, VM_USER_STACK_TOP - PAGE_SIZE
+    cmp rax, PAGE_SIZE
+    jae .Lusercopy_invalid
+    mov ecx, PAGE_SIZE
+    sub rcx, rax
+    cmp rdx, rcx
+    ja .Lusercopy_invalid
+    add rax, [r13 + TASK_USER_STACK]
+    mov rdi, rax
+    mov rcx, rdx
+    rep movsb
+    clc
+    ret

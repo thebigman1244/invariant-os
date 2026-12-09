@@ -4,6 +4,9 @@
 .equ ROOT_OPEN_SYSCALL, 10
 .equ ROOT_CLOSE_SYSCALL, 11
 .equ ROOT_OPEN_PATH_SYSCALL, 12
+.equ ROOT_BULK_READ_SYSCALL, 13
+.equ ROOT_READ_DIR_SYSCALL, 14
+.equ ROOT_LAUNCH_SYSCALL, 15
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -13,8 +16,7 @@
 .equ SERVICE_NO_CHILD, -10
 .equ SERVICE_NOT_FOUND, -2
 
-# Only init can launch or reap. It selects a built-in service by number, so
-# the kernel never accepts user addresses or arbitrary task identities.
+# Init can launch and join the built-in services and one volume program.
 task_service_dispatch:
     cmp rax, SERVICE_SPAWN
     je .Lservice_spawn
@@ -28,6 +30,12 @@ task_service_dispatch:
     je vfs_close
     cmp rax, ROOT_OPEN_PATH_SYSCALL
     je vfs_open_path
+    cmp rax, ROOT_BULK_READ_SYSCALL
+    je vfs_read_bulk
+    cmp rax, ROOT_READ_DIR_SYSCALL
+    je vfs_read_dir
+    cmp rax, ROOT_LAUNCH_SYSCALL
+    je .Lservice_launch_volume
     mov rax, SERVICE_BAD_CALL
     ret
 .Lservice_spawn:
@@ -64,7 +72,7 @@ task_service_dispatch:
     jne .Lservice_denied
     cmp rdi, SERVICE_RECEIVER_PID
     jb .Lservice_no_child
-    cmp rdi, SERVICE_FAULT_PID
+    cmp rdi, SERVICE_VOLUME_PID
     ja .Lservice_no_child
     sub rsp, 8
     call tasks_find
@@ -88,3 +96,33 @@ task_service_dispatch:
 .Lservice_no_child:
     mov rax, SERVICE_NO_CHILD
     ret
+
+# Copy the CRC-verified executable into kernel scratch. tasks_spawn_at
+# copies it to a private code page before the handle can be closed.
+.Lservice_launch_volume:
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lservice_denied
+    sub rsp, 520
+    mov rsi, rsp
+    call vfs_load_handle
+    test rax, rax
+    js .Lservice_volume_done
+    mov rsi, rsp
+    mov rcx, rax
+    call native_validate
+    jc .Lservice_volume_bad_image
+    mov rdi, rsp
+    mov rsi, rcx
+    mov ecx, edx
+    mov edx, SERVICE_VOLUME_PID
+    call tasks_spawn_at
+    jmp .Lservice_volume_done
+.Lservice_volume_bad_image:
+    lea rsi, [rip + service_bad_image_message]
+    call serial_string
+    mov rax, -8
+.Lservice_volume_done:
+    add rsp, 520
+    ret
+
+service_bad_image_message: .asciz "INV kernel: rejected invalid volume executable\r\n"

@@ -17,6 +17,8 @@
 .equ TASKS_WATCHDOGS, TASKS_BASE + 112
 .equ TASKS_IDLE_TICKS, TASKS_BASE + 120
 .equ TASKS_RECORDS, TASKS_BASE + 128
+.equ SERVICE_VOLUME_PID, 5
+.equ TASKS_VOLUME_STATUS, TASKS_RECORDS + 16 * 128
 .equ TASK_CAPACITY, 16
 .equ TASK_STRIDE, 128
 
@@ -102,6 +104,7 @@ tasks_run:
     rep stosq
     mov [rbx + TASKS_RETURN_SP], rsp
     mov qword ptr [rbx + TASKS_RESULT], -1
+    mov qword ptr [rbx + TASKS_VOLUME_STATUS], -1
     mov rax, [rbx + CPU_TSS + CPU_TSS_RSP0]
     mov [rbx + TASKS_OLD_RSP0], rax
     mov rax, cr0
@@ -170,10 +173,14 @@ tasks_collect:
     mov rax, IPC_WOULD_BLOCK
     ret
 
-# Trusted source pointer, length, PID in RDI/RSI/RDX respectively.
+# Trusted source, length and PID in RDI/RSI/RDX. Image entry offset in RCX.
 # RAX is PID or negative errno. A record becomes visible only after all
 # page allocations and the initial IRETQ frame are ready.
 tasks_spawn:
+    xor ecx, ecx
+tasks_spawn_at:
+    cmp rcx, rsi
+    jae .Ltask_spawn_invalid
     test rsi, rsi
     jz .Ltask_spawn_invalid
     cmp rsi, PAGE_SIZE
@@ -186,6 +193,8 @@ tasks_spawn:
     push r13
     push r14
     push r15
+    sub rsp, 16
+    mov [rsp], rcx
     mov r13, rdi
     mov r14, rsi
     mov r15, rdx
@@ -230,7 +239,9 @@ tasks_spawn:
     mov qword ptr [rdx + TASK_SAVE_RSP], VM_USER_STACK_TOP
     mov qword ptr [rdx + TASK_SAVE_FLAGS], 0x202
     mov qword ptr [rdx + TASK_SAVE_CS], PROCESS_USER_CODE
-    mov qword ptr [rdx + TASK_SAVE_RIP], VM_USER_CODE
+    mov rcx, [rsp]
+    add rcx, VM_USER_CODE
+    mov [rdx + TASK_SAVE_RIP], rcx
     mov rdi, [rbp + TASK_CODE]
     mov rsi, [rbp + TASK_USER_STACK]
     call vm_create_user
@@ -252,6 +263,7 @@ tasks_spawn:
 .Ltask_spawn_exists:
     mov rax, -17
 .Ltask_spawn_return:
+    add rsp, 16
     pop r15
     pop r14
     pop r13
@@ -623,6 +635,10 @@ task_fault:
 # A terminated record keeps just the exit status until a join consumes it.
 task_terminate:
     mov [r13 + TASK_EXIT_STATUS], rax
+    cmp qword ptr [r13 + TASK_PID], SERVICE_VOLUME_PID
+    jne .Ltask_exit_recorded
+    mov [rbx + TASKS_VOLUME_STATUS], rax
+.Ltask_exit_recorded:
     mov qword ptr [r13 + TASK_STATE], TASK_TERMINATED
     cmp qword ptr [r13 + TASK_PID], 1
     jne .Ltask_reap

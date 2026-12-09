@@ -10,6 +10,9 @@
 .equ INIT_SYS_ROOT_OPEN, 10
 .equ INIT_SYS_ROOT_CLOSE, 11
 .equ INIT_SYS_ROOT_OPEN_PATH, 12
+.equ INIT_SYS_ROOT_BULK, 13
+.equ INIT_SYS_ROOT_DIR, 14
+.equ INIT_SYS_ROOT_LAUNCH, 15
 .equ INIT_TRIALS, 8
 .equ INIT_PIT_SPIN_CYCLES, 50000000
 .equ INIT_FAULT_STATUS, 256 + 6
@@ -95,7 +98,38 @@ init_start:
     je .Linit_exit_error
     cmp rax, 2
     jne .Linit_exit_error
+    call .Linit_check_bulk
+    test eax, eax
+    jne .Linit_exit_error
 .endif
+
+    # The optional root volume may supply one startup program for init.
+    mov r9d, 28
+    lea rdi, [rip + .Linit_volume_program]
+    mov esi, 11
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    int 0x80
+    cmp rax, -2
+    je .Linit_trial
+    test rax, rax
+    jle .Linit_exit_error
+    mov rdi, rax
+    mov eax, INIT_SYS_ROOT_LAUNCH
+    int 0x80
+    mov r8, rax
+    mov eax, INIT_SYS_ROOT_CLOSE
+    int 0x80
+    test rax, rax
+    jne .Linit_exit_error
+    cmp r8, -8
+    je .Linit_trial
+    cmp r8, 5
+    jne .Linit_exit_error
+    mov rdi, r8
+    mov eax, INIT_SYS_WAIT
+    int 0x80
+    test rax, rax
+    js .Linit_exit_error
 
 .Linit_trial:
     mov r9d, 11
@@ -183,7 +217,81 @@ init_start:
     mov eax, INIT_SYS_EXIT
     int 0x80
     ud2
+.Linit_volume_program: .ascii "service.ivx"
 .if INVARIANT_TEST == 15
+.Linit_check_bulk:
+    push r10
+    sub rsp, 64
+    mov r9d, 27
+    xor edi, edi
+    mov rsi, rsp
+    mov eax, INIT_SYS_ROOT_DIR
+    int 0x80
+    cmp rax, 1
+    jne .Linit_bulk_fail
+    cmp byte ptr [rsp], 'h'
+    jne .Linit_bulk_fail
+    mov edi, 1
+    mov eax, INIT_SYS_ROOT_DIR
+    int 0x80
+    cmp rax, 1
+    jne .Linit_bulk_fail
+    mov edi, 2
+    mov eax, INIT_SYS_ROOT_DIR
+    int 0x80
+    test rax, rax
+    jne .Linit_bulk_fail
+    mov rdi, rsp
+    mov esi, 10
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    int 0x80
+    test rax, rax
+    jle .Linit_bulk_fail
+    mov rdi, rax
+    xor esi, esi
+    mov edx, 0x40000000
+    mov r10d, 32
+    mov eax, INIT_SYS_ROOT_BULK
+    int 0x80
+    cmp rax, -14
+    jne .Linit_bulk_fail
+    mov edx, 0x40002fff
+    mov r11b, [rdx]
+    mov eax, INIT_SYS_ROOT_BULK
+    int 0x80
+    cmp rax, -14
+    jne .Linit_bulk_fail
+    cmp [rdx], r11b
+    jne .Linit_bulk_fail
+    mov rdx, rsp
+    mov eax, INIT_SYS_ROOT_BULK
+    int 0x80
+    mov r8, rdi
+    lea rsi, [rip + .Linit_readme]
+    lea rcx, [rip + .Linit_readme_end]
+    sub rcx, rsi
+    cmp rax, rcx
+    jne .Linit_bulk_fail
+    mov rdi, rsp
+    repe cmpsb
+    jne .Linit_bulk_fail
+    mov rdi, r8
+    mov rsi, rax
+    mov eax, INIT_SYS_ROOT_BULK
+    int 0x80
+    test rax, rax
+    jne .Linit_bulk_fail
+    mov eax, INIT_SYS_ROOT_CLOSE
+    int 0x80
+    jmp .Linit_bulk_return
+.Linit_bulk_fail:
+    mov eax, 1
+.Linit_bulk_return:
+    add rsp, 64
+    pop r10
+    ret
+.Linit_readme: .ascii "Native volume format 1.\n"
+.Linit_readme_end:
 .Linit_root_name: .ascii "hello.txt"
 .Linit_root_other: .ascii "other.txt"
 .Linit_root_expected: .ascii "Invariant read from a persistent volume.\n"

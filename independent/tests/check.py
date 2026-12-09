@@ -19,9 +19,10 @@ from time import monotonic, sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from build import assemble_kernel, build
+from build import ROOT, assemble_kernel, build
 from disk import write_disk
 from mkvolume import volume_image
+from language.compiler import compile_source
 from run_qemu import add_options, command, qemu_configuration
 
 IDLE = b"INV kernel: idle (CLI/HLT)"
@@ -160,7 +161,7 @@ def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fi
                 reader.join(timeout=5)
 
 
-def verify_output(output, success):
+def verify_output(output, success, *, volume_program=False, faulting_volume_program=False):
     require(LOADER in output, "independent firmware entry marker missing")
     if not success:
         require(KERNEL not in output and IDLE not in output,
@@ -189,14 +190,16 @@ def verify_output(output, success):
         match = re.search(rb"INV sched: " + label + rb" 0x([0-9a-f]{16})\r\n", output)
         require(match, f"scheduler counter missing: {label.decode()}")
         task_counts[label] = int(match[1], 16)
-    require(task_counts[b"launched"] == 25 and task_counts[b"reaped"] in (24, 25),
+    expected_tasks = 26 if volume_program else 25
+    require(task_counts[b"launched"] == task_counts[b"reaped"] == expected_tasks,
             f"scheduler did not create and reap the expected tasks: {task_counts}")
     require(task_counts[b"IPC blocks"] == task_counts[b"IPC wakes"] == 8,
             f"blocking IPC did not wake the expected receiver every cycle: {task_counts}")
     require(task_counts[b"PIT task switches"] >= 1 and task_counts[b"context switches"] >= 24,
             f"the timer did not switch active tasks: {task_counts}")
     require(task_counts[b"idle PIT ticks"] >= 3, "kernel did not idle and wake for timer sleep")
-    require(output.count(b"INV process: terminated on vector=0x0000000000000006") == 8,
+    expected_faults = 9 if faulting_volume_program else 8
+    require(output.count(b"INV process: terminated on vector=0x0000000000000006") == expected_faults,
             "init did not supervise all eight faulting services")
     counts = []
     for label in (b"memory descriptors", b"conventional 4 KiB pages"):
@@ -265,13 +268,29 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     tail = b"G" * (13 * 512)
     blank = sector0 + sector1 + b"\0" * 512 + tail
 
+    valid_program = compile_source((ROOT / "userland" / "volume-status.iv").read_text(encoding="utf-8"))
+    invalid_program = bytearray(valid_program)
+    struct.pack_into("<I", invalid_program, 12, len(invalid_program))
+    # A real IVX1 image whose only instruction is UD2.
+    fault_program = struct.pack("<4sIII", b"IVX1", 1, 18, 16) + b"\x0f\x0b"
+    volume_programs = {"volume-exec": valid_program, "volume-exec-invalid": bytes(invalid_program),
+                       "volume-exec-fault": fault_program}
+    volumes.update({
+        "volume-exec": (0, b"INV sched: volume executable exit 0x0000000000000049"),
+        "volume-exec-invalid": (0, b"INV kernel: rejected invalid volume executable"),
+        "volume-exec-fault": (0, b"INV sched: volume executable exit 0x0000000000000106"),
+    })
+    cases.extend((name, image, 256, IDLE) for name in volume_programs)
+
     root_volume = volume_image({"hello.txt": b"Invariant read from a persistent volume.\n",
                                 "readme.txt": b"Native volume format 1.\n"})
 
     def check_case(case):
         name, image, memory, marker = case
         data_fixture = blank if name == "virtio-block" else None
-        if name in volumes:
+        if name in volume_programs:
+            data_fixture = volume_image({"service.ivx": volume_programs[name]})
+        elif name in volumes:
             data_fixture = bytearray(root_volume)
             if name == "volume-directory-crc":
                 data_fixture[512] ^= 0x80
@@ -304,7 +323,9 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
                         f"{name}: incorrect fault address")
         pages = None
         if marker != PANIC:
-            pages = verify_output(output, marker == IDLE)
+            pages = verify_output(output, marker == IDLE,
+                                  volume_program=name in ("volume-exec", "volume-exec-fault"),
+                                  faulting_volume_program=name == "volume-exec-fault")
             if name == "user-timeout":
                 require(b"INV process: terminated at PIT tick budget" in output,
                         "non-yielding user task was not stopped by a timer interrupt")

@@ -28,6 +28,10 @@ task_validation_run:
     task_counter task_launches_message, TASKS_LAUNCHES
     task_counter task_reaps_message, TASKS_REAPS
     task_counter task_idle_message, TASKS_IDLE_TICKS
+    cmp qword ptr [rbx + TASKS_VOLUME_STATUS], -1
+    je .Ltask_no_volume_program
+    task_counter task_volume_message, TASKS_VOLUME_STATUS
+.Ltask_no_volume_program:
 .if INVARIANT_TEST == 15
     lea rsi, [rip + task_root_message]
     call serial_string
@@ -59,3 +63,4 @@ task_idle_message:           .asciz "INV sched: idle PIT ticks 0x"
 task_root_message:           .asciz "INV kernel: init verified its read-only file handle\r\n"
 task_validation_message:     .asciz "INV kernel: init supervised eight service cycles\r\n"
 task_result_message: .asciz "INV sched error: init exit status 0x"
+task_volume_message: .asciz "INV sched: volume executable exit 0x"

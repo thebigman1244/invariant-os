@@ -6,7 +6,8 @@
 # RSI: kernel-owned image bytes. RCX: byte length. Returns user exit status
 # in RAX, with carry set for image rejection, failed setup, or cleanup error.
 # All image bytes fit in one new executable page. The data page stays NX.
-native_exec:
+# RSI/RCX describe an image. Returns its in-range entry offset in EDX.
+native_validate:
     cmp rcx, NATIVE_HEADER
     jbe .Lnative_reject
     cmp rcx, PAGE_SIZE
@@ -22,6 +23,14 @@ native_exec:
     jb .Lnative_reject
     cmp rdx, rcx
     jae .Lnative_reject
+    clc
+    ret
+
+native_exec:
+    sub rsp, 8
+    call native_validate
+    lea rsp, [rsp + 8]
+    jc .Lnative_reject
 
     push rbx
     push r13

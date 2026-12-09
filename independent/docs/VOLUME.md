@@ -24,14 +24,34 @@ python3 tools/run_qemu.py --volume build/root.img
 ```
 
 The launcher makes a temporary copy of the supplied image and attaches it
-read-only. The kernel grants only PID 1 access to the bootstrap root object for `hello.txt`.
-Syscall 10 opens object 1 and returns an opaque file handle. Syscall 12
-accepts a filename pointer in RDI and a length of 1–31 bytes in RSI.
-The kernel validates the whole span against the task's read-only code page
-or writable stack before copying the name. Only the bootstrap object is
-published by the current policy.
+read-only. Only init can open and enumerate root files. Reads and closes use
+opaque handles owned by the calling task. Task exit releases remaining handles.
 
-Syscall 9 takes the handle in RDI and byte offset in RSI. Syscall 11 closes
-the handle. All remaining handles owned by a task are released on exit. The driver
-can write and flush sectors independently. The volume layer currently
-supports directory lookup and reads.
+| Syscall | Arguments | Result |
+| --- | --- | --- |
+| 9, read byte | RDI handle, RSI offset | Byte, or a negative error |
+| 10, open bootstrap object | RDI object ID 1 for `hello.txt` | Opaque handle, or a negative error |
+| 11, close | RDI handle | Zero, or a negative error |
+| 12, open root path | RDI filename pointer, RSI length from 1 to 31 | Opaque handle, or a negative error |
+| 13, bulk read | RDI handle, RSI offset, RDX output pointer, R10 capacity | Bytes copied through EOF, or a negative error |
+| 14, root entry | RDI zero-based index, RSI writable buffer for a 32-byte name | One for an entry, zero at end, or a negative error |
+| 15, launch | RDI executable file handle | Child PID 5, or a negative error |
+
+Path reads can use the task's code or stack page. Directory and bulk-read
+output must fit entirely within the writable stack page. A failed check copies
+no bytes. File data is verified against its CRC before read or launch.
+
+Init looks for the optional `service.ivx` and waits for its child. To try the
+same program used by the VM test, run these from `independent/` after building:
+
+```sh
+python3 language/compiler.py userland/volume-status.iv build/service.ivx
+python3 tools/mkvolume.py build/root.img build/service.ivx
+python3 tools/run_qemu.py --volume build/root.img
+```
+
+The program exits with status 73, recorded as hex `49` in the serial log.
+Volume executables are limited to one sector by this filesystem version.
+The scheduler maps the code and stack in a separate address space and gives
+the child no VFS or IPC capability. The driver supports sector writes and
+flushes. The volume layer currently supports read-only filesystem operations.
