@@ -16,18 +16,19 @@ verified code commit and test evidence.
   capability-scoped IPC, recoverable storage commits, native executable
   loading, and a console with PS/2 keyboard, framebuffer, and UART support.
   The console can list files, run IVX1 programs, and open an isolated line
-  editor. On a writable volume copy, it can create, copy, rename, or remove
-  designated state files and export the committed changes. On typed volumes,
-  it can browse by absolute path, create directories, and mutate regular
-  files in one session-selected directory before exporting. The default
-  write scope is `/notes`. A separate QEMU test profile verifies two native
+  editor with single-step undo. On a writable volume copy, it can create,
+  copy, rename, or remove designated state files and export the committed
+  changes. On typed volumes, it can browse by absolute path, create
+  directories, and mutate regular files in one session-selected directory
+  before exporting. The default write scope is `/notes`. A separate QEMU test profile verifies two native
   applications presenting isolated pixel surfaces.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer and the graphical
   console's PS/2 pointer. Click interactions and a desktop remain pending.
   Writable storage tests use disposable images and a scoped init policy.
-  Separate QEMU profiles verify raw Ethernet, ARP resolution, and an IPv4
-  ICMP echo exchange over a loopback-only peer. Ordinary boots leave networking disabled.
+  Separate QEMU profiles verify raw Ethernet, ARP resolution, IPv4 ICMP echo,
+  and an IPv4 UDP datagram exchange over a loopback-only peer. Ordinary
+  boots leave networking disabled.
 - **In development.** File management commands and broader filesystem permissions.
 - **Planned.** Graphical desktop, general IP networking, package management,
   virtual-disk installation, native development tools, and self-hosting.
@@ -96,8 +97,10 @@ to make and export a disposable copy. See the
 ## Native programming language
 
 The host compiler supports status-only tasks with checked signed 64-bit
-arithmetic, Boolean comparisons, and typed `if`/`else` blocks. Both branches
-must leave the same stack types, and the task ends with a top-level exit.
+arithmetic, Boolean comparisons, typed `if`/`else` blocks, and immutable locals.
+`let name` stores the top operand, and `get name` pushes a copy with its type.
+Both branches must leave the same stack types, and the task ends with a
+top-level exit.
 
 From `independent/`, compile a branch that returns 73 and put it on a console
 volume:
@@ -106,7 +109,8 @@ volume:
 python3 tools/build.py --console
 cat > build/branch.iv <<'IV'
 task status {
-    7 9 lt if { 73 } else { 1 }
+    73 let result
+    7 9 lt if { get result } else { 1 }
     to_status exit
 }
 IV

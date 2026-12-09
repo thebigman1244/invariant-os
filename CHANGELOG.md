@@ -2,6 +2,10 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added one-step undo for buffered append, replace, and delete in the native editor.
+- Added immutable typed local bindings through `let` and `get`. Tasks without locals keep their previous IVX1 bytes.
+- Added an isolated IPv4 UDP exchange after ARP, with six separate malformed or mismatched reply checks.
+
 - Added checked ARP resolution before an isolated IPv4 echo. The QEMU fixture verifies the guest uses the learned peer address and rejects an inconsistent sender.
 - Added relocatable IVXO objects and a host linker. The linked example runs as IVX1 in both module orders.
 

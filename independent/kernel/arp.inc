@@ -12,6 +12,7 @@
 .equ ARP_FRAME_BYTES, 60
 .equ ARP_BUFFER_BYTES, 64
 
+.if INVARIANT_TEST == 28
 arp_echo_test:
     sub rsp, 8
     mov rdi, rsp
@@ -22,6 +23,8 @@ arp_echo_test:
 .Larp_echo_return:
     lea rsp, [rsp + 8]
     ret
+arp_echo_test_message: .asciz "INV net: verified ARP resolution and IPv4 echo\r\n"
+.endif
 
 # RDI points to six writable bytes. Publish the MAC only after all checks.
 arp_resolve_peer:
@@ -42,9 +45,9 @@ arp_resolve_peer:
     jne .Larp_bad
     cmp dword ptr [rsp + ARP_LENGTHS_OPCODE], 0x02000406  # 6, 4, reply
     jne .Larp_bad
-    cmp dword ptr [rsp + ARP_SENDER_IP], ECHO_PEER_IP
+    cmp dword ptr [rsp + ARP_SENDER_IP], IPV4_PEER_IP
     jne .Larp_bad
-    cmp dword ptr [rsp + ARP_TARGET_IP], ECHO_GUEST_IP
+    cmp dword ptr [rsp + ARP_TARGET_IP], IPV4_GUEST_IP
     jne .Larp_bad
     test byte ptr [rsp + ARP_SENDER_MAC], 1
     jnz .Larp_bad
@@ -55,24 +58,24 @@ arp_resolve_peer:
 
     cld
     mov rdi, rsp
-    lea rsi, [rip + echo_guest_mac]
-    mov ecx, ECHO_MAC_BYTES
+    lea rsi, [rip + network_guest_mac]
+    mov ecx, ETH_MAC_BYTES
     repe cmpsb
     jne .Larp_bad
     lea rdi, [rsp + ARP_TARGET_MAC]
-    lea rsi, [rip + echo_guest_mac]
-    mov ecx, ECHO_MAC_BYTES
+    lea rsi, [rip + network_guest_mac]
+    mov ecx, ETH_MAC_BYTES
     repe cmpsb
     jne .Larp_bad
     lea rdi, [rsp + ARP_SOURCE_MAC]
     lea rsi, [rsp + ARP_SENDER_MAC]
-    mov ecx, ECHO_MAC_BYTES
+    mov ecx, ETH_MAC_BYTES
     repe cmpsb
     jne .Larp_bad
 
     mov rdi, [rsp + ARP_BUFFER_BYTES]
     lea rsi, [rsp + ARP_SENDER_MAC]
-    mov ecx, ECHO_MAC_BYTES
+    mov ecx, ETH_MAC_BYTES
     rep movsb
     clc
     jmp .Larp_return
@@ -83,17 +86,15 @@ arp_resolve_peer:
     ret
 
 arp_request:
-    .fill ECHO_MAC_BYTES, 1, 0xff
-    echo_fixture_mac
+    .fill ETH_MAC_BYTES, 1, 0xff
+    network_fixture_mac
     .byte 0x08, 0x06
     .byte 0, 1, 0x08, 0, 6, 4, 0, 1
-    echo_fixture_mac
-    .long ECHO_GUEST_IP
-    .zero ECHO_MAC_BYTES
-    .long ECHO_PEER_IP
+    network_fixture_mac
+    .long IPV4_GUEST_IP
+    .zero ETH_MAC_BYTES
+    .long IPV4_PEER_IP
 .if . - arp_request != ARP_WIRE_BYTES
 .error "ARP address fields do not match their wire length"
 .endif
     .zero ARP_FRAME_BYTES - (. - arp_request)
-
-arp_echo_test_message: .asciz "INV net: verified ARP resolution and IPv4 echo\r\n"

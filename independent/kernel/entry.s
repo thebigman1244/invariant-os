@@ -198,6 +198,11 @@ next_descriptor:
     jc init_failure
     lea rsi, [rip + arp_echo_test_message]
     call serial_string
+.elseif INVARIANT_TEST == 29
+    call udp_test
+    jc init_failure
+    lea rsi, [rip + udp_test_message]
+    call serial_string
 .endif
 .if INVARIANT_CONSOLE
     call console_boot
@@ -257,14 +262,20 @@ print_newline:
 .include "kernel/surface.inc"
 .endif
 .include "kernel/virtio_blk.inc"
-.if INVARIANT_TEST >= 26 && INVARIANT_TEST <= 28
+.if INVARIANT_TEST >= 26 && INVARIANT_TEST <= 29
 .include "kernel/virtio_net.inc"
+.endif
+.if INVARIANT_TEST >= 27 && INVARIANT_TEST <= 29
+.include "kernel/ipv4.inc"
 .endif
 .if INVARIANT_TEST == 27 || INVARIANT_TEST == 28
 .include "kernel/ipv4_echo.inc"
 .endif
-.if INVARIANT_TEST == 28
+.if INVARIANT_TEST == 28 || INVARIANT_TEST == 29
 .include "kernel/arp.inc"
+.endif
+.if INVARIANT_TEST == 29
+.include "kernel/udp.inc"
 .endif
 .include "fs/volume.inc"
 .include "fs/commit.inc"

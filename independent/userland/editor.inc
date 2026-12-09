@@ -9,14 +9,17 @@
 .equ EDITOR_COMMAND_BYTES, 520
 .equ EDITOR_COMMAND_OFFSET, EDITOR_FILE_BYTES
 .equ EDITOR_SCRATCH_OFFSET, EDITOR_COMMAND_OFFSET + EDITOR_COMMAND_BYTES
-.equ EDITOR_STACK_BYTES, EDITOR_SCRATCH_OFFSET + EDITOR_FILE_BYTES
+.equ EDITOR_UNDO_OFFSET, EDITOR_SCRATCH_OFFSET + EDITOR_FILE_BYTES
+.equ EDITOR_UNDO_SIZE, EDITOR_UNDO_OFFSET + EDITOR_FILE_BYTES
+.equ EDITOR_STACK_BYTES, EDITOR_UNDO_SIZE + 8
 
 # RDI and RSI are owned read and optional replace handles. The document,
-# command, and transaction scratch buffers live on the editor's private stack.
+# command, transaction scratch, and undo buffers live on the editor's stack.
 # R15 is their base, R14 the document length, and R12 the replace handle.
 editor_start:
     sub rsp, EDITOR_STACK_BYTES
     mov r15, rsp
+    mov qword ptr [r15 + EDITOR_UNDO_SIZE], -1
     mov r12, rsi
     mov ebx, 1  # Ignore the LF if the shell entered on CR.
     mov eax, EDITOR_READ
@@ -133,6 +136,8 @@ editor_start:
     je .Leditor_print
     cmp bpl, 'w'
     je .Leditor_save
+    cmp bpl, 'u'
+    je .Leditor_undo
     cmp bpl, 'q'
     je .Leditor_cancel
     cmp bpl, '?'
@@ -161,6 +166,7 @@ editor_start:
 .Leditor_append_capacity:
     cmp r10, EDITOR_FILE_BYTES
     ja .Leditor_file_full
+    call editor_remember
     lea rax, [r14 + rcx + 1]
     cmp rax, r10
     je .Leditor_append_copy
@@ -268,12 +274,28 @@ editor_start:
     mov rcx, r14
     sub rcx, rdx
     rep movsb
+    call editor_remember
     lea rsi, [r15 + EDITOR_SCRATCH_OFFSET]
     mov rdi, r15
     mov rcx, r10
     rep movsb
     mov r14, r10
     jmp .Leditor_prompt
+
+.Leditor_undo:
+    test r12, r12
+    jz .Leditor_readonly
+    mov rcx, [r15 + EDITOR_UNDO_SIZE]
+    lea rsi, [rip + editor_no_undo]
+    test rcx, rcx
+    js .Leditor_report
+    mov qword ptr [r15 + EDITOR_UNDO_SIZE], -1
+    mov r14, rcx
+    mov rdi, r15
+    lea rsi, [r15 + EDITOR_UNDO_OFFSET]
+    rep movsb
+    lea rsi, [rip + editor_undone]
+    jmp .Leditor_report
 
 .Leditor_print:
     test r14, r14
@@ -373,6 +395,21 @@ editor_start:
     call editor_puts
     jmp .Leditor_prompt
 
+# Record the preceding document only once a valid edit is ready to apply.
+editor_remember:
+    push rdi
+    push rsi
+    push rcx
+    mov [r15 + EDITOR_UNDO_SIZE], r14
+    lea rdi, [r15 + EDITOR_UNDO_OFFSET]
+    mov rsi, r15
+    mov rcx, r14
+    rep movsb
+    pop rcx
+    pop rsi
+    pop rdi
+    ret
+
 # EAX is a positive line number, at most one per file byte.
 editor_print_number:
     mov esi, 10
@@ -407,10 +444,12 @@ editor_puts:
 editor_banner: .asciz "Text editor\r\n"
 editor_banner_readonly: .asciz "Text editor (read-only)\r\n"
 editor_prompt: .asciz "edit> "
-editor_help: .asciz "p  a [text]  r <line> [text]  d <line>\r\nw save and close   q cancel   ? help\r\n"
+editor_help: .asciz "p  a [text]  r <line> [text]  d <line>\r\nu undo   w save and close   q cancel   ? help\r\n"
 editor_number_space: .asciz "  "
 editor_newline: .asciz "\r\n"
 editor_erase: .asciz "\b \b"
+editor_no_undo: .asciz "Nothing to undo\r\n"
+editor_undone: .asciz "Undone\r\n"
 editor_saved: .asciz "Saved\r\n"
 editor_canceled: .asciz "Canceled\r\n"
 editor_read_error: .asciz "Cannot read file\r\n"

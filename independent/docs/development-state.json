@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "a7aa30d1b20380adc4133541e28d7654366a13fa",
+  "latest_verified_code_commit": "acee07ce579430d22f1bfcc4af5c34133faa876f",
   "status": "in_development",
-  "current_milestone": "isolated ARP address learning and multi-module IVX1 linking",
+  "current_milestone": "single-step native editor undo, immutable typed locals, and isolated IPv4 UDP",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -46,7 +46,10 @@
     "profile 26 transmits and receives exact 60-byte Ethernet frames using legacy Virtio split queues and a loopback-only QEMU peer",
     "profile 27 verifies one IPv4 ICMP echo with static TEST-NET-1 peers and rejects separate IPv4 and ICMP checksum faults",
     "profile 28 learns a peer's non-default unicast MAC through checked ARP, uses it for IPv4 echo, and denies an inconsistent sender",
-    "host assembler emits IVXO objects and the host linker resolves relative external branches into IVX1; both module orders return 73 in the guest"
+    "host assembler emits IVXO objects and the host linker resolves relative external branches into IVX1; both module orders return 73 in the guest",
+    "foreground native editor undoes one buffered append, replacement or deletion and preserves the snapshot across rejected commands",
+    "compiler emits immutable typed locals, executes both branch paths in QEMU, and preserves bytes for unchanged sources without locals",
+    "profile 29 exchanges one IPv4 UDP datagram after ARP and rejects six invalid replies"
   ],
   "next_dependencies": [
     "bounded neighbor state, address configuration and transport over the isolated Virtio link",
@@ -72,8 +75,9 @@
     "mouse initializes in profile 24 and the graphical console when GOP and PS/2 are ready; click handling and desktop routing are pending",
     "the assembler is a host tool for bounded IVX1 tasks; bootloader and kernel still require Clang",
     "application surfaces are available only in QEMU test profile 25; the normal graphical console retains its pointer",
-    "Ethernet, ARP and IPv4 echo remain isolated to QEMU profiles 26\u201328; ordinary boots have no network device, and routing and the guest network API are pending",
-    "IVXO linking runs on host Python and targets the bounded IVX1 task format"
+    "Ethernet, ARP, IPv4 echo and UDP remain isolated to QEMU profiles 26\u201329; ordinary boots have no network device, and routing and the guest network API are pending",
+    "IVXO linking runs on host Python and targets the bounded IVX1 task format",
+    "editor undo holds only one buffered edit and is available for writable documents"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -195,7 +199,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 67,
+    "integrated_pass_markers": 69,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -349,6 +353,35 @@
       ],
       "suite_marker": "linked IVX1 call and return in both module orders (status 73)",
       "ordinary_boot_artifacts_match_previous_checkpoint": true
+    },
+    "host_compiler_locals_unit_tests": 7,
+    "qemu_typed_locals": {
+      "exit_statuses": [
+        73,
+        42,
+        255
+      ],
+      "transcript": "native-typed-locals.txt",
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
+    },
+    "qemu_editor_undo": {
+      "suite_marker": "console editing and undo, volume export, cold reboot, read-only mode, interruption and collision",
+      "standalone_graphical": "PS/2 undo restores a deleted line and the resulting generation matches expected CRLF bytes",
+      "read_only": "editor rejects undo on a read-only document"
+    },
+    "qemu_isolated_udp": {
+      "profile": 29,
+      "host_peer_address": "127.0.0.1",
+      "guest_marker": "INV net: verified ARP resolution and IPv4 UDP datagram",
+      "suite_marker": "isolated QEMU ARP resolution, UDP datagram and invalid-reply rejection",
+      "rejected": [
+        "invalid UDP checksum",
+        "zero UDP checksum",
+        "wrong destination port",
+        "wrong IPv4 protocol",
+        "inconsistent UDP length",
+        "truncated IPv4 datagram"
+      ]
     }
   },
   "work_directory": "independent",
