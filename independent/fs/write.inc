@@ -1,6 +1,9 @@
-# Only init can open the bootstrap replacement target on a writable,
-# flush-capable generation volume. The handle grants replacement only.
+# Init selects a replacement target. Typed grants are issued only to the
+# active console and apply to regular files directly under /notes.
 vfs_open_write:
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    je vfs_open_typed_write
+.Lvfs_write_open_flat:
     push r15
     call vfs_resolve_path
     test rax, rax
@@ -33,6 +36,89 @@ vfs_open_write:
     pop r15
     ret
 
+vfs_open_typed_write:
+    cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
+    jne .Lvfs_write_open_denied_direct
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lvfs_write_open_denied_direct
+    test rsi, rsi
+    jz .Lvfs_write_open_invalid
+    cmp rsi, VOLUME_TYPED_PATH_BYTES
+    ja .Lvfs_write_open_invalid
+    sub rsp, VOLUME_TYPED_PATH_BYTES + 8
+    call vfs_read_path_prefix
+    test rax, rax
+    js .Lvfs_write_typed_return
+    cmp al, '/'
+    jne .Lvfs_write_typed_flat
+
+    mov rdx, rsp
+    call vfs_read_typed_path
+    test rax, rax
+    js .Lvfs_write_typed_return
+    mov rdi, rsp
+    call vfs_check_note_scope
+    jc .Lvfs_write_typed_denied
+    call vfs_check_generation_writer
+    jc .Lvfs_write_typed_readonly
+    mov rdi, rsp
+    mov esi, 1
+    call volume_typed_resolve
+    call volume_typed_directory_id
+    test rax, rax
+    js .Lvfs_write_typed_return
+    lea rdi, [rsp + VOLUME_NAME_BYTES]
+    mov esi, eax
+    call volume_typed_find_child
+    test rax, rax
+    jz .Lvfs_write_typed_missing
+    cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
+    jne .Lvfs_write_typed_directory
+    lea rcx, [rbx + VOLUME_DIRECTORY]
+    sub rax, rcx
+    shr rax, 6
+    mov esi, VFS_RIGHT_TYPED_REPLACE
+    add rsp, VOLUME_TYPED_PATH_BYTES + 8
+    jmp vfs_issue_index
+.Lvfs_write_typed_flat:
+    add rsp, VOLUME_TYPED_PATH_BYTES + 8
+    jmp .Lvfs_write_open_flat
+.Lvfs_write_typed_denied:
+    mov rax, -13
+    jmp .Lvfs_write_typed_return
+.Lvfs_write_typed_readonly:
+    mov rax, -30
+    jmp .Lvfs_write_typed_return
+.Lvfs_write_typed_missing:
+    mov rax, -2
+    jmp .Lvfs_write_typed_return
+.Lvfs_write_typed_directory:
+    mov rax, -21
+.Lvfs_write_typed_return:
+    add rsp, VOLUME_TYPED_PATH_BYTES + 8
+    ret
+.Lvfs_write_open_invalid:
+    mov rax, -22
+    ret
+.Lvfs_write_open_denied_direct:
+    mov rax, -13
+    ret
+
+# RDI is the parsed path; RAX is the component count. The first padded name
+# must be exactly "notes" and the target must be its direct child.
+vfs_check_note_scope:
+    cmp rax, 2
+    jne .Lvfs_note_outside
+    cmp dword ptr [rdi], 0x65746f6e
+    jne .Lvfs_note_outside
+    cmp dword ptr [rdi + 4], 's'
+    jne .Lvfs_note_outside
+    clc
+    ret
+.Lvfs_note_outside:
+    stc
+    ret
+
 # RDI write handle, RSI user source, RDX byte count. Preflight copies the
 # entire input before changing handle state or issuing any disk writes.
 # After an attempt, old directory-index handles are revoked even if the
@@ -41,18 +127,26 @@ vfs_replace_file:
     push rbp
     push r14
     push r15
-    test rdx, rdx
-    jz .Lvfs_replace_bounds
     cmp rdx, VOLUME_SECTOR_BYTES
     ja .Lvfs_replace_bounds
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    je .Lvfs_replace_find
+    test rdx, rdx
+    jz .Lvfs_replace_bounds
+.Lvfs_replace_find:
     mov rbp, rdx
     call vfs_find
     test rdx, rdx
     jz .Lvfs_replace_denied
-    cmp qword ptr [rdx + VFS_HANDLE_RIGHTS], VFS_RIGHT_REPLACE
+    mov ecx, VFS_RIGHT_REPLACE
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lvfs_replace_right
+    mov ecx, VFS_RIGHT_TYPED_REPLACE
+.Lvfs_replace_right:
+    cmp [rdx + VFS_HANDLE_RIGHTS], rcx
     jne .Lvfs_replace_denied
     mov r15, [rdx + VFS_HANDLE_INDEX]
-    call vfs_check_writable
+    call vfs_check_generation_writer
     jc .Lvfs_replace_io
     mov r14, [rbx + VOLUME_GENERATION]
     inc r14
@@ -66,7 +160,13 @@ vfs_replace_file:
     mov rdi, r15
     lea rsi, [rbx + VFS_IO_BUFFER]
     mov rdx, rbp
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    je .Lvfs_replace_typed
     call volume_commit_file
+    jmp .Lvfs_replace_verify
+.Lvfs_replace_typed:
+    call volume_commit_typed_file
+.Lvfs_replace_verify:
     call vfs_remount_transaction
     jmp .Lvfs_replace_done
 
@@ -309,117 +409,129 @@ state_backup_file_name: .asciz "state-backup.txt"
 .equ STATE_BACKUP_NAME_LENGTH, . - state_backup_file_name - 1
     .zero VOLUME_NAME_BYTES - STATE_BACKUP_NAME_LENGTH - 1
 
-.equ VFS_MKDIR_OBJECT, VOLUME_TYPED_PATH_BYTES
-.equ VFS_MKDIR_PARENT, VFS_MKDIR_OBJECT + 4
-.equ VFS_MKDIR_LOCALS, VOLUME_TYPED_PATH_BYTES + 16
+.equ VFS_NODE_OBJECT, VOLUME_TYPED_PATH_BYTES
+.equ VFS_NODE_PARENT, VFS_NODE_OBJECT + 4
+.equ VFS_NODE_KIND, VFS_NODE_PARENT + 4
+.equ VFS_NODE_LOCALS, VOLUME_TYPED_PATH_BYTES + 16
 
-# RDI/RSI is the counted absolute path of a new typed directory.
+# RDI/RSI is the counted absolute path of a new typed object.
 vfs_mkdir:
+    mov r8d, VOLUME_KIND_DIRECTORY
+    jmp .Lvfs_create_typed_node
+vfs_touch_note:
+    mov r8d, VOLUME_KIND_FILE
+.Lvfs_create_typed_node:
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
-    jne .Lvfs_mkdir_denied
+    jne .Lvfs_node_denied
     cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
-    jne .Lvfs_mkdir_denied
+    jne .Lvfs_node_denied
     push rbp
     push r14
     push r15
-    sub rsp, VFS_MKDIR_LOCALS
+    sub rsp, VFS_NODE_LOCALS
+    mov [rsp + VFS_NODE_KIND], r8d
     mov rdx, rsp
     call vfs_read_typed_path
     test rax, rax
-    js .Lvfs_mkdir_return
-    jz .Lvfs_mkdir_invalid
+    js .Lvfs_node_return
+    cmp dword ptr [rsp + VFS_NODE_KIND], VOLUME_KIND_FILE
+    jne .Lvfs_node_count
+    mov rdi, rsp
+    call vfs_check_note_scope
+    jc .Lvfs_node_outside
+.Lvfs_node_count:
+    test rax, rax
+    jz .Lvfs_node_invalid
     lea rbp, [rax - 1]  # All but the final component name the parent.
     mov r15, rbp
     shl r15, 5
     add r15, rsp
 
     cmp qword ptr [rbx + VOLUME_STATE], 0
-    je .Lvfs_mkdir_unmounted
+    je .Lvfs_node_unmounted
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
-    jne .Lvfs_mkdir_readonly
+    jne .Lvfs_node_readonly
     call vfs_check_generation_writer
-    jc .Lvfs_mkdir_readonly
+    jc .Lvfs_node_readonly
     mov rdi, rsp
     mov rsi, rbp
     call volume_typed_resolve
+    call volume_typed_directory_id
     test rax, rax
-    js .Lvfs_mkdir_return
-    mov ebp, VOLUME_ROOT_ID
-    jz .Lvfs_mkdir_check_child
-    cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_DIRECTORY
-    jne .Lvfs_mkdir_not_directory
-    movzx ebp, word ptr [rax + VOLUME_TYPED_ID]
-.Lvfs_mkdir_check_child:
+    js .Lvfs_node_return
+    mov ebp, eax
     mov rdi, r15
     mov esi, ebp
     call volume_typed_find_child
     test rax, rax
-    jnz .Lvfs_mkdir_exists
+    jnz .Lvfs_node_exists
     cmp qword ptr [rbx + VOLUME_STATE], VOLUME_ENTRIES + 1
-    jae .Lvfs_mkdir_full
+    jae .Lvfs_node_full
     cmp dword ptr [rbx + VOLUME_NEXT_OBJECT_ID], VOLUME_MAX_NEXT_ID
-    jae .Lvfs_mkdir_full
+    jae .Lvfs_node_full
     mov r14, [rbx + VOLUME_GENERATION]
     inc r14
-    js .Lvfs_mkdir_io
+    js .Lvfs_node_io
 
     mov eax, [rbx + VOLUME_NEXT_OBJECT_ID]
-    mov [rsp + VFS_MKDIR_OBJECT], eax
-    mov [rsp + VFS_MKDIR_PARENT], ebp
+    mov [rsp + VFS_NODE_OBJECT], eax
+    mov [rsp + VFS_NODE_PARENT], ebp
     call vfs_revoke_handles
     mov rdi, r15
     mov esi, ebp
+    mov edx, [rsp + VFS_NODE_KIND]
     xor ebp, ebp
-    call volume_commit_mkdir
+    call volume_commit_typed_node
     call vfs_remount_transaction
     test rax, rax
-    jnz .Lvfs_mkdir_return
+    jnz .Lvfs_node_return
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
-    jne .Lvfs_mkdir_io
-    mov ecx, [rsp + VFS_MKDIR_OBJECT]
+    jne .Lvfs_node_io
+    mov ecx, [rsp + VFS_NODE_OBJECT]
     inc ecx
     cmp [rbx + VOLUME_NEXT_OBJECT_ID], ecx
-    jne .Lvfs_mkdir_io
+    jne .Lvfs_node_io
 
-    # Confirm the expected directory and parent on the published snapshot.
+    # Confirm the expected object and parent on the published snapshot.
     mov rdi, r15
-    mov esi, [rsp + VFS_MKDIR_PARENT]
+    mov esi, [rsp + VFS_NODE_PARENT]
     call volume_typed_find_child
     test rax, rax
-    jz .Lvfs_mkdir_io
-    cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_DIRECTORY
-    jne .Lvfs_mkdir_io
-    mov ecx, [rsp + VFS_MKDIR_OBJECT]
+    jz .Lvfs_node_io
+    mov ecx, [rsp + VFS_NODE_KIND]
+    cmp [rax + VOLUME_TYPED_KIND], cl
+    jne .Lvfs_node_io
+    mov ecx, [rsp + VFS_NODE_OBJECT]
     cmp [rax + VOLUME_TYPED_ID], cx
-    jne .Lvfs_mkdir_io
+    jne .Lvfs_node_io
     xor eax, eax
-    jmp .Lvfs_mkdir_return
-.Lvfs_mkdir_invalid:
+    jmp .Lvfs_node_return
+.Lvfs_node_invalid:
     mov rax, -22
-    jmp .Lvfs_mkdir_return
-.Lvfs_mkdir_unmounted:
+    jmp .Lvfs_node_return
+.Lvfs_node_unmounted:
     mov rax, -2
-    jmp .Lvfs_mkdir_return
-.Lvfs_mkdir_readonly:
+    jmp .Lvfs_node_return
+.Lvfs_node_readonly:
     mov rax, -30
-    jmp .Lvfs_mkdir_return
-.Lvfs_mkdir_not_directory:
-    mov rax, -20
-    jmp .Lvfs_mkdir_return
-.Lvfs_mkdir_exists:
+    jmp .Lvfs_node_return
+.Lvfs_node_outside:
+    mov rax, -13
+    jmp .Lvfs_node_return
+.Lvfs_node_exists:
     mov rax, -17
-    jmp .Lvfs_mkdir_return
-.Lvfs_mkdir_full:
+    jmp .Lvfs_node_return
+.Lvfs_node_full:
     mov rax, -28
-    jmp .Lvfs_mkdir_return
-.Lvfs_mkdir_io:
+    jmp .Lvfs_node_return
+.Lvfs_node_io:
     mov rax, -5
-.Lvfs_mkdir_return:
-    add rsp, VFS_MKDIR_LOCALS
+.Lvfs_node_return:
+    add rsp, VFS_NODE_LOCALS
     pop r15
     pop r14
     pop rbp
     ret
-.Lvfs_mkdir_denied:
+.Lvfs_node_denied:
     mov rax, -13
     ret

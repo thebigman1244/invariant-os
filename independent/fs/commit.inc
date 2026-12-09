@@ -17,7 +17,8 @@
 .equ COMMIT_CREATE, 1
 .equ COMMIT_RENAME, 2
 .equ COMMIT_REMOVE, 3
-.equ COMMIT_MKDIR, 4
+.equ COMMIT_TYPED_NODE, 4
+.equ COMMIT_TYPED_REPLACE, 5
 
 # RDI is a trusted NUL-padded name of 32 bytes, RSI is trusted content and
 # RDX is its length. Create only when the name is absent from the directory.
@@ -67,10 +68,19 @@ volume_commit_file:
     ja .Lcommit_invalid
     jmp .Lcommit_prepare
 
-# RDI is a preflighted padded name and ESI is its validated typed parent ID.
-volume_commit_mkdir:
+# Replace a console-authorized typed file in place in the directory.
+# RDI is the record index, RSI is trusted content and RDX is its length.
+volume_commit_typed_file:
+    cmp rdx, COMMIT_SECTOR
+    ja .Lcommit_invalid
+    mov r8d, COMMIT_TYPED_REPLACE
+    jmp .Lcommit_prepare
+
+# RDI is a preflighted padded name, ESI its parent ID, and EDX its kind.
+# Append either a directory or an empty regular file.
+volume_commit_typed_node:
     mov rcx, rdi
-    mov r8d, COMMIT_MKDIR
+    mov r8d, COMMIT_TYPED_NODE
     jmp .Lcommit_prepare
 
 # RDI directory index. Rename also takes a trusted padded name in RSI.
@@ -93,7 +103,7 @@ volume_commit_rename:
     mov r8d, COMMIT_RENAME
 
 # Operations share one inactive-slot writer and footer publication.
-# RCX holds the new name for rename/create/mkdir. R8D identifies the operation.
+# RCX holds the new name when creating or renaming. R8D identifies the operation.
 .Lcommit_prepare:
     push rbp
     push rbx
@@ -107,16 +117,19 @@ volume_commit_rename:
     mov rbp, rdx
     mov r15, rsi
     mov r14, [r12 + CTX_WORKSPACE]
-    cmp r8d, COMMIT_MKDIR
+    cmp r8d, COMMIT_TYPED_NODE
+    je .Lcommit_typed_new_id
+    cmp r8d, COMMIT_TYPED_REPLACE
     je .Lcommit_require_typed
     cmp dword ptr [r14 + VOLUME_FORMAT], VOLUME_TYPED
     je .Lcommit_no_page
     jmp .Lcommit_device
+.Lcommit_typed_new_id:
+    cmp dword ptr [r14 + VOLUME_NEXT_OBJECT_ID], VOLUME_MAX_NEXT_ID
+    jae .Lcommit_no_page
 .Lcommit_require_typed:
     cmp dword ptr [r14 + VOLUME_FORMAT], VOLUME_TYPED
     jne .Lcommit_no_page
-    cmp dword ptr [r14 + VOLUME_NEXT_OBJECT_ID], VOLUME_MAX_NEXT_ID
-    jae .Lcommit_no_page
 .Lcommit_device:
     mov eax, [r14 + VB_WORKSPACE + VB_NEGOTIATED]
     and eax, VB_FEATURE_RO | VB_FEATURE_FLUSH
@@ -133,7 +146,7 @@ volume_commit_rename:
     dec rax
     cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_CREATE
     je .Lcommit_create_index
-    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_MKDIR
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_TYPED_NODE
     je .Lcommit_create_index
     cmp rdi, rax
     jae .Lcommit_no_page
@@ -163,20 +176,36 @@ volume_commit_rename:
     lea rdi, [r13 + COMMIT_DIRECTORY + rbx]
     cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_REPLACE
     je .Lcommit_file_slot_ready
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_TYPED_REPLACE
+    je .Lcommit_typed_extent
     cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_REMOVE
     je .Lcommit_remove_entry
     mov rsi, [rsp + COMMIT_NAME]
     cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_RENAME
     je .Lcommit_rename_entry
-    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_MKDIR
-    je .Lcommit_mkdir_entry
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_TYPED_NODE
+    je .Lcommit_typed_node_entry
 
-    # Reserve header and directory sectors, then mark each file sector from
-    # the mounted directory. The first free sector becomes the new extent.
+    jmp .Lcommit_allocate_extent
+.Lcommit_typed_extent:
+    cmp byte ptr [rdi + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
+    jne .Lcommit_write_failed
+    test rbp, rbp
+    jz .Lcommit_clear_extent
+    cmp qword ptr [rdi + VOLUME_LBA_FIELD], 0
+    jne .Lcommit_file_slot_ready
+
+.Lcommit_allocate_extent:
+    # Mark all sectors in use, including entries after the selected file.
+    # Directories and empty files have LBA zero, already marked reserved.
     lea r8, [r13 + COMMIT_DIRECTORY]
+    mov rcx, [r14 + VOLUME_STATE]
+    dec rcx
+    shl rcx, 6
+    lea r9, [r8 + rcx]
     mov edx, 3
 .Lcommit_used_sectors:
-    cmp r8, rdi
+    cmp r8, r9
     je .Lcommit_find_sector
     mov eax, [r8 + VOLUME_LBA_FIELD]
     bts edx, eax
@@ -188,6 +217,8 @@ volume_commit_rename:
     jz .Lcommit_write_failed
     bsf eax, edx
     mov [rdi + VOLUME_LBA_FIELD], rax
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_CREATE
+    jne .Lcommit_file_slot_ready
     mov ecx, VOLUME_NAME_BYTES / 8
     rep movsq
     lea rdi, [r13 + COMMIT_DIRECTORY + rbx]
@@ -200,14 +231,25 @@ volume_commit_rename:
     call volume_crc32
     mov [r13 + COMMIT_DIRECTORY + rbx + VOLUME_CRC_FIELD], eax
     jmp .Lcommit_directory_checksum
-.Lcommit_mkdir_entry:
+.Lcommit_clear_extent:
+    # Rewrite the released sector with zeroes in the new generation only.
+    # An already empty file has no sector to rewrite.
+    mov rax, [rdi + VOLUME_LBA_FIELD]
+    mov rdx, -1
+    test rax, rax
+    cmovz rax, rdx
+    mov [rsp + COMMIT_FILE_SECTOR], rax
+    mov qword ptr [rdi + VOLUME_LBA_FIELD], 0
+    mov qword ptr [rdi + VOLUME_LENGTH_FIELD], 0
+    jmp .Lcommit_directory_checksum
+.Lcommit_typed_node_entry:
     mov ecx, VOLUME_NAME_BYTES / 8
     rep movsq
     # The unused row is zeroed at mount, including the extent fields.
     mov eax, [r14 + VOLUME_NEXT_OBJECT_ID]
     mov [rdi + VOLUME_TYPED_ID - VOLUME_NAME_BYTES], ax
     mov [rdi + VOLUME_TYPED_PARENT - VOLUME_NAME_BYTES], r15w
-    mov byte ptr [rdi + VOLUME_TYPED_KIND - VOLUME_NAME_BYTES], VOLUME_KIND_DIRECTORY
+    mov [rdi + VOLUME_TYPED_KIND - VOLUME_NAME_BYTES], bpl
     mov qword ptr [rsp + COMMIT_FILE_SECTOR], -1
     jmp .Lcommit_directory_checksum
 .Lcommit_rename_entry:
@@ -255,7 +297,7 @@ volume_commit_rename:
     jnz .Lcommit_buffer
     mov eax, [rsp + COMMIT_DIRECTORY_CRC]
     mov [r13 + 16], eax
-    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_MKDIR
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_TYPED_NODE
     jne .Lcommit_check_create_count
     mov eax, [r14 + VOLUME_NEXT_OBJECT_ID]
     inc eax
