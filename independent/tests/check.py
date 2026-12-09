@@ -172,7 +172,7 @@ def verify_output(output, success):
             "firmware revision missing")
     for stage in (b"GDT/TSS/IDT ready", b"allocatable frames", b"owned paging", b"heap allocation checked",
                   b"PIT preempted two kernel threads", b"two CPL3 images used private pages and syscalls",
-                  b"allocator frames in use"):
+                  b"CPL3 capability FIFO transfer and denials checked", b"allocator frames in use"):
         require(b"INV kernel: " + stage in output, f"kernel stage missing: {stage.decode()}")
     ticks = re.search(rb"PIT preempted two kernel threads; ticks 0x([0-9a-f]{16})", output)
     require(ticks and int(ticks[1], 16) >= 9, "insufficient hardware timer interrupts")

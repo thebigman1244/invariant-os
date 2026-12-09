@@ -16,6 +16,8 @@
 .equ PROCESS_GATE, 0x80
 .equ PROCESS_CALL_IDENTITY, 0
 .equ PROCESS_CALL_EXIT, 1
+.equ PROCESS_CALL_SEND, 2
+.equ PROCESS_CALL_RECEIVE, 3
 .equ PROCESS_BAD_CALL, -38
 .equ PROCESS_BAD_ARGUMENT, -22
 
@@ -47,6 +49,35 @@ process_guest_start:
     int PROCESS_GATE
     cmp rax, PROCESS_BAD_ARGUMENT
     jne .Lprocess_guest_failed
+    cmp r8d, 1
+    jne .Lprocess_guest_receive
+    mov eax, PROCESS_CALL_RECEIVE
+    mov edi, 1
+    int PROCESS_GATE
+    cmp rax, -13
+    jne .Lprocess_guest_failed
+    mov eax, PROCESS_CALL_SEND
+    mov esi, 42
+    int PROCESS_GATE
+    test rax, rax
+    jnz .Lprocess_guest_failed
+    jmp .Lprocess_guest_ok
+.Lprocess_guest_receive:
+    mov eax, PROCESS_CALL_SEND
+    mov edi, 1
+    mov esi, 99
+    int PROCESS_GATE
+    cmp rax, -13
+    jne .Lprocess_guest_failed
+    mov eax, PROCESS_CALL_RECEIVE
+    int PROCESS_GATE
+    cmp rax, 42
+    jne .Lprocess_guest_failed
+    mov eax, PROCESS_CALL_RECEIVE
+    int PROCESS_GATE
+    cmp rax, -11
+    jne .Lprocess_guest_failed
+.Lprocess_guest_ok:
     xor edi, edi
     jmp .Lprocess_guest_exit
 .Lprocess_guest_failed:
@@ -335,6 +366,10 @@ process_syscall:
     mov rcx, [rsp + 48]
     cmp rax, PROCESS_CALL_IDENTITY
     je .Lprocess_identity
+    cmp rax, PROCESS_CALL_SEND
+    je .Lprocess_ipc
+    cmp rax, PROCESS_CALL_RECEIVE
+    je .Lprocess_ipc
     cmp rax, PROCESS_CALL_EXIT
     jne .Lprocess_unknown
     cmp rdi, 255
@@ -343,6 +378,35 @@ process_syscall:
     jmp .Lprocess_syscall_return
 .Lprocess_identity:
     mov rax, [rcx + PROCESS_ACTIVE_ID]
+    jmp .Lprocess_syscall_return
+.Lprocess_ipc:
+    push rdi
+    push rsi
+    push rdx
+    push r8
+    push r9
+    push r10
+    push r11
+    push r12
+    mov r12, [rsp + 120]
+    mov rdx, rsi
+    mov rsi, rdi
+    mov rdi, [rcx + PROCESS_ACTIVE_ID]
+    cmp rax, PROCESS_CALL_SEND
+    jne .Lprocess_ipc_receive
+    call ipc_send
+    jmp .Lprocess_ipc_done
+.Lprocess_ipc_receive:
+    call ipc_receive
+.Lprocess_ipc_done:
+    pop r12
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdx
+    pop rsi
+    pop rdi
     jmp .Lprocess_syscall_return
 .Lprocess_unknown:
     mov rax, PROCESS_BAD_CALL
