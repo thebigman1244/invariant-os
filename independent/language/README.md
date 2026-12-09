@@ -67,6 +67,8 @@ file. The compiler writes 16 as the entry offset. Code expects a clean
 writable stack and terminates using interrupt `0x80`, syscall 1 in RAX,
 and the exit status in RDI.
 
-The separate [IVX1 assembler](ASSEMBLER.md) translates a small Intel-style
-x86-64 subset into the same executable format. Invariant Language functions,
-modules, allocation, and compiler self-hosting remain future work.
+The [host assembler and linker](ASSEMBLER.md) build IVX1 executables from
+Intel-style assembly, including separately assembled modules with exports
+and imports. The Invariant Language compiler emits IVX1 directly. Functions,
+modules, allocation, and compiler self-hosting remain future work for the
+language compiler.

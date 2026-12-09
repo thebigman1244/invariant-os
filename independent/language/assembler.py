@@ -1,4 +1,4 @@
-"""Assemble a small Intel-style x86-64 program into an IVX1 executable."""
+"""Assemble Intel-style x86-64 source into an IVX1 image or IVXO object."""
 
 import argparse
 from dataclasses import dataclass
@@ -7,8 +7,10 @@ import re
 
 if __package__:
     from .compiler import HEADER, IMAGE_LIMIT, SOURCE_LIMIT, jump_placeholder, patch_jump, write_image
+    from .objectfile import ObjectModule, RELOCATION_LIMIT, SYMBOL, SYMBOL_LIMIT, encode_object
 else:
     from compiler import HEADER, IMAGE_LIMIT, SOURCE_LIMIT, jump_placeholder, patch_jump, write_image
+    from objectfile import ObjectModule, RELOCATION_LIMIT, SYMBOL, SYMBOL_LIMIT, encode_object
 
 
 class AssemblyError(ValueError):
@@ -139,12 +141,55 @@ def emit(op, operands, code, fixups, line):
         raise AssemblyError(f"unknown instruction {op!r}")
 
 
-def assemble_source(source: str) -> bytes:
-    """Assemble one page of IVX1 code or raise AssemblyError."""
+REGISTER_ENCODINGS = frozenset(REGISTER_OPS.values())
+BRANCH_ENCODINGS = frozenset(BRANCH_OPS.values())
+FIXED_ENCODINGS = frozenset(FIXED_OPS.values()) | {b"\xcd\x80"}
+
+
+def instruction_layout(code):
+    """Return instruction starts and rel32 offsets for this assembler's encodings."""
+    starts = set()
+    displacements = set()
+    start = 0
+    while start < len(code):
+        starts.add(start)
+        opcode = start
+        prefix = 0
+        if 0x40 <= code[opcode] <= 0x4f:
+            prefix = code[opcode]
+            opcode += 1
+            if opcode == len(code) or prefix == 0x40 or prefix & 2:
+                raise AssemblyError(f"invalid register prefix at code offset {start}")
+        first = code[opcode]
+        one = code[opcode:opcode + 1]
+        two = code[opcode:opcode + 2]
+        if first in REGISTER_ENCODINGS and len(two) == 2 and two[1] >= 0xc0:
+            end = opcode + 2
+        elif 0xb8 <= first <= 0xbf and not (prefix & 4):
+            end = opcode + 1 + (8 if prefix & 8 else 4)
+        elif 0x50 <= first <= 0x5f and prefix in (0, 0x41):
+            end = opcode + 1
+        elif not prefix and (one in BRANCH_ENCODINGS or two in BRANCH_ENCODINGS):
+            offset = opcode + (1 if one in BRANCH_ENCODINGS else 2)
+            displacements.add(offset)
+            end = offset + 4
+        elif not prefix and (one in FIXED_ENCODINGS or two in FIXED_ENCODINGS):
+            end = opcode + (1 if one in FIXED_ENCODINGS else 2)
+        else:
+            raise AssemblyError(f"unsupported instruction at code offset {start}")
+        if end > len(code):
+            raise AssemblyError(f"truncated instruction at code offset {start}")
+        start = end
+    return starts, displacements
+
+
+def _assemble(source, relocatable):
     if len(source) > SOURCE_LIMIT:
         raise AssemblyError(f"source exceeds {SOURCE_LIMIT} characters")
     code = bytearray()
     labels = {}
+    globals_declared = {}
+    externs_declared = {}
     fixups = []
     entry = None
     for line, raw in enumerate(source.splitlines(), 1):
@@ -170,6 +215,17 @@ def assemble_source(source: str) -> bytes:
                 if entry is not None:
                     raise AssemblyError("duplicate .entry directive")
                 entry = label_name(operands[0]), line
+            elif relocatable and op in (".global", ".extern"):
+                require_operands(op, operands, 1)
+                name = operands[0]
+                if not SYMBOL.fullmatch(name) or name.lower() in REGISTERS:
+                    raise AssemblyError(f"invalid object symbol {name!r}")
+                if name in globals_declared or name in externs_declared:
+                    raise AssemblyError(f"duplicate symbol declaration {name!r}")
+                declarations = globals_declared if op == ".global" else externs_declared
+                if len(declarations) >= SYMBOL_LIMIT:
+                    raise AssemblyError(f"{op} exceeds {SYMBOL_LIMIT} declarations")
+                declarations[name] = line
             else:
                 emit(op, operands, code, fixups, line)
                 if HEADER.size + len(code) > IMAGE_LIMIT:
@@ -177,34 +233,69 @@ def assemble_source(source: str) -> bytes:
         except AssemblyError as error:
             raise AssemblyError(f"{line}: {error}") from error
 
+    entry_offset = None
     if entry is None:
-        raise AssemblyError("missing .entry directive")
-    entry_name, entry_line = entry
-    if entry_name not in labels:
-        raise AssemblyError(f"{entry_line}: undefined entry label {entry_name!r}")
+        if not relocatable:
+            raise AssemblyError("missing .entry directive")
+    else:
+        entry_name, entry_line = entry
+        if entry_name not in labels:
+            raise AssemblyError(f"{entry_line}: undefined entry label {entry_name!r}")
+        entry_offset, _ = labels[entry_name]
     for name, (offset, line) in labels.items():
         if offset == len(code):
             raise AssemblyError(f"{line}: label {name!r} must precede an instruction")
+    for name, line in globals_declared.items():
+        if name not in labels:
+            raise AssemblyError(f"{line}: undefined global label {name!r}")
+    for name, line in externs_declared.items():
+        if name in labels:
+            raise AssemblyError(f"{line}: external symbol {name!r} is locally defined")
+
+    relocations = []
     for fixup in fixups:
-        if fixup.label not in labels:
+        if fixup.label in labels:
+            target, _ = labels[fixup.label]
+            patch_jump(code, fixup.displacement, target)
+        elif fixup.label in externs_declared:
+            if len(relocations) >= RELOCATION_LIMIT:
+                raise AssemblyError(f"{fixup.line}: too many external branches")
+            relocations.append((fixup.displacement, fixup.label))
+        else:
             raise AssemblyError(f"{fixup.line}: undefined branch label {fixup.label!r}")
-        target, _ = labels[fixup.label]
-        patch_jump(code, fixup.displacement, target)
-    entry_offset, _ = labels[entry_name]
+    if relocatable:
+        if not code:
+            raise AssemblyError("object has no instructions")
+        exports = tuple((name, labels[name][0]) for name in globals_declared)
+        module = ObjectModule(bytes(code), entry_offset, exports,
+                              tuple(externs_declared), tuple(relocations))
+        return encode_object(module)
     return HEADER.pack(b"IVX1", 1, HEADER.size + len(code), HEADER.size + entry_offset) + code
+
+
+def assemble_source(source: str) -> bytes:
+    """Assemble a standalone IVX1 executable."""
+    return _assemble(source, relocatable=False)
+
+
+def assemble_object(source: str) -> bytes:
+    """Assemble a module with explicit symbol declarations."""
+    return _assemble(source, relocatable=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--object", action="store_true", help="emit a relocatable IVXO module")
     args = parser.parse_args()
     try:
         if args.source.resolve() == args.output.resolve():
             raise AssemblyError("source and output must be different files")
         with args.source.open("rb") as stream:
             source = stream.read(SOURCE_LIMIT * 4 + 1).decode("utf-8")
-        write_image(args.output, assemble_source(source))
+        assemble = assemble_object if args.object else assemble_source
+        write_image(args.output, assemble(source))
     except (AssemblyError, OSError, UnicodeError) as error:
         parser.exit(1, f"{args.source}: {error}\n")
 

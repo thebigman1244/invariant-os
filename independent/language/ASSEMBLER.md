@@ -1,9 +1,9 @@
 # Invariant IVX1 assembler
 
-The host assembler converts a small Intel-style x86-64 subset directly into
-an IVX1 executable. Assembling an IVX1 task requires Python and uses no
-external assembler or linker. The operating system's loader and kernel
-still use Clang, and the build tools still run on host Python.
+The host assembler converts a small Intel-style x86-64 subset into either
+a standalone IVX1 executable or a relocatable IVXO object. The linker combines
+IVXO objects into an IVX1 executable. Both tools run on host Python and use the
+standard library. The operating system's loader and kernel still use Clang.
 
 ## Run the example
 
@@ -42,8 +42,9 @@ digits, or underscores. Supported register names are reserved. Mnemonics and reg
 are case-insensitive. A hash or semicolon starts a comment to the end of
 the line. Operands are comma-separated.
 
-Declare exactly one `.entry name` with a defined label. Labels bind to the
-next emitted instruction, so a label at the end of the file is invalid.
+A standalone program declares exactly one `.entry name` with a defined
+label. Labels bind to the next emitted instruction, so a label at the end of
+the file is invalid.
 Branches can refer to labels defined earlier or later in the file. Each
 direct branch uses a signed 32-bit displacement from the end of the
 instruction.
@@ -70,14 +71,62 @@ An N-bit destination accepts values from `-(2**(N - 1))` through `2**N - 1`.
 Negative values are stored in two's complement. Arithmetic and stack use
 follow x86-64 behavior and are the assembly programmer's responsibility.
 
-This assembler supports register operands, literals, and direct label
-branches. Memory expressions, data directives, external symbols, sections,
-and object-file output are outside its current scope.
+The assembler supports register operands, literals, and direct label
+branches in a single code section. Memory operands and data directives are
+outside the supported instruction subset.
+
+## Assemble and link multiple modules
+
+Use `--object` for modules. Declare a defined label with `.global name` to
+export it. Declare `.extern name` to branch to a global label in another
+module. Other labels are local to their module. Exports and imports are
+case-sensitive, and each import requires a matching export. A module may
+declare one local `.entry name`. Exactly one linked module supplies it.
+Modules are laid out in the order given to the linker.
+
+Run these commands from `independent/`.
+
+```sh
+python3 tools/build.py --console
+python3 language/assembler.py --object language/examples/linked-main.asm build/main.ivo
+python3 language/assembler.py --object language/examples/linked-add.asm build/add.ivo
+python3 language/linker.py -o build/linked.ivx build/add.ivo build/main.ivo
+python3 tools/mkvolume.py build/linked-volume.img build/linked.ivx
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/linked-volume.img
+```
+
+At the console, enter `run linked.ivx`. The entry module passes 70 and 3
+to a separately assembled function and exits with the returned sum,
+`Exit status 0x0049`. The guest loads only the linked IVX1 executable.
+Run `python3 tests/linker_qemu.py` to verify both module orders in QEMU.
+
+### IVXO version 1
+
+All integers are little-endian. The header contains `IVXO` (four bytes),
+followed by six unsigned 32-bit fields. In order, they are version 1, code
+byte count, entry offset or `0xffffffff`, export count, import count and
+relocation count. The header is followed by the blocks below.
+
+| Block | Contents |
+| --- | --- |
+| Code | The declared number of instruction bytes in the supported subset |
+| Exports | Code offset as a u32, name length as a u8 and the ASCII name bytes |
+| Imports | Name length as a u8 and the ASCII name bytes |
+| Relocations | Offset of the four-byte displacement and zero-based import index, each a u32 |
+
+Offsets are relative to the module's code. Local branches are resolved
+during assembly. The linker validates instruction boundaries, requires
+each external displacement to have one relocation and a zero placeholder,
+and patches it relative to the end of the branch. An object can contain
+up to 256 exports, 256 imports and 816 relocations. Export and import names
+contain 1–63 bytes. An object is limited to 65,536 bytes, and a link accepts
+up to 64 objects.
 
 ## Image limits
 
-The source limit is 65,536 characters. The IVX1 header and code fit in one
-4,096-byte page. The header records the byte offset of the selected entry
-instruction from the start of the file. A failed assembly leaves an existing
-output file intact. The guest loader and its syscall checks still enforce the
-usual IVX1 process and capability boundaries.
+Each source is limited to 65,536 characters. The IVX1 header and code fit
+in one 4,096-byte page. The header records the selected entry's byte offset
+from the start of the file. An executable attached through the current root
+volume can contain up to 512 bytes. Failed assembly or linking leaves an
+existing output file intact. The guest loader and syscall checks enforce
+the usual IVX1 process and capability boundaries.
