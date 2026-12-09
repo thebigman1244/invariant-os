@@ -2,6 +2,7 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added atomic, binary-safe copy from a readable typed file to a new regular file directly under `/notes`, including empty files.
 - Added atomic rename and removal of typed regular files directly under `/notes`. Rename preserves file identity and data and rejects an existing destination.
 - Added scoped creation and replacement for typed regular files directly under `/notes`. The native editor can save an empty file and retain unsaved text after an unconfirmed save.
 

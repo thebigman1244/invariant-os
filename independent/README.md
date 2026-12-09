@@ -154,8 +154,13 @@ create, replace, rename, and remove direct regular-file children of
 `mv /notes/draft.txt /notes/revised.txt` to rename when the destination
 is absent. Enter `rm /notes/revised.txt` to remove it. This scope
 excludes directories and files in nested folders. The editor can save
-files of 0–512 bytes in that scope.
-If a save fails, the editor keeps the text available to print or discard.
+files of 0–512 bytes in that scope. If a save fails, the editor keeps the
+text available to print or discard.
+
+Enter `cp /hello.txt /notes/hello-copy.txt` to copy a readable typed file
+into a new name directly under `/notes`. The source can be elsewhere in
+the typed volume. Copy preserves all bytes, including an empty file, and
+rejects an existing destination.
 
 Enter `exit` to export the committed image. The source image stays intact.
 For a fresh read-only check, boot with `--volume build/dir-copy.raw` and

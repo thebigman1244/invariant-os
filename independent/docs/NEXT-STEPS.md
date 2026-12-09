@@ -31,8 +31,9 @@ Typed directory volumes support nested lookup and enumeration. Console
 init can create directories on an explicitly writable typed copy, and
 the launcher validates and exports the committed generation. Typed file
 creation, replacement, rename, and removal are available for direct regular
-files under `/notes`. Add typed copy with scoped source and destination
-permissions, then extend mutation grants beyond the fixed directory.
+files under `/notes`. Typed copy accepts a readable regular file and
+creates an absent destination directly under `/notes`. Extend mutation
+grants beyond the fixed directory.
 Preserve flat-volume reads and writes. Verify authorization, bounds,
 rollback, and cold-reboot persistence with each new mutation.
 

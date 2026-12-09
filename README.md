@@ -19,8 +19,8 @@ verified code commit and test evidence.
   editor. On a writable volume copy, it can create, copy, rename, or remove
   designated state files and export the committed changes. On typed volumes,
   it can browse by absolute path, create directories, and create, edit,
-  rename, or remove regular files directly under `/notes` before exporting
-  the committed generation.
+  rename, or remove regular files directly under `/notes`. It can also copy
+  a readable file into a new name in that directory before exporting.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer and a separate PS/2
   mouse input profile. Desktop cursor support is pending. Writable storage

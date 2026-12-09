@@ -39,9 +39,12 @@ the file’s object ID, parent, and name. Console init can also rename or
 remove files in that same scope. Rename preserves the object ID, parent,
 data extent, and contents. Removal clears the entry and any released extent
 in the new generation while preserving the object-ID high-water mark.
+Typed copy reads through an owned source handle and creates a new object
+directly under `/notes`. It preserves the source and commits the copy in
+one generation.
 
 The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its file commands use root-volume system calls under init's authority.
-The copy command reads the source into the console's private buffer, then
+The flat-volume copy command reads the source into the console's private buffer, then
 uses the existing fixed-name creation syscall for `state.txt`. The launcher disables networking and attaches temporary copies of volumes read-only by default. Explicit export mode opens the copy for permitted writes, then validates the committed generation after a clean guest exit before publishing a new host image.
 
 `edit` starts a built-in assembly editor as a separate CPL3 task. Console init
