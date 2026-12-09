@@ -12,12 +12,79 @@
 .equ VFS_ROOT_OBJECT, 1
 .equ VFS_PATH_BUFFER, VFS_HANDLE_TABLE + VFS_HANDLE_COUNT * VFS_HANDLE_STRIDE
 
-# The initial policy grants PID 1 access to validated root files.
+# PID 1 can open legacy root names and, on a mounted typed volume,
+# canonical absolute file paths. All granted handles remain read-only.
 vfs_open_path:
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    je .Lvfs_open_typed
+.Lvfs_open_flat:
     sub rsp, 8
     call vfs_resolve_path
     add rsp, 8
     jmp .Lvfs_open_read_index
+.Lvfs_open_typed:
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lvfs_denied
+    test rsi, rsi
+    jz .Lvfs_bounds
+    cmp rsi, VOLUME_TYPED_PATH_BYTES
+    ja .Lvfs_bounds
+
+    # Inspect one safely copied byte before choosing the counted path ABI.
+    push rdi
+    push rsi
+    sub rsp, 8
+    mov rsi, rdi
+    mov rdi, rsp
+    mov edx, 1
+    call copy_from_user
+    jc .Lvfs_open_typed_fault
+    cmp byte ptr [rsp], '/'
+    lea rsp, [rsp + 8]
+    pop rsi
+    pop rdi
+    jne .Lvfs_open_flat
+    sub rsp, 8
+    call vfs_resolve_typed_path
+    add rsp, 8
+    test rax, rax
+    js .Lvfs_open_return
+    jz .Lvfs_is_directory
+    cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
+    jne .Lvfs_is_directory
+    lea rcx, [rbx + VOLUME_DIRECTORY]
+    sub rax, rcx
+    shr rax, 6
+    jmp .Lvfs_open_read_index
+.Lvfs_open_typed_fault:
+    add rsp, 24
+    jmp .Lvfs_user_fault
+.Lvfs_is_directory:
+    mov rax, -21
+    ret
+
+# Copy the entire counted path into private kernel scratch before parsing.
+# Callers have already checked the mount format and caller authority.
+vfs_resolve_typed_path:
+    test rsi, rsi
+    jz .Lvfs_bounds
+    cmp rsi, VOLUME_TYPED_PATH_BYTES
+    ja .Lvfs_bounds
+    sub rsp, VOLUME_TYPED_PATH_BYTES + 8
+    mov rdx, rsi
+    mov rsi, rdi
+    mov rdi, rsp
+    call copy_from_user
+    jc .Lvfs_path_fault
+    mov rdi, rsp
+    mov rsi, rdx
+    call volume_typed_resolve
+    jmp .Lvfs_path_return
+.Lvfs_path_fault:
+    mov rax, -14
+.Lvfs_path_return:
+    add rsp, VOLUME_TYPED_PATH_BYTES + 8
+    ret
 
 vfs_resolve_path:
     cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
@@ -210,7 +277,9 @@ vfs_read_dir:
     lea rax, [rbx + VOLUME_DIRECTORY + rdi]
     jmp .Lvfs_dir_copy
 .Lvfs_dir_typed:
+    sub rsp, 8
     call volume_typed_root_file_at
+    add rsp, 8
     test rax, rax
     jz .Lvfs_dir_end
 .Lvfs_dir_copy:
@@ -225,6 +294,62 @@ vfs_read_dir:
     ret
 .Lvfs_dir_end:
     xor eax, eax
+    ret
+
+# RDI/RSI: absolute directory path. RDX: child ordinal. R10: output for
+# a padded 32-byte name and one kind byte. No output is touched at EOF.
+vfs_read_typed_dir:
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lvfs_denied
+    cmp qword ptr [rbx + VOLUME_STATE], 0
+    je .Lvfs_missing
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lvfs_typed_unsupported
+
+    push rbp
+    push r15
+    sub rsp, 40
+    mov rbp, rdx
+    mov r15, r10
+    call vfs_resolve_typed_path
+    test rax, rax
+    js .Lvfs_typed_dir_return
+    mov edi, VOLUME_ROOT_ID
+    jz .Lvfs_typed_dir_child
+    cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_DIRECTORY
+    jne .Lvfs_typed_not_directory
+    movzx edi, word ptr [rax + VOLUME_TYPED_ID]
+.Lvfs_typed_dir_child:
+    mov rsi, rbp
+    xor edx, edx
+    call volume_typed_child_at
+    test rax, rax
+    jz .Lvfs_typed_dir_return
+    mov dl, [rax + VOLUME_TYPED_KIND]
+    mov [rsp + VOLUME_NAME_BYTES], dl
+    mov rsi, rax
+    mov rdi, rsp
+    mov ecx, VOLUME_NAME_BYTES / 8
+    rep movsq
+    mov rdi, r15
+    mov rsi, rsp
+    mov edx, VOLUME_NAME_BYTES + 1
+    call copy_to_user
+    jc .Lvfs_typed_dir_fault
+    mov eax, 1
+    jmp .Lvfs_typed_dir_return
+.Lvfs_typed_dir_fault:
+    mov rax, -14
+    jmp .Lvfs_typed_dir_return
+.Lvfs_typed_not_directory:
+    mov rax, -20
+.Lvfs_typed_dir_return:
+    add rsp, 40
+    pop r15
+    pop rbp
+    ret
+.Lvfs_typed_unsupported:
+    mov rax, -95
     ret
 
 vfs_close:
