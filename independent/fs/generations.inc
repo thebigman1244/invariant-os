@@ -10,11 +10,15 @@
 .equ VOLUME_FOOTER_BYTES, 60
 
 # Validate both slots before ranking them. Fully valid duplicate generations
-# make the disk ambiguous. RDI is capacity and the wrapper is in VOLUME_BUFFER.
+# make the disk ambiguous. RDI is capacity, ESI is the inner format selector,
+# and the wrapper is in VOLUME_BUFFER.
 volume_mount_generations:
     push rbx
+    push rbp
     push r13
     push r14
+    sub rsp, 8
+    mov ebp, esi
     mov rbx, [r12 + CTX_WORKSPACE]
     cmp rdi, VOLUME_DISK_SECTORS
     jb .Lgenerations_bad
@@ -25,9 +29,11 @@ volume_mount_generations:
     jne .Lgenerations_bad
 
     mov edi, VOLUME_SLOT_A
+    mov esi, ebp
     call volume_probe_generation
     mov r13, rax
     mov edi, VOLUME_SLOT_B
+    mov esi, ebp
     call volume_probe_generation
     mov r14, rax
     cmp r13, r14
@@ -39,7 +45,8 @@ volume_mount_generations:
 .Lgenerations_pick:
     # Reconstruct the selected directory after probing the other slot.
     mov edi, VOLUME_SLOT_SECTORS
-    call volume_mount_inner
+    mov edx, ebp
+    call volume_mount_generation_payload
     jc .Lgenerations_bad
     mov [rbx + VOLUME_GENERATION], r13
     clc
@@ -48,19 +55,22 @@ volume_mount_generations:
     call volume_unpublish
     stc
 .Lgenerations_done:
+    lea rsp, [rsp + 8]
     pop r14
     pop r13
+    pop rbp
     pop rbx
     ret
 
-# RDI is the first sector of one candidate. Return its positive generation,
-# or zero for an incomplete or invalid slot. The footer buffer is stack-local.
+# RDI is the candidate's first sector and ESI is the inner format selector.
+# Return its positive generation or zero. The footer buffer is stack-local.
 volume_probe_generation:
     push rbx
     push r13
     push r14
     push r15
     sub rsp, VOLUME_SECTOR_BYTES + 8
+    mov [rsp + VOLUME_SECTOR_BYTES], esi
     mov rbx, [r12 + CTX_WORKSPACE]
     mov r13, rdi
     add rdi, VOLUME_SLOT_SECTORS
@@ -101,7 +111,8 @@ volume_probe_generation:
 
     mov edi, VOLUME_SLOT_SECTORS
     mov rsi, r13
-    call volume_mount_inner
+    mov edx, [rsp + VOLUME_SECTOR_BYTES]
+    call volume_mount_generation_payload
     jc .Lprobe_failed
     call volume_validate_slot_data
     jc .Lprobe_failed
@@ -117,8 +128,14 @@ volume_probe_generation:
     pop rbx
     ret
 
-# A generation contains canonical v1 data sectors. Check the logical CRC
-# and zero padding for each file, and require unused sectors to be zero.
+# The outer marker fixes the payload format of both candidates.
+volume_mount_generation_payload:
+    cmp edx, VOLUME_TYPED
+    je volume_mount_typed
+    jmp volume_mount_inner
+
+# Check the logical CRC and zero padding for each file extent, and require
+# unused sectors to be zero. Typed directories and empty files have no LBA.
 volume_validate_slot_data:
     push rbx
     push r13
