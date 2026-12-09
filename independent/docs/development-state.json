@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "5d7050cc19d49bc4edc41d9e172ed3282b55f809",
+  "latest_verified_code_commit": "b84f4bc4c7a7ea6234889a056838d4a958576ccc",
   "status": "in_development",
-  "current_milestone": "native console with isolated executable launch and recoverable volume export",
+  "current_milestone": "isolated native text editor with recoverable volume export",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -23,7 +23,8 @@
     "console creates state.txt and replaces hello.txt or state.txt on an explicitly writable generation-volume copy",
     "clean console exit publishes a verified export which persists across a fresh read-only VM",
     "interrupting the guest preserves the source and produces no export",
-    "export ranks fully validated generations and preserves existing destinations"
+    "export ranks fully validated generations and preserves existing destinations",
+    "native CPL3 line editor receives foreground terminal access and scoped file handles, and its saves survive a fresh read-only VM"
   ],
   "next_dependencies": [
     "scoped root file management on generation volumes",
@@ -35,9 +36,10 @@
     "single CPU and integer-only task contexts",
     "static system-service catalog and initial capability grants",
     "physical hardware and Windows unverified",
-    "writable application policy is limited to init replacing hello.txt or state.txt and creating state.txt",
+    "writable policy allows console init to create state.txt and console init or its foreground editor to replace authorized hello.txt or state.txt",
     "ordinary volume attachments are read-only and export requires an explicit destination that does not exist",
-    "graphical text and keyboard verified in QEMU q35 at 1280x800"
+    "graphical text and keyboard verified in QEMU q35 at 1280x800",
+    "editor opens existing printable ASCII files with LF or CRLF line endings and saves 1 to 512 bytes"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -91,8 +93,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "7639a2e07358bcc86c90e684c091bd213d1fc2030781551d25f6be790fe99cbd",
-      "KERNEL.BIN": "1f29d0cc2ce9a0a815e035c43194442ebc62024e6a9b763043ac3a95e692f4f0",
-      "invariant-os.img": "1873cfa6643586663c13e37ae1f352adb4f046aae2cbff4668bbd623e8fd715a"
+      "KERNEL.BIN": "78c2289039bc2e17d951b81f274e5e951d4453c814975660e64c00841ef7a1f5",
+      "invariant-os.img": "f9049561b7179edd4a7602f546a86dcd36dc8d195424e0f753d0f6b9e04a90e7"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -138,8 +140,8 @@
     },
     "host_export_unit_tests": 2,
     "qemu_export_sessions": [
-      "writable console commits and exports generation 4 while preserving the input",
-      "fresh read-only guest reads the committed files and denies replacement",
+      "writable console and editor commit four updates and export generation 5 while preserving the input",
+      "fresh read-only guest reads the edited file and denies changes from both the editor and the console",
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5"

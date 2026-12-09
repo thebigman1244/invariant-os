@@ -15,8 +15,8 @@ verified code commit and test evidence.
 - **Verified in QEMU.** Independent UEFI boot, preemptive ring-3 tasks,
   capability-scoped IPC, recoverable storage commits, native executable
   loading, and a console with PS/2 keyboard, framebuffer, and UART support.
-  The console can list and read files, run IVX1 programs, and export permitted
-  file changes from a writable copy of a generation volume.
+  The console can list files, run IVX1 programs, and open an isolated line
+  editor. Permitted changes can be exported from a writable volume copy.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer. Writable storage
   tests use disposable images and a narrowly scoped init policy.
@@ -75,7 +75,8 @@ The normal runner operates on virtual disk images. If firmware discovery fails,
 pass the matching pair with `--firmware-code` and `--firmware-vars`. See the
 [build guide and troubleshooting](independent/README.md). Ordinary volume attachments
 are read-only. Use the [writable console workflow](independent/README.md#save-console-changes)
-to make and export a disposable copy.
+to make and export a disposable copy. See the
+[native text editor](independent/README.md#native-text-editor) for editing commands.
 
 ## Native programming language
 

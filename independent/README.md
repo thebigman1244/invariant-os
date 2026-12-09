@@ -134,3 +134,27 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/
 ```
 
 Enter `cat state.txt` again to read the committed text.
+
+### Native text editor
+
+Enter `edit state.txt` at the `invariant>` prompt to open the file. File names
+must already exist. The editor accepts printable ASCII with LF or CRLF line
+endings, up to 512 bytes. On an explicitly writable generation volume, it can
+save changes to `hello.txt` or `state.txt`. Other readable ASCII files open
+in view-only mode.
+
+| At the `edit>` prompt | Action |
+| --- | --- |
+| `p` | Print the buffer with line numbers starting at 1 |
+| `a [text]` | Append a line. Omit the text for a blank line. |
+| `r <line> [text]` | Replace a numbered line. Omit the text to make the line blank. |
+| `d <line>` | Delete a numbered line |
+| `w` | Save and return to the console |
+| `q` | Discard buffered edits and return to the console |
+| `?` | Show command help |
+
+For the writable console example above, enter `edit state.txt`, then
+`r 1 first revision`, `a second line`, and `w`. The save commits a
+generation within the guest's temporary copy. Enter `exit` from the console
+to export that copy. The volume format requires at least one byte per file,
+so the editor declines to save an empty buffer.

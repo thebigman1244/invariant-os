@@ -12,6 +12,7 @@
 .equ CONSOLE_PUTCHAR, 20
 .equ CONSOLE_GETCHAR, 21
 .equ CONSOLE_VOLUME_INFO, 22
+.equ CONSOLE_EDIT, 23
 
 .equ CONSOLE_LINE_CAPACITY, 64
 .equ CONSOLE_FILE_CAPACITY, 512
@@ -119,6 +120,14 @@ console_start:
     je .Lconsole_version
 
 .Lconsole_storage_command:
+    cmp r14d, 4
+    jb .Lconsole_cat_prefix
+    cmp dword ptr [r15], 0x74696465   # edit
+    jne .Lconsole_write_prefix
+    mov r12d, 2
+    mov ecx, 4
+    jmp .Lconsole_parse_file
+.Lconsole_write_prefix:
     cmp r14d, 5
     jb .Lconsole_cat_prefix
     cmp dword ptr [r15], 0x74697277   # writ
@@ -156,13 +165,17 @@ console_start:
     jne .Lconsole_unknown
     mov r12d, 1
 .Lconsole_file_prefix:
-    cmp r14d, 3
+    mov ecx, 3
+.Lconsole_parse_file:
+    cmp r14d, ecx
     je .Lconsole_usage
-    cmp byte ptr [r15 + 3], ' '
+    cmp byte ptr [r15 + rcx], ' '
     jne .Lconsole_unknown
 
-    lea rdi, [r15 + 4]
-    lea rsi, [r14 - 4]
+    lea rdi, [r15 + rcx + 1]
+    mov rsi, r14
+    sub rsi, rcx
+    dec rsi
 .Lconsole_cat_skip_space:
     test rsi, rsi
     jz .Lconsole_usage
@@ -179,6 +192,8 @@ console_start:
 .Lconsole_cat_open:
     cmp rsi, 31
     ja .Lconsole_usage
+    cmp r12d, 2
+    je .Lconsole_edit_file
     test r12d, r12d
     jnz .Lconsole_run_file
     call console_cat
@@ -186,6 +201,23 @@ console_start:
 .Lconsole_run_file:
     call console_run
     jmp .Lconsole_prompt
+.Lconsole_edit_file:
+    mov eax, CONSOLE_EDIT
+    int 0x80
+    lea rsi, [rip + console_write_missing]
+    cmp rax, -2
+    je .Lconsole_report
+    lea rsi, [rip + console_edit_error]
+    test rax, rax
+    jle .Lconsole_report
+    mov rdi, rax
+    mov eax, CONSOLE_WAIT
+    int 0x80
+    # The editor reports its own load errors via status 1.
+    cmp rax, 1
+    jbe .Lconsole_prompt
+    lea rsi, [rip + console_edit_stopped]
+    jmp .Lconsole_report
 
 .Lconsole_write_command:
     cmp r14d, 5
@@ -301,6 +333,9 @@ console_start:
     test r12d, r12d
     jz .Lconsole_report
     lea rsi, [rip + console_run_usage_text]
+    cmp r12d, 1
+    je .Lconsole_report
+    lea rsi, [rip + console_edit_usage_text]
     jmp .Lconsole_report
 .Lconsole_line_too_long:
     lea rsi, [rip + console_too_long_text]
@@ -458,7 +493,7 @@ console_puts:
 console_prompt: .asciz "invariant> "
 console_newline: .asciz "\r\n"
 console_erase: .asciz "\b \b"
-console_help_text: .asciz "help  version  ls  cat <name>  run <name>  exit\r\nfsinfo  write <name> <text>  create <text> (state.txt)\r\n"
+console_help_text: .asciz "help  version  ls  cat <name>  run <name>  edit <name>  exit\r\nfsinfo  write <name> <text>  create <text> (state.txt)\r\n"
 console_version_text: .asciz "Invariant OS 0.2.0\r\n"
 console_unknown_text: .asciz "Unknown command\r\n"
 console_usage_text: .asciz "Usage: cat <name>\r\n"
@@ -466,6 +501,9 @@ console_too_long_text: .asciz "Input too long\r\n"
 console_directory_error: .asciz "Cannot list volume\r\n"
 console_open_error: .asciz "Cannot open file\r\n"
 console_read_error: .asciz "Cannot read file\r\n"
+console_edit_usage_text: .asciz "Usage: edit <name>\r\n"
+console_edit_error: .asciz "Cannot open editor\r\n"
+console_edit_stopped: .asciz "Editor stopped\r\n"
 console_run_usage_text: .asciz "Usage: run <name>\r\n"
 console_run_error: .asciz "Cannot run file\r\n"
 console_run_status: .asciz "Exit status 0x"

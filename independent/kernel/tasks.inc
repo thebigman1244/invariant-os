@@ -19,6 +19,7 @@
 .equ TASKS_RECORDS, TASKS_BASE + 128
 .equ SERVICE_VOLUME_PID, 5
 .equ TASKS_VOLUME_STATUS, TASKS_RECORDS + 16 * 128
+.equ TASKS_CONSOLE_FOREGROUND, TASKS_VOLUME_STATUS + 8
 .equ TASK_CAPACITY, 16
 .equ TASK_STRIDE, 128
 
@@ -50,6 +51,8 @@
 # At a CPL3 transition, RSP0 points to two supervisor-only metadata words
 # above the five IA-32e hardware slots. All entry points clear IF by gate
 # or CPU exception; these UP paths have no lock held across IRETQ.
+.equ TASK_SAVE_RDI, 8 * 8
+.equ TASK_SAVE_RSI, 9 * 8
 .equ TASK_SAVE_RAX, 14 * 8
 .equ TASK_SAVE_RIP, 15 * 8
 .equ TASK_SAVE_CS, 16 * 8
@@ -174,7 +177,8 @@ tasks_collect:
     ret
 
 # Trusted source, length and PID in RDI/RSI/RDX. Image entry offset in RCX.
-# RAX is PID or negative errno. A record becomes visible only after all
+# RAX is PID or negative errno. On success RDX points to the task record.
+# A record becomes visible only after all
 # page allocations and the initial IRETQ frame are ready.
 tasks_spawn:
     xor ecx, ecx
@@ -253,6 +257,7 @@ tasks_spawn_at:
     mov qword ptr [rbp + TASK_STATE], TASK_RUNNABLE
     inc qword ptr [rbx + TASKS_LAUNCHES]
     mov rax, r15
+    mov rdx, rbp
     jmp .Ltask_spawn_return
 .Ltask_spawn_rollback:
     mov rdi, rbp
@@ -513,6 +518,9 @@ task_timer_interrupt:
     jne .Ltask_charge_tick
     cmp qword ptr [r13 + TASK_PID], 1
     je .Ltask_timer_reschedule
+    # Only the kernel-selected built-in editor receives this foreground grant.
+    cmp [rbx + TASKS_CONSOLE_FOREGROUND], r13
+    je .Ltask_timer_reschedule
 .Ltask_charge_tick:
 .endif
     dec qword ptr [r13 + TASK_TICKS_LEFT]
@@ -642,6 +650,12 @@ task_fault:
 # Switch to the boot context before releasing the exiting task's pages.
 # A terminated record keeps just the exit status until a join consumes it.
 task_terminate:
+.if INVARIANT_CONSOLE
+    cmp [rbx + TASKS_CONSOLE_FOREGROUND], r13
+    jne .Ltask_terminal_released
+    mov qword ptr [rbx + TASKS_CONSOLE_FOREGROUND], 0
+.Ltask_terminal_released:
+.endif
     mov [r13 + TASK_EXIT_STATUS], rax
     cmp qword ptr [r13 + TASK_PID], SERVICE_VOLUME_PID
     jne .Ltask_exit_recorded

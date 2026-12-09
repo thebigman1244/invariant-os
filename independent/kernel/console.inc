@@ -39,11 +39,120 @@ console_volume_info:
 .Lconsole_volume_done:
     ret
 
-console_putchar:
+# RDI and RSI name one existing document. Resolve both grants in init and
+# transfer their ownership only after the editor's private pages are ready.
+# Interrupts stay disabled from the syscall through the handoff.
+console_launch_editor:
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
     jne .Lconsole_denied
     cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
     jne .Lconsole_denied
+    cmp qword ptr [rbx + TASKS_CONSOLE_FOREGROUND], 0
+    jne .Lconsole_denied
+
+    push rbp
+    push r15
+    sub rsp, 24
+    mov rbp, rdi
+    mov r15, rsi
+    call vfs_open_path
+    test rax, rax
+    js .Lconsole_editor_return
+    mov [rsp], rax
+    mov qword ptr [rsp + 8], 0
+    mov rdi, rbp
+    mov rsi, r15
+    call vfs_open_write
+    cmp rax, -13
+    je .Lconsole_editor_find_read
+    cmp rax, -30
+    je .Lconsole_editor_find_read
+    test rax, rax
+    js .Lconsole_editor_close
+    mov [rsp + 8], rax
+
+.Lconsole_editor_find_read:
+    mov rdi, [rsp]
+    call vfs_find
+    test rdx, rdx
+    jz .Lconsole_editor_bad_grant
+    mov rbp, rdx
+    xor r15d, r15d
+    mov rdi, [rsp + 8]
+    test rdi, rdi
+    jz .Lconsole_editor_spawn
+    call vfs_find
+    test rdx, rdx
+    jz .Lconsole_editor_bad_grant
+    mov rax, [rbp + VFS_HANDLE_INDEX]
+    cmp [rdx + VFS_HANDLE_INDEX], rax
+    jne .Lconsole_editor_bad_grant
+    mov r15, rdx
+
+.Lconsole_editor_spawn:
+    lea rdi, [rip + editor_start]
+    lea rsi, [rip + editor_end]
+    sub rsi, rdi
+    mov edx, SERVICE_VOLUME_PID
+    call tasks_spawn
+    test rax, rax
+    js .Lconsole_editor_close
+
+    mov rcx, [rdx + TASK_CONTEXT]
+    mov rdi, [rsp]
+    mov [rcx + TASK_SAVE_RDI], rdi
+    mov rsi, [rsp + 8]
+    mov [rcx + TASK_SAVE_RSI], rsi
+    mov [rbp + VFS_HANDLE_OWNER], rax
+    test r15, r15
+    jz .Lconsole_editor_focus
+    mov [r15 + VFS_HANDLE_OWNER], rax
+.Lconsole_editor_focus:
+    mov [rbx + TASKS_CONSOLE_FOREGROUND], rdx
+    jmp .Lconsole_editor_return
+
+.Lconsole_editor_bad_grant:
+    mov rax, SERVICE_DENIED
+.Lconsole_editor_close:
+    mov [rsp + 16], rax
+    mov rdi, [rsp + 8]
+    test rdi, rdi
+    jz .Lconsole_editor_close_read
+    call vfs_close
+.Lconsole_editor_close_read:
+    mov rdi, [rsp]
+    call vfs_close
+    mov rax, [rsp + 16]
+.Lconsole_editor_return:
+    add rsp, 24
+    pop r15
+    pop rbp
+    ret
+
+# The current built-in editor exclusively owns the terminal until it exits.
+# Outside an editor session, console init is the sole owner.
+console_check_terminal:
+    cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
+    jne .Lconsole_terminal_denied
+    mov rax, [rbx + TASKS_CONSOLE_FOREGROUND]
+    test rax, rax
+    jz .Lconsole_terminal_init
+    cmp rax, r13
+    jne .Lconsole_terminal_denied
+    clc
+    ret
+.Lconsole_terminal_init:
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lconsole_terminal_denied
+    clc
+    ret
+.Lconsole_terminal_denied:
+    stc
+    ret
+
+console_putchar:
+    call console_check_terminal
+    jc .Lconsole_denied
     cmp rdi, 126
     ja .Lconsole_invalid
     cmp edi, 32
@@ -70,10 +179,8 @@ console_putchar:
     ret
 
 console_getchar:
-    cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
-    jne .Lconsole_denied
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
-    jne .Lconsole_denied
+    call console_check_terminal
+    jc .Lconsole_denied
     mov dx, 0x3fd
     in al, dx
     test al, 1

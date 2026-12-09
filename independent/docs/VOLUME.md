@@ -40,6 +40,11 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 17, replace | RDI write handle, RSI source pointer, RDX byte count from 1 to 512 | Bytes committed, or a negative error |
 | 18, create state file | RDI source pointer, RSI byte count from 1 to 512 | Bytes committed to a new `state.txt`, or a negative error |
 | 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for a read-only generation volume, or 3 for a writable generation volume. Other callers receive a negative error. |
+| 23, launch console editor | RDI filename pointer, RSI filename length | Child PID for console init to wait on, or a negative error |
+
+The editor launch transfers the selected file's read handle and any
+authorized replacement handle to the child. The editor receives no directory
+open or create grant. A save uses syscall 17 under the transferred handle.
 
 Path reads can use the task's code or stack page. Directory and bulk-read
 output must fit entirely within the writable stack page. A failed check copies
