@@ -37,13 +37,13 @@ def image_option(path):
     return str(path.resolve()).replace(",", ",,")
 
 
-def command(configuration, image, scratch, memory=256, serial="stdio"):
+def command(configuration, image, scratch, memory=256, serial="stdio", *, data_fixture=None):
     executable, code, template = configuration
     if not image.is_file():
         raise ValueError(f"image is not a regular file: {image}")
     variables = scratch / "vars.fd"
     shutil.copyfile(template, variables)
-    return [
+    args = [
         str(executable),
         "-machine", "q35,accel=tcg",
         "-cpu", "qemu64",
@@ -58,6 +58,15 @@ def command(configuration, image, scratch, memory=256, serial="stdio"):
         "-drive", f"if=pflash,format=raw,unit=1,file={image_option(variables)}",
         "-drive", f"if=ide,index=0,format=raw,snapshot=on,file={image_option(image)}",
     ]
+    if data_fixture is not None:
+        data_disk = scratch / "data.raw"
+        with data_disk.open("xb") as stream:
+            stream.write(data_fixture)
+        args.extend([
+            "-drive", f"if=none,id=invariantdata,format=raw,file={image_option(data_disk)}",
+            "-device", "virtio-blk-pci,disable-modern=on,addr=05.0,drive=invariantdata",
+        ])
+    return args
 
 
 def add_options(parser):

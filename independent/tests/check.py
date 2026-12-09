@@ -121,11 +121,11 @@ def observe_idle(process, messages):
     raise RuntimeError("CPU did not halt with interrupts disabled")
 
 
-def run_guest(configuration, image, scratch, memory, marker, timeout):
+def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fixture=None):
     scratch.mkdir()
     serial = scratch / "serial.log"
     stderr = scratch / "qemu-error.log"
-    args = command(configuration, image, scratch, memory, f"file:{serial}")
+    args = command(configuration, image, scratch, memory, f"file:{serial}", data_fixture=data_fixture)
     args += ["-qmp", "stdio"]
     with stderr.open("w", encoding="utf-8") as error_stream:
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -245,9 +245,30 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     write_disk(timeout_image, loader, timeout_kernel)
     cases.append(("user-timeout", timeout_image, 256, IDLE))
 
+    for name, mode in (("virtio-block", 10), ("virtio-absent", 11)):
+        fixture = scratch / f"{name}.img"
+        write_disk(fixture, loader, assemble_kernel(clang, scratch, test_mode=mode))
+        cases.append((name, fixture, 256, IDLE))
+
+    sector0 = b"B" * 512
+    sector1 = bytes((i ^ 0x5a) & 255 for i in range(512))
+    tail = b"G" * (13 * 512)
+    blank = sector0 + sector1 + b"\0" * 512 + tail
+
     def check_case(case):
         name, image, memory, marker = case
-        output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker, timeout)
+        data_fixture = blank if name == "virtio-block" else None
+        output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker,
+                                          timeout, data_fixture=data_fixture)
+        if name == "virtio-block":
+            require(b"INV kernel: virtio block I/O and flush checked" in output,
+                    "virtio-block self-test did not run")
+            sector2 = bytes((i ^ 0xa5) & 255 for i in range(512))
+            require((scratch / name / "data.raw").read_bytes() == sector0 + sector1 + sector2 + tail,
+                    "virtio-block write did not persist to exactly LBA2")
+        if name == "virtio-absent":
+            require(b"INV kernel: absent virtio block device handled" in output,
+                    "absent virtio-block self-test did not run")
         if name in faults:
             _, vector, error, address = faults[name]
             prefix = "INV panic: vector" if marker == PANIC else "INV process: terminated on vector"

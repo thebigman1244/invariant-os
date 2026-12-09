@@ -148,6 +148,18 @@ next_descriptor:
     jc init_failure
     lea rsi, [rip + native_message]
     call serial_string
+.if INVARIANT_TEST == 10
+    call virtio_block_self_test
+    jc init_failure
+    lea rsi, [rip + virtio_test_message]
+    call serial_string
+.endif
+.if INVARIANT_TEST == 11
+    call virtio_block_init
+    jnc init_failure
+    lea rsi, [rip + virtio_absent_message]
+    call serial_string
+.endif
     call frame_owned
     cmp r15, rax
     jne init_failure
@@ -189,6 +201,7 @@ print_newline:
 .include "kernel/ipc.inc"
 .include "kernel/native.inc"
 .include "kernel/tasks.inc"
+.include "kernel/virtio_blk.inc"
 .include "kernel/services.inc"
 .include "userland/init.inc"
 .include "tests/schedule.inc"
@@ -205,6 +218,8 @@ heap_message:       .asciz "INV kernel: heap allocation checked\r\n"
 process_message:    .asciz "INV kernel: two CPL3 images used private pages and syscalls\r\n"
 ipc_message:        .asciz "INV kernel: CPL3 capability FIFO transfer and denials checked\r\n"
 native_message:     .asciz "INV kernel: compiled IVX1 tasks returned 42 and overflow status 255\r\n"
+virtio_test_message:   .asciz "INV kernel: virtio block I/O and flush checked\r\n"
+virtio_absent_message: .asciz "INV kernel: absent virtio block device handled\r\n"
 owned_message:      .asciz "INV kernel: allocator frames in use 0x"
 init_error:         .asciz "INV kernel error: initialization failed\r\n"
 idle_message:     .asciz "INV kernel: idle (CLI/HLT)\r\n"
