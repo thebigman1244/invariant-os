@@ -144,6 +144,19 @@ The command requires an absent `state.txt` and leaves the source intact.
 Use a generation volume without `state.txt` if you already ran the creation
 example above. Enter `exit` to export the committed copy.
 
+### Rename or remove a state file
+
+On a writable generation volume, enter `mv state.txt state-backup.txt` to
+rename an existing state file. You can rename it back with
+`mv state-backup.txt state.txt` if `state.txt` is absent. An existing
+destination is preserved. Use `rm state.txt` or `rm state-backup.txt`
+to remove either designated file. Other filenames are outside the rename
+and removal policy, including `hello.txt`.
+
+Each successful command commits one generation in the guest copy. Enter
+`exit` to export it. The previous generation can retain removed bytes
+for recovery.
+
 ### Native text editor
 
 Enter `edit state.txt` at the `invariant>` prompt to open the file. File names
