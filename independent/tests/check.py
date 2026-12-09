@@ -20,7 +20,7 @@ from time import monotonic, sleep
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from build import ROOT, assemble_kernel, build
-from console_qemu import check_console
+from console_qemu import check_console, check_export
 from disk import write_disk
 from mkvolume import volume_image
 from generations import SLOT_SIZE, SLOT_STARTS, create_volume, replace_volume, replacement_writes, slot_footer
@@ -606,6 +606,9 @@ def main():
             check_console(configuration, scratch / "console", clang, args.timeout, args.evidence_dir)
             check_console(configuration, scratch / "headless-console", clang, args.timeout, args.evidence_dir,
                           no_vga=True)
+            check_export(configuration, scratch / "console-export",
+                         scratch / "console" / "boot" / "invariant-os.img",
+                         args.timeout, args.evidence_dir)
 
 
 if __name__ == "__main__":

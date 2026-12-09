@@ -1,6 +1,6 @@
 # Invariant volume format 1
 
-The guest mounts a read-only root volume from the disposable secondary
+The guest mounts a root volume from the disposable secondary
 Virtio block disk. The primary GPT/FAT32 UEFI image serves the bootloader.
 Every volume sector is 512 bytes.
 
@@ -24,7 +24,7 @@ python3 tools/run_qemu.py --volume build/root.img
 ```
 
 The launcher makes a temporary copy of the supplied image and attaches it
-read-only. Only init can open and enumerate root files. Reads and closes use
+read-only by default. Only init can open and enumerate root files. Reads and closes use
 opaque handles owned by the calling task. Task exit releases remaining handles.
 
 | Syscall | Arguments | Result |
@@ -39,6 +39,7 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 16, open for replacement | RDI filename pointer, RSI filename length | Write-only handle for init's `hello.txt` or `state.txt`, or a negative error |
 | 17, replace | RDI write handle, RSI source pointer, RDX byte count from 1 to 512 | Bytes committed, or a negative error |
 | 18, create state file | RDI source pointer, RSI byte count from 1 to 512 | Bytes committed to a new `state.txt`, or a negative error |
+| 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for a read-only generation volume, or 3 for a writable generation volume. Other callers receive a negative error. |
 
 Path reads can use the task's code or stack page. Directory and bulk-read
 output must fit entirely within the writable stack page. A failed check copies
@@ -57,7 +58,7 @@ The program exits with status 73, recorded as hex `49` in the serial log.
 Volume executables are limited to one sector by this filesystem version.
 The scheduler maps the code and stack in a separate address space and gives
 the child no VFS or IPC capability. The driver supports sector writes and
-flushes. The volume layer currently supports read-only filesystem operations.
+flushes. Standalone format-1 volumes support read operations only.
 
 ## Recoverable generation volume
 
@@ -86,9 +87,12 @@ after both flushes and verification of the expected generation. A failed
 preflight leaves existing handles valid. After a commit attempt, reopen
 files to obtain handles for the current directory.
 
-The normal QEMU launcher attaches a copy read-only. The writable QEMU
-fixtures use separate disposable disks and reboot the resulting images
-read-only to verify persistence.
+Ordinary QEMU attachments are read-only. The [console export workflow](../README.md#save-console-changes)
+attaches a writable temporary copy of a generation volume. The launcher
+checks the slot footer, payload checksums, and inner volume before selecting
+a valid generation. After the console exits cleanly, the launcher repeats
+validation and publishes the copy at a new destination. The source stays
+intact. The checks reopen the export in a fresh read-only VM.
 
 The host formatter can produce a generation volume or create a separate
 image from a prior canonical snapshot:

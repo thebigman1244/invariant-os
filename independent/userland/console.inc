@@ -6,8 +6,12 @@
 .equ CONSOLE_BULK, 13
 .equ CONSOLE_DIRECTORY, 14
 .equ CONSOLE_LAUNCH, 15
+.equ CONSOLE_OPEN_WRITE, 16
+.equ CONSOLE_REPLACE, 17
+.equ CONSOLE_CREATE_STATE, 18
 .equ CONSOLE_PUTCHAR, 20
 .equ CONSOLE_GETCHAR, 21
+.equ CONSOLE_VOLUME_INFO, 22
 
 .equ CONSOLE_LINE_CAPACITY, 64
 .equ CONSOLE_FILE_CAPACITY, 512
@@ -106,13 +110,35 @@ console_start:
 
 .Lconsole_seven_chars:
     cmp r14d, 7
-    jne .Lconsole_cat_prefix
+    jne .Lconsole_storage_command
     cmp dword ptr [r15], 0x73726576   # vers
-    jne .Lconsole_cat_prefix
+    jne .Lconsole_storage_command
     cmp word ptr [r15 + 4], 0x6f69   # io
-    jne .Lconsole_cat_prefix
+    jne .Lconsole_storage_command
     cmp byte ptr [r15 + 6], 'n'
     je .Lconsole_version
+
+.Lconsole_storage_command:
+    cmp r14d, 5
+    jb .Lconsole_cat_prefix
+    cmp dword ptr [r15], 0x74697277   # writ
+    jne .Lconsole_create_prefix
+    cmp byte ptr [r15 + 4], 'e'
+    je .Lconsole_write_command
+.Lconsole_create_prefix:
+    cmp r14d, 6
+    jb .Lconsole_cat_prefix
+    cmp dword ptr [r15], 0x61657263   # crea
+    jne .Lconsole_info_command
+    cmp word ptr [r15 + 4], 0x6574   # te
+    je .Lconsole_create
+.Lconsole_info_command:
+    cmp r14d, 6
+    jne .Lconsole_cat_prefix
+    cmp dword ptr [r15], 0x6e697366   # fsin
+    jne .Lconsole_cat_prefix
+    cmp word ptr [r15 + 4], 0x6f66   # fo
+    je .Lconsole_fsinfo
 
 .Lconsole_cat_prefix:
     cmp r14d, 3
@@ -160,6 +186,106 @@ console_start:
 .Lconsole_run_file:
     call console_run
     jmp .Lconsole_prompt
+
+.Lconsole_write_command:
+    cmp r14d, 5
+    je .Lconsole_write_usage
+    cmp byte ptr [r15 + 5], ' '
+    jne .Lconsole_unknown
+    lea rdi, [r15 + 6]
+    lea rdx, [r14 - 6]
+.Lconsole_skip_name_spaces:
+    test rdx, rdx
+    jz .Lconsole_write_usage
+    cmp byte ptr [rdi], ' '
+    jne .Lconsole_find_name_end
+    inc rdi
+    dec rdx
+    jmp .Lconsole_skip_name_spaces
+.Lconsole_find_name_end:
+    xor esi, esi
+.Lconsole_read_name:
+    cmp rsi, rdx
+    jae .Lconsole_write_usage
+    cmp byte ptr [rdi + rsi], ' '
+    je .Lconsole_write_payload
+    inc esi
+    cmp esi, 31
+    jbe .Lconsole_read_name
+    jmp .Lconsole_write_usage
+.Lconsole_write_payload:
+    # After the filename, keep all bytes following the first separator.
+    lea rcx, [rdi + rsi + 1]
+    sub rdx, rsi
+    dec rdx
+    jz .Lconsole_write_usage
+    mov eax, CONSOLE_OPEN_WRITE
+    int 0x80
+    test rax, rax
+    js .Lconsole_write_result
+    mov rdi, rax
+    mov rsi, rcx
+    mov eax, CONSOLE_REPLACE
+    int 0x80
+    # A transaction normally revokes the handle. Close it after early errors too.
+    mov r8, rax
+    mov eax, CONSOLE_CLOSE
+    int 0x80
+    mov rax, r8
+    jmp .Lconsole_write_result
+
+.Lconsole_create:
+    cmp r14d, 6
+    je .Lconsole_create_usage
+    cmp byte ptr [r15 + 6], ' '
+    jne .Lconsole_unknown
+    cmp r14d, 7
+    je .Lconsole_create_usage
+    lea rdi, [r15 + 7]
+    lea rsi, [r14 - 7]
+    mov eax, CONSOLE_CREATE_STATE
+    int 0x80
+    lea rsi, [rip + console_state_exists]
+    cmp rax, -17
+    je .Lconsole_report
+    lea rsi, [rip + console_volume_full]
+    cmp rax, -28
+    je .Lconsole_report
+.Lconsole_write_result:
+    lea rsi, [rip + console_saved]
+    test rax, rax
+    jg .Lconsole_report
+    lea rsi, [rip + console_write_denied]
+    cmp rax, -13
+    je .Lconsole_report
+    cmp rax, -30
+    je .Lconsole_report
+    lea rsi, [rip + console_write_missing]
+    cmp rax, -2
+    je .Lconsole_report
+    lea rsi, [rip + console_write_error]
+    jmp .Lconsole_report
+
+.Lconsole_write_usage:
+    lea rsi, [rip + console_write_usage]
+    jmp .Lconsole_report
+.Lconsole_create_usage:
+    lea rsi, [rip + console_create_usage]
+    jmp .Lconsole_report
+.Lconsole_fsinfo:
+    mov eax, CONSOLE_VOLUME_INFO
+    int 0x80
+    lea rsi, [rip + console_volume_v1]
+    cmp rax, 1
+    je .Lconsole_report
+    lea rsi, [rip + console_volume_generation_ro]
+    cmp rax, 2
+    je .Lconsole_report
+    lea rsi, [rip + console_volume_generation_rw]
+    cmp rax, 3
+    je .Lconsole_report
+    lea rsi, [rip + console_volume_missing]
+    jmp .Lconsole_report
 
 .Lconsole_help:
     lea rsi, [rip + console_help_text]
@@ -332,7 +458,7 @@ console_puts:
 console_prompt: .asciz "invariant> "
 console_newline: .asciz "\r\n"
 console_erase: .asciz "\b \b"
-console_help_text: .asciz "help  version  ls  cat <name>  run <name>  exit\r\n"
+console_help_text: .asciz "help  version  ls  cat <name>  run <name>  exit\r\nfsinfo  write <name> <text>  create <text> (state.txt)\r\n"
 console_version_text: .asciz "Invariant OS 0.2.0\r\n"
 console_unknown_text: .asciz "Unknown command\r\n"
 console_usage_text: .asciz "Usage: cat <name>\r\n"
@@ -344,4 +470,16 @@ console_run_usage_text: .asciz "Usage: run <name>\r\n"
 console_run_error: .asciz "Cannot run file\r\n"
 console_run_status: .asciz "Exit status 0x"
 console_exit_text: .asciz "Bye\r\n"
+console_write_usage: .asciz "Usage: write <name> <text>\r\n"
+console_create_usage: .asciz "Usage: create <text> (state.txt)\r\n"
+console_saved: .asciz "Saved\r\n"
+console_write_denied: .asciz "Write denied\r\n"
+console_write_missing: .asciz "File not found\r\n"
+console_write_error: .asciz "Cannot save file\r\n"
+console_state_exists: .asciz "state.txt already exists\r\n"
+console_volume_full: .asciz "Volume is full\r\n"
+console_volume_missing: .asciz "No mounted volume\r\n"
+console_volume_v1: .asciz "V1 volume (read-only)\r\n"
+console_volume_generation_ro: .asciz "Generation volume (read-only)\r\n"
+console_volume_generation_rw: .asciz "Generation volume (writable)\r\n"
 console_end:

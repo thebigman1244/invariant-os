@@ -21,9 +21,9 @@ Native init supervises a built-in service catalog and can launch a validated IVX
 
 ## Storage and console
 
-The kernel drives a legacy Virtio block device and mounts the [Invariant root volume](VOLUME.md). Root enumeration and reads verify bounds and CRCs. The generation format keeps two copies of the flat root. A replacement writes and flushes the inactive payload, then writes and flushes its commit record. Mount chooses the highest complete and valid generation. On writable fixtures, init can replace `hello.txt` and `state.txt` or create `state.txt`. A disk commit attempt invalidates earlier file handles.
+The kernel drives a legacy Virtio block device and mounts the [Invariant root volume](VOLUME.md). Root enumeration and reads verify bounds and CRCs. The generation format keeps two copies of the flat root. A replacement writes and flushes the inactive payload, then writes and flushes its commit record. Mount chooses the highest complete and valid generation. On writable generation volumes, init can replace `hello.txt` and `state.txt` or create `state.txt`. A disk commit attempt invalidates earlier file handles.
 
-The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its `ls`, `cat`, and `run` commands use root-volume system calls. The standard launcher copies any supplied volume into a temporary read-only disk and disables networking.
+The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its file commands use root-volume system calls under init's authority. The launcher disables networking and attaches temporary copies of volumes read-only by default. Explicit export mode opens the copy for permitted writes, then validates the committed generation after a clean guest exit before publishing a new host image.
 
 ## Trust boundaries and limits
 

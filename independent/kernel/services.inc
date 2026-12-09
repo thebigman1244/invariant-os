@@ -13,6 +13,7 @@
 .equ KEYBOARD_POLL_SYSCALL, 19
 .equ CONSOLE_PUTCHAR_SYSCALL, 20
 .equ CONSOLE_GETCHAR_SYSCALL, 21
+.equ CONSOLE_VOLUME_INFO_SYSCALL, 22
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -55,6 +56,8 @@ task_service_dispatch:
     je console_putchar
     cmp rax, CONSOLE_GETCHAR_SYSCALL
     je console_getchar
+    cmp rax, CONSOLE_VOLUME_INFO_SYSCALL
+    je console_volume_info
 .endif
     mov rax, SERVICE_BAD_CALL
     ret

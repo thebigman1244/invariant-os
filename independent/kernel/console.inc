@@ -18,6 +18,27 @@ console_boot:
     pop rbx
     ret
 
+# Report the mounted volume format and the console's write eligibility.
+console_volume_info:
+    cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
+    jne .Lconsole_denied
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lconsole_denied
+    xor eax, eax
+    cmp qword ptr [rbx + VOLUME_STATE], 0
+    je .Lconsole_volume_done
+    mov eax, 1
+    cmp qword ptr [rbx + VOLUME_GENERATION], 0
+    je .Lconsole_volume_done
+    sub rsp, 8
+    call vfs_check_writable
+    setnc al
+    add rsp, 8
+    movzx eax, al
+    add eax, 2
+.Lconsole_volume_done:
+    ret
+
 console_putchar:
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
     jne .Lconsole_denied
