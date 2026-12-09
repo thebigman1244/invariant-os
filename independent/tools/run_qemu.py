@@ -7,6 +7,9 @@ import shutil
 import subprocess
 import tempfile
 
+from generations import DISK_SIZE, SLOT_SIZE, committed_slots, validate_inner_volume
+
+EXPORT_EXIT_STATUS = 33
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -37,7 +40,9 @@ def image_option(path):
     return str(path.resolve()).replace(",", ",,")
 
 
-def command(configuration, image, scratch, memory=256, serial="stdio", *, data_fixture=None, data_readonly=False, graphical=False, no_vga=False):
+def command(configuration, image, scratch, memory=256, serial="stdio", *,
+            data_fixture=None, data_readonly=False, graphical=False, no_vga=False,
+            export_volume=False):
     executable, code, template = configuration
     if not image.is_file():
         raise ValueError(f"image is not a regular file: {image}")
@@ -57,6 +62,8 @@ def command(configuration, image, scratch, memory=256, serial="stdio", *, data_f
         "-drive", f"if=pflash,format=raw,unit=1,file={image_option(variables)}",
         "-drive", f"if=ide,index=0,format=raw,snapshot=on,file={image_option(image)}",
     ]
+    if export_volume:
+        args.extend(["-device", "isa-debug-exit,iobase=0xf4,iosize=4"])
     if no_vga:
         args.extend(["-vga", "none"])
     if not graphical:
@@ -78,16 +85,50 @@ def add_options(parser):
     parser.add_argument("--firmware-vars", default=os.environ.get("INVARIANT_OVMF_VARS"))
 
 
+def export_generation(image):
+    for slot in committed_slots(image):
+        try:
+            validate_inner_volume(image[slot.offset:slot.offset + SLOT_SIZE])
+        except ValueError:
+            continue
+        return slot.generation
+    raise ValueError("volume contains no valid committed generation")
+
+
+def publish_export(destination, image):
+    with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".invariant-volume-",
+                                     delete=False) as stream:
+        staging = Path(stream.name)
+        try:
+            stream.write(image)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.link(staging, destination)
+        finally:
+            staging.unlink()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_options(parser)
-    parser.add_argument("--image", type=Path, default=ROOT / "build" / "invariant-os.img")
+    parser.add_argument("--image", type=Path)
     parser.add_argument("--display", action="store_true", help="open the QEMU display window")
     parser.add_argument("--volume", type=Path, help="copy a regular Invariant volume into a read-only guest disk")
+    parser.add_argument("--export-volume", type=Path, metavar="DESTINATION",
+                        help="run with a writable copy of --volume and export it on clean console exit")
     parser.add_argument("--memory", type=int, default=256, metavar="MIB")
     args = parser.parse_args()
     if args.memory < 128:
         parser.error("guest needs at least 128 MiB for this firmware profile")
+    destination = args.export_volume
+    if destination is not None and args.volume is None:
+        parser.error("--export-volume requires --volume")
+    image = args.image
+    if image is None:
+        build_directory = ROOT / "build"
+        if destination is not None:
+            build_directory /= "console"
+        image = build_directory / "invariant-os.img"
     try:
         configuration = qemu_configuration(args)
         volume = None
@@ -98,9 +139,29 @@ def main():
                 volume = stream.read(1024 * 1024 + 1)
             if not 1024 <= len(volume) <= 1024 * 1024 or len(volume) % 512:
                 raise ValueError("volume must contain 2 to 2048 complete 512-byte sectors")
+        if destination is not None:
+            if os.path.lexists(destination):
+                raise FileExistsError(f"export destination already exists: {destination}")
+            if not destination.parent.is_dir():
+                raise ValueError(f"export destination directory is missing: {destination.parent}")
+            initial_generation = export_generation(volume)
         with tempfile.TemporaryDirectory(prefix="invariant-qemu-") as temp:
-            return subprocess.call(command(configuration, args.image, Path(temp), args.memory,
-                                           data_fixture=volume, data_readonly=True, graphical=args.display))
+            scratch = Path(temp)
+            status = subprocess.call(command(configuration, image, scratch, args.memory,
+                                             data_fixture=volume, data_readonly=destination is None,
+                                             graphical=args.display, export_volume=destination is not None))
+            if destination is None:
+                return status
+            if status != EXPORT_EXIT_STATUS:
+                raise ValueError(f"guest did not complete a clean console exit (QEMU status {status})")
+            with (scratch / "data.raw").open("rb") as stream:
+                updated = stream.read(DISK_SIZE + 1)
+            generation = export_generation(updated)
+            if generation < initial_generation or (generation == initial_generation and updated != volume):
+                raise ValueError("guest output does not contain the expected committed volume")
+            publish_export(destination, updated)
+            print(f"Exported generation {generation} to {destination}")
+            return 0
     except (OSError, ValueError) as error:
         parser.error(str(error))
     except KeyboardInterrupt:

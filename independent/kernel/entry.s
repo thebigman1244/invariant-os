@@ -187,6 +187,12 @@ next_descriptor:
     call print_newline
     lea rsi, [rip + idle_message]
     call serial_string
+.if INVARIANT_CONSOLE
+    # The optional QEMU export device observes this only after clean shutdown.
+    mov dx, 0xf4
+    mov eax, 0x10
+    out dx, eax
+.endif
 
 idle:
     cli

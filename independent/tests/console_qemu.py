@@ -1,6 +1,9 @@
 """Exercise the native console through bytes sent over the emulated UART."""
 
 import json
+import os
+import signal
+import sys
 import re
 import shutil
 import socket
@@ -11,8 +14,9 @@ from time import monotonic, sleep
 
 from build import build
 from language.compiler import compile_source
+from generations import create_volume
 from mkvolume import volume_image
-from run_qemu import command
+from run_qemu import ROOT, command, export_generation
 
 PROMPT = b"invariant> "
 
@@ -21,6 +25,36 @@ def copy_output(stream, chunks):
     for block in iter(stream.read1, b""):
         chunks.put(block)
     chunks.put(None)
+
+
+def serial_commands(process, chunks, transcript, timeout):
+    def read_until(marker, start):
+        deadline = monotonic() + timeout
+        while marker not in transcript[start:]:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise RuntimeError(f"serial console did not produce {marker!r}")
+            try:
+                block = chunks.get(timeout=remaining)
+            except Empty as error:
+                raise RuntimeError(f"serial console did not produce {marker!r}") from error
+            if block is None:
+                raise RuntimeError("QEMU closed the serial console")
+            transcript.extend(block)
+            if len(transcript) > 256 * 1024:
+                raise RuntimeError("serial console exceeded the test transcript limit")
+        return transcript[start:]
+
+    def enter(line, marker=PROMPT, expected=()):
+        start = len(transcript)
+        process.stdin.write(line)
+        process.stdin.flush()
+        output = read_until(marker, start)
+        for phrase in expected:
+            if phrase not in output:
+                raise RuntimeError(f"serial console command {line!r} did not report {phrase!r}")
+
+    return read_until, enter
 
 
 def qmp_call(monitor, command_name, arguments=None):
@@ -52,9 +86,9 @@ def capture_console(monitor, scratch, evidence):
     foreground = b"\xe4\xed\xf1"
     # The first two cells hold the 'in' in the opening prompt.
     prompt_i = (4, 0, 12, 4, 4, 4, 14)
-    # Row 10 begins immediately after cat prints a file with a bare LF.
+    # Row 11 begins immediately after cat prints a file with a bare LF.
     for line, column, expected in ((0, 0, prompt_i), (0, 1, (0, 0, 22, 25, 17, 17, 17)),
-                                   (10, 0, prompt_i)):
+                                   (11, 0, prompt_i)):
         glyph = []
         for row in range(7):
             start = ((16 + line * 18 + row * 2) * width + 16 + column * 12) * 3
@@ -91,31 +125,7 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
             reader = Thread(target=copy_output, args=(process.stdout, chunks), daemon=True)
             reader.start()
 
-            def read_until(marker, start):
-                deadline = monotonic() + timeout
-                while marker not in transcript[start:]:
-                    remaining = deadline - monotonic()
-                    if remaining <= 0:
-                        raise RuntimeError(f"serial console did not produce {marker!r}")
-                    try:
-                        block = chunks.get(timeout=remaining)
-                    except Empty as error:
-                        raise RuntimeError(f"serial console did not produce {marker!r}") from error
-                    if block is None:
-                        raise RuntimeError("QEMU closed the serial console")
-                    transcript.extend(block)
-                    if len(transcript) > 256 * 1024:
-                        raise RuntimeError("serial console exceeded the test transcript limit")
-                return transcript[start:]
-
-            def enter(line, marker=PROMPT, expected=()):
-                start = len(transcript)
-                process.stdin.write(line)
-                process.stdin.flush()
-                output = read_until(marker, start)
-                for phrase in expected:
-                    if phrase not in output:
-                        raise RuntimeError(f"serial console command {line!r} did not report {phrase!r}")
+            read_until, enter = serial_commands(process, chunks, transcript, timeout)
 
             try:
                 read_until(PROMPT, 0)
@@ -143,6 +153,8 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
                     enter(b"bogus\r", expected=(b"Unknown command",))
                     if not no_vga:
                         capture_console(monitor, scratch, evidence)
+                    enter(b"fsinfo\r", expected=(b"V1 volume (read-only)",))
+                    enter(b"write hello.txt no\r", expected=(b"Write denied",))
                 enter(b"exit\r", marker=b"INV kernel: idle (CLI/HLT)",
                       expected=(b"INV console: closed",))
             except RuntimeError as error:
@@ -160,3 +172,78 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
     if evidence:
         (evidence / f"{name}.txt").write_bytes(transcript)
     print(f"PASS {name} (interactive commands and VFS reads)", flush=True)
+
+
+def check_export(configuration, scratch, image, timeout, evidence):
+    scratch.mkdir()
+    source = scratch / "source.raw"
+    original = create_volume({"hello.txt": b"original", "readme.txt": b"protected"})
+    source.write_bytes(original)
+    destination = scratch / "export.raw"
+    interrupted = scratch / "interrupted.raw"
+    qemu, firmware_code, firmware_vars = configuration
+    launcher = [sys.executable, str(ROOT / "tools" / "run_qemu.py"), "--image", str(image),
+                "--qemu", str(qemu), "--firmware-code", str(firmware_code),
+                "--firmware-vars", str(firmware_vars)]
+
+    def session(volume, commands, *, export=None, interrupt=False):
+        args = launcher + ["--volume", str(volume)]
+        if export is not None:
+            args.extend(["--export-volume", str(export)])
+        transcript = bytearray()
+        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, start_new_session=True) as process:
+            chunks = Queue()
+            reader = Thread(target=copy_output, args=(process.stdout, chunks), daemon=True)
+            reader.start()
+            read_until, enter = serial_commands(process, chunks, transcript, timeout)
+            try:
+                read_until(PROMPT, 0)
+                for line, expected in commands:
+                    enter(line + b"\r", expected=(expected,))
+                if interrupt:
+                    os.killpg(process.pid, signal.SIGINT)
+                    process.wait(timeout=timeout)
+                elif export is not None:
+                    enter(b"exit\r", marker=b"Exported generation 4",
+                          expected=(b"INV console: closed", b"INV kernel: idle"))
+                    if process.wait(timeout=timeout) != 0:
+                        raise RuntimeError("launcher reported a failed export")
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                raise RuntimeError(f"{error}\n{transcript.decode('ascii', errors='replace')}") from error
+            finally:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
+                reader.join(timeout=5)
+        return bytes(transcript)
+
+    export_log = session(source, [
+        (b"fsinfo", b"Generation volume (writable)"),
+        (b"write readme.txt denied", b"Write denied"),
+        (b"write missing.txt denied", b"File not found"),
+        (b"write hello.txt changed", b"Saved"),
+        (b"create  with spaces  ", b"Saved"),
+        (b"create duplicate", b"state.txt already exists"),
+        (b"write state.txt persistent state", b"Saved"),
+    ], export=destination)
+    if source.read_bytes() != original or export_generation(destination.read_bytes()) != 4:
+        raise RuntimeError("export did not preserve its source and all three committed writes")
+    reboot_log = session(destination, [
+        (b"fsinfo", b"Generation volume (read-only)"),
+        (b"cat hello.txt", b"changed"),
+        (b"cat state.txt", b"persistent state"),
+        (b"cat readme.txt", b"protected"),
+        (b"write state.txt denied", b"Write denied"),
+    ])
+    session(source, [(b"create interrupted", b"Saved")], export=interrupted, interrupt=True)
+    if interrupted.exists() or source.read_bytes() != original:
+        raise RuntimeError("interrupted QEMU session published or changed a volume")
+    collision = subprocess.run(launcher + ["--volume", str(source), "--export-volume", str(destination)],
+                               capture_output=True, timeout=timeout)
+    if collision.returncode == 0 or b"destination already exists" not in collision.stderr:
+        raise RuntimeError("launcher accepted an existing export destination")
+    if evidence:
+        (evidence / "console-volume-export.txt").write_bytes(export_log + reboot_log)
+        shutil.copyfile(destination, evidence / "console-volume-export.raw")
+    print("PASS console volume export, cold reboot, read-only mode, interruption and collision", flush=True)
