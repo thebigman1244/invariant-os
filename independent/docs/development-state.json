@@ -2,15 +2,16 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "a4a8d056d18e0b693040215cba3d291b655a3acd",
+  "latest_verified_code_commit": "cddf738bc2530f8635d077ed35287eb72e4fb6c2",
   "status": "in_development",
-  "current_milestone": "scoped typed file creation, replacement, and native editor saves",
+  "current_milestone": "hosted status tasks with Boolean comparisons and typed conditionals",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
     "concurrent CPL3 scheduling, register context switches, timer deadlines, and idle wake",
     "blocking capability-checked FIFO, process fault containment, and native init supervision",
-    "IVX1 execution and host-side Invariant Language compiler",
+    "IVX1 execution and host-side Invariant Language compiler for status-only tasks",
+    "signed i64 comparisons, typed branch joins, and nested conditionals compiled to native IVX1 and run in QEMU",
     "Virtio block read, exact-LBA write, flush, and missing-device handling",
     "CRC-checked root volume and opaque task-owned read-only handles",
     "checked user-read spans in code and stack pages with guard-page and high-address rejection",
@@ -56,7 +57,22 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "compiler_unit_tests": 6,
+    "host_unit_tests": 33,
+    "compiler_unit_tests": 12,
+    "language_control": {
+      "unchanged_straight_line_ivx1_programs": 150,
+      "integrated_console_fixture_exit_status": 73,
+      "standalone_qemu_exit_statuses": {
+        "true_branch": 73,
+        "false_branch": 74,
+        "nested_signed_limit_comparison": 75,
+        "equality": 76,
+        "less_than_or_equal": 77,
+        "greater_than_or_equal": 78,
+        "unselected_overflow_branch": 79,
+        "selected_overflow_branch": 255
+      }
+    },
     "qemu_cases": [
       "allocator-synthetic",
       "bad-entry",

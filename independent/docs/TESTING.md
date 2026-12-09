@@ -15,11 +15,12 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 
 | Check | What it exercises |
 | --- | --- |
-| Host unit tests | Compiler semantics and error handling, generation volume selection, and malformed volume handling |
+| Host unit tests | Compiler syntax, stack types at branch joins, resource limits, native jump targets, generation selection, and malformed volume handling |
 | Clean builds | Byte equality for the EFI loader, kernel, and raw image. Protective MBR and both GPT copies. |
 | Boot and kernel | 256 MiB and 512 MiB boots, malformed or missing kernel rejection, exception handling, memory protection, scheduling, IPC, and resource reclamation |
 | Storage | Virtio I/O, CRC and capability checks, recovery from incomplete generations, and persistence after a fresh VM boot |
 | Console | UART commands, headless operation, PS/2 keyboard input, framebuffer output, and isolated IVX1 launch |
+| Compiled conditionals | Native IVX1 execution of a nested conditional from the serial and headless console fixtures, including an unselected overflow path |
 | Native editor | PS/2 input reaches the foreground editor, writes on read-only volumes and binary file opens are rejected, and ordinary IVX1 children lack terminal access |
 | Binary copy | Exact 512-byte copy to a new `state.txt`, invalid arguments, denied writes, existing destination, unchanged source image, and readability after cold reboot |
 | State rename and remove | Read-only and protected-name denial, existing destination preservation, authorized rename and removal, and committed state after reboot |
@@ -34,6 +35,21 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 27 host unit tests and 56 verification pass markers at code commit `a4a8d05`. The markers span build and disk checks and the QEMU regression suite. The typed-volume checks cover path traversal, latest generation selection, fallback, and ambiguous generations. The typed export checks cover both a byte-identical copy and newly committed root and nested directories, including collision handling, prior snapshot preservation, cancellation without export, and a fresh read-only boot. A separate QEMU syscall probe exercised the 256-byte path limit, caller permissions, and output-buffer bounds. The recorded environment is Apple Silicon macOS 26.5.2, Apple Clang 17.0.0, Python 3.14.4, and QEMU 11.1.2 with a single q35 guest CPU under TCG and x64 EDK II. The [first-boot validation](VALIDATION.md) records the firmware hashes used on that host.
+The [development tracker](development-state.json) records 33 host unit tests
+and 56 verification pass markers at code commit `cddf738`. The markers cover
+deterministic builds, disk structure, and the QEMU regression suite. The native
+serial and headless console fixtures ran a nested conditional that returned
+`0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
+signed ordering, both branch paths, nesting, and status 255 when the selected
+branch overflows. A byte-for-byte comparison against the prior compiler
+matched 150 straight-line executables.
+
+The typed-volume checks cover path traversal, generation recovery, scoped file
+mutations, clean export, interruption, and cold boot. A separate QEMU syscall
+probe exercised the 256-byte path limit, caller permissions, and output-buffer
+bounds. The recorded environment was Apple Silicon macOS 26.5.2, Apple Clang
+17.0.0, Python 3.14.4, and QEMU 11.1.2 with a single q35 guest CPU under TCG and
+x64 EDK II. The [first-boot validation](VALIDATION.md) records the firmware
+hashes used on that host.
 
 GitHub Actions is disabled for the repository. Native Linux and Windows host runs and physical x86-64 hardware are pending verification.

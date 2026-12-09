@@ -36,7 +36,7 @@ verified code commit and test evidence.
 | Processes and IPC | Native init supervises ring-3 tasks. Each task has a private address space, and kernel checks enforce endpoint and handle permissions. |
 | Storage | A secondary Virtio block disk holds the original root-volume format. Its two-generation layout preserves a previous valid snapshot across an interrupted commit. |
 | Executables | The loader validates IVX1 headers and maps native x86-64 code and a private writable stack. |
-| Language | The host compiler parses and type-checks status-only tasks, then directly emits native machine code. |
+| Language | The host compiler type-checks status-only tasks with checked arithmetic, signed comparisons, and structured branches, then emits native IVX1 code. |
 
 See the [architecture and threat model](independent/docs/ARCHITECTURE.md) and
 [volume format and system calls](independent/docs/VOLUME.md). The
@@ -89,18 +89,22 @@ to make and export a disposable copy. See the
 
 ## Native programming language
 
-The first Invariant Language subset supports signed 64-bit literals, checked
-postfix arithmetic, conversion to a byte-sized exit status, and task exit.
-For example, the checked-in sample evaluates to 73:
+The host compiler supports status-only tasks with checked signed 64-bit
+arithmetic, Boolean comparisons, and typed `if`/`else` blocks. Both branches
+must leave the same stack types, and the task ends with a top-level exit.
 
-```text
-task status { 70 3 add to_status exit }
-```
-
-Compile the sample, put it on a root volume, and attach the volume to the console:
+From `independent/`, compile a branch that returns 73 and put it on a console
+volume:
 
 ```sh
-python3 language/compiler.py userland/volume-status.iv build/app.ivx
+python3 tools/build.py --console
+cat > build/branch.iv <<'IV'
+task status {
+    7 9 lt if { 73 } else { 1 }
+    to_status exit
+}
+IV
+python3 language/compiler.py build/branch.iv build/app.ivx
 python3 tools/mkvolume.py build/sample.img build/app.ivx
 python3 tools/run_qemu.py --image build/console/invariant-os.img --display --volume build/sample.img
 ```

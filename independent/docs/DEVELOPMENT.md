@@ -20,7 +20,13 @@ The console lists typed children with `ls /` and `ls /path` and can create
 directories on a writable typed copy. Console init can create and replace
 regular files directly under `/notes` and transfer a selected file's write
 handle to the foreground editor. The launcher validates and
-exports the committed format-3 generation after clean exit. See the [machine-readable tracker](development-state.json), [volume format
+exports the committed format-3 generation after clean exit.
+The host compiler supports signed 64-bit comparisons that yield Boolean
+conditions, and both branches of a conditional must leave matching stack
+types. The native console runs an IVX1 fixture with nested branches and
+verifies that an unselected overflow path is skipped.
+
+See the [machine-readable tracker](development-state.json), [volume format
 and file ABI](VOLUME.md), and [continuation instructions](NEXT-STEPS.md).
 The section below preserves the earlier bootstrap checkpoint for comparison.
 
