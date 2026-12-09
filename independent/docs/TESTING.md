@@ -23,6 +23,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | PS/2 input | Profile 22 verifies keyboard events. Profile 24 verifies relative mouse movement, button press and release, interleaved keyboard input, and ordinary-task denial. |
 | Graphical pointer | QMP movement, corner clipping, exact pixel restoration over console output, keyboard input, and a no-VGA regression |
 | Compiled conditionals | Native IVX1 execution of a nested conditional from the serial and headless console fixtures, including an unselected overflow path |
+| IVX1 assembler | Host encoding and validation tests, assembled program execution in both graphical and headless console fixtures, and separate native runs for selected assembly paths |
 | Native editor | PS/2 input reaches the foreground editor, writes on read-only volumes and binary file opens are rejected, and ordinary IVX1 children lack terminal access |
 | Binary copy | Exact 512-byte copy to a new `state.txt`, invalid arguments, denied writes, existing destination, unchanged source image, and readability after cold reboot |
 | State rename and remove | Read-only and protected-name denial, existing destination preservation, authorized rename and removal, and committed state after reboot |
@@ -39,14 +40,19 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 33 host unit tests
-and 60 verification pass markers at code commit `f4ab9fc`. The markers cover
+The [development tracker](development-state.json) records 41 host unit tests
+and 60 verification pass markers at code commit `e07d96c`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
 signed ordering, both branch paths, nesting, and status 255 when the selected
 branch overflows. A byte-for-byte comparison against the prior compiler
 matched 150 straight-line executables.
+
+Both console fixtures also ran `assembled.ivx` and checked exit status 73.
+Four standalone runs checked the assembler sample, a nonzero exit, a comparison
+fixture, and an overflow branch. The observed
+statuses were 73, 1, 74, and 75.
 
 For profile 24, the QEMU harness waits for
 `INV input: waiting for QEMU mouse` before injecting input. Native init checks

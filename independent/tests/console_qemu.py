@@ -15,6 +15,7 @@ from time import monotonic, sleep
 
 import directory_volume
 from build import build
+from language.assembler import assemble_source
 from language.compiler import compile_source
 from generations import (
     MAX_GENERATION, SLOT_SIZE, SLOT_STARTS, create_volume, replace_volume, slot_footer,
@@ -171,9 +172,9 @@ def capture_console(monitor, scratch, evidence):
     foreground = b"\xe4\xed\xf1"
     # The first two cells hold the 'in' in the opening prompt.
     prompt_i = (4, 0, 12, 4, 4, 4, 14)
-    # Row 12 begins immediately after cat prints a file with a bare LF.
+    # Row 13 begins immediately after cat prints a file with a bare LF.
     for line, column, expected in ((0, 0, prompt_i), (0, 1, (0, 0, 22, 25, 17, 17, 17)),
-                                   (12, 0, prompt_i)):
+                                   (13, 0, prompt_i)):
         glyph = []
         for row in range(7):
             start = ((16 + line * 18 + row * 2) * width + 16 + column * 12) * 3
@@ -210,6 +211,8 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
                        "app.ivx": compile_source(
                            "task status { 7 9 lt if { 10 9 lt if { 9223372036854775807 1 add } "
                            "else { 73 } } else { 1 } to_status exit }"),
+                       "assembled.ivx": assemble_source(
+                           (ROOT / "language" / "examples" / "status.asm").read_text(encoding="utf-8")),
                        "hello.txt": b"Hello from an Invariant volume.\n",
                        "readme.txt": b"The kernel opened this persistent file.\n",
                        "terminal.ivx": terminal_permission_probe(),
@@ -256,6 +259,7 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
                     enter(b"bogus\r", expected=(b"Unknown command",))
                     if not no_vga:
                         capture_console(monitor, scratch, evidence)
+                    enter(b"run assembled.ivx\r", expected=(b"Exit status 0x0049",))
                     enter(b"edit hello.txt\r", marker=b"edit> ", expected=(b"Text editor (read-only)",))
                     start = len(transcript)
                     for key in ("p", "ret"):

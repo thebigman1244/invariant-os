@@ -67,6 +67,6 @@ file. The compiler writes 16 as the entry offset. Code expects a clean
 writable stack and terminates using interrupt `0x80`, syscall 1 in RAX,
 and the exit status in RDI.
 
-This stage defines task semantics and direct native emission. Functions,
-modules, allocation, a general assembler/linker, and compiler self-hosting
-remain future work.
+The separate [IVX1 assembler](ASSEMBLER.md) translates a small Intel-style
+x86-64 subset into the same executable format. Invariant Language functions,
+modules, allocation, and compiler self-hosting remain future work.

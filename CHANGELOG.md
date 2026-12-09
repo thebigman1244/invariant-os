@@ -8,6 +8,7 @@
 
 - Added an independent x86-64 UEFI boot path, original assembly kernel, and reproducible GPT/FAT32 boot image.
 - Added kernel-owned paging and CPU tables, timer-preempted ring-3 tasks, capability-checked IPC, and native init with a fixed service catalog.
+- Added a host assembler that turns a bounded Intel-style x86-64 subset into IVX1, with native console execution verified in QEMU.
 - Added the IVX1 executable format and a host compiler for status-only Invariant Language tasks. The subset includes checked arithmetic, signed comparisons, and typed `if`/`else` blocks.
 - Added a Virtio block driver, root volume enumeration and reads, and a recoverable two-generation volume format. Disposable guest fixtures verify replacement and creation of permitted state across a fresh boot.
 - Added a PS/2 pointer to the graphical console. It appears on motion, clips at the framebuffer edges, and restores text pixels as it moves.

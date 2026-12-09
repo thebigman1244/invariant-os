@@ -48,9 +48,10 @@ graphical console draws a clipped framebuffer pointer. The next input step
 is to route pointer events and button actions through a trusted display
 service. Later work includes a compositor,
 networking in an isolated VM, native applications, package updates,
-installation and recovery. Move the
-language toolchain onto Invariant after native files and executable launching
-can support it. The existing status-only compiler remains a host tool.
+installation and recovery. The compiler and bounded IVX1 assembler run
+on the host. Clang still assembles the system loader and kernel. Expand
+assembly coverage and build the native toolchain and build utilities needed
+for self-hosting.
 
 Only commit and push changes after their relevant checks have run. Record
 the code commit verified by the tests in the tracker. The following

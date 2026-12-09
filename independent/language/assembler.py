@@ -1,0 +1,213 @@
+"""Assemble a small Intel-style x86-64 program into an IVX1 executable."""
+
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
+import re
+
+if __package__:
+    from .compiler import HEADER, IMAGE_LIMIT, SOURCE_LIMIT, jump_placeholder, patch_jump, write_image
+else:
+    from compiler import HEADER, IMAGE_LIMIT, SOURCE_LIMIT, jump_placeholder, patch_jump, write_image
+
+
+class AssemblyError(ValueError):
+    """Invalid source or an instruction outside the assembler's supported subset."""
+
+
+LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+INTEGER = re.compile(r"[+-]?(?:[0-9]+|0[xX][0-9a-fA-F]+)")
+
+REGISTERS = {
+    name: (width, index)
+    for width, names in (
+        (32, "eax ecx edx ebx esp ebp esi edi r8d r9d r10d r11d r12d r13d r14d r15d"),
+        (64, "rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15"),
+    )
+    for index, name in enumerate(names.split())
+}
+REGISTER_OPS = {"mov": 0x89, "add": 0x01, "sub": 0x29, "xor": 0x31, "cmp": 0x39, "test": 0x85}
+STACK_OPS = {"push": 0x50, "pop": 0x58}
+FIXED_OPS = {"nop": b"\x90", "ret": b"\xc3", "ud2": b"\x0f\x0b"}
+BRANCH_OPS = {
+    "jmp": b"\xe9",
+    "call": b"\xe8",
+    "jo": b"\x0f\x80",
+    "jno": b"\x0f\x81",
+    "jb": b"\x0f\x82",
+    "jae": b"\x0f\x83",
+    "je": b"\x0f\x84",
+    "jne": b"\x0f\x85",
+    "jbe": b"\x0f\x86",
+    "ja": b"\x0f\x87",
+    "jl": b"\x0f\x8c",
+    "jge": b"\x0f\x8d",
+    "jle": b"\x0f\x8e",
+    "jg": b"\x0f\x8f",
+}
+
+
+@dataclass(frozen=True)
+class Fixup:
+    line: int
+    label: str
+    displacement: int
+
+
+def register(text):
+    result = REGISTERS.get(text.lower())
+    if result is None:
+        raise AssemblyError(f"expected a 32-bit or 64-bit register, got {text!r}")
+    return result
+
+
+def immediate(text, width):
+    if not INTEGER.fullmatch(text):
+        raise AssemblyError(f"expected an integer literal, got {text!r}")
+    digits = text.lstrip("+-")
+    hexadecimal = digits[:2].lower() == "0x"
+    if hexadecimal:
+        digits = digits[2:]
+    digits = digits.lstrip("0") or "0"
+    if len(digits) > (16 if hexadecimal else 20):
+        raise AssemblyError(f"literal does not fit {width} bits")
+    value = int(digits, 16 if hexadecimal else 10)
+    if text.startswith("-"):
+        value = -value
+    if not -(1 << (width - 1)) <= value < 1 << width:
+        raise AssemblyError(f"literal does not fit {width} bits")
+    return value
+
+
+def rex(width, reg, rm):
+    # R extends ModR/M.reg, and B extends ModR/M.r/m or the opcode register.
+    prefix = 0x40 | ((width == 64) << 3) | ((reg >> 3) << 2) | (rm >> 3)
+    return bytes((prefix,)) if prefix != 0x40 else b""
+
+
+def register_instruction(op, destination, source):
+    width, dest = register(destination)
+    if op == "mov" and INTEGER.fullmatch(source):
+        value = immediate(source, width) & ((1 << width) - 1)
+        return rex(width, 0, dest) + bytes((0xb8 | (dest & 7),)) + value.to_bytes(width // 8, "little")
+    if op == "mov" and source.lower() not in REGISTERS:
+        raise AssemblyError(f"expected a register or integer literal, got {source!r}")
+    source_width, src = register(source)
+    if width != source_width:
+        raise AssemblyError("register widths must match")
+    modrm = 0xc0 | ((src & 7) << 3) | (dest & 7)
+    return rex(width, src, dest) + bytes((REGISTER_OPS[op], modrm))
+
+
+def label_name(text):
+    if not LABEL.fullmatch(text):
+        raise AssemblyError(f"invalid label {text!r}")
+    return text
+
+
+def require_operands(op, operands, count):
+    if len(operands) != count or any(not operand for operand in operands):
+        raise AssemblyError(f"{op} expects {count} operand{'s' if count != 1 else ''}")
+
+
+def emit(op, operands, code, fixups, line):
+    if op in FIXED_OPS:
+        require_operands(op, operands, 0)
+        code.extend(FIXED_OPS[op])
+    elif op in REGISTER_OPS:
+        require_operands(op, operands, 2)
+        code.extend(register_instruction(op, *operands))
+    elif op in STACK_OPS:
+        require_operands(op, operands, 1)
+        width, index = register(operands[0])
+        if width != 64:
+            raise AssemblyError(f"{op} requires a 64-bit register")
+        code.extend(rex(32, 0, index) + bytes((STACK_OPS[op] | (index & 7),)))
+    elif op in BRANCH_OPS:
+        require_operands(op, operands, 1)
+        label = label_name(operands[0])
+        # Register names cannot denote an indirect target in this subset.
+        if label.lower() in REGISTERS:
+            raise AssemblyError("branch requires a label, not a register")
+        fixups.append(Fixup(line, label, jump_placeholder(code, BRANCH_OPS[op])))
+    elif op == "int":
+        require_operands(op, operands, 1)
+        if immediate(operands[0], 8) != 0x80:
+            raise AssemblyError("only the IVX1 system call vector 0x80 is supported")
+        code.extend(b"\xcd\x80")
+    else:
+        raise AssemblyError(f"unknown instruction {op!r}")
+
+
+def assemble_source(source: str) -> bytes:
+    """Assemble one page of IVX1 code or raise AssemblyError."""
+    if len(source) > SOURCE_LIMIT:
+        raise AssemblyError(f"source exceeds {SOURCE_LIMIT} characters")
+    code = bytearray()
+    labels = {}
+    fixups = []
+    entry = None
+    for line, raw in enumerate(source.splitlines(), 1):
+        text = raw.partition("#")[0].partition(";")[0].strip()
+        if not text:
+            continue
+        try:
+            if ":" in text:
+                name, text = (part.strip() for part in text.split(":", 1))
+                label_name(name)
+                if name.lower() in REGISTERS:
+                    raise AssemblyError(f"label {name!r} is a register name")
+                if name in labels:
+                    raise AssemblyError(f"duplicate label {name!r}")
+                labels[name] = len(code), line
+                if not text:
+                    continue
+            words = text.split(maxsplit=1)
+            op = words[0].lower()
+            operands = [part.strip() for part in words[1].split(",")] if len(words) == 2 else []
+            if op == ".entry":
+                require_operands(op, operands, 1)
+                if entry is not None:
+                    raise AssemblyError("duplicate .entry directive")
+                entry = label_name(operands[0]), line
+            else:
+                emit(op, operands, code, fixups, line)
+                if HEADER.size + len(code) > IMAGE_LIMIT:
+                    raise AssemblyError(f"executable exceeds one {IMAGE_LIMIT}-byte page")
+        except AssemblyError as error:
+            raise AssemblyError(f"{line}: {error}") from error
+
+    if entry is None:
+        raise AssemblyError("missing .entry directive")
+    entry_name, entry_line = entry
+    if entry_name not in labels:
+        raise AssemblyError(f"{entry_line}: undefined entry label {entry_name!r}")
+    for name, (offset, line) in labels.items():
+        if offset == len(code):
+            raise AssemblyError(f"{line}: label {name!r} must precede an instruction")
+    for fixup in fixups:
+        if fixup.label not in labels:
+            raise AssemblyError(f"{fixup.line}: undefined branch label {fixup.label!r}")
+        target, _ = labels[fixup.label]
+        patch_jump(code, fixup.displacement, target)
+    entry_offset, _ = labels[entry_name]
+    return HEADER.pack(b"IVX1", 1, HEADER.size + len(code), HEADER.size + entry_offset) + code
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.source.resolve() == args.output.resolve():
+            raise AssemblyError("source and output must be different files")
+        with args.source.open("rb") as stream:
+            source = stream.read(SOURCE_LIMIT * 4 + 1).decode("utf-8")
+        write_image(args.output, assemble_source(source))
+    except (AssemblyError, OSError, UnicodeError) as error:
+        parser.exit(1, f"{args.source}: {error}\n")
+
+
+if __name__ == "__main__":
+    main()
