@@ -20,6 +20,7 @@ task_validation_run:
     task_counter task_wakes_message, TASKS_IPC_WAKES
     task_counter task_launches_message, TASKS_LAUNCHES
     task_counter task_reaps_message, TASKS_REAPS
+    task_counter task_idle_message, TASKS_IDLE_TICKS
     lea rsi, [rip + task_validation_message]
     call serial_string
     clc
@@ -33,4 +34,5 @@ task_blocks_message:         .asciz "INV sched: IPC blocks 0x"
 task_wakes_message:          .asciz "INV sched: IPC wakes 0x"
 task_launches_message:       .asciz "INV sched: launched 0x"
 task_reaps_message:          .asciz "INV sched: reaped 0x"
+task_idle_message:           .asciz "INV sched: idle PIT ticks 0x"
 task_validation_message:     .asciz "INV kernel: init supervised eight service cycles\r\n"

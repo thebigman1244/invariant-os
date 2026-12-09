@@ -5,6 +5,7 @@
 .equ INIT_SYS_SPAWN, 4
 .equ INIT_SYS_WAIT, 5
 .equ INIT_SYS_YIELD, 6
+.equ INIT_SYS_SLEEP, 8
 .equ INIT_TRIALS, 8
 .equ INIT_PIT_SPIN_CYCLES, 50000000
 .equ INIT_FAULT_STATUS, 256 + 6
@@ -47,6 +48,13 @@ init_start:
     cmp rax, 4
     jne .Linit_exit_error
 
+    mov r9d, 19
+    mov eax, INIT_SYS_SLEEP
+    mov edi, 2
+    int 0x80
+    test rax, rax
+    jne .Linit_exit_error
+
     mov r9d, 15
     mov eax, INIT_SYS_WAIT
     mov edi, 2
@@ -77,6 +85,18 @@ init_start:
 
     dec r10d
     jnz .Linit_trial
+
+    mov r9d, 20
+    mov eax, INIT_SYS_SLEEP
+    xor edi, edi
+    int 0x80
+    cmp rax, -22
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_SLEEP
+    mov edi, 3
+    int 0x80
+    test rax, rax
+    jne .Linit_exit_error
     xor edi, edi
     jmp .Linit_exit
 

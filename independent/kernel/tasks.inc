@@ -15,6 +15,7 @@
 .equ TASKS_REAPS, TASKS_BASE + 96
 .equ TASKS_TICKS, TASKS_BASE + 104
 .equ TASKS_WATCHDOGS, TASKS_BASE + 112
+.equ TASKS_IDLE_TICKS, TASKS_BASE + 120
 .equ TASKS_RECORDS, TASKS_BASE + 128
 .equ TASK_CAPACITY, 16
 .equ TASK_STRIDE, 128
@@ -30,6 +31,7 @@
 .equ TASK_WAIT_PID, 64
 .equ TASK_TICKS_LEFT, 72
 .equ TASK_PREEMPTIONS, 80
+.equ TASK_WAKE_TICK, 88
 
 .equ TASK_UNUSED, 0
 .equ TASK_RUNNABLE, 1
@@ -37,6 +39,8 @@
 .equ TASK_BLOCKED_IPC, 3
 .equ TASK_BLOCKED_JOIN, 4
 .equ TASK_TERMINATED, 5
+.equ TASK_BLOCKED_TIMER, 6
+.equ TASK_SLEEP_LIMIT, 100
 .equ TASK_BUDGET_TICKS, 32
 .equ TASK_RECEIVER, 2
 .equ TASK_SENDER, 3
@@ -353,6 +357,14 @@ tasks_schedule:
     iretq
 
 .Ltask_no_runnable:
+    lea rdi, [rbx + TASKS_RECORDS]
+    mov ecx, TASK_CAPACITY
+.Ltask_check_sleeping:
+    cmp qword ptr [rdi + TASK_STATE], TASK_BLOCKED_TIMER
+    je .Ltask_idle
+    add rdi, TASK_STRIDE
+    loop .Ltask_check_sleeping
+
     # This boot workload has no external wake sources. If any task stays
     # blocked, report a deadlock instead of waiting forever inside HLT.
     lea rdi, [rbx + TASKS_RECORDS]
@@ -369,6 +381,33 @@ tasks_schedule:
     inc qword ptr [rbx + TASKS_FAILURE]
     lea rsi, [rip + task_deadlock_message]
     call serial_string
+    jmp .Ltasks_finish
+
+.Ltask_idle:
+    # User IRQ handlers use metadata on a CPL3 interrupt frame. While
+    # idle, use the boot stack, kernel page tables, and a CPL0 IRQ gate.
+    mov rax, [rbx + VM_ROOT]
+    mov cr3, rax
+    mov rsp, [rbx + TASKS_RETURN_SP]
+    mov edi, TIMER_VECTOR
+    lea rsi, [rip + task_idle_interrupt]
+    call cpu_install_irq
+    jc .Ltask_idle_failed
+.Ltask_idle_wait:
+    sti
+    hlt
+    cli
+    call tasks_wake_sleepers
+    test eax, eax
+    jz .Ltask_idle_wait
+    mov edi, TIMER_VECTOR
+    lea rsi, [rip + task_timer_interrupt]
+    call cpu_install_irq
+    jc .Ltask_idle_failed
+    xor r15d, r15d
+    jmp tasks_schedule
+.Ltask_idle_failed:
+    inc qword ptr [rbx + TASKS_FAILURE]
 
 .Ltasks_finish:
     mov al, 0xff
@@ -416,6 +455,37 @@ tasks_schedule:
     neg rax
     ret
 
+# Update sleeping tasks after advancing the shared tick count. A signed
+# delta supports counter wrap because every requested delay is short.
+# RAX returns the number of tasks made runnable.
+tasks_wake_sleepers:
+    lea rdi, [rbx + TASKS_RECORDS]
+    mov ecx, TASK_CAPACITY
+    xor eax, eax
+.Ltask_wake_next:
+    cmp qword ptr [rdi + TASK_STATE], TASK_BLOCKED_TIMER
+    jne .Ltask_wake_skip
+    mov rdx, [rbx + TASKS_TICKS]
+    sub rdx, [rdi + TASK_WAKE_TICK]
+    js .Ltask_wake_skip
+    mov qword ptr [rdi + TASK_STATE], TASK_RUNNABLE
+    inc eax
+.Ltask_wake_skip:
+    add rdi, TASK_STRIDE
+    loop .Ltask_wake_next
+    ret
+
+# IRQ0 while the kernel is halted on its boot stack. RBX is the trusted
+# scheduler workspace. The CPL0 frame contains no task metadata.
+task_idle_interrupt:
+    push rax
+    mov al, 0x20
+    out 0x20, al
+    inc qword ptr [rbx + TASKS_TICKS]
+    inc qword ptr [rbx + TASKS_IDLE_TICKS]
+    pop rax
+    iretq
+
 # Timer IRQ and syscalls take the same saved frame. Interrupt gates leave
 # IF clear until the scheduler returns to a selected task.
 task_timer_interrupt:
@@ -423,6 +493,7 @@ task_timer_interrupt:
     mov al, 0x20
     out 0x20, al
     inc qword ptr [rbx + TASKS_TICKS]
+    call tasks_wake_sleepers
     dec qword ptr [r13 + TASK_TICKS_LEFT]
     jz .Ltask_watchdog
     mov qword ptr [r13 + TASK_STATE], TASK_RUNNABLE
@@ -448,6 +519,8 @@ task_syscall:
     je .Ltask_yield
     cmp rax, 7
     je .Ltask_preemptions
+    cmp rax, 8
+    je .Ltask_sleep
     call task_service_dispatch
     mov [r14 + TASK_SAVE_RAX], rax
     cmp qword ptr [r13 + TASK_STATE], TASK_RUNNING
@@ -466,6 +539,17 @@ task_syscall:
 .Ltask_preemptions:
     mov rax, [r13 + TASK_PREEMPTIONS]
     jmp .Ltask_syscall_return
+.Ltask_sleep:
+    test rdi, rdi
+    jz .Ltask_bad_argument
+    cmp rdi, TASK_SLEEP_LIMIT
+    ja .Ltask_bad_argument
+    add rdi, [rbx + TASKS_TICKS]
+    mov [r13 + TASK_WAKE_TICK], rdi
+    mov qword ptr [r14 + TASK_SAVE_RAX], 0
+    mov qword ptr [r13 + TASK_STATE], TASK_BLOCKED_TIMER
+    xor r15d, r15d
+    jmp tasks_schedule
 
 .Ltask_exit:
     cmp rdi, 255

@@ -183,7 +183,7 @@ def verify_output(output, success):
     require(b"INV kernel: init supervised eight service cycles" in output,
             "native init failed to supervise its service cycles")
     for label in (b"context switches", b"PIT task switches", b"IPC blocks", b"IPC wakes",
-                  b"launched", b"reaped"):
+                  b"launched", b"reaped", b"idle PIT ticks"):
         match = re.search(rb"INV sched: " + label + rb" 0x([0-9a-f]{16})\r\n", output)
         require(match, f"scheduler counter missing: {label.decode()}")
         task_counts[label] = int(match[1], 16)
@@ -193,6 +193,7 @@ def verify_output(output, success):
             f"blocking IPC did not wake the expected receiver every cycle: {task_counts}")
     require(task_counts[b"PIT task switches"] >= 1 and task_counts[b"context switches"] >= 24,
             f"the timer did not switch active tasks: {task_counts}")
+    require(task_counts[b"idle PIT ticks"] >= 3, "kernel did not idle and wake for timer sleep")
     require(output.count(b"INV process: terminated on vector=0x0000000000000006") == 8,
             "init did not supervise all eight faulting services")
     counts = []
