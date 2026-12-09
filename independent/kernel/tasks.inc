@@ -419,6 +419,9 @@ tasks_schedule:
     sti
     hlt
     cli
+.if INVARIANT_TEST == 31
+    call surface_input_tick
+.endif
     call tasks_wake_sleepers
     test eax, eax
     jz .Ltask_idle_wait
@@ -461,7 +464,7 @@ tasks_schedule:
 .if INVARIANT_TEST == 30
     mov qword ptr [r13 + TASK_NET_GRANT], 0
 .endif
-.if INVARIANT_TEST == 25
+.if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
     mov rdi, r13
     call surface_release_owner
     adc qword ptr [rbx + TASKS_FAILURE], 0
@@ -525,6 +528,9 @@ task_timer_interrupt:
     mov al, 0x20
     out 0x20, al
     inc qword ptr [rbx + TASKS_TICKS]
+.if INVARIANT_TEST == 31
+    call surface_input_tick
+.endif
     call tasks_wake_sleepers
 .if INVARIANT_CONSOLE
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
@@ -687,7 +693,7 @@ task_terminate:
 .if INVARIANT_TEST == 30
     mov qword ptr [r13 + TASK_NET_GRANT], 0
 .endif
-.if INVARIANT_TEST == 25
+.if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
     mov rdi, r13
     call surface_release_owner
     adc qword ptr [rbx + TASKS_FAILURE], 0

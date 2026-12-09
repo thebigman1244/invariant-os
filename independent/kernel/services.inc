@@ -27,6 +27,7 @@
 .equ SURFACE_UPLOAD_SYSCALL, 32
 .equ SURFACE_PRESENT_SYSCALL, 33
 .equ SURFACE_RELEASE_SYSCALL, 34
+.equ SURFACE_INPUT_SYSCALL, 37
 .equ SURFACE_TEST_SYNC_SYSCALL, 0x7ff0
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
@@ -77,7 +78,7 @@ task_service_dispatch:
     je vfs_copy_note
     cmp rax, ROOT_SELECT_WRITE_DIRECTORY_SYSCALL
     je vfs_select_write_directory
-.if INVARIANT_TEST == 25
+.if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
     cmp rax, SURFACE_CREATE_SYSCALL
     je surface_create
     cmp rax, SURFACE_UPLOAD_SYSCALL
@@ -87,7 +88,13 @@ task_service_dispatch:
     cmp rax, SURFACE_RELEASE_SYSCALL
     je surface_release
     cmp rax, SURFACE_TEST_SYNC_SYSCALL
+.if INVARIANT_TEST == 25
     je surface_fixture_sync
+.else
+    je surface_input_fixture_sync
+    cmp rax, SURFACE_INPUT_SYSCALL
+    je surface_poll_input
+.endif
 .endif
 .if INVARIANT_TEST == 30
     cmp rax, NET_EXCHANGE_SYSCALL
@@ -118,7 +125,7 @@ task_service_dispatch:
     je .Lservice_sender
     cmp rdi, 3
     je .Lservice_fault
-.if INVARIANT_TEST == 25
+.if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
     cmp rdi, 4
     je .Lservice_surface_peer
 .elseif INVARIANT_TEST == 30
@@ -127,12 +134,17 @@ task_service_dispatch:
 .endif
     mov rax, SERVICE_NOT_FOUND
     ret
-.if INVARIANT_TEST == 25
+.if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
 .Lservice_surface_peer:
     cmp byte ptr [rbx + SURFACE_SCENE_ACTIVE], 1
     jne .Lservice_denied
+.if INVARIANT_TEST == 25
     lea rdi, [rip + surface_fixture_peer]
     lea rsi, [rip + surface_fixture_peer_end]
+.else
+    lea rdi, [rip + surface_input_fixture_peer]
+    lea rsi, [rip + surface_input_fixture_peer_end]
+.endif
     mov edx, SERVICE_VOLUME_PID
     jmp .Lservice_launch
 .endif

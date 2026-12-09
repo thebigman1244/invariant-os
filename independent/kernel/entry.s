@@ -7,7 +7,7 @@
 .equ LAUNCH_MALFORMED, -8
 .equ LAUNCH_DENIED, -13
 .equ CONSOLE_ACTIVE, 106016
-.if INVARIANT_TEST == 25 && INVARIANT_CONSOLE
+.if (INVARIANT_TEST == 25 || INVARIANT_TEST == 31) && INVARIANT_CONSOLE
 .error "the surface scene and the native console are separate boot profiles"
 .endif
 
@@ -188,6 +188,9 @@ next_descriptor:
 .if INVARIANT_TEST == 25
     call surface_fixture_run
     jc init_failure
+.elseif INVARIANT_TEST == 31
+    call surface_input_fixture_run
+    jc init_failure
 .elseif INVARIANT_TEST == 26
     call virtio_net_exchange
     jc init_failure
@@ -267,7 +270,7 @@ print_newline:
 .include "kernel/native.inc"
 .include "kernel/launch.inc"
 .include "kernel/tasks.inc"
-.if INVARIANT_TEST == 25
+.if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
 .include "kernel/surface.inc"
 .endif
 .include "kernel/virtio_blk.inc"
@@ -299,8 +302,12 @@ print_newline:
 .endif
 .include "kernel/services.inc"
 .include "kernel/keyboard.inc"
-.if INVARIANT_TEST == 24 || INVARIANT_CONSOLE
+.if INVARIANT_TEST == 24 || INVARIANT_TEST == 31 || INVARIANT_CONSOLE
 .include "kernel/mouse.inc"
+.endif
+.if INVARIANT_TEST == 31
+.include "kernel/console_pointer.inc"
+.include "kernel/surface_input.inc"
 .endif
 .include "kernel/input.inc"
 .if INVARIANT_CONSOLE
@@ -321,6 +328,8 @@ print_newline:
 .endif
 .if INVARIANT_TEST == 25
 .include "tests/surface.inc"
+.elseif INVARIANT_TEST == 31
+.include "tests/surface_input.inc"
 .endif
 
 boot_message:     .asciz "Invariant OS 0.2.0 development | original kernel | boot services exited\r\n"

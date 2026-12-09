@@ -271,6 +271,14 @@ surface_destroy:
     sub rsp, 8
     mov rbp, rdi
     mov r15, [rdi + SURFACE_FRAME]
+.if INVARIANT_TEST == 31
+    cmp [rbx + SURFACE_INPUT_FOCUS], rdi
+    jne .Lsurface_destroy_unfocused
+    xor edi, edi
+    call surface_change_focus
+    mov rdi, rbp
+.Lsurface_destroy_unfocused:
+.endif
     cmp dword ptr [rdi + SURFACE_VISIBLE], 0
     je .Lsurface_destroy_clear
     xor esi, esi
@@ -295,6 +303,15 @@ surface_render_tile:
     push r13
     push r14
     push r15
+.if INVARIANT_TEST == 31
+    sub rsp, 16
+    mov [rsp], rdi
+    mov [rsp + 8], esi
+    call console_pointer_restore
+    mov rdi, [rsp]
+    mov esi, [rsp + 8]
+    add rsp, 16
+.endif
     mov r10d, esi
     mov r11, rdi
     mov eax, [r11 + SURFACE_X]
@@ -353,6 +370,9 @@ surface_render_tile:
     jnz .Lsurface_render_row
     sfence
 .Lsurface_render_done:
+.if INVARIANT_TEST == 31
+    call console_pointer_repaint
+.endif
     pop r15
     pop r14
     pop r13

@@ -25,6 +25,7 @@ from functions_qemu import check_functions_console
 from linker_qemu import check_linked_console
 from locals_qemu import check_locals_console
 from directory_qemu import check_directory_volumes
+from surface_input_qemu import check_surface_input
 from surface_qemu import check_surfaces
 from ethernet_qemu import check_arp_echo, check_ethernet, check_ipv4_echo, check_udp, check_udp_task
 from typed_export_qemu import check_typed_export
@@ -672,6 +673,8 @@ def main():
                                args.timeout, args.evidence_dir)
             check_surfaces(configuration, scratch / "owned-surfaces", clang,
                            args.timeout, args.evidence_dir)
+            check_surface_input(configuration, scratch / "surface-input", clang,
+                                args.timeout, args.evidence_dir)
 
 
 if __name__ == "__main__":
