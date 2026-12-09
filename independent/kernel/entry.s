@@ -188,6 +188,11 @@ next_descriptor:
     jc init_failure
     lea rsi, [rip + virtio_net_test_message]
     call serial_string
+.elseif INVARIANT_TEST == 27
+    call ipv4_echo_test
+    jc init_failure
+    lea rsi, [rip + ipv4_echo_test_message]
+    call serial_string
 .endif
 .if INVARIANT_CONSOLE
     call console_boot
@@ -247,8 +252,11 @@ print_newline:
 .include "kernel/surface.inc"
 .endif
 .include "kernel/virtio_blk.inc"
-.if INVARIANT_TEST == 26
+.if INVARIANT_TEST == 26 || INVARIANT_TEST == 27
 .include "kernel/virtio_net.inc"
+.endif
+.if INVARIANT_TEST == 27
+.include "kernel/ipv4_echo.inc"
 .endif
 .include "fs/volume.inc"
 .include "fs/commit.inc"
