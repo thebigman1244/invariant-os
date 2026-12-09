@@ -51,6 +51,10 @@ task_validation_run:
     lea rsi, [rip + task_root_create_full_message]
     call serial_string
 .endif
+.if INVARIANT_TEST == 22
+    lea rsi, [rip + task_input_message]
+    call serial_string
+.endif
     lea rsi, [rip + task_validation_message]
     call serial_string
     clc
@@ -84,3 +88,5 @@ task_root_create_full_message: .asciz "INV kernel: init was denied creation in a
 task_validation_message:     .asciz "INV kernel: init supervised eight service cycles\r\n"
 task_result_message: .asciz "INV sched error: init exit status 0x"
 task_volume_message: .asciz "INV sched: volume executable exit 0x"
+
+task_input_message: .asciz "INV input: init verified native keyboard events\r\n"

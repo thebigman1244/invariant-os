@@ -109,9 +109,14 @@ def qmp_execute(process, messages, name, arguments=None):
     return response["return"]
 
 
-def observe_idle(process, messages):
+def connect_qmp(process, messages):
     qmp_response(messages, lambda event: "QMP" in event)
     qmp_execute(process, messages, "qmp_capabilities")
+
+
+def observe_idle(process, messages, *, connected=False):
+    if not connected:
+        connect_qmp(process, messages)
     deadline = monotonic() + 5
     while monotonic() < deadline:
         dump = qmp_execute(process, messages, "human-monitor-command",
@@ -124,7 +129,7 @@ def observe_idle(process, messages):
     raise RuntimeError("CPU did not halt with interrupts disabled")
 
 
-def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fixture=None, data_readonly=False, capture_display=False, no_vga=False):
+def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fixture=None, data_readonly=False, capture_display=False, no_vga=False, keyboard_input=False):
     scratch.mkdir()
     serial = scratch / "serial.log"
     stderr = scratch / "qemu-error.log"
@@ -138,12 +143,20 @@ def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fi
             reader = Thread(target=collect_qmp, args=(process.stdout, messages), daemon=True)
             reader.start()
             start = monotonic()
+            keys_sent = False
             try:
                 while monotonic() - start < timeout:
                     output = serial.read_bytes() if serial.is_file() else b""
+                    if keyboard_input and not keys_sent and b"INV input: waiting for QEMU keyboard" in output:
+                        connect_qmp(process, messages)
+                        for key_group in (("a",), ("shift", "a"), ("1",), ("backspace",), ("ret",)):
+                            keys = [{"type": "qcode", "data": key} for key in key_group]
+                            qmp_execute(process, messages, "send-key", {"keys": keys, "hold-time": 20})
+                            sleep(0.07)
+                        keys_sent = True
                     if marker + b"\r\n" in output:
                         elapsed = monotonic() - start
-                        halted = observe_idle(process, messages) if marker in (IDLE, PANIC) else None
+                        halted = observe_idle(process, messages, connected=keys_sent) if marker in (IDLE, PANIC) else None
                         if capture_display:
                             screenshot = scratch / "display.ppm"
                             qmp_execute(process, messages, "screendump", {"filename": str(screenshot.resolve())})
@@ -248,6 +261,9 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     cases = [("boot-256", image, 256, IDLE), ("boot-512", image, 512, IDLE)]
     cases.append(("framebuffer-calibration", image, 256, IDLE))
     cases.append(("boot-no-vga", image, 256, IDLE))
+    keyboard_image = scratch / "keyboard-input.img"
+    write_disk(keyboard_image, loader, assemble_kernel(clang, scratch, test_mode=22))
+    cases.append(("keyboard-input", keyboard_image, 256, IDLE))
     for name, payload, marker in fixtures:
         fixture = scratch / f"{name}.img"
         write_disk(fixture, loader, payload)
@@ -414,7 +430,11 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
                                           timeout, data_fixture=data_fixture,
                                           data_readonly=(name in volumes or name in generated_volumes or
                                                          name in ("volume-user-readonly", "volume-create-readonly")),
-                                          capture_display=name == "framebuffer-calibration", no_vga=name == "boot-no-vga")
+                                          capture_display=name == "framebuffer-calibration", no_vga=name == "boot-no-vga",
+                                          keyboard_input=name == "keyboard-input")
+        if name == "keyboard-input":
+            require(b"INV input: init verified native keyboard events" in output,
+                    "native init did not receive the injected keyboard sequence")
         if name == "boot-no-vga":
             require(b"INV kernel: GOP framebuffer calibration drawn" not in output,
                     "headless firmware unexpectedly admitted a framebuffer")

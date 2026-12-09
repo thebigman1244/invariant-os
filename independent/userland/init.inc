@@ -1,3 +1,4 @@
+.equ INIT_SYS_KEYBOARD_POLL, 19
 .equ INIT_SYS_IDENTITY, 0
 .equ INIT_SYS_EXIT, 1
 .equ INIT_SYS_SEND, 2
@@ -143,6 +144,14 @@ init_start:
     js .Linit_exit_error
 
 .Linit_trial:
+.if INVARIANT_TEST == 22
+    cmp r10d, INIT_TRIALS
+    jne .Linit_after_keyboard
+    call .Linit_keyboard_check
+    test eax, eax
+    jne .Linit_exit_error
+.Linit_after_keyboard:
+.endif
     mov r9d, 11
     mov eax, INIT_SYS_SPAWN
     mov edi, 1
@@ -602,9 +611,44 @@ init_start:
     ret
 .endif
 .endif
+.if INVARIANT_TEST == 22
+.Linit_keyboard_check:
+    mov r9d, 49
+    lea r8, [rip + .Linit_keyboard_expected]
+    lea r11, [rip + .Linit_keyboard_end]
+.Linit_keyboard_next:
+    mov eax, INIT_SYS_KEYBOARD_POLL
+    int 0x80
+    test rax, rax
+    jz .Linit_keyboard_sleep
+    js .Linit_keyboard_bad
+    cmp al, [r8]
+    jne .Linit_keyboard_bad
+    inc r8
+    cmp r8, r11
+    jb .Linit_keyboard_next
+    xor eax, eax
+    ret
+.Linit_keyboard_sleep:
+    mov eax, INIT_SYS_SLEEP
+    mov edi, 1
+    int 0x80
+    test rax, rax
+    jz .Linit_keyboard_next
+.Linit_keyboard_bad:
+    mov eax, 1
+    ret
+.Linit_keyboard_expected:
+    .byte 'a', 'A', '1', 8, 13
+.Linit_keyboard_end:
+.endif
 init_end:
 
 receiver_start:
+    mov eax, INIT_SYS_KEYBOARD_POLL
+    int 0x80
+    cmp rax, -13
+    jne .Lreceiver_fail
     push 0x56434552
     mov eax, INIT_SYS_IDENTITY
     int 0x80

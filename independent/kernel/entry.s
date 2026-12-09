@@ -144,6 +144,7 @@ next_descriptor:
     lea rsi, [rip + ipc_message]
     call serial_string
     call root_prepare
+    call keyboard_init
     call task_validation_run
     jc init_failure
     call native_self_test
@@ -224,6 +225,8 @@ print_newline:
 .include "tests/volume.inc"
 .endif
 .include "kernel/services.inc"
+.include "kernel/keyboard.inc"
+.include "kernel/input.inc"
 .include "fs/root.inc"
 .include "fs/handles.inc"
 .include "fs/write.inc"
