@@ -237,6 +237,7 @@ in view-only mode.
 | `a [text]` | Append a line. Omit the text for a blank line. |
 | `r <line> [text]` | Replace a numbered line. Omit the text to make the line blank. |
 | `d <line>` | Delete a numbered line |
+| `u` | Undo the last buffered append, replacement, or deletion |
 | `w` | Save and return to the console |
 | `q` | Discard buffered edits and return to the console |
 | `?` | Show command help |

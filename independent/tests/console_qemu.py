@@ -348,9 +348,18 @@ def check_export(configuration, scratch, image, timeout, evidence):
         (b"write state.txt persistent state", b"Saved"),
         (b"edit state.txt", b"Text editor", b"edit> "),
         (b"p", b"1  persistent state", b"edit> "),
+        (b"u", b"Nothing to undo", b"edit> "),
         (b"d 1", b"edit> ", b"edit> "),
         (b"w", b"Cannot save an empty file", b"edit> "),
-        (b"a persistent state", b"edit> ", b"edit> "),
+        (b"u", b"Undone", b"edit> "),
+        (b"p", b"1  persistent state", b"edit> "),
+        (b"u", b"Nothing to undo", b"edit> "),
+        (b"r 1 discarded revision", b"edit> ", b"edit> "),
+        (b"r 2 missing", b"No such line", b"edit> "),
+        (b"u", b"Undone", b"edit> "),
+        (b"p", b"1  persistent state", b"edit> "),
+        (b"a discarded line", b"edit> ", b"edit> "),
+        (b"u", b"Undone", b"edit> "),
         (b"r 1 revised state", b"edit> ", b"edit> "),
         (b"a new line", b"edit> ", b"edit> "),
         (b"p", b"1  revised state\r\n2  new line", b"edit> "),
@@ -364,6 +373,7 @@ def check_export(configuration, scratch, image, timeout, evidence):
         (b"cat state.txt", b"revised state\nnew line"),
         (b"edit state.txt", b"Text editor (read-only)", b"edit> "),
         (b"a denied", b"Read-only file", b"edit> "),
+        (b"u", b"Read-only file", b"edit> "),
         (b"q", b"Canceled"),
         (b"cat readme.txt", b"protected"),
         (b"write state.txt denied", b"Write denied"),
@@ -378,7 +388,7 @@ def check_export(configuration, scratch, image, timeout, evidence):
     if evidence:
         (evidence / "console-volume-export.txt").write_bytes(export_log + reboot_log)
         shutil.copyfile(destination, evidence / "console-volume-export.raw")
-    print("PASS console editing, volume export, cold reboot, read-only mode, interruption and collision", flush=True)
+    print("PASS console editing and undo, volume export, cold reboot, read-only mode, interruption and collision", flush=True)
 
     copy_source = scratch / "copy-source.raw"
     copy_destination = scratch / "copy-export.raw"
