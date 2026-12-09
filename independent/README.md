@@ -93,7 +93,7 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img
 The prompt is `invariant>`. Use `help` to see the available commands.
 `fsinfo` reports whether the current root volume is writable. Attach a root volume using `--volume` to
 enumerate files and read their text. The shell runs as native ring-3 init,
-uses a short fixed command line, and opens files through the VFS. It sleeps
+reads a bounded command line, and opens files through the VFS. It sleeps
 on the PIT between empty UART reads. Pass `--display` to open a QEMU window with the same console on the guest
 framebuffer. The emulated keyboard works in that window, and the UART stays
 available. Ordinary `--volume` attachments are read-only.
@@ -118,14 +118,23 @@ Format a host directory tree and boot with the resulting volume:
 python3 tools/build.py --console
 mkdir -p build/tree/examples
 printf 'Visible at the volume root.\n' > build/tree/hello.txt
+printf 'Stored below the root.\n' > build/tree/examples/nested.txt
 python3 tools/mkvolume.py build/dir.raw --tree build/tree
 python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/dir.raw
 ```
 
-Enter `ls` or `cat hello.txt` at the prompt. The console exposes regular
-files at the volume root, including empty files. The volume stores directories
-and their descendants. Guest path traversal, directory creation, and
-writable export are pending for this format. See the [typed volume spec](docs/DIRECTORY-VOLUME.md).
+At the console prompt, enter `ls /` to list root files and directories.
+Directory names are printed with a trailing slash, so `examples/` identifies
+a directory. Enter `ls /examples` to list its children, `cat /examples/nested.txt`
+to read the file, or `edit /examples/nested.txt` to open it read-only in the editor.
+
+Absolute paths are case-sensitive and can contain up to eight components and
+256 bytes, including the leading slash. Use `ls /examples` when passing a
+listed directory back to a command. Bare `ls` and `cat hello.txt` still address
+regular files at the root. Format 3 mounts read-only. To export a verified
+copy after a clean exit, add `--export-volume build/dir-copy.raw` to the launch
+command. Choose a new destination. The exported image matches the source
+byte for byte while typed guest writes are pending. See the [typed volume spec](docs/DIRECTORY-VOLUME.md).
 
 ### Save console changes
 

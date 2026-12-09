@@ -164,7 +164,7 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
                     enter(b"cat missing.txt\r", expected=(b"Cannot open",))
                     enter(b"run app.ivx\r", expected=(b"Exit status 0x0049",))
                     enter(b"run readme.txt\r", expected=(b"Cannot run file",))
-                    enter(b"x" * 65 + b"\r", expected=(b"Input too long",))
+                    enter(b"x" * 273 + b"\r", expected=(b"Input too long",))
                     enter(b"bogus\r", expected=(b"Unknown command",))
                     if not no_vga:
                         capture_console(monitor, scratch, evidence)

@@ -15,8 +15,10 @@ isolated volume program. On an explicitly writable generation volume, it can
 replace permitted files, create or copy into `state.txt`, and rename or
 remove designated state files before exporting a separate image.
 The native text editor runs in its own ring-3 task with scoped terminal and
-file access. The guest also mounts typed directory volumes read-only and
-exposes their regular root files through the current VFS. See the [machine-readable tracker](development-state.json), [volume format
+file access. It can view files at absolute paths on read-only typed
+directory volumes. The console lists typed children with `ls /` and
+`ls /path`. The launcher validates and exports unchanged format-3 images
+after clean exit. See the [machine-readable tracker](development-state.json), [volume format
 and file ABI](VOLUME.md), and [continuation instructions](NEXT-STEPS.md).
 The section below preserves the earlier bootstrap checkpoint for comparison.
 
@@ -116,7 +118,7 @@ The current scheduler uses per-task kernel and user stacks, private CR3 roots,
 PIT preemption, blocking receives, wait/reap, a bounded CPU budget, and timer
 sleep. It enters kernel idle when a pending timer can wake an otherwise
 blocked workload. Native init supervises three built-in service types.
-Only the initial program catalog and one root-file access policy exist today.
+The program catalog is fixed, and only init can open files or enumerate directories.
 Generation volumes support recoverable slot commits. In disposable writable
 guests, init can update an allowed existing file and create `state.txt`.
 Ordinary launcher attachments are read-only. The opt-in export mode opens a

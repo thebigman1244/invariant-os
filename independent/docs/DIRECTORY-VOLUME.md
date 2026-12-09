@@ -1,10 +1,10 @@
 # Typed directory volume format
 
 Format 3 stores typed file and directory records with stable object IDs.
-The guest validates and mounts these volumes read-only. The existing console
-can list and open regular files at the root, including empty files. Guest
-nested-path lookup and directory creation are pending. The writable export
-workflow uses format 2.
+The guest validates and mounts these volumes read-only. Init can enumerate
+directories and open regular files by absolute path, including empty files.
+The host launcher can export a verified copy of a typed image after a clean
+console exit. Guest writes currently use format 2.
 
 ## Volume and commit records
 
@@ -80,13 +80,17 @@ the previous mark and advances it beyond all allocated IDs. Deletion keeps
 the mark so a future allocation cannot reuse an old ID. The value 65,536
 means the u16 ID space is exhausted.
 
-In the host codec, lookup starts at root. The canonical spelling is an absolute path with a
-single slash between components. Each component uses printable, non-space
+The host codec and guest resolver start at root. A canonical absolute path
+uses a single slash between components and omits any trailing slash except
+in the root path `/`. Each component uses printable, non-space
 ASCII with slash and backslash excluded and can contain 1–31 bytes.
 Components consisting of `.` or `..` are invalid. An empty component is valid
 only for the root path `/`. Paths hold at most eight components and 256 bytes.
 An intermediate file produces a type error. A missing child produces a
-lookup error.
+lookup error. The guest validates the whole counted path before looking up
+any component. Enumeration returns immediate children in record order and
+includes each child's type. Flat lookups and legacy enumeration expose only
+regular root files. See the [file and directory syscall ABI](VOLUME.md).
 
 ## Host fixture
 
@@ -102,9 +106,13 @@ python3 tools/mkvolume.py build/directory-v3.raw --tree build/tree
 The tool includes empty directories and empty regular files. The whole tree
 has room for eight records. Files can hold up to 512 bytes. Symbolic links
 and other special files are rejected. Keep the disk image outside its input
-tree. Boot with `--volume build/directory-v3.raw` and use `ls` or
-`cat hello.txt` to inspect the root from the console. The formatter stores
-the nested example, which is available to the host codec.
+tree. Boot with `--volume build/directory-v3.raw` and enter `ls /` to list
+the root. Directory labels include a trailing slash. Use `ls /examples`,
+`cat /examples/nested.txt`, or `edit /examples/nested.txt` to browse and view
+the sample. The editor opens the example read-only. Append
+`--export-volume build/directory-copy.raw` when starting the launcher to
+publish a verified copy on clean exit. The original stays intact. The
+launcher preserves the format and rejects an existing destination.
 
 For fixtures that assign object IDs explicitly, use the Python codec:
 
@@ -130,3 +138,6 @@ These APIs support deterministic fixtures for path validation, malformed
 trees, CRC errors, and interrupted writes. QEMU checks cover selecting the
 latest valid slot, falling back from invalid typed metadata, rejecting
 duplicate valid generations, and preserving the image during guest reads.
+They also cover nested listings, absolute reads, path errors, and the
+read-only editor. Export checks verify byte equality, cold-reboot
+readability, and destination protection.

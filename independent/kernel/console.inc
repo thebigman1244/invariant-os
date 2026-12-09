@@ -60,6 +60,8 @@ console_launch_editor:
     js .Lconsole_editor_return
     mov [rsp], rax
     mov qword ptr [rsp + 8], 0
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    je .Lconsole_editor_find_read
     mov rdi, rbp
     mov rsi, r15
     call vfs_open_write
