@@ -170,8 +170,11 @@ def verify_output(output, success):
             "incorrect boot stage order")
     require(re.search(rb"INV kernel: firmware revision 0x[0-9a-f]{16}", output),
             "firmware revision missing")
-    for stage in (b"GDT/TSS/IDT ready", b"allocatable frames", b"owned paging", b"heap allocation checked"):
+    for stage in (b"GDT/TSS/IDT ready", b"allocatable frames", b"owned paging", b"heap allocation checked",
+                  b"PIT preempted two kernel threads"):
         require(b"INV kernel: " + stage in output, f"kernel stage missing: {stage.decode()}")
+    ticks = re.search(rb"PIT preempted two kernel threads; ticks 0x([0-9a-f]{16})", output)
+    require(ticks and int(ticks[1], 16) >= 9, "insufficient hardware timer interrupts")
     require(re.search(rb"INV kernel: CPU vendor [ -~]{12}\r\n", output),
             "CPUID vendor missing")
     counts = []

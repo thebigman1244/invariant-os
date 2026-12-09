@@ -120,6 +120,8 @@ next_descriptor:
     jc init_failure
     lea rsi, [rip + heap_message]
     call serial_string
+    call scheduler_run
+    jc init_failure
     lea rsi, [rip + idle_message]
     call serial_string
 
@@ -144,6 +146,7 @@ print_newline:
 .include "kernel/frames.inc"
 .include "kernel/paging.inc"
 .include "kernel/heap.inc"
+.include "kernel/scheduler.inc"
 
 boot_message:     .asciz "Invariant OS 0.2.0 development | original kernel | boot services exited\r\n"
 firmware_message: .asciz "INV kernel: firmware revision 0x"
