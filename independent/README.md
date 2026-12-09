@@ -135,6 +135,15 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/
 
 Enter `cat state.txt` again to read the committed text.
 
+### Copy a file to state.txt
+
+With a writable generation volume and a source file on that volume, enter
+`cp archive.bin state.txt` at the console. The command copies the exact
+1–512 source bytes into a new `state.txt`. The input can contain binary data.
+The command requires an absent `state.txt` and leaves the source intact.
+Use a generation volume without `state.txt` if you already ran the creation
+example above. Enter `exit` to export the committed copy.
+
 ### Native text editor
 
 Enter `edit state.txt` at the `invariant>` prompt to open the file. File names

@@ -42,6 +42,10 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for a read-only generation volume, or 3 for a writable generation volume. Other callers receive a negative error. |
 | 23, launch console editor | RDI filename pointer, RSI filename length | Child PID for console init to wait on, or a negative error |
 
+The console's `cp <source> state.txt` command calls open, bulk read, and
+close before passing the exact byte count to syscall 18. It inherits the
+fixed destination and create-only policy of that syscall.
+
 The editor launch transfers the selected file's read handle and any
 authorized replacement handle to the child. The editor receives no directory
 open or create grant. A save uses syscall 17 under the transferred handle.

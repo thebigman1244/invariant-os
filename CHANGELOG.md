@@ -9,5 +9,6 @@
 - Added an optional native console with serial and graphical output, PS/2 keyboard input in QEMU, and commands to list files, view text, and run IVX1 programs.
 - Added console commands to replace permitted text files and create `state.txt`. The runner can export a verified generation to a new image after a clean console exit while preserving its source image.
 - Added a native line editor that runs in a separate ring-3 task with foreground terminal access and handles scoped to the selected file.
+- Added `cp <source> state.txt` for exact binary copies into a new state file on a writable generation volume.
 
 The [testing guide](independent/docs/TESTING.md) records the verified development target. The [migration record](independent/docs/MIGRATION.md) identifies the previous Debian/KDE prototype and its preserved history.

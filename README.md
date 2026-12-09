@@ -16,7 +16,8 @@ verified code commit and test evidence.
   capability-scoped IPC, recoverable storage commits, native executable
   loading, and a console with PS/2 keyboard, framebuffer, and UART support.
   The console can list files, run IVX1 programs, and open an isolated line
-  editor. Permitted changes can be exported from a writable volume copy.
+  editor. It can also copy a file into a new `state.txt` on a writable
+  volume copy and export the committed changes.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer. Writable storage
   tests use disposable images and a narrowly scoped init policy.
