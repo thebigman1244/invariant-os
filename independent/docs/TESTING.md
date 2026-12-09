@@ -21,6 +21,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Storage | Virtio I/O, CRC and capability checks, recovery from incomplete generations, and persistence after a fresh VM boot |
 | Console | UART commands, headless operation, PS/2 keyboard input, framebuffer output, and isolated IVX1 launch |
 | PS/2 input | Profile 22 verifies keyboard events. Profile 24 verifies relative mouse movement, button press and release, interleaved keyboard input, and ordinary-task denial. |
+| Graphical pointer | QMP movement, corner clipping, exact pixel restoration over console output, keyboard input, and a no-VGA regression |
 | Compiled conditionals | Native IVX1 execution of a nested conditional from the serial and headless console fixtures, including an unselected overflow path |
 | Native editor | PS/2 input reaches the foreground editor, writes on read-only volumes and binary file opens are rejected, and ordinary IVX1 children lack terminal access |
 | Binary copy | Exact 512-byte copy to a new `state.txt`, invalid arguments, denied writes, existing destination, unchanged source image, and readability after cold reboot |
@@ -39,7 +40,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 33 host unit tests
-and 59 verification pass markers at code commit `a6b766a`. The markers cover
+and 60 verification pass markers at code commit `f4ab9fc`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -53,7 +54,10 @@ For profile 24, the QEMU harness waits for
 plus the keyboard character `a`. The guest reports
 `INV input: init verified native mouse and keyboard events` after the
 verification tasks complete. Profile 22 still checks the original keyboard
-sequence.
+sequence. The graphical console separately uses QMP mouse movement and
+framebuffer captures to check the arrow position and clipping, verifies
+keyboard input, and checks that later output restores the previously covered
+pixels. The no-VGA guest runs the console through serial.
 
 The typed-volume checks cover path traversal, generation recovery, scoped file
 mutations, clean export, interruption, and cold boot. A separate QEMU syscall

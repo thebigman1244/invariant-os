@@ -54,15 +54,17 @@ handle for that same file. The editor uses its private stack for the text
 buffer and saves through the ordinary generation commit path. Exit releases
 its handles and returns terminal control to console init.
 
-## PS/2 input test profile
+## PS/2 input and console pointer
 
 Profile 24 enables the i8042 auxiliary port, resets a standard PS/2 mouse, and
 enables streaming with bounded waits and retries. The driver decodes
 three-byte packets. The keyboard and mouse polls leave bytes for the other
 device in the shared controller queue. The profile's init polls both before
-sleeping. Ordinary boots keep the auxiliary port disabled.
+sleeping. The graphical console also initializes the mouse when GOP and the
+PS/2 keyboard are ready. Non-console builds outside profile 24 keep the
+auxiliary port disabled.
 
-Syscall 29 takes no arguments. Trusted init receives zero for no event,
+In profile 24, syscall 29 takes no arguments. Trusted init receives zero for no event,
 `-19` when the mouse is unavailable, or a packed event in RAX. Ordinary
 tasks receive `-13`. The event layout is:
 
@@ -74,8 +76,13 @@ tasks receive `-13`. The event layout is:
 | 35 | Event valid, including zero-motion button events |
 | 36–63 | Zero |
 
-The signed fields use two’s complement. This profile has no desktop cursor
-or pointer routing.
+The signed fields use two’s complement. Outside profile 24, init receives
+`-19` from syscall 29. The graphical console polls the mouse in the kernel
+during foreground character requests. The pointer appears on motion, saves
+and restores the pixels beneath its sprite, and clips the draw at framebuffer
+edges. Text output restores the underlying pixels before drawing and
+repaints the pointer afterward. Click handling and desktop pointer routing
+remain pending.
 
 ## Trust boundaries and limits
 

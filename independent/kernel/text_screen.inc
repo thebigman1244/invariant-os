@@ -114,14 +114,24 @@ text_screen_putchar:
     cmp edi, 13
     je .Ltext_carriage_return
     cmp edi, 10
-    je .Ltext_line_feed
+    je .Ltext_begin_draw
     cmp edi, 8
-    je .Ltext_backspace
+    je .Ltext_begin_draw
     cmp edi, 32
     jb .Ltext_putchar_done
     cmp edi, 126
     ja .Ltext_putchar_done
+.Ltext_begin_draw:
+    sub rsp, 16
+    mov [rsp], edi
+    call console_pointer_restore
+    mov edi, [rsp]
+    add rsp, 16
     cld
+    cmp edi, 10
+    je .Ltext_line_feed
+    cmp edi, 8
+    je .Ltext_backspace
     call text_screen_draw_cell
     mov eax, [rbx + TEXT_COLUMN]
     inc eax
@@ -129,20 +139,22 @@ text_screen_putchar:
     jb .Ltext_save_column
     mov dword ptr [rbx + TEXT_COLUMN], 0
 .Ltext_line_feed:
-    cld
     call text_screen_advance_line
-    jmp .Ltext_putchar_done
+    jmp .Ltext_end_draw
 .Ltext_carriage_return:
-    xor eax, eax
+    mov dword ptr [rbx + TEXT_COLUMN], 0
+    jmp .Ltext_putchar_done
 .Ltext_save_column:
     mov [rbx + TEXT_COLUMN], eax
-    jmp .Ltext_putchar_done
+    jmp .Ltext_end_draw
 .Ltext_backspace:
     cmp dword ptr [rbx + TEXT_COLUMN], 0
-    je .Ltext_putchar_done
+    je .Ltext_end_draw
     dec dword ptr [rbx + TEXT_COLUMN]
     mov edi, 32
     call text_screen_draw_cell
+.Ltext_end_draw:
+    call console_pointer_repaint
 .Ltext_putchar_done:
     pop rbx
     ret

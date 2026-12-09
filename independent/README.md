@@ -96,7 +96,9 @@ enumerate files and read their text. The shell runs as native ring-3 init,
 reads a bounded command line, and opens files through the VFS. It sleeps
 on the PIT between empty UART reads. Pass `--display` to open a QEMU window with the same console on the guest
 framebuffer. The emulated keyboard works in that window, and the UART stays
-available. Ordinary `--volume` attachments are read-only.
+available. When the GOP framebuffer and PS/2 mouse initialize, moving the
+mouse shows a pointer in the graphical console and editor. Commands still
+use the keyboard. Ordinary `--volume` attachments are read-only.
 
 `run` starts an IVX1 executable as an isolated child and prints its exit
 status in hexadecimal. For a sample executable:

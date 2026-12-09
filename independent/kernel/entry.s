@@ -242,13 +242,14 @@ print_newline:
 .endif
 .include "kernel/services.inc"
 .include "kernel/keyboard.inc"
-.if INVARIANT_TEST == 24
+.if INVARIANT_TEST == 24 || INVARIANT_CONSOLE
 .include "kernel/mouse.inc"
 .endif
 .include "kernel/input.inc"
 .if INVARIANT_CONSOLE
 .include "kernel/console.inc"
 .include "kernel/text_screen.inc"
+.include "kernel/console_pointer.inc"
 .include "userland/console.inc"
 .include "userland/editor.inc"
 .endif
