@@ -118,7 +118,7 @@ The pixel values carry 24-bit RGB in 32-bit words. The scene checks clipped
 draws, rejects cross-owner calls, and keeps the GOP aperture supervisor-only.
 Window interaction and pointer routing to applications are pending.
 
-## Isolated Ethernet test
+## Isolated Ethernet and IPv4 tests
 
 QEMU test profile 26 uses the legacy interface of a transitional Virtio PCI
 network device on q35. The guest uses separate transmit and receive split
@@ -127,8 +127,15 @@ exchange. The QEMU socket backend connects to a Python peer listening only
 on `127.0.0.1`. The peer verifies all 60 transmit bytes and replies with a
 60-byte Ethernet frame that the guest verifies before halt.
 
-The default QEMU launcher attaches no network device. The test has no guest
-network API, ARP, or IP stack.
+Profile 27 uses the same bounded kernel frame exchange to send one ICMP
+echo request and validate its reply. It uses fixed link neighbors and the
+documentation addresses `192.0.2.10` for the guest and `192.0.2.20` for the
+peer. The guest accepts the fixture's unfragmented, option-free IPv4
+reply only after validating both checksums, the addresses, and the echoed
+identifier, sequence, and payload. [TEST-NET-1 reserved addresses](https://www.rfc-editor.org/rfc/rfc5737.html#section-3)
+
+The default QEMU launcher attaches no network device. ARP, routing, and
+a guest-facing networking API remain pending.
 
 ## Trust boundaries and limits
 

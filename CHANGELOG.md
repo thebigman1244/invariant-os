@@ -2,6 +2,7 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added an isolated IPv4 ICMP echo probe with static peers and separate rejection tests for invalid IPv4 and ICMP checksums.
 - Added an isolated Virtio Ethernet round-trip test with exact transmit and receive frames on QEMU loopback.
 
 - Added `grant /directory` to select one writable directory for a typed-volume console session. `/notes` remains the default.
