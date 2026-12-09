@@ -3,8 +3,8 @@
 The guest mounts a root volume from the disposable secondary
 Virtio block disk. The primary GPT/FAT32 UEFI image serves the bootloader.
 Every volume sector is 512 bytes. This document covers the flat formats.
-See the [typed directory format](DIRECTORY-VOLUME.md) for format 3, which
-currently mounts read-only and exposes only regular files at its root.
+The guest also mounts [typed directory volumes](DIRECTORY-VOLUME.md) read-only.
+Format 3 adds absolute file paths and typed directory enumeration.
 
 | Sector | Format |
 | --- | --- |
@@ -26,7 +26,7 @@ python3 tools/run_qemu.py --volume build/root.img
 ```
 
 The launcher makes a temporary copy of the supplied image and attaches it
-read-only by default. Only init can open and enumerate root files. Reads and closes use
+read-only by default. Only init can open files or enumerate directories. Reads and closes use
 opaque handles owned by the calling task. Task exit releases remaining handles.
 
 | Syscall | Arguments | Result |
@@ -34,7 +34,7 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 9, read byte | RDI handle, RSI offset | Byte, or a negative error |
 | 10, open bootstrap object | RDI object ID 1 for `hello.txt` | Opaque handle, or a negative error |
 | 11, close | RDI handle | Zero, or a negative error |
-| 12, open root path | RDI filename pointer, RSI length from 1 to 31 | Opaque handle, or a negative error |
+| 12, open file path | RDI path pointer, RSI byte count. Use 1–31 bytes for a flat name or up to 256 bytes for a format-3 absolute path. | Owned read handle, or a negative error |
 | 13, bulk read | RDI handle, RSI offset, RDX output pointer, R10 capacity | Bytes copied through EOF, or a negative error |
 | 14, root entry | RDI zero-based index, RSI writable buffer for a 32-byte name | One for an entry, zero at end, or a negative error |
 | 15, launch | RDI executable file handle | Child PID 5, or a negative error |
@@ -42,16 +42,32 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 17, replace | RDI write handle, RSI source pointer, RDX byte count from 1 to 512 | Bytes committed, or a negative error |
 | 18, create state file | RDI source pointer, RSI byte count from 1 to 512 | Bytes committed to a new `state.txt`, or a negative error |
 | 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for a read-only generation volume, or 3 for a writable generation volume. Other callers receive a negative error. |
-| 23, launch console editor | RDI filename pointer, RSI filename length | Child PID for console init to wait on, or a negative error |
+| 23, launch console editor | RDI path pointer, RSI byte count, as in syscall 12 | Child PID for console init to wait on, or a negative error |
 | 24, rename state file | RDI source name pointer, RSI source length, RDX destination name pointer, R10 destination length | Zero or a negative error |
 | 25, remove state file | RDI name pointer, RSI name length | Zero or a negative error |
+| 26, typed directory entry | RDI absolute directory path pointer, RSI byte count from 1 to 256, RDX zero-based child index, R10 output pointer for 33 bytes | One for an entry, zero at end, or a negative error |
 
 The console's `cp <source> state.txt` command calls open, bulk read, and
 close before passing the exact byte count to syscall 18. It inherits the
 fixed destination and create-only policy of that syscall.
 
+Syscall 12 keeps flat filenames scoped to regular root files. On format 3,
+a leading slash selects the typed resolver. It returns -2 for a missing
+component, -20 for a regular file used as an intermediate directory, -21
+for a directory as the final target, -22 for an invalid absolute path, and
+-14 for an unreadable user path buffer.
+
+Syscall 26 enumerates the immediate children of a format-3 directory in
+record order. For an entry, it copies a 32-byte NUL-padded name followed by
+a type byte (1 for directory and 2 for regular file). It returns -2 for an
+unmounted volume or missing component, -20 for a regular file as an
+intermediate or final directory, -22 for an invalid path, -14 for invalid
+user memory, -13 for a caller other than init, and -95 for a mounted
+format-1 or format-2 volume. The output buffer is used only for an entry.
+
 The editor launch transfers the selected file's read handle and any
-authorized replacement handle to the child. The editor receives no directory
+authorized replacement handle to the child. Files on format 3 receive
+a read grant only. The editor receives no directory
 open or create grant. A save uses syscall 17 under the transferred handle.
 
 Path reads can use the task's code or stack page. Directory and bulk-read
@@ -107,11 +123,13 @@ compacts the directory and zeros the released data sector in the new
 generation. The previous generation can retain the removed file.
 
 Ordinary QEMU attachments are read-only. The [console export workflow](../README.md#save-console-changes)
-attaches a writable temporary copy of a generation volume. The launcher
-checks the slot footer, payload checksums, and inner volume before selecting
-a valid generation. After the console exits cleanly, the launcher repeats
-validation and publishes the copy at a new destination. The source stays
-intact. The checks reopen the export in a fresh read-only VM.
+attaches a writable temporary copy of a format-2 or format-3 generation volume.
+The launcher checks the slot footer, payload checksums, and inner volume
+before selecting a valid generation. Format 3 uses the typed decoder and
+the guest still mounts it read-only. After clean console exit, the launcher
+checks the result again, enforces format preservation, and publishes to a new
+destination while preserving the source. It permits the same generation only
+for a byte-identical copy. The checks reopen exports in a fresh read-only VM.
 
 The host formatter can produce a generation volume or create a separate
 image from a prior canonical snapshot:

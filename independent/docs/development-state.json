@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "5bbe3f8be339f086c462d75f0ed9d889f8fbdbf6",
+  "latest_verified_code_commit": "d1c15e959c8f2216d7548b9aa9b6d55710ad730b",
   "status": "in_development",
-  "current_milestone": "guest read-only mounting and host tree formatting for typed directory volumes",
+  "current_milestone": "read-only typed directory navigation and verified typed image export",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -29,11 +29,13 @@
     "native console renames between absent state destinations or removes either state file atomically, with protected-name checks and cold reboot verification",
     "host tree formatter writes typed volumes with bounded files, directories and stable object IDs",
     "guest mounts the newest valid typed generation read-only, falls back from invalid metadata and rejects duplicate valid generations",
-    "legacy guest open and list expose regular typed root files and read empty files through EOF"
+    "legacy guest open and list expose regular typed root files and read empty files through EOF",
+    "console init enumerates typed directories with ls / and ls /path and opens nested files for read-only cat and edit",
+    "launcher validates typed image copies, preserves format and source, and publishes a byte-identical copy after clean exit"
   ],
   "next_dependencies": [
-    "guest nested-path lookup and directory enumeration on typed volumes",
-    "typed atomic commits, directory creation, and permission policy beyond the fixed state namespace",
+    "guest atomic typed directory creation and cold reboot through a verified advancing typed export",
+    "typed file mutations and permission policy beyond the fixed flat state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting"
   ],
   "known_limits": [
@@ -47,7 +49,7 @@
     "editor opens existing printable ASCII files with LF or CRLF line endings and saves 1 to 512 bytes",
     "cp can only create a new state.txt on a writable generation volume",
     "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes",
-    "typed volumes are read-only in the guest, expose regular files at root through existing calls, and cannot be exported in the current launcher"
+    "typed volumes expose read-only absolute paths and export byte-identical copies; guest typed mutations are pending"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -101,8 +103,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "7639a2e07358bcc86c90e684c091bd213d1fc2030781551d25f6be790fe99cbd",
-      "KERNEL.BIN": "71a0989b72e0524991e90600d33cff47c4e0268a125805770eca721bf02e31cf",
-      "invariant-os.img": "559d48a2840a600b888964c1598f655f6d1a2dca3b4d10639f7e1e0bce522f48"
+      "KERNEL.BIN": "07b4fa4742eaf721e8fae87e8d086cfc8e8414b4eee26535bac2477c15ee8178",
+      "invariant-os.img": "1391669fce8961a719b9d611da867d7bb994d9e6fe23743852d60be7e15459bb"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -153,7 +155,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 52,
+    "integrated_pass_markers": 53,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -166,9 +168,20 @@
     ],
     "host_directory_unit_tests": 12,
     "qemu_typed_volume_sessions": [
-      "latest valid generation exposes only regular root files, permits empty file reads and denies writes",
+      "latest valid generation supports typed root and nested listing, scoped root lookup, absolute reads, read-only editor, empty files and denied writes",
       "newer generation with valid checksums but invalid typed metadata falls back to the older generation",
       "two fully valid slots with the same generation leave the root unmounted"
+    ],
+    "typed_export_unit_tests": 4,
+    "qemu_typed_path_abi": [
+      "standalone QEMU probe opened an eight-component 256-byte path and rejected a 257-byte path",
+      "standalone QEMU probe checked errno, typed result layout, EOF copy behavior, user-buffer bounds, and denial to ordinary tasks",
+      "standalone QEMU probe preserved flat V1 and V2 opens and rejected typed enumeration on those formats"
+    ],
+    "qemu_typed_export_sessions": [
+      "clean exit exports typed generation 2 byte-for-byte while preserving the original and both slot generations",
+      "cold boot of the exported image permits nested reads and preserves guest read-only behavior",
+      "existing export destination is preserved"
     ]
   },
   "work_directory": "independent",

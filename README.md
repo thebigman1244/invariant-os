@@ -18,7 +18,9 @@ verified code commit and test evidence.
   The console can list files, run IVX1 programs, and open an isolated line
   editor. On a writable volume copy, it can create, copy, rename, or remove
   designated state files and export the committed changes. The guest also
-  mounts typed directory volumes read-only and exposes their root files.
+  mounts typed directory volumes read-only. The console can browse the tree
+  and open files by absolute path. The runner can export a verified copy
+  of a typed volume after a clean exit.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer. Writable storage
   tests use disposable images and a narrowly scoped init policy.
@@ -40,7 +42,7 @@ verified code commit and test evidence.
 See the [architecture and threat model](independent/docs/ARCHITECTURE.md) and
 [volume format and system calls](independent/docs/VOLUME.md). The
 [typed directory volume spec](independent/docs/DIRECTORY-VOLUME.md) covers
-the read-only directory format.
+the read-only directory format and path rules.
 
 ## Screenshot
 
