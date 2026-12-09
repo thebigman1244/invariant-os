@@ -160,6 +160,10 @@ next_descriptor:
     lea rsi, [rip + virtio_absent_message]
     call serial_string
 .endif
+.if INVARIANT_TEST >= 12 && INVARIANT_TEST <= 14
+    call volume_validation
+    jc init_failure
+.endif
     call frame_owned
     cmp r15, rax
     jne init_failure
@@ -202,6 +206,10 @@ print_newline:
 .include "kernel/native.inc"
 .include "kernel/tasks.inc"
 .include "kernel/virtio_blk.inc"
+.include "fs/volume.inc"
+.if INVARIANT_TEST >= 12 && INVARIANT_TEST <= 14
+.include "tests/volume.inc"
+.endif
 .include "kernel/services.inc"
 .include "userland/init.inc"
 .include "tests/schedule.inc"

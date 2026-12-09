@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from build import assemble_kernel, build
 from disk import write_disk
+from mkvolume import volume_image
 from run_qemu import add_options, command, qemu_configuration
 
 IDLE = b"INV kernel: idle (CLI/HLT)"
@@ -246,7 +247,13 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     write_disk(timeout_image, loader, timeout_kernel)
     cases.append(("user-timeout", timeout_image, 256, IDLE))
 
-    for name, mode in (("virtio-block", 10), ("virtio-absent", 11)):
+    volumes = {
+        "volume-read": (12, b"INV kernel: mounted and read an Invariant volume"),
+        "volume-directory-crc": (13, b"INV kernel: rejected bad volume directory CRC"),
+        "volume-file-crc": (14, b"INV kernel: rejected bad volume file CRC"),
+    }
+    for name, mode in (("virtio-block", 10), ("virtio-absent", 11),
+                       *((name, config[0]) for name, config in volumes.items())):
         fixture = scratch / f"{name}.img"
         write_disk(fixture, loader, assemble_kernel(clang, scratch, test_mode=mode))
         cases.append((name, fixture, 256, IDLE))
@@ -256,11 +263,25 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     tail = b"G" * (13 * 512)
     blank = sector0 + sector1 + b"\0" * 512 + tail
 
+    root_volume = volume_image({"hello.txt": b"Invariant read from a persistent volume.\n",
+                                "readme.txt": b"Native volume format 1.\n"})
+
     def check_case(case):
         name, image, memory, marker = case
         data_fixture = blank if name == "virtio-block" else None
+        if name in volumes:
+            data_fixture = bytearray(root_volume)
+            if name == "volume-directory-crc":
+                data_fixture[512] ^= 0x80
+            if name == "volume-file-crc":
+                data_fixture[1024] ^= 0x80
+            data_fixture = bytes(data_fixture)
         output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker,
                                           timeout, data_fixture=data_fixture)
+        if name in volumes:
+            require(volumes[name][1] in output, f"{name} did not exercise the expected volume path")
+            require((scratch / name / "data.raw").read_bytes() == data_fixture,
+                    f"{name} changed a read-only volume")
         if name == "virtio-block":
             require(b"INV kernel: virtio block I/O and flush checked" in output,
                     "virtio-block self-test did not run")
