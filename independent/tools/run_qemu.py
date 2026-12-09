@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from generations import DISK_SIZE, SLOT_SIZE, committed_slots, validate_inner_volume
+from generations import DISK_SIZE, committed_slots
 
 EXPORT_EXIT_STATUS = 33
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,12 +86,9 @@ def add_options(parser):
 
 
 def export_generation(image):
-    for slot in committed_slots(image):
-        try:
-            validate_inner_volume(image[slot.offset:slot.offset + SLOT_SIZE])
-        except ValueError:
-            continue
-        return slot.generation
+    slots = committed_slots(image, validate_payloads=True)
+    if slots:
+        return slots[0].generation
     raise ValueError("volume contains no valid committed generation")
 
 

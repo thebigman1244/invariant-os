@@ -41,7 +41,7 @@ def create_volume(files):
     return (VOLUME_MARKER + payload + slot_footer(1, payload)).ljust(DISK_SIZE, b"\0")
 
 
-def committed_slots(image):
+def committed_slots(image, *, validate_payloads=False):
     if len(image) != DISK_SIZE or image[:SECTOR] != VOLUME_MARKER:
         raise ValueError("expected an Invariant generation volume")
     slots = []
@@ -53,8 +53,15 @@ def committed_slots(image):
                 or saved_crc != crc32(footer[:FOOTER_FIELDS.size])
                 or any(footer[FOOTER_FIELDS.size + 4:])):
             continue
-        if tuple(sectors) == sector_checksums(image[offset:offset + SLOT_SIZE]):
-            slots.append(Slot(offset, generation))
+        payload = image[offset:offset + SLOT_SIZE]
+        if tuple(sectors) != sector_checksums(payload):
+            continue
+        if validate_payloads:
+            try:
+                validate_inner_volume(payload)
+            except ValueError:
+                continue
+        slots.append(Slot(offset, generation))
     if len(slots) == 2 and slots[0].generation == slots[1].generation:
         raise ValueError("volume contains duplicate committed generation numbers")
     return sorted(slots, key=lambda slot: slot.generation, reverse=True)
