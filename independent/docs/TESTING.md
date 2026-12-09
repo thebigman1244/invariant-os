@@ -31,6 +31,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Volume export | Console writes and editor saves survive a fresh read-only guest boot. The test also checks read-only denial, interruption without publication, and destination collisions. |
 | Typed file mutation | Scoped creation, collision and read-only denial, stable object IDs, empty saves, failed-save buffer preservation, and cold reboot |
 | Typed rename and removal | Protected names and directories, destination collisions, stable rename identity and contents, prior snapshot preservation, and cold reboot after removal |
+| Typed file copy | Exact binary and empty files, readable sources outside `/notes`, scoped destination, collision and read-only denial, distinct object IDs, and cold reboot |
 | Typed volume export | Launcher validation, byte-identical export, destination protection, and cold-reboot nested reads |
 
 For a manual graphical smoke test, build with `python3 tools/build.py --console`, then run `python3 tools/run_qemu.py --display --image build/console/invariant-os.img`. At the `invariant>` prompt, enter `help`, `version`, and `exit`. To exercise volume commands, follow the [console build and sample program](../README.md#native-console).
@@ -38,7 +39,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 33 host unit tests
-and 58 verification pass markers at code commit `bfd8d36`. The markers cover
+and 59 verification pass markers at code commit `a6b766a`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified

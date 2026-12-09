@@ -49,6 +49,7 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 26, typed directory entry | RDI absolute directory path pointer, RSI byte count from 1 to 256, RDX zero-based child index, R10 output pointer for 33 bytes | One for an entry, zero at end, or a negative error |
 | 27, create typed directory | RDI absolute path pointer, RSI byte count from 2 to 256 | Zero or a negative error |
 | 28, create empty typed file | RDI canonical absolute path pointer, RSI byte count | Zero for a new direct regular-file child of `/notes`, or a negative error |
+| 30, copy typed file | RDI owned source read handle, RSI destination path pointer, RDX destination byte count | Bytes committed (0–512), or a negative error |
 
 On typed volumes, syscall 16 grants console init a replacement handle only for
 a direct regular-file child of `/notes` on a writable attachment. Syscall 17
@@ -56,9 +57,13 @@ accepts 0–512 bytes with that typed handle and continues to require 1–512 by
 for legacy handles. The foreground editor receives only the read handle and
 the optional replacement handle for its selected file.
 
-The console's `cp <source> state.txt` command calls open, bulk read, and
-close before passing the exact byte count to syscall 18. It inherits the
-fixed destination and create-only policy of that syscall.
+On format 2, `cp <source> state.txt` reads the source before passing its
+exact byte count to syscall 18. The destination remains fixed and must be
+absent. On format 3, `cp` passes the owned read handle to syscall 30.
+Console init can copy any readable typed regular file to a new canonical
+path directly under `/notes` on a writable, flush-capable attachment.
+The commit allocates a distinct object ID and preserves the source bytes.
+Empty copies have no data extent.
 
 Syscall 12 keeps flat filenames scoped to regular root files. On format 3,
 a leading slash selects the typed resolver. It returns -2 for a missing

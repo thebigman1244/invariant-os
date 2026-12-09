@@ -126,7 +126,10 @@ to modify it. Use `mv /notes/draft.txt /notes/revised.txt` to rename to an
 absent destination or `rm /notes/revised.txt` to remove the file. Rename
 changes only the name. Removal preserves the ID high-water mark and clears
 any released data sector in the new generation. The previous generation
-can retain the file and its data. Typed copy is pending.
+can retain the file and its data. Use
+`cp /hello.txt /notes/hello-copy.txt` to create a separate object directly
+under `/notes` with the same bytes as the readable source. Empty files
+copy without an extent, and an existing destination is preserved.
 
 For fixtures that assign object IDs explicitly, use the Python codec:
 
