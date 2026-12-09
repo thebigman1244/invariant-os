@@ -332,7 +332,7 @@ volume_commit_typed_rename:
     mov rdi, [rsp + COMMIT_OLD_BASE]
     add rdi, rbx
     mov rsi, r13
-    call virtio_block_read
+    call volume_read_sector
     jc .Lcommit_write_failed
     test ebx, ebx
     jnz .Lcommit_buffer
@@ -379,7 +379,7 @@ volume_commit_typed_rename:
     mov rdi, [rsp + COMMIT_NEW_BASE]
     add rdi, rbx
     mov rsi, [rsp + COMMIT_CURRENT_BUFFER]
-    call virtio_block_write
+    call volume_write_sector
     jc .Lcommit_write_failed
     inc ebx
     cmp ebx, COMMIT_SLOT_SECTORS
@@ -394,7 +394,7 @@ volume_commit_typed_rename:
     mov rdi, [rsp + COMMIT_NEW_BASE]
     add rdi, COMMIT_SLOT_SECTORS
     lea rsi, [r13 + COMMIT_FOOTER]
-    call virtio_block_write
+    call volume_write_sector
     jc .Lcommit_write_failed
     call virtio_block_flush
     jc .Lcommit_write_failed

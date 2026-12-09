@@ -9,7 +9,10 @@ The current target is a single-vCPU x86-64 QEMU guest with q35 hardware and x64 
 3. After `ExitBootServices`, the loader switches stacks and jumps to the kernel with the `IVH1` handoff pointer in RDI. The handoff carries the final firmware memory map and optional GOP framebuffer information. See the [boot ABI](../boot/abi.inc).
 4. The kernel installs its own GDT, TSS, IDT, and page tables. A dedicated IST stack handles double faults. A bitmap allocator tracks 4 KiB conventional-memory frames from 1 MiB to 1 GiB. The supervisor identity map protects kernel text from writes, marks writable pages non-executable, and leaves the null page and bootstrap stack guard unmapped.
 
-The primary boot image contains the loader and kernel. The guest uses a secondary Virtio disk for the native root volume.
+The split-media build puts the loader and kernel on the boot image and
+accepts a secondary Virtio disk for the native root volume. The installed
+build boots from one Virtio disk and mounts its Invariant root partition.
+See the [installation guide](INSTALLATION.md).
 
 ## Tasks and system calls
 
@@ -62,6 +65,16 @@ memory and checks each mutation against that parent. A successful switch
 revokes open file handles. A rejected switch preserves them and the grant.
 Committed remounts preserve the session grant. A new console session starts
 with the default scope.
+
+The installed-disk build requires a 64 MiB disk with fixed GPT geometry.
+The kernel checks both GPT copies and requires one intact fixed layout. A
+checksummed conflict in either copy prevents the root from mounting. The
+kernel keeps the fixed root partition LBA in its workspace across remounts
+and translates volume-relative reads and writes through that base. Commit
+writes are limited to the two generation slots. The host runner can repair
+one damaged GPT copy using the intact layout before booting the private
+disk. Before export, it validates the extracted volume and compares every
+byte outside the root partition against the preboot guest disk.
 
 The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its file commands use root-volume system calls under init's authority.
 The flat-volume copy command reads the source into the console's private buffer, then

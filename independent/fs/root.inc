@@ -2,10 +2,18 @@
 root_prepare:
     push rbx
     mov rbx, [r12 + CTX_WORKSPACE]
+.if INVARIANT_INSTALLED_DISK
+    mov qword ptr [rbx + VOLUME_INSTALLED_LBA], 0
+.endif
     call volume_unpublish
     call virtio_block_init
     jc .Lroot_prepare_done
     mov rdi, rax
+.if INVARIANT_INSTALLED_DISK
+    call installed_find_volume
+    jc .Lroot_prepare_done
+    mov [rbx + VOLUME_INSTALLED_LBA], rax
+.endif
     call volume_mount
 .Lroot_prepare_done:
     pop rbx

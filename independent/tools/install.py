@@ -1,0 +1,60 @@
+"""Build an installed Invariant OS raw image on the development host."""
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+
+from build import ROOT, assemble, assemble_kernel, pe32_plus
+from directory_volume import Entry, EntryType, Snapshot, create_volume
+from disk import INSTALLED_VOLUME_SIZE, open_regular_image, validate_install_volume, write_disk
+from language.compiler import compile_source
+
+
+def default_install_volume() -> bytes:
+    application = compile_source("task status { 70 3 add to_status exit }")
+    return create_volume(Snapshot((
+        Entry(2, 1, EntryType.DIRECTORY, "notes"),
+        Entry(3, 2, EntryType.FILE, "welcome.txt", b"Welcome to Invariant OS.\n"),
+        Entry(4, 1, EntryType.FILE, "app.ivx", application),
+    ), 5))
+
+
+def build_installed_disk(output: Path, clang: str, volume_path: Path | None = None) -> None:
+    """Build from original sources and publish a new fixed-layout image."""
+    if os.path.lexists(output):
+        raise FileExistsError(f"Installed disk destination already exists: {output}")
+    if volume_path is None:
+        volume = default_install_volume()
+    else:
+        with open_regular_image(volume_path) as image:
+            volume = image.read(INSTALLED_VOLUME_SIZE + 1)
+        validate_install_volume(volume)
+
+    with TemporaryDirectory(prefix="invariant-install-") as scratch:
+        temporary = Path(scratch)
+        loader = pe32_plus(assemble(ROOT / "boot" / "uefi.s", clang, temporary))
+        kernel = assemble_kernel(clang, temporary, console=True, installed_disk=True)
+        write_disk(output, loader, kernel, volume=volume)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="new regular raw disk image to create")
+    parser.add_argument("--volume", type=Path, help="use an existing valid generation image")
+    parser.add_argument("--clang", default="clang")
+    args = parser.parse_args()
+    clang = shutil.which(args.clang)
+    if clang is None:
+        parser.error(f"assembly tool not found: {args.clang}")
+    try:
+        build_installed_disk(args.output, clang, args.volume)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"{error}\n")
+    print(args.output.resolve())
+
+
+if __name__ == "__main__":
+    main()

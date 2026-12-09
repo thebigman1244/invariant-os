@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from build import ROOT, assemble_kernel, build
 from console_qemu import check_console, check_denied_volume_launch, check_export
 from functions_qemu import check_functions_console
+from installed_qemu import check_installed_disk
 from linker_qemu import check_linked_console
 from locals_qemu import check_locals_console
 from directory_qemu import check_directory_volumes
@@ -671,6 +672,8 @@ def main():
                                     args.timeout, args.evidence_dir)
             check_typed_export(configuration, scratch / "typed-export", console_image,
                                args.timeout, args.evidence_dir)
+            check_installed_disk(configuration, scratch / "installed-disk", clang,
+                                 args.timeout, args.evidence_dir)
             check_surfaces(configuration, scratch / "owned-surfaces", clang,
                            args.timeout, args.evidence_dir)
             check_surface_input(configuration, scratch / "surface-input", clang,

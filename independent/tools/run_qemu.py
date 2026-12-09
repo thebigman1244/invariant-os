@@ -8,6 +8,10 @@ import subprocess
 import tempfile
 
 from directory_volume import VOLUME_MARKER as DIRECTORY_VOLUME_MARKER, recover_volume
+from disk import (
+    DISK_SECTORS, INSTALLED_VOLUME_FIRST_LBA, SECTOR_SIZE, open_regular_image,
+    read_installed_volume, restore_installed_gpt,
+)
 from generations import DISK_SIZE, committed_slots
 from mkvolume import SECTOR
 
@@ -44,7 +48,7 @@ def image_option(path):
 
 def command(configuration, image, scratch, memory=256, serial="stdio", *,
             data_fixture=None, data_readonly=False, graphical=False, no_vga=False,
-            export_volume=False):
+            export_volume=False, installed_disk=False):
     executable, code, template = configuration
     if not image.is_file():
         raise ValueError(f"image is not a regular file: {image}")
@@ -62,9 +66,17 @@ def command(configuration, image, scratch, memory=256, serial="stdio", *,
         "-serial", serial,
         "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={image_option(code)}",
         "-drive", f"if=pflash,format=raw,unit=1,file={image_option(variables)}",
-        "-drive", f"if=ide,index=0,format=raw,snapshot=on,file={image_option(image)}",
     ]
-    if export_volume:
+    if installed_disk:
+        if data_fixture is not None:
+            raise ValueError("an installed disk already contains its data volume")
+        args.extend([
+            "-drive", f"if=none,id=invariantdata,format=raw,readonly={'on' if data_readonly else 'off'},file={image_option(image)}",
+            "-device", "virtio-blk-pci,disable-modern=on,addr=05.0,drive=invariantdata,bootindex=1",
+        ])
+    else:
+        args.extend(["-drive", f"if=ide,index=0,format=raw,snapshot=on,file={image_option(image)}"])
+    if export_volume or installed_disk:
         args.extend(["-device", "isa-debug-exit,iobase=0xf4,iosize=4"])
     if no_vga:
         args.extend(["-vga", "none"])
@@ -119,10 +131,68 @@ def publish_export(destination, image):
             staging.unlink()
 
 
+def check_export_destination(destination):
+    if os.path.lexists(destination):
+        raise FileExistsError(f"export destination already exists: {destination}")
+    if not destination.parent.is_dir():
+        raise ValueError(f"export destination directory is missing: {destination.parent}")
+
+
+def read_disk_image(path):
+    size = DISK_SECTORS * SECTOR_SIZE
+    with open_regular_image(path) as stream:
+        image = stream.read(size + 1)
+    if len(image) != size:
+        raise ValueError(f"installed disk must contain exactly {DISK_SECTORS} sectors")
+    return image
+
+
+def run_installed(configuration, args):
+    destination = args.export_installed_disk
+    if destination is not None:
+        check_export_destination(destination)
+    initial_image = read_disk_image(args.installed_disk)
+    with tempfile.TemporaryDirectory(prefix="invariant-installed-") as temp:
+        scratch = Path(temp)
+        attached = scratch / "installed.raw"
+        # QEMU sees only a disposable copy, including in read-only mode.
+        attached.write_bytes(initial_image)
+        with attached.open("r+b") as private_disk:
+            restored = restore_installed_gpt(private_disk)
+        if restored:
+            print("Restored installed GPT on the disposable disk copy", flush=True)
+            if destination is not None:
+                initial_image = read_disk_image(attached)
+        initial_volume = read_installed_volume(attached)
+        initial_generation = export_generation(initial_volume)
+        status = subprocess.call(command(configuration, attached, scratch, args.memory,
+                                         data_readonly=destination is None, graphical=args.display,
+                                         installed_disk=True))
+        if status != EXPORT_EXIT_STATUS:
+            raise ValueError(f"guest did not complete a clean console exit (QEMU status {status})")
+        if destination is None:
+            return 0
+        updated_image = read_disk_image(attached)
+        start = INSTALLED_VOLUME_FIRST_LBA * SECTOR_SIZE
+        end = start + len(initial_volume)
+        before, after = memoryview(initial_image), memoryview(updated_image)
+        if before[:start] != after[:start] or before[end:] != after[end:]:
+            raise ValueError("guest output changed sectors outside the installed data partition")
+        generation = verify_export(initial_volume, read_installed_volume(attached), initial_generation)
+        publish_export(destination, updated_image)
+        print(f"Exported installed disk generation {generation} to {destination}")
+        return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_options(parser)
-    parser.add_argument("--image", type=Path)
+    images = parser.add_mutually_exclusive_group()
+    images.add_argument("--image", type=Path)
+    images.add_argument("--installed-disk", type=Path,
+                        help="boot a disposable copy of a disk created by tools/install.py")
+    parser.add_argument("--export-installed-disk", type=Path, metavar="DESTINATION",
+                        help="export the installed disk after a clean console exit")
     parser.add_argument("--display", action="store_true", help="open the QEMU display window")
     parser.add_argument("--volume", type=Path, help="copy a regular Invariant volume into a read-only guest disk")
     parser.add_argument("--export-volume", type=Path, metavar="DESTINATION",
@@ -131,6 +201,10 @@ def main():
     args = parser.parse_args()
     if args.memory < 128:
         parser.error("guest needs at least 128 MiB for this firmware profile")
+    if args.installed_disk is not None and (args.volume is not None or args.export_volume is not None):
+        parser.error("--installed-disk already contains a data volume")
+    if args.export_installed_disk is not None and args.installed_disk is None:
+        parser.error("--export-installed-disk requires --installed-disk")
     destination = args.export_volume
     if destination is not None and args.volume is None:
         parser.error("--export-volume requires --volume")
@@ -142,6 +216,8 @@ def main():
         image = build_directory / "invariant-os.img"
     try:
         configuration = qemu_configuration(args)
+        if args.installed_disk is not None:
+            return run_installed(configuration, args)
         volume = None
         if args.volume:
             if not args.volume.is_file():
@@ -151,10 +227,7 @@ def main():
             if not 1024 <= len(volume) <= 1024 * 1024 or len(volume) % 512:
                 raise ValueError("volume must contain 2 to 2048 complete 512-byte sectors")
         if destination is not None:
-            if os.path.lexists(destination):
-                raise FileExistsError(f"export destination already exists: {destination}")
-            if not destination.parent.is_dir():
-                raise ValueError(f"export destination directory is missing: {destination.parent}")
+            check_export_destination(destination)
             initial_generation = export_generation(volume)
         with tempfile.TemporaryDirectory(prefix="invariant-qemu-") as temp:
             scratch = Path(temp)

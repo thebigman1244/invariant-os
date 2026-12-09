@@ -37,6 +37,11 @@ rules before untrusted applications can receive write access.
 Preserve flat-volume reads and writes. Verify authorization, bounds,
 rollback, and cold-reboot persistence with each new mutation.
 
+The host installer provisions a fixed 64 MiB QEMU image with a boot
+partition and a native root volume. In-guest provisioning, updates and
+recovery, and physical-device support remain future work. See the
+[installation guide](INSTALLATION.md).
+
 The scheduler is single-CPU, runs integer state, and serves a static table
 of test services. Production service management needs restart policies,
 non-fixed identities, permission grants, and general executable discovery.
@@ -46,9 +51,8 @@ accepting external user executables.
 The graphical console draws a clipped PS/2 pointer. Test profiles verify
 application-owned surfaces, pointer focus, and cleanup. Next, carry that
 ownership and input policy into a trusted display service with ordinary
-application placement. Later work includes a compositor,
-native applications, package updates,
-installation and recovery.
+application placement. Later work includes a compositor, native
+applications, and package updates.
 
 The isolated fixtures verify Ethernet, ARP, ICMP echo, and UDP against a
 loopback-only peer. Profile 30 grants one bounded UDP exchange to a native

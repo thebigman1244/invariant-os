@@ -75,7 +75,7 @@ volume_probe_generation:
     mov r13, rdi
     add rdi, VOLUME_SLOT_SECTORS
     mov rsi, rsp
-    call virtio_block_read
+    call volume_read_sector
     jc .Lprobe_failed
     movabs rax, VOLUME_FOOTER_MAGIC
     cmp [rsp], rax
@@ -98,7 +98,7 @@ volume_probe_generation:
 .Lprobe_sector:
     lea rdi, [r13 + r15]
     lea rsi, [rbx + VOLUME_BUFFER]
-    call virtio_block_read
+    call volume_read_sector
     jc .Lprobe_failed
     lea rdi, [rbx + VOLUME_BUFFER]
     mov esi, VOLUME_SECTOR_BYTES
@@ -160,7 +160,7 @@ volume_validate_slot_data:
     mov rdi, [rbx + VOLUME_BASE]
     add rdi, r13
     lea rsi, [rbx + VOLUME_BUFFER]
-    call virtio_block_read
+    call volume_read_sector
     jc .Lslot_data_bad
     test r15, r15
     jz .Lslot_data_padding
