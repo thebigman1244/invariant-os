@@ -122,11 +122,12 @@ def observe_idle(process, messages):
     raise RuntimeError("CPU did not halt with interrupts disabled")
 
 
-def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fixture=None):
+def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fixture=None, data_readonly=False):
     scratch.mkdir()
     serial = scratch / "serial.log"
     stderr = scratch / "qemu-error.log"
-    args = command(configuration, image, scratch, memory, f"file:{serial}", data_fixture=data_fixture)
+    args = command(configuration, image, scratch, memory, f"file:{serial}",
+                   data_fixture=data_fixture, data_readonly=data_readonly)
     args += ["-qmp", "stdio"]
     with stderr.open("w", encoding="utf-8") as error_stream:
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -251,6 +252,7 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
         "volume-read": (12, b"INV kernel: mounted and read an Invariant volume"),
         "volume-directory-crc": (13, b"INV kernel: rejected bad volume directory CRC"),
         "volume-file-crc": (14, b"INV kernel: rejected bad volume file CRC"),
+        "volume-init-capability": (15, b"INV kernel: init verified its read-only file handle"),
     }
     for name, mode in (("virtio-block", 10), ("virtio-absent", 11),
                        *((name, config[0]) for name, config in volumes.items())):
@@ -277,7 +279,7 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
                 data_fixture[1024] ^= 0x80
             data_fixture = bytes(data_fixture)
         output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker,
-                                          timeout, data_fixture=data_fixture)
+                                          timeout, data_fixture=data_fixture, data_readonly=name in volumes)
         if name in volumes:
             require(volumes[name][1] in output, f"{name} did not exercise the expected volume path")
             require((scratch / name / "data.raw").read_bytes() == data_fixture,

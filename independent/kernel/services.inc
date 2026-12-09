@@ -1,5 +1,6 @@
 .equ SERVICE_SPAWN, 4
 .equ SERVICE_WAIT, 5
+.equ ROOT_READ_SYSCALL, 9
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -16,6 +17,8 @@ task_service_dispatch:
     je .Lservice_spawn
     cmp rax, SERVICE_WAIT
     je .Lservice_wait
+    cmp rax, ROOT_READ_SYSCALL
+    je root_read_byte
     mov rax, SERVICE_BAD_CALL
     ret
 .Lservice_spawn:

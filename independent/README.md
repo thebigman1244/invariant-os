@@ -10,6 +10,8 @@ exits boot services. The loader switches to a reserved stack and transfers
 control to the original x86-64 kernel. It installs its own CPU and memory
 tables, preempts two kernel threads, and runs isolated ring-3 programs.
 Those programs use register-only syscalls and a bounded capability FIFO.
+A native init supervises services, and the kernel can read a CRC-checked
+[Invariant volume](docs/VOLUME.md) from a secondary Virtio disk.
 Two tasks compiled from Invariant Language run as native IVX1 executables.
 The guest reports the results over COM1 and halts.
 

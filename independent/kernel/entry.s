@@ -142,6 +142,7 @@ next_descriptor:
     call serial_string
     lea rsi, [rip + ipc_message]
     call serial_string
+    call root_prepare
     call task_validation_run
     jc init_failure
     call native_self_test
@@ -211,6 +212,7 @@ print_newline:
 .include "tests/volume.inc"
 .endif
 .include "kernel/services.inc"
+.include "fs/root.inc"
 .include "userland/init.inc"
 .include "tests/schedule.inc"
 

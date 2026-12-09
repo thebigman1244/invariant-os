@@ -6,6 +6,7 @@
 .equ INIT_SYS_WAIT, 5
 .equ INIT_SYS_YIELD, 6
 .equ INIT_SYS_SLEEP, 8
+.equ INIT_SYS_ROOT_READ, 9
 .equ INIT_TRIALS, 8
 .equ INIT_PIT_SPIN_CYCLES, 50000000
 .equ INIT_FAULT_STATUS, 256 + 6
@@ -19,6 +20,32 @@ init_start:
     int 0x80
     cmp rax, 1
     jne .Linit_exit_error
+.if INVARIANT_TEST == 15
+    mov r9d, 22
+    mov edi, 1
+    xor esi, esi
+    lea r8, [rip + .Linit_root_expected]
+    lea r11, [rip + .Linit_root_expected_end]
+.Linit_root_check:
+    mov eax, INIT_SYS_ROOT_READ
+    int 0x80
+    movzx ecx, byte ptr [r8]
+    cmp rax, rcx
+    jne .Linit_exit_error
+    inc r8
+    inc rsi
+    cmp r8, r11
+    jb .Linit_root_check
+    mov eax, INIT_SYS_ROOT_READ
+    int 0x80
+    cmp rax, -22
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_READ
+    mov edi, 2
+    int 0x80
+    cmp rax, -13
+    jne .Linit_exit_error
+.endif
 
 .Linit_trial:
     mov r9d, 11
@@ -106,6 +133,10 @@ init_start:
     mov eax, INIT_SYS_EXIT
     int 0x80
     ud2
+.if INVARIANT_TEST == 15
+.Linit_root_expected: .ascii "Invariant read from a persistent volume.\n"
+.Linit_root_expected_end:
+.endif
 init_end:
 
 receiver_start:
@@ -113,6 +144,13 @@ receiver_start:
     mov eax, INIT_SYS_IDENTITY
     int 0x80
     cmp rax, 2
+    jne .Lreceiver_fail
+
+    mov eax, INIT_SYS_ROOT_READ
+    mov edi, 1
+    xor esi, esi
+    int 0x80
+    cmp rax, -13
     jne .Lreceiver_fail
 
     mov eax, INIT_SYS_SEND

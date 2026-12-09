@@ -37,7 +37,7 @@ def image_option(path):
     return str(path.resolve()).replace(",", ",,")
 
 
-def command(configuration, image, scratch, memory=256, serial="stdio", *, data_fixture=None):
+def command(configuration, image, scratch, memory=256, serial="stdio", *, data_fixture=None, data_readonly=False):
     executable, code, template = configuration
     if not image.is_file():
         raise ValueError(f"image is not a regular file: {image}")
@@ -63,7 +63,7 @@ def command(configuration, image, scratch, memory=256, serial="stdio", *, data_f
         with data_disk.open("xb") as stream:
             stream.write(data_fixture)
         args.extend([
-            "-drive", f"if=none,id=invariantdata,format=raw,file={image_option(data_disk)}",
+            "-drive", f"if=none,id=invariantdata,format=raw,readonly={'on' if data_readonly else 'off'},file={image_option(data_disk)}",
             "-device", "virtio-blk-pci,disable-modern=on,addr=05.0,drive=invariantdata",
         ])
     return args
@@ -79,15 +79,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_options(parser)
     parser.add_argument("--image", type=Path, default=ROOT / "build" / "invariant-os.img")
+    parser.add_argument("--volume", type=Path, help="copy a regular Invariant volume into a read-only guest disk")
     parser.add_argument("--memory", type=int, default=256, metavar="MIB")
     args = parser.parse_args()
     if args.memory < 128:
         parser.error("guest needs at least 128 MiB for this firmware profile")
     try:
         configuration = qemu_configuration(args)
+        volume = None
+        if args.volume:
+            if not args.volume.is_file():
+                raise ValueError("volume must be a regular image file")
+            with args.volume.open("rb") as stream:
+                volume = stream.read(1024 * 1024 + 1)
+            if not 1024 <= len(volume) <= 1024 * 1024 or len(volume) % 512:
+                raise ValueError("volume must contain 2 to 2048 complete 512-byte sectors")
         with tempfile.TemporaryDirectory(prefix="invariant-qemu-") as temp:
-            return subprocess.call(command(configuration, args.image, Path(temp), args.memory))
-    except ValueError as error:
+            return subprocess.call(command(configuration, args.image, Path(temp), args.memory,
+                                           data_fixture=volume, data_readonly=True))
+    except (OSError, ValueError) as error:
         parser.error(str(error))
     except KeyboardInterrupt:
         return 130
