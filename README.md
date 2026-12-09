@@ -22,8 +22,9 @@ verified code commit and test evidence.
   rename, or remove regular files directly under `/notes`. It can also copy
   a readable file into a new name in that directory before exporting.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
-  Graphics testing covers the emulated GOP framebuffer and a separate PS/2
-  mouse input profile. Desktop cursor support is pending. Writable storage
+  Graphics testing covers the emulated GOP framebuffer and the graphical
+  console's PS/2 pointer. Click interactions and a desktop remain pending.
+  Writable storage
   tests use disposable images and a narrowly scoped init policy.
 - **In development.** File management commands and broader filesystem permissions.
 - **Planned.** Graphical desktop, networking, package management,
@@ -54,9 +55,10 @@ then running an isolated IVX1 program. The screenshot came from the guest
 framebuffer through QEMU, with the captured text checked in the local suite.
 Both captures are stored under `assets/screenshots/`.
 
-![Invariant OS native editor showing a replaced line in QEMU](assets/screenshots/native-editor-qemu.png)
+![Invariant OS native editor with a replaced line and a mouse pointer in QEMU](assets/screenshots/native-editor-qemu.png)
 
-The editor capture shows a line replaced in `state.txt` before saving.
+The editor capture shows a line replaced in `state.txt` before saving,
+with the native console pointer visible.
 
 ## Build and run
 
