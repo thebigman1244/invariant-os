@@ -35,6 +35,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Typed rename and removal | Protected names and directories, destination collisions, stable rename identity and contents, prior snapshot preservation, and cold reboot after removal |
 | Typed file copy | Exact binary and empty files, readable sources outside `/notes`, scoped destination, collision and read-only denial, distinct object IDs, and cold reboot |
 | Writable directory grant | Default scope, selection, rejected changes preserving the old grant, scoped mutations, remount persistence, export, and reset on reboot |
+| Isolated Ethernet | Profile 26 verifies exact 60-byte transmit and receive frames against a loopback-only QEMU peer, followed by a controlled guest halt |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Typed volume export | Launcher validation, byte-identical export, destination protection, and cold-reboot nested reads |
 
@@ -43,7 +44,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 41 host unit tests
-and 63 verification pass markers at code commit `9898005`. The markers cover
+and 64 verification pass markers at code commit `f6d7f0e`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -72,6 +73,11 @@ verify exact RGB pixels before and after release or fault, plus clipping at
 the framebuffer edge. The no-VGA guest verifies surface-creation denial.
 A separate VFS probe confirmed that accepted directory selections revoke
 existing read and replacement handles, while rejected requests preserve them.
+
+In profile 26, the loopback peer checks every transmit byte before sending
+a 60-byte reply. The guest reports `INV net: verified isolated Ethernet exchange`
+after validating the reply. With `--evidence-dir`, the suite writes the
+serial transcript to `ethernet-qemu.txt`.
 
 The typed-volume checks cover path traversal, generation recovery, scoped file
 mutations, clean export, interruption, and cold boot. A separate QEMU syscall

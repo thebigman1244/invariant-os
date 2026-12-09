@@ -47,8 +47,14 @@ The graphical console draws a clipped PS/2 pointer. Profile 25 separately
 checks application-owned pixel surfaces and cleanup. Next, route pointer
 events and button actions through a trusted display service and define
 surface focus and placement. Later work includes a compositor,
-networking in an isolated VM, native applications, package updates,
-installation and recovery. The compiler and bounded IVX1 assembler run
+native applications, package updates,
+installation and recovery.
+
+The isolated Ethernet fixture verifies one frame in each direction. Add
+bounded ARP and IPv4 handling on the same loopback-only test link before
+exposing guest networking interfaces.
+
+The compiler and bounded IVX1 assembler run
 on the host. Clang still assembles the system loader and kernel. Expand
 assembly coverage and build the native toolchain and build utilities needed
 for self-hosting.

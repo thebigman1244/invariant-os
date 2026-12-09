@@ -183,6 +183,11 @@ next_descriptor:
 .if INVARIANT_TEST == 25
     call surface_fixture_run
     jc init_failure
+.elseif INVARIANT_TEST == 26
+    call virtio_net_exchange
+    jc init_failure
+    lea rsi, [rip + virtio_net_test_message]
+    call serial_string
 .endif
 .if INVARIANT_CONSOLE
     call console_boot
@@ -242,6 +247,9 @@ print_newline:
 .include "kernel/surface.inc"
 .endif
 .include "kernel/virtio_blk.inc"
+.if INVARIANT_TEST == 26
+.include "kernel/virtio_net.inc"
+.endif
 .include "fs/volume.inc"
 .include "fs/commit.inc"
 .if INVARIANT_TEST == 16
