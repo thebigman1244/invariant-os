@@ -1,0 +1,255 @@
+"""Check deterministic builds and boot the production loader in QEMU."""
+
+import argparse
+import concurrent.futures
+from hashlib import sha256
+import json
+from pathlib import Path
+from queue import Empty, Queue
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from uuid import UUID
+from zlib import crc32
+from threading import Thread
+from time import monotonic, sleep
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+from build import build
+from disk import write_disk
+from run_qemu import add_options, command, qemu_configuration
+
+IDLE = b"INV kernel: idle (CLI/HLT)"
+KERNEL = b"Invariant OS 0.1.0 bootstrap | original kernel | boot services exited"
+LOADER = b"INV loader: UEFI x86-64 entry"
+FORMAT_ERROR = b"INV loader error: invalid KERNEL.BIN header or bounds 0x8000000000000001"
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def checksum(path):
+    digest = sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def verify_gpt(path):
+    sector_bytes = 512
+    disk_sectors = path.stat().st_size // sector_bytes
+    backup_lba = disk_sectors - 1
+    esp_type = UUID("c12a7328-f81f-11d2-ba4b-00a0c93ec93b").bytes_le
+    tables = []
+    with path.open("rb") as disk:
+        mbr = disk.read(sector_bytes)
+        require(mbr[450] == 0xEE and mbr[510:] == b"\x55\xaa", "invalid protective MBR")
+        for current, alternate in ((1, backup_lba), (backup_lba, 1)):
+            disk.seek(current * sector_bytes)
+            header = bytearray(disk.read(sector_bytes))
+            require(header[:8] == b"EFI PART", f"GPT header missing at LBA {current}")
+            size, digest = struct.unpack_from("<II", header, 12)
+            require(92 <= size <= sector_bytes, "invalid GPT header size")
+            struct.pack_into("<I", header, 16, 0)
+            require(crc32(header[:size]) == digest, f"GPT header CRC mismatch at LBA {current}")
+            location, other = struct.unpack_from("<QQ", header, 24)
+            require((location, other) == (current, alternate), "invalid GPT header linkage")
+            table_lba, entries, entry_bytes, digest = struct.unpack_from("<QIII", header, 72)
+            length = entries * entry_bytes
+            require(entries >= 1 and entry_bytes >= 128 and
+                    table_lba * sector_bytes + length <= path.stat().st_size,
+                    "invalid GPT table extent")
+            disk.seek(table_lba * sector_bytes)
+            table = disk.read(length)
+            require(crc32(table) == digest, f"GPT table CRC mismatch at LBA {table_lba}")
+            require(table[:16] == esp_type, "first partition is not an EFI System Partition")
+            tables.append(table)
+        require(tables[0] == tables[1], "primary and backup GPT tables disagree")
+    print("PASS protective MBR and both GPT header/table CRCs", flush=True)
+
+
+def collect_qmp(stream, messages):
+    for line in stream:
+        messages.put(json.loads(line))
+    messages.put(None)
+
+
+def qmp_response(messages, predicate):
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        try:
+            response = messages.get(timeout=max(0, deadline - monotonic()))
+        except Empty:
+            break
+        require(response is not None, "QEMU closed its monitor")
+        if predicate(response):
+            return response
+    raise RuntimeError("timed out waiting for QEMU monitor")
+
+
+def qmp_execute(process, messages, name, arguments=None):
+    request = {"execute": name, "id": name}
+    if arguments:
+        request["arguments"] = arguments
+    process.stdin.write(json.dumps(request) + "\n")
+    process.stdin.flush()
+    response = qmp_response(messages, lambda event: event.get("id") == name)
+    require("return" in response, f"QEMU monitor error: {response}")
+    return response["return"]
+
+
+def observe_idle(process, messages):
+    qmp_response(messages, lambda event: "QMP" in event)
+    qmp_execute(process, messages, "qmp_capabilities")
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        dump = qmp_execute(process, messages, "human-monitor-command",
+                           {"command-line": "info registers"})
+        flags = re.search(r"\b(?:E|R)FL=([0-9a-fA-F]+)", dump)
+        rip = re.search(r"\bRIP=([0-9a-fA-F]+)", dump)
+        if flags and rip and re.search(r"\bHLT=1\b", dump) and not int(flags[1], 16) & 0x200:
+            return f"QEMU CPU 0: HLT=1 IF=0 RIP=0x{rip[1]}"
+        sleep(0.05)
+    raise RuntimeError("CPU did not halt with interrupts disabled")
+
+
+def run_guest(configuration, image, scratch, memory, marker, timeout):
+    scratch.mkdir()
+    serial = scratch / "serial.log"
+    stderr = scratch / "qemu-error.log"
+    args = command(configuration, image, scratch, memory, f"file:{serial}")
+    args += ["-qmp", "stdio"]
+    with stderr.open("w", encoding="utf-8") as error_stream:
+        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=error_stream, text=True, encoding="utf-8") as process:
+            messages = Queue()
+            reader = Thread(target=collect_qmp, args=(process.stdout, messages), daemon=True)
+            reader.start()
+            start = monotonic()
+            try:
+                while monotonic() - start < timeout:
+                    output = serial.read_bytes() if serial.is_file() else b""
+                    if marker + b"\r\n" in output:
+                        elapsed = monotonic() - start
+                        halted = observe_idle(process, messages) if marker == IDLE else None
+                        return output, elapsed, halted
+                    require(process.poll() is None, f"QEMU exited with {process.returncode}")
+                    sleep(0.05)
+                raise RuntimeError(f"startup marker not seen within {timeout:g}s")
+            except RuntimeError as error:
+                trace = serial.read_bytes().decode("ascii", errors="replace") if serial.exists() else ""
+                raise RuntimeError(f"{scratch.name}: {error}\n{trace}\n{stderr.read_text()}") from error
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+                reader.join(timeout=5)
+
+
+def verify_output(output, success):
+    require(LOADER in output, "independent firmware entry marker missing")
+    if not success:
+        require(KERNEL not in output and IDLE not in output,
+                "invalid kernel unexpectedly reached original kernel code")
+        return None
+    validated = b"INV loader: KERNEL.BIN validated"
+    require(validated in output and KERNEL in output and
+            output.index(LOADER) < output.index(validated) < output.index(KERNEL) < output.index(IDLE),
+            "incorrect boot stage order")
+    require(re.search(rb"INV kernel: firmware revision 0x[0-9a-f]{16}", output),
+            "firmware revision missing")
+    require(re.search(rb"INV kernel: CPU vendor [ -~]{12}\r\n", output),
+            "CPUID vendor missing")
+    counts = []
+    for label in (b"memory descriptors", b"conventional 4 KiB pages"):
+        match = re.search(rb"INV kernel: " + label + rb" 0x([0-9a-f]{16})\r\n", output)
+        require(match and int(match[1], 16) > 0, f"missing or zero {label.decode()}")
+        counts.append(int(match[1], 16))
+    return counts[1]
+
+
+def check_guests(configuration, scratch, first, timeout, evidence, jobs):
+    loader = (first / "BOOTX64.EFI").read_bytes()
+    kernel = (first / "KERNEL.BIN").read_bytes()
+    bad_entry = bytearray(kernel)
+    struct.pack_into("<I", bad_entry, 12, len(kernel))
+    fixtures = [
+        ("missing-kernel", None, b"INV loader error: open KERNEL.BIN 0x800000000000000e"),
+        ("truncated-header", kernel[:12], FORMAT_ERROR),
+        ("bad-entry", bytes(bad_entry), FORMAT_ERROR),
+        ("oversized-kernel", kernel.ljust(65537, b"\x00"), FORMAT_ERROR),
+    ]
+    image = first / "invariant-os.img"
+    cases = [("boot-256", image, 256, IDLE), ("boot-512", image, 512, IDLE)]
+    for name, payload, marker in fixtures:
+        fixture = scratch / f"{name}.img"
+        write_disk(fixture, loader, payload)
+        cases.append((name, fixture, 256, marker))
+
+    def check_case(case):
+        name, image, memory, marker = case
+        output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker, timeout)
+        pages = verify_output(output, marker == IDLE)
+        # OVMF emits VT escapes and timestamps on some hosts. Preserve all
+        # Invariant stage lines and the independently sampled halt state.
+        lines = [line.decode("ascii") for line in output.splitlines()
+                 if line.startswith((b"INV ", b"Invariant OS "))]
+        if idle:
+            lines.append(idle)
+        transcript = "\n".join(lines) + "\n"
+        if evidence:
+            (evidence / f"{name}.txt").write_text(transcript, encoding="utf-8")
+        print(f"PASS {name} ({elapsed:.2f}s from QEMU launch to serial marker)", flush=True)
+        if idle:
+            print(transcript, end="", flush=True)
+        return pages
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        results = list(pool.map(check_case, cases))
+    require(results[1] > results[0], "conventional memory did not increase with guest RAM")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_options(parser)
+    parser.add_argument("--clang", default="clang")
+    parser.add_argument("--build-only", action="store_true")
+    parser.add_argument("--timeout", type=float, default=90)
+    parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--evidence-dir", type=Path)
+    args = parser.parse_args()
+    clang = shutil.which(args.clang)
+    if clang is None:
+        parser.error(f"assembly tool not found: {args.clang}")
+    if args.jobs < 1 or args.timeout <= 0:
+        parser.error("jobs and timeout must be positive")
+    if args.evidence_dir:
+        args.evidence_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="invariant-check-") as temp:
+        scratch = Path(temp)
+        first, second = scratch / "first", scratch / "second"
+        build(first, clang)
+        build(second, clang)
+        for name in ("BOOTX64.EFI", "KERNEL.BIN", "invariant-os.img"):
+            digest = checksum(first / name)
+            require(digest == checksum(second / name), f"{name} was not reproducible")
+            print(f"PASS deterministic {name} sha256={digest}", flush=True)
+        verify_gpt(first / "invariant-os.img")
+        if not args.build_only:
+            configuration = qemu_configuration(args)
+            check_guests(configuration, scratch, first, args.timeout, args.evidence_dir, args.jobs)
+
+
+if __name__ == "__main__":
+    main()

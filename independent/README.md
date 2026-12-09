@@ -1,0 +1,69 @@
+# Invariant OS independent bootstrap
+
+This is the x86-64 UEFI bootstrap for Invariant OS 0.1.0. The default repository
+branch contains the earlier Debian/KDE prototype. This branch preserves that
+history and keeps the independent system and its build under `independent/`.
+
+The guest boots from a GPT disk image. Original UEFI assembly loads
+`KERNEL.BIN`, validates the image, obtains the final firmware memory map, and
+exits boot services. The loader switches to a reserved stack and transfers
+control to the original x86-64 kernel, which writes machine information to
+COM1 and halts. The guest
+payload uses no third-party kernel, userland, runtime, or graphics stack.
+
+See the [architecture and threat model](docs/ARCHITECTURE.md) and
+[validation record](docs/VALIDATION.md).
+
+## Host tools
+
+- Python 3.10 or newer, with its standard library.
+- Clang with the x86-64 integrated assembler reachable as `clang`. The build
+  accepts `--clang` with an alternative executable name or path.
+- For VM checks, `qemu-system-x86_64` with q35/TCG and a matched non-Secure-Boot
+  x64 OVMF code image and variable template. The runner copies the template
+  for each guest. It creates a temporary overlay for the raw disk by default
+  and disables networking.
+
+Python scripts run from macOS, Linux, or Windows with the same arguments.
+The milestone was tested on macOS. A native Windows test is still pending.
+
+## Build and boot
+
+From `independent/` on macOS or Linux:
+
+```sh
+python3 tools/build.py
+python3 tools/run_qemu.py
+python3 tests/check.py
+```
+
+The first command writes `build/BOOTX64.EFI`, `build/KERNEL.BIN`, and
+`build/invariant-os.img`. The VM shows the COM1 console in the terminal. At
+the idle marker it stays halted until you stop QEMU with Ctrl+C. Pass
+`--image` to boot a supplied image instead of the default build.
+
+On Windows 11 in PowerShell, put Python, Clang, and QEMU on PATH. Set the two
+firmware variables to the full paths for your matching firmware files. For
+a QEMU distribution with the same bundled image names:
+
+```powershell
+$env:INVARIANT_OVMF_CODE = 'C:\Program Files\qemu\share\edk2-x86_64-code.fd'
+$env:INVARIANT_OVMF_VARS = 'C:\Program Files\qemu\share\edk2-i386-vars.fd'
+py -3 tools/build.py
+py -3 tools/run_qemu.py
+py -3 tests/check.py
+```
+
+The matching QEMU variable template can be named `edk2-i386-vars.fd` even
+when paired with x86-64 firmware. Adjust the example paths for your
+distribution. Both the runner and the tests accept
+`--firmware-code PATH --firmware-vars PATH` and `--qemu PATH`. On macOS they
+can locate Homebrew QEMU's bundled images automatically. On Linux they also
+check the common `/usr/share/OVMF` location for the 4 MiB pair.
+
+The test script rebuilds all three artifacts twice, checks the GPT
+headers and tables, boots two guest memory configurations, queries the CPU
+halt state, and checks four invalid or missing kernel images. Use
+`--build-only` for the build and image checks without a VM. Use
+`--evidence-dir PATH` to retain diagnostics and `--jobs 2` to run two guests
+at a time. These commands use regular virtual disk image files only.

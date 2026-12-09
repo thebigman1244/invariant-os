@@ -1,5 +1,9 @@
 # Invariant OS
 
+The original x86-64 UEFI bootstrap on this branch has its own
+[build and boot guide](independent/README.md). The rest of this README
+describes the Debian/KDE prototype.
+
 **0.1.0-alpha1 — live-only prototype**
 
 A Debian 13 / KDE Plasma desktop project with a custom native control center.
