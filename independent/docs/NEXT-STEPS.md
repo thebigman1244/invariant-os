@@ -30,10 +30,10 @@ state names, or remove either state file. Ordinary attachments are read-only.
 Typed directory volumes support nested lookup and enumeration. Console
 init can create directories on an explicitly writable typed copy, and
 the launcher validates and exports the committed generation. Typed file
-creation, replacement, rename, and removal are available for direct regular
-files under `/notes`. Typed copy accepts a readable regular file and
-creates an absent destination directly under `/notes`. Extend mutation
-grants beyond the fixed directory.
+creation, replacement, rename, removal, and copy destinations are scoped to
+direct regular files under one selected directory. Each console starts
+with `/notes` as its default scope. Future grants need explicit delegation
+rules before untrusted applications can receive write access.
 Preserve flat-volume reads and writes. Verify authorization, bounds,
 rollback, and cold-reboot persistence with each new mutation.
 
@@ -43,10 +43,10 @@ non-fixed identities, permission grants, and general executable discovery.
 Additional architectural faults need a consistent containment policy before
 accepting external user executables.
 
-The PS/2 auxiliary driver has a verified init-only test profile, and the
-graphical console draws a clipped framebuffer pointer. The next input step
-is to route pointer events and button actions through a trusted display
-service. Later work includes a compositor,
+The graphical console draws a clipped PS/2 pointer. Profile 25 separately
+checks application-owned pixel surfaces and cleanup. Next, route pointer
+events and button actions through a trusted display service and define
+surface focus and placement. Later work includes a compositor,
 networking in an isolated VM, native applications, package updates,
 installation and recovery. The compiler and bounded IVX1 assembler run
 on the host. Clang still assembles the system loader and kernel. Expand

@@ -5,8 +5,9 @@ The guest validates these volumes before init enumerates directories or
 opens regular files by absolute path, including empty files. Ordinary
 attachments are read-only. Console init can create directories when an
 explicitly writable typed copy is attached and can create, replace, rename,
-or remove direct regular-file children of `/notes`. The launcher can export the
-committed image after a clean console exit.
+or remove direct regular-file children of its writable directory. The
+default is `/notes`. The launcher can export the committed image after a
+clean console exit.
 
 ## Volume and commit records
 
@@ -128,8 +129,11 @@ changes only the name. Removal preserves the ID high-water mark and clears
 any released data sector in the new generation. The previous generation
 can retain the file and its data. Use
 `cp /hello.txt /notes/hello-copy.txt` to create a separate object directly
-under `/notes` with the same bytes as the readable source. Empty files
-copy without an extent, and an existing destination is preserved.
+under the default `/notes` scope with the same bytes as the readable source.
+Empty files copy without an extent, and an existing destination is
+preserved. `grant /notes/projects` switches the write scope to direct file
+children of that existing directory for the current console session.
+The grant is kept in kernel memory and carries no on-disk authorization.
 
 For fixtures that assign object IDs explicitly, use the Python codec:
 

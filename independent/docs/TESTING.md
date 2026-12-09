@@ -34,6 +34,8 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Typed file mutation | Scoped creation, collision and read-only denial, stable object IDs, empty saves, failed-save buffer preservation, and cold reboot |
 | Typed rename and removal | Protected names and directories, destination collisions, stable rename identity and contents, prior snapshot preservation, and cold reboot after removal |
 | Typed file copy | Exact binary and empty files, readable sources outside `/notes`, scoped destination, collision and read-only denial, distinct object IDs, and cold reboot |
+| Writable directory grant | Default scope, selection, rejected changes preserving the old grant, scoped mutations, remount persistence, export, and reset on reboot |
+| Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Typed volume export | Launcher validation, byte-identical export, destination protection, and cold-reboot nested reads |
 
 For a manual graphical smoke test, build with `python3 tools/build.py --console`, then run `python3 tools/run_qemu.py --display --image build/console/invariant-os.img`. At the `invariant>` prompt, enter `help`, `version`, and `exit`. To exercise volume commands, follow the [console build and sample program](../README.md#native-console).
@@ -41,7 +43,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 41 host unit tests
-and 60 verification pass markers at code commit `e07d96c`. The markers cover
+and 63 verification pass markers at code commit `9898005`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -64,6 +66,12 @@ sequence. The graphical console separately uses QMP mouse movement and
 framebuffer captures to check the arrow position and clipping, verifies
 keyboard input, and checks that later output restores the previously covered
 pixels. The no-VGA guest runs the console through serial.
+
+In profile 25, two native tasks present their own surfaces. QMP captures
+verify exact RGB pixels before and after release or fault, plus clipping at
+the framebuffer edge. The no-VGA guest verifies surface-creation denial.
+A separate VFS probe confirmed that accepted directory selections revoke
+existing read and replacement handles, while rejected requests preserve them.
 
 The typed-volume checks cover path traversal, generation recovery, scoped file
 mutations, clean export, interruption, and cold boot. A separate QEMU syscall

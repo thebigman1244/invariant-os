@@ -36,15 +36,22 @@ listings to init. Plain names and bare `ls` still expose regular root files
 through the existing VFS calls. On an explicitly writable typed volume,
 console init can resolve a parent by absolute path, append a new directory
 record under that parent ID, and advance the object-ID high-water mark
-using the shared inactive-slot commit writer. Console init can also create
-and replace direct regular-file children of `/notes`. Replacement preserves
-the file’s object ID, parent, and name. Console init can also rename or
-remove files in that same scope. Rename preserves the object ID, parent,
+using the shared inactive-slot commit writer. Console init can create,
+replace, rename, or remove direct regular-file children of one writable
+directory. Replacement preserves the file’s object ID, parent, and name. Rename preserves the object ID, parent,
 data extent, and contents. Removal clears the entry and any released extent
 in the new generation while preserving the object-ID high-water mark.
 Typed copy reads through an owned source handle and creates a new object
-directly under `/notes`. It preserves the source and commits the copy in
-one generation.
+in the same writable directory. It preserves the source and commits the
+copy in one generation.
+
+The default file write scope is the exact `/notes` directory. Syscall 35
+lets console init select an existing absolute directory path on a writable
+typed attachment. The kernel stores its resolved object ID in session
+memory and checks each mutation against that parent. A successful switch
+revokes open file handles. A rejected switch preserves them and the grant.
+Committed remounts preserve the session grant. A new console session starts
+with the default scope.
 
 The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its file commands use root-volume system calls under init's authority.
 The flat-volume copy command reads the source into the console's private buffer, then
@@ -86,6 +93,30 @@ and restores the pixels beneath its sprite, and clips the draw at framebuffer
 edges. Text output restores the underlying pixels before drawing and
 repaints the pointer afterward. Click handling and desktop pointer routing
 remain pending.
+
+## Owned surfaces test scene
+
+QEMU test profile 25 runs two native application tasks in a separate GOP
+scene. Each task can allocate one surface of up to 32×32 pixels. The kernel
+holds the backing frame and checks the owner on each handle operation.
+Tasks upload a bounded row segment through the user-copy path. A full
+present draws the surface into a fixed clipped tile. Release or task exit
+clears the tile and frees the frame. The ordinary graphical console keeps
+its own text and pointer path.
+
+Profile 25 exposes these calls through `int 0x80`. Negative results are
+errors.
+
+| RAX | Operation | Arguments | Success |
+| --- | --- | --- | --- |
+| 31 | Create surface | RDI width, RSI height | Owned surface handle |
+| 32 | Upload row segment | RDI handle, RSI x, RDX y, R10 pixel count, R8 source pointer | Zero |
+| 33 | Present surface | RDI handle | Zero |
+| 34 | Release surface | RDI handle | Zero |
+
+The pixel values carry 24-bit RGB in 32-bit words. The scene checks clipped
+draws, rejects cross-owner calls, and keeps the GOP aperture supervisor-only.
+Window interaction and pointer routing to applications are pending.
 
 ## Trust boundaries and limits
 
