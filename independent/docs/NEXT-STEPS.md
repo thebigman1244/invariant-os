@@ -17,13 +17,13 @@ python3 tests/check.py --jobs 2 --evidence-dir build/evidence
 
 ## Next dependency
 
-Extend the read-only VFS from the one bootstrap root object to checked
-path-based open and directory iteration. Reuse task ownership and the
-opaque handle table. Implement and test user-copy spans before accepting
-pointers. Verify cross-page buffers, invalid mappings, revoked handles, and
-file length bounds with separate QEMU address spaces. Compile a native
-program into the root volume, then teach init to launch it through a
-validated executable loader.
+Extend the read-only VFS from the one bootstrap object to multiple files
+and directory iteration. Keep the validated user-copy and per-task handle
+checks in the open path. Implement checked writes to user output buffers
+for bulk reads. Verify cross-page buffers when the address layout grows,
+alongside invalid mappings, revoked handles, and file length bounds.
+Compile a native program into the root volume, then teach init to launch
+it through a validated executable loader.
 
 Then implement persistent changes to the volume. First specify a recoverable
 metadata update and on-disk version transition. Use the verified Virtio
