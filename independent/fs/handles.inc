@@ -5,9 +5,34 @@
 .equ VFS_HANDLE_COUNT, 8
 .equ VFS_HANDLE_STRIDE, 16
 .equ VFS_ROOT_OBJECT, 1
+.equ VFS_PATH_BUFFER, 105800
+.equ VFS_ROOT_NAME_BYTES, 9
 
 # Access is granted by the kernel's initial policy. The returned name is
 # opaque to user code and has a unique generation across task-ID reuse.
+vfs_open_path:
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lvfs_denied
+    test rsi, rsi
+    jz .Lvfs_bounds
+    cmp rsi, 31
+    ja .Lvfs_bounds
+    mov rdx, rsi
+    mov rsi, rdi
+    lea rdi, [rbx + VFS_PATH_BUFFER]
+    sub rsp, 8
+    call copy_from_user
+    lea rsp, [rsp + 8]
+    jc .Lvfs_user_fault
+    cmp rdx, VFS_ROOT_NAME_BYTES
+    jne .Lvfs_missing
+    lea rdi, [rbx + VFS_PATH_BUFFER]
+    lea rsi, [rip + root_file_name]
+    mov ecx, VFS_ROOT_NAME_BYTES
+    repe cmpsb
+    jne .Lvfs_missing
+    mov edi, VFS_ROOT_OBJECT
+
 vfs_open_root:
     cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
     jne .Lvfs_denied
@@ -105,4 +130,8 @@ vfs_release_owner:
     ret
 .Lvfs_bounds:
     mov rax, -22
+    ret
+
+.Lvfs_user_fault:
+    mov rax, -14
     ret

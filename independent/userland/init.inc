@@ -9,6 +9,7 @@
 .equ INIT_SYS_ROOT_READ, 9
 .equ INIT_SYS_ROOT_OPEN, 10
 .equ INIT_SYS_ROOT_CLOSE, 11
+.equ INIT_SYS_ROOT_OPEN_PATH, 12
 .equ INIT_TRIALS, 8
 .equ INIT_PIT_SPIN_CYCLES, 50000000
 .equ INIT_FAULT_STATUS, 256 + 6
@@ -24,11 +25,33 @@ init_start:
     jne .Linit_exit_error
 .if INVARIANT_TEST == 15
     mov r9d, 22
-    mov eax, INIT_SYS_ROOT_OPEN
-    mov edi, 1
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    mov edi, 0x40000ffb
+    mov esi, 9
+    int 0x80
+    cmp rax, -14
+    jne .Linit_exit_error
+    inc r9d
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    mov rdi, -2
+    int 0x80
+    cmp rax, -14
+    jne .Linit_exit_error
+    inc r9d
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    lea rdi, [rip + .Linit_root_other]
+    mov esi, 9
+    int 0x80
+    cmp rax, -2
+    jne .Linit_exit_error
+    inc r9d
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    lea rdi, [rip + .Linit_root_name]
+    mov esi, 9
     int 0x80
     test rax, rax
     jle .Linit_exit_error
+    inc r9d
     mov rdi, rax
     xor esi, esi
     lea r8, [rip + .Linit_root_expected]
@@ -57,9 +80,15 @@ init_start:
     cmp rax, -13
     jne .Linit_exit_error
     mov rdx, rdi
-    mov eax, INIT_SYS_ROOT_OPEN
-    mov edi, 1
+    sub rsp, 16
+    movabs rax, 0x78742e6f6c6c6568  # hello.tx
+    mov [rsp], rax
+    mov byte ptr [rsp + 8], 't'
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    mov rdi, rsp
+    mov esi, 9
     int 0x80
+    add rsp, 16
     test rax, rax
     jle .Linit_exit_error
     cmp rax, rdx
@@ -155,6 +184,8 @@ init_start:
     int 0x80
     ud2
 .if INVARIANT_TEST == 15
+.Linit_root_name: .ascii "hello.txt"
+.Linit_root_other: .ascii "other.txt"
 .Linit_root_expected: .ascii "Invariant read from a persistent volume.\n"
 .Linit_root_expected_end:
 .endif

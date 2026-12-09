@@ -12,7 +12,7 @@ task_validation_run:
     lea rsi, [rip + init_end]
     sub rsi, rdi
     call tasks_run
-    jc .Ltask_validation_done
+    jc .Ltask_validation_fail
     mov rbx, [r12 + CTX_WORKSPACE]
     lea rdi, [rbx + VFS_HANDLE_TABLE]
     mov ecx, VFS_HANDLE_COUNT
@@ -36,6 +36,13 @@ task_validation_run:
     call serial_string
     clc
     jmp .Ltask_validation_done
+.Ltask_validation_fail:
+    mov rbx, [r12 + CTX_WORKSPACE]
+    lea rsi, [rip + task_result_message]
+    call serial_string
+    mov rax, [rbx + TASKS_RESULT]
+    call serial_hex64
+    call print_newline
 .Ltask_handles_leaked:
     stc
 .Ltask_validation_done:
@@ -51,3 +58,4 @@ task_reaps_message:          .asciz "INV sched: reaped 0x"
 task_idle_message:           .asciz "INV sched: idle PIT ticks 0x"
 task_root_message:           .asciz "INV kernel: init verified its read-only file handle\r\n"
 task_validation_message:     .asciz "INV kernel: init supervised eight service cycles\r\n"
+task_result_message: .asciz "INV sched error: init exit status 0x"

@@ -3,6 +3,7 @@
 .equ ROOT_READ_SYSCALL, 9
 .equ ROOT_OPEN_SYSCALL, 10
 .equ ROOT_CLOSE_SYSCALL, 11
+.equ ROOT_OPEN_PATH_SYSCALL, 12
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -25,6 +26,8 @@ task_service_dispatch:
     je vfs_open_root
     cmp rax, ROOT_CLOSE_SYSCALL
     je vfs_close
+    cmp rax, ROOT_OPEN_PATH_SYSCALL
+    je vfs_open_path
     mov rax, SERVICE_BAD_CALL
     ret
 .Lservice_spawn:
