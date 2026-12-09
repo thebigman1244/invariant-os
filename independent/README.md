@@ -91,9 +91,21 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img
 ```
 
 The prompt is `invariant>`. Commands are `help`, `version`, `ls`,
-`cat <name>`, and `exit`. Attach a root volume using `--volume` to
+`cat <name>`, `run <name>`, and `exit`. Attach a root volume using `--volume` to
 enumerate files and read their text. The shell runs as native ring-3 init,
 uses a short fixed command line, and opens files through the VFS. It sleeps
 on the PIT between empty UART reads. Pass `--display` to open a QEMU window with the same console on the guest
 framebuffer. The emulated keyboard works in that window, and the UART stays
 available. Interactive file commands are read-only.
+
+`run` starts an IVX1 executable as an isolated child and prints its exit
+status in hexadecimal. For a sample executable:
+
+```sh
+python3 language/compiler.py userland/volume-status.iv build/app.ivx
+python3 tools/mkvolume.py build/console-sample.img build/app.ivx
+python3 tools/run_qemu.py --image build/console/invariant-os.img --display --volume build/console-sample.img
+```
+
+At the console prompt, enter `run app.ivx`. The sample exits with status
+73, displayed as `0x0049`.

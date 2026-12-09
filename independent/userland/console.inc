@@ -1,9 +1,11 @@
 .equ CONSOLE_EXIT, 1
 .equ CONSOLE_SLEEP, 8
+.equ CONSOLE_WAIT, 5
 .equ CONSOLE_CLOSE, 11
 .equ CONSOLE_OPEN, 12
 .equ CONSOLE_BULK, 13
 .equ CONSOLE_DIRECTORY, 14
+.equ CONSOLE_LAUNCH, 15
 .equ CONSOLE_PUTCHAR, 20
 .equ CONSOLE_GETCHAR, 21
 
@@ -115,10 +117,19 @@ console_start:
 .Lconsole_cat_prefix:
     cmp r14d, 3
     jb .Lconsole_unknown
+    xor r12d, r12d
     cmp word ptr [r15], 0x6163   # ca
-    jne .Lconsole_unknown
+    jne .Lconsole_run_prefix
     cmp byte ptr [r15 + 2], 't'
+    je .Lconsole_file_prefix
+    jmp .Lconsole_unknown
+.Lconsole_run_prefix:
+    cmp word ptr [r15], 0x7572   # ru
     jne .Lconsole_unknown
+    cmp byte ptr [r15 + 2], 'n'
+    jne .Lconsole_unknown
+    mov r12d, 1
+.Lconsole_file_prefix:
     cmp r14d, 3
     je .Lconsole_usage
     cmp byte ptr [r15 + 3], ' '
@@ -142,7 +153,12 @@ console_start:
 .Lconsole_cat_open:
     cmp rsi, 31
     ja .Lconsole_usage
+    test r12d, r12d
+    jnz .Lconsole_run_file
     call console_cat
+    jmp .Lconsole_prompt
+.Lconsole_run_file:
+    call console_run
     jmp .Lconsole_prompt
 
 .Lconsole_help:
@@ -156,6 +172,9 @@ console_start:
     jmp .Lconsole_report
 .Lconsole_usage:
     lea rsi, [rip + console_usage_text]
+    test r12d, r12d
+    jz .Lconsole_report
+    lea rsi, [rip + console_run_usage_text]
     jmp .Lconsole_report
 .Lconsole_line_too_long:
     lea rsi, [rip + console_too_long_text]
@@ -250,6 +269,54 @@ console_cat:
     pop rbx
     ret
 
+# Launch a native child through an owned file handle and wait for its exit.
+console_run:
+    push rbx
+    mov eax, CONSOLE_OPEN
+    int 0x80
+    test rax, rax
+    js .Lconsole_run_failed
+    mov rbx, rax
+    mov rdi, rax
+    mov eax, CONSOLE_LAUNCH
+    int 0x80
+    mov r8, rax
+    mov rdi, rbx
+    mov eax, CONSOLE_CLOSE
+    int 0x80
+    test r8, r8
+    js .Lconsole_run_failed
+    mov rdi, r8
+    mov eax, CONSOLE_WAIT
+    int 0x80
+    test rax, rax
+    js .Lconsole_run_failed
+    mov rbx, rax
+    lea rsi, [rip + console_run_status]
+    call console_puts
+    mov ecx, 12
+.Lconsole_status_digit:
+    mov rax, rbx
+    shr rax, cl
+    and eax, 15
+    lea edi, [rax + '0']
+    cmp edi, '9'
+    jbe .Lconsole_status_emit
+    add edi, 'a' - '9' - 1
+.Lconsole_status_emit:
+    mov eax, CONSOLE_PUTCHAR
+    int 0x80
+    sub ecx, 4
+    jns .Lconsole_status_digit
+    lea rsi, [rip + console_newline]
+    jmp .Lconsole_finish_run
+.Lconsole_run_failed:
+    lea rsi, [rip + console_run_error]
+.Lconsole_finish_run:
+    call console_puts
+    pop rbx
+    ret
+
 # RSI points to a trusted in-image string or a validated directory name.
 console_puts:
     movzx edi, byte ptr [rsi]
@@ -265,7 +332,7 @@ console_puts:
 console_prompt: .asciz "invariant> "
 console_newline: .asciz "\r\n"
 console_erase: .asciz "\b \b"
-console_help_text: .asciz "help  version  ls  cat <name>  exit\r\n"
+console_help_text: .asciz "help  version  ls  cat <name>  run <name>  exit\r\n"
 console_version_text: .asciz "Invariant OS 0.2.0\r\n"
 console_unknown_text: .asciz "Unknown command\r\n"
 console_usage_text: .asciz "Usage: cat <name>\r\n"
@@ -273,5 +340,8 @@ console_too_long_text: .asciz "Input too long\r\n"
 console_directory_error: .asciz "Cannot list volume\r\n"
 console_open_error: .asciz "Cannot open file\r\n"
 console_read_error: .asciz "Cannot read file\r\n"
+console_run_usage_text: .asciz "Usage: run <name>\r\n"
+console_run_error: .asciz "Cannot run file\r\n"
+console_run_status: .asciz "Exit status 0x"
 console_exit_text: .asciz "Bye\r\n"
 console_end:

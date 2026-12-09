@@ -10,6 +10,7 @@ from threading import Thread
 from time import monotonic, sleep
 
 from build import build
+from language.compiler import compile_source
 from mkvolume import volume_image
 from run_qemu import command
 
@@ -71,6 +72,7 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
     build(scratch / "boot", clang, console=True)
     args = command(configuration, scratch / "boot" / "invariant-os.img", scratch,
                    data_fixture=volume_image({
+                       "app.ivx": compile_source("task status { 70 3 add to_status exit }"),
                        "hello.txt": b"Hello from an Invariant volume.\n",
                        "readme.txt": b"The kernel opened this persistent file.\n",
                    }), data_readonly=True, no_vga=no_vga)
@@ -114,7 +116,7 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
 
             try:
                 read_until(PROMPT, 0)
-                enter(b"help\r", expected=(b"help", b"version", b"ls", b"cat", b"exit"))
+                enter(b"help\r", expected=(b"help", b"version", b"ls", b"cat", b"run", b"exit"))
                 enter(b"verx\x08sion\n", expected=(b"Invariant OS 0.2.0",))
                 connection, _ = listener.accept()
                 with connection, connection.makefile("rwb") as monitor:
@@ -130,12 +132,14 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
                     output = read_until(PROMPT, start)
                     if b"hello.txt" not in output or b"readme.txt" not in output:
                         raise RuntimeError("graphical keyboard did not reach the console's ls command")
+                    enter(b"cat readme.txt\r", expected=(b"The kernel opened this persistent file.",))
+                    enter(b"cat missing.txt\r", expected=(b"Cannot open",))
+                    enter(b"run app.ivx\r", expected=(b"Exit status 0x0049",))
+                    enter(b"run readme.txt\r", expected=(b"Cannot run file",))
+                    enter(b"x" * 65 + b"\r", expected=(b"Input too long",))
+                    enter(b"bogus\r", expected=(b"Unknown command",))
                     if not no_vga:
                         capture_console(monitor, scratch, evidence)
-                enter(b"cat readme.txt\r", expected=(b"The kernel opened this persistent file.",))
-                enter(b"cat missing.txt\r", expected=(b"Cannot open",))
-                enter(b"x" * 65 + b"\r", expected=(b"Input too long",))
-                enter(b"bogus\r", expected=(b"Unknown command",))
                 enter(b"exit\r", marker=b"INV kernel: idle (CLI/HLT)",
                       expected=(b"INV console: closed",))
             except RuntimeError as error:
