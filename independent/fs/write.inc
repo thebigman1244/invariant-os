@@ -175,4 +175,132 @@ vfs_check_writable:
     ret
 
 state_file_name: .asciz "state.txt"
-    .zero 22
+.equ STATE_FILE_NAME_LENGTH, . - state_file_name - 1
+    .zero VOLUME_NAME_BYTES - STATE_FILE_NAME_LENGTH - 1
+
+# Rename takes counted names in RDI/RSI and RDX/R10. Remove takes one
+# counted name in RDI/RSI. Resolve permissions and collisions before I/O.
+vfs_rename_state:
+    mov r8d, 1
+    jmp .Lvfs_state_mutation
+vfs_remove_state:
+    xor r8d, r8d
+.Lvfs_state_mutation:
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lvfs_state_denied
+    push rbp
+    push r14
+    push r15
+    sub rsp, 16
+    mov [rsp], r8
+    mov rbp, rdx
+    mov r15, r10
+    call vfs_state_name
+    jc .Lvfs_state_return
+    mov [rsp + 8], rax
+    cmp qword ptr [rsp], 0
+    je .Lvfs_state_remove_only
+    mov rdi, rbp
+    mov rsi, r15
+    call vfs_state_name
+    jc .Lvfs_state_return
+    mov r15, rax
+    jmp .Lvfs_state_resolve
+.Lvfs_state_remove_only:
+    xor r15d, r15d
+.Lvfs_state_resolve:
+    mov rdi, [rsp + 8]
+    call volume_find
+    jc .Lvfs_state_missing
+    mov rbp, rax
+    test r15, r15
+    jz .Lvfs_state_check_writable
+    mov rdi, r15
+    call volume_find
+    jnc .Lvfs_state_exists
+.Lvfs_state_check_writable:
+    call vfs_check_writable
+    jc .Lvfs_state_readonly
+    mov r14, [rbx + VOLUME_GENERATION]
+    inc r14
+    js .Lvfs_state_io
+
+    call vfs_revoke_handles
+    mov rdi, rbp
+    xor ebp, ebp
+    test r15, r15
+    jz .Lvfs_state_remove
+    mov rsi, r15
+    call volume_commit_rename
+    jmp .Lvfs_state_verify
+.Lvfs_state_remove:
+    call volume_commit_remove
+.Lvfs_state_verify:
+    call vfs_remount_transaction
+    jmp .Lvfs_state_return
+.Lvfs_state_missing:
+    mov rax, -2
+    jmp .Lvfs_state_return
+.Lvfs_state_exists:
+    mov rax, -17
+    jmp .Lvfs_state_return
+.Lvfs_state_readonly:
+    mov rax, -30
+    jmp .Lvfs_state_return
+.Lvfs_state_io:
+    mov rax, -5
+.Lvfs_state_return:
+    add rsp, 16
+    pop r15
+    pop r14
+    pop rbp
+    ret
+.Lvfs_state_denied:
+    mov rax, -13
+    ret
+
+# Return the canonical padded kernel name or an errno with carry set.
+# Counted matching rejects embedded NULs, prefixes, and suffixes.
+vfs_state_name:
+    test rsi, rsi
+    jz .Lvfs_state_name_bounds
+    cmp rsi, VOLUME_NAME_BYTES - 1
+    ja .Lvfs_state_name_bounds
+    sub rsp, 40
+    mov rdx, rsi
+    mov rsi, rdi
+    mov rdi, rsp
+    call copy_from_user
+    jc .Lvfs_state_name_fault
+    lea rax, [rip + state_file_name]
+    cmp rdx, offset STATE_FILE_NAME_LENGTH
+    je .Lvfs_state_compare
+    lea rax, [rip + state_backup_file_name]
+    cmp rdx, offset STATE_BACKUP_NAME_LENGTH
+    jne .Lvfs_state_name_denied
+.Lvfs_state_compare:
+    mov rsi, rax
+    mov rdi, rsp
+    mov rcx, rdx
+    repe cmpsb
+    jne .Lvfs_state_name_denied
+    add rsp, 40
+    clc
+    ret
+.Lvfs_state_name_denied:
+    mov rax, -13
+    jmp .Lvfs_state_name_reject
+.Lvfs_state_name_fault:
+    mov rax, -14
+.Lvfs_state_name_reject:
+    add rsp, 40
+    stc
+    ret
+.Lvfs_state_name_bounds:
+    mov rax, -22
+    stc
+    ret
+
+state_backup_file_name: .asciz "state-backup.txt"
+.equ STATE_BACKUP_NAME_LENGTH, . - state_backup_file_name - 1
+    .zero VOLUME_NAME_BYTES - STATE_BACKUP_NAME_LENGTH - 1
