@@ -311,3 +311,41 @@ def check_export(configuration, scratch, image, timeout, evidence):
         (evidence / "console-binary-copy.txt").write_bytes(readonly_log + copy_log + cold_copy_log)
         shutil.copyfile(copy_destination, evidence / "console-binary-copy.raw")
     print("PASS console cp exact binary copy, denial, collision and cold reboot", flush=True)
+
+    mutation_source = scratch / "mutation-source.raw"
+    mutation_destination = scratch / "mutation-export.raw"
+    mutation_volume = create_volume({
+        "hello.txt": b"protected boot data",
+        "state-backup.txt": b"existing destination",
+        "state.txt": b"keep these exact bytes\n",
+    })
+    mutation_source.write_bytes(mutation_volume)
+    readonly_mutation_log = session(mutation_source, [
+        (b"rm state.txt", b"Write denied"),
+    ])
+    mutation_log = session(mutation_source, [
+        (b"rm", b"Usage: rm <name>"),
+        (b"mv state.txt", b"Usage: mv <source> <destination>"),
+        (b"rm hello.txt", b"Write denied"),
+        (b"mv hello.txt state.txt", b"Write denied"),
+        (b"mv state.txt ../state.txt", b"Write denied"),
+        (b"mv state.txt state-backup.txt", b"Destination already exists"),
+        (b"cat state-backup.txt", b"existing destination"),
+        (b"rm state-backup.txt", b"Removed"),
+        (b"mv state.txt state-backup.txt", b"Renamed"),
+        (b"rm state.txt", b"File not found"),
+        (b"create staged", b"Saved"),
+        (b"rm state.txt", b"Removed"),
+    ], export=mutation_destination, generation=5)
+    if mutation_source.read_bytes() != mutation_volume:
+        raise RuntimeError("namespace mutations changed the original image")
+    cold_mutation_log = session(mutation_destination, [
+        (b"cat state.txt", b"Cannot open file"),
+        (b"cat state-backup.txt", b"keep these exact bytes"),
+        (b"cat hello.txt", b"protected boot data"),
+    ])
+    if evidence:
+        (evidence / "console-namespace-mutations.txt").write_bytes(
+            readonly_mutation_log + mutation_log + cold_mutation_log)
+        shutil.copyfile(mutation_destination, evidence / "console-namespace-mutations.raw")
+    print("PASS console rename and remove, protected names, collisions and cold reboot", flush=True)

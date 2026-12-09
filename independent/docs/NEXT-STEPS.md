@@ -24,13 +24,13 @@ separate task with scoped terminal and file access.
 
 The console can now create or replace designated state on an explicitly
 writable volume copy and export it after a clean exit. It can also copy a
-readable file into a new `state.txt`. Ordinary attachments are read-only.
+readable file into a new `state.txt`, rename between the two designated
+state names, or remove either state file. Ordinary attachments are read-only.
 
-Add scoped `mv` and `rm` for explicitly authorized state files next. Keep
-rename atomic, protect existing destinations, and preserve the previous
-generation on interrupted commits. Then add versioned directory support.
-Keep flat volume readers and verify authorization, bounds, rollback, and
-cold-reboot persistence with each mutation.
+The next storage work is versioned directory support and a permission policy
+for names beyond the fixed state namespace. Keep the flat-volume readers.
+Verify authorization, bounds, rollback, and cold-reboot persistence with each
+new mutation.
 
 The scheduler is single-CPU, runs integer state, and serves a static table
 of test services. Production service management needs restart policies,

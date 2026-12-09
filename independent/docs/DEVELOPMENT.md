@@ -12,7 +12,8 @@ Concurrent CPL3 scheduling, native init, versioned storage, and an optional
 native console are integrated. The console runs over the emulated UART or
 the PS/2 keyboard and GOP display. It can list and read files and run an
 isolated volume program. On an explicitly writable generation volume, it can
-replace permitted files, create `state.txt`, and export a separate image.
+replace permitted files, create or copy into `state.txt`, and rename or
+remove designated state files before exporting a separate image.
 The native text editor runs in its own ring-3 task with scoped terminal and
 file access. See the [machine-readable tracker](development-state.json), [volume format
 and file ABI](VOLUME.md), and [continuation instructions](NEXT-STEPS.md).

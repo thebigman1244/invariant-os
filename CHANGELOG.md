@@ -10,5 +10,6 @@
 - Added console commands to replace permitted text files and create `state.txt`. The runner can export a verified generation to a new image after a clean console exit while preserving its source image.
 - Added a native line editor that runs in a separate ring-3 task with foreground terminal access and handles scoped to the selected file.
 - Added `cp <source> state.txt` for exact binary copies into a new state file on a writable generation volume.
+- Added atomic rename between `state.txt` and `state-backup.txt` and removal of either name. Rename requires a new destination.
 
 The [testing guide](independent/docs/TESTING.md) records the verified development target. The [migration record](independent/docs/MIGRATION.md) identifies the previous Debian/KDE prototype and its preserved history.

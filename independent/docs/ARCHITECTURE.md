@@ -21,7 +21,10 @@ Native init supervises a built-in service catalog and can launch a validated IVX
 
 ## Storage and console
 
-The kernel drives a legacy Virtio block device and mounts the [Invariant root volume](VOLUME.md). Root enumeration and reads verify bounds and CRCs. The generation format keeps two copies of the flat root. A replacement writes and flushes the inactive payload, then writes and flushes its commit record. Mount chooses the highest complete and valid generation. On writable generation volumes, init can replace `hello.txt` and `state.txt` or create `state.txt`. A disk commit attempt invalidates earlier file handles.
+The kernel drives a legacy Virtio block device and mounts the [Invariant root volume](VOLUME.md). Root enumeration and reads verify bounds and CRCs. The generation format keeps two copies of the flat root. A replacement writes and flushes the inactive payload, then writes and flushes its commit record. Mount chooses the highest complete and valid generation. On writable generation volumes, init can replace `hello.txt` and `state.txt` or create `state.txt`. Init can also rename between `state.txt` and
+`state-backup.txt` when the destination is absent, or remove either name.
+Each update commits one new generation. A disk commit attempt invalidates
+earlier file handles.
 
 The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its file commands use root-volume system calls under init's authority.
 The copy command reads the source into the console's private buffer, then

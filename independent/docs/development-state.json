@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "945de8307b11bb844c83b8839f8a638f5c736d36",
+  "latest_verified_code_commit": "59b1a083245099b6c840328fff91fad1691e8365",
   "status": "in_development",
-  "current_milestone": "native text editor and binary-safe copy into persistent state",
+  "current_milestone": "atomic rename and removal in the native console state namespace",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -25,11 +25,12 @@
     "interrupting the guest preserves the source and produces no export",
     "export ranks fully validated generations and preserves existing destinations",
     "native CPL3 line editor receives foreground terminal access and scoped file handles, and its saves survive a fresh read-only VM",
-    "native cp copies all 512 binary bytes into an absent state.txt using existing read and create rights, with exact export and cold reboot verification"
+    "native cp copies all 512 binary bytes into an absent state.txt using existing read and create rights, with exact export and cold reboot verification",
+    "native console renames between absent state destinations or removes either state file atomically, with protected-name checks and cold reboot verification"
   ],
   "next_dependencies": [
-    "atomic rename and safe remove for explicitly authorized state files on generation volumes",
-    "general file creation rights, directory nesting, and a durable permission policy",
+    "versioned directory support with legacy flat volume reads",
+    "file and directory permissions beyond the fixed state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting"
   ],
   "known_limits": [
@@ -41,7 +42,8 @@
     "ordinary volume attachments are read-only and export requires an explicit destination that does not exist",
     "graphical text and keyboard verified in QEMU q35 at 1280x800",
     "editor opens existing printable ASCII files with LF or CRLF line endings and saves 1 to 512 bytes",
-    "cp can only create a new state.txt on a writable generation volume"
+    "cp can only create a new state.txt on a writable generation volume",
+    "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -95,8 +97,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "7639a2e07358bcc86c90e684c091bd213d1fc2030781551d25f6be790fe99cbd",
-      "KERNEL.BIN": "78c2289039bc2e17d951b81f274e5e951d4453c814975660e64c00841ef7a1f5",
-      "invariant-os.img": "f9049561b7179edd4a7602f546a86dcd36dc8d195424e0f753d0f6b9e04a90e7"
+      "KERNEL.BIN": "06ba9dcbeabff66208c1ef4a1a41abec27bd4b939eee8e9b119d42f4e78a1061",
+      "invariant-os.img": "506565b5f5b634ea811204be7232d7a897d513c2a9c457286845e9176f373cc8"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -147,11 +149,16 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 50,
+    "integrated_pass_markers": 51,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
       "fresh guest reads the exported state file and the unchanged second source file"
+    ],
+    "qemu_state_mutation_sessions": [
+      "read-only guest denies removal",
+      "writable guest rejects protected names, invalid paths and a destination collision, then commits four authorized state updates",
+      "fresh guest confirms the renamed bytes, missing removed file and unchanged protected file"
     ]
   },
   "work_directory": "independent",

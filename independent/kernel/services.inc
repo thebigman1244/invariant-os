@@ -15,6 +15,8 @@
 .equ CONSOLE_GETCHAR_SYSCALL, 21
 .equ CONSOLE_VOLUME_INFO_SYSCALL, 22
 .equ CONSOLE_EDIT_SYSCALL, 23
+.equ ROOT_RENAME_STATE_SYSCALL, 24
+.equ ROOT_REMOVE_STATE_SYSCALL, 25
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -50,6 +52,10 @@ task_service_dispatch:
     je vfs_replace_file
     cmp rax, ROOT_CREATE_STATE_SYSCALL
     je vfs_create_state
+    cmp rax, ROOT_RENAME_STATE_SYSCALL
+    je vfs_rename_state
+    cmp rax, ROOT_REMOVE_STATE_SYSCALL
+    je vfs_remove_state
     cmp rax, KEYBOARD_POLL_SYSCALL
     je keyboard_syscall_poll
 .if INVARIANT_CONSOLE

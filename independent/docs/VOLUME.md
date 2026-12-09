@@ -41,6 +41,8 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 18, create state file | RDI source pointer, RSI byte count from 1 to 512 | Bytes committed to a new `state.txt`, or a negative error |
 | 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for a read-only generation volume, or 3 for a writable generation volume. Other callers receive a negative error. |
 | 23, launch console editor | RDI filename pointer, RSI filename length | Child PID for console init to wait on, or a negative error |
+| 24, rename state file | RDI source name pointer, RSI source length, RDX destination name pointer, R10 destination length | Zero or a negative error |
+| 25, remove state file | RDI name pointer, RSI name length | Zero or a negative error |
 
 The console's `cp <source> state.txt` command calls open, bulk read, and
 close before passing the exact byte count to syscall 18. It inherits the
@@ -95,6 +97,12 @@ all old handles expire. The kernel remounts and acknowledges success only
 after both flushes and verification of the expected generation. A failed
 preflight leaves existing handles valid. After a commit attempt, reopen
 files to obtain handles for the current directory.
+
+Rename and removal require init authority and a writable generation volume.
+Both names are confined to `state.txt` and `state-backup.txt`. Rename rejects
+an existing destination and preserves the source file's bytes. Removal
+compacts the directory and zeros the released data sector in the new
+generation. The previous generation can retain the removed file.
 
 Ordinary QEMU attachments are read-only. The [console export workflow](../README.md#save-console-changes)
 attaches a writable temporary copy of a generation volume. The launcher

@@ -11,7 +11,12 @@
 .equ COMMIT_DIRECTORY_CRC, 24
 .equ COMMIT_CURRENT_BUFFER, 32
 .equ COMMIT_NAME, 40
-.equ COMMIT_LOCALS, 48
+.equ COMMIT_OPERATION, 48
+.equ COMMIT_LOCALS, 64
+.equ COMMIT_REPLACE, 0
+.equ COMMIT_CREATE, 1
+.equ COMMIT_RENAME, 2
+.equ COMMIT_REMOVE, 3
 
 # RDI is a trusted NUL-padded name of 32 bytes, RSI is trusted content and
 # RDX is its length. Create only when the name is absent from the directory.
@@ -31,18 +36,16 @@ volume_commit_create:
     mov r14, rsi
     mov r15, rdx
     cld
-    call volume_validate_name
+    call volume_commit_name_available
     jc .Lcommit_create_bad
-    mov rdi, r13
-    call volume_find
-    jnc .Lcommit_create_bad
     mov rcx, r13
     mov rsi, r14
     mov rdx, r15
     pop r15
     pop r14
     pop r13
-    jmp volume_commit_change
+    mov r8d, COMMIT_CREATE
+    jmp .Lcommit_data_change
 .Lcommit_create_bad:
     pop r15
     pop r14
@@ -55,15 +58,36 @@ volume_commit_create:
 # inactive region and leave the current mount intact until the caller remounts.
 # Call with interrupts masked and no file handles that can survive a remount.
 volume_commit_file:
-    xor ecx, ecx
-
-# RCX carries the name for creation and zero for replacement. Both operations
-# use the same payload and footer flush sequence.
-volume_commit_change:
+    xor r8d, r8d
+.Lcommit_data_change:
     test rdx, rdx
     jz .Lcommit_invalid
     cmp rdx, COMMIT_SECTOR
     ja .Lcommit_invalid
+    jmp .Lcommit_prepare
+
+# RDI directory index. Rename also takes a trusted padded name in RSI.
+volume_commit_remove:
+    mov r8d, COMMIT_REMOVE
+    jmp .Lcommit_prepare
+volume_commit_rename:
+    test rsi, rsi
+    jz .Lcommit_invalid
+    push rdi
+    push rsi
+    sub rsp, 8
+    cld
+    mov rdi, rsi
+    call volume_commit_name_available
+    lea rsp, [rsp + 8]
+    pop rcx
+    pop rdi
+    jc .Lcommit_invalid
+    mov r8d, COMMIT_RENAME
+
+# All four operations share one inactive-slot writer and footer publication.
+# RCX holds the new name for rename/create. R8D identifies the operation.
+.Lcommit_prepare:
     push rbp
     push rbx
     push r13
@@ -71,6 +95,8 @@ volume_commit_change:
     push r15
     sub rsp, COMMIT_LOCALS
     mov [rsp + COMMIT_NAME], rcx
+    mov [rsp + COMMIT_OPERATION], r8
+    cld
     mov rbp, rdx
     mov r15, rsi
     mov r14, [r12 + CTX_WORKSPACE]
@@ -87,8 +113,8 @@ volume_commit_change:
     test rax, rax
     jz .Lcommit_no_page
     dec rax
-    cmp qword ptr [rsp + COMMIT_NAME], 0
-    jne .Lcommit_create_index
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_CREATE
+    je .Lcommit_create_index
     cmp rdi, rax
     jae .Lcommit_no_page
     jmp .Lcommit_index_ready
@@ -115,9 +141,13 @@ volume_commit_change:
     rep movsq
     shl rbx, 6
     lea rdi, [r13 + COMMIT_DIRECTORY + rbx]
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_REPLACE
+    je .Lcommit_file_slot_ready
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_REMOVE
+    je .Lcommit_remove_entry
     mov rsi, [rsp + COMMIT_NAME]
-    test rsi, rsi
-    jz .Lcommit_file_slot_ready
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_RENAME
+    je .Lcommit_rename_entry
 
     # Reserve header and directory sectors, then mark each file sector from
     # the mounted directory. The first free sector becomes the new extent.
@@ -147,6 +177,27 @@ volume_commit_change:
     mov rsi, rbp
     call volume_crc32
     mov [r13 + COMMIT_DIRECTORY + rbx + VOLUME_CRC_FIELD], eax
+    jmp .Lcommit_directory_checksum
+.Lcommit_rename_entry:
+    mov ecx, VOLUME_NAME_BYTES / 8
+    rep movsq
+    # No file sector needs rewriting on rename.
+    mov qword ptr [rsp + COMMIT_FILE_SECTOR], -1
+    jmp .Lcommit_directory_checksum
+.Lcommit_remove_entry:
+    mov rax, [rdi + VOLUME_LBA_FIELD]
+    mov [rsp + COMMIT_FILE_SECTOR], rax
+    # Shift the remaining entries forward and zero the final vacant entry.
+    lea rsi, [rdi + VOLUME_ENTRY_BYTES]
+    mov rcx, [r14 + VOLUME_STATE]
+    sub rcx, 2
+    shl rcx, 6
+    sub rcx, rbx
+    rep movsb
+    xor eax, eax
+    mov ecx, VOLUME_ENTRY_BYTES / 8
+    rep stosq
+.Lcommit_directory_checksum:
     lea rdi, [r13 + COMMIT_DIRECTORY]
     mov esi, COMMIT_SECTOR
     call volume_crc32
@@ -172,15 +223,22 @@ volume_commit_change:
     jnz .Lcommit_buffer
     mov eax, [rsp + COMMIT_DIRECTORY_CRC]
     mov [r13 + 16], eax
-    cmp qword ptr [rsp + COMMIT_NAME], 0
-    je .Lcommit_buffer
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_CREATE
+    jne .Lcommit_check_remove_count
     inc dword ptr [r13 + 12]
+    jmp .Lcommit_buffer
+.Lcommit_check_remove_count:
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_REMOVE
+    jne .Lcommit_buffer
+    dec dword ptr [r13 + 12]
     jmp .Lcommit_buffer
 .Lcommit_file:
     mov rdi, r13
     mov ecx, COMMIT_SECTOR / 8
     xor eax, eax
     rep stosq
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_REMOVE
+    je .Lcommit_buffer
     mov rdi, r13
     mov rsi, r15
     mov rcx, rbp
@@ -235,4 +293,18 @@ volume_commit_change:
     ret
 .Lcommit_invalid:
     stc
+    ret
+
+# RDI is a 32-byte padded name. Carry is clear only for a canonical,
+# available name in the current directory.
+volume_commit_name_available:
+    push rdi
+    call volume_validate_name
+    pop rdi
+    jc .Lcommit_name_unavailable
+    sub rsp, 8
+    call volume_find
+    lea rsp, [rsp + 8]
+    cmc
+.Lcommit_name_unavailable:
     ret
