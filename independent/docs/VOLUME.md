@@ -44,8 +44,8 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 18, create state file | RDI source pointer, RSI byte count from 1 to 512 | Bytes committed to a new `state.txt`, or a negative error |
 | 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for read-only format 2, 3 for writable format 2, 4 for read-only format 3, or 5 for format 3 with directory creation and scoped regular-file writes enabled. Other callers receive a negative error. |
 | 23, launch console editor | RDI path pointer, RSI byte count, as in syscall 12 | Child PID for console init to wait on, or a negative error |
-| 24, rename state file | RDI source name pointer, RSI source length, RDX destination name pointer, R10 destination length | Zero or a negative error |
-| 25, remove state file | RDI name pointer, RSI name length | Zero or a negative error |
+| 24, rename file | RDI source name or path pointer, RSI source byte count, RDX destination name or path pointer, R10 destination byte count | Zero or a negative error |
+| 25, remove file | RDI name or path pointer, RSI byte count | Zero or a negative error |
 | 26, typed directory entry | RDI absolute directory path pointer, RSI byte count from 1 to 256, RDX zero-based child index, R10 output pointer for 33 bytes | One for an entry, zero at end, or a negative error |
 | 27, create typed directory | RDI absolute path pointer, RSI byte count from 2 to 256 | Zero or a negative error |
 | 28, create empty typed file | RDI canonical absolute path pointer, RSI byte count | Zero for a new direct regular-file child of `/notes`, or a negative error |
@@ -126,10 +126,16 @@ preflight leaves existing handles valid. After a commit attempt, reopen
 files to obtain handles for the current directory.
 
 Rename and removal require init authority and a writable generation volume.
-Both names are confined to `state.txt` and `state-backup.txt`. Rename rejects
-an existing destination and preserves the source file's bytes. Removal
-compacts the directory and zeros the released data sector in the new
-generation. The previous generation can retain the removed file.
+Format 2 confines both names to `state.txt` and `state-backup.txt`. On
+format 3, console init supplies canonical absolute paths and can rename
+or remove regular files directly under `/notes`. Directories and files in
+nested folders are outside this grant.
+
+Rename rejects an existing destination and preserves the source file's
+contents. On format 3 it also preserves the object ID, parent ID, and
+extent. Removal compacts the directory and zeros any released data sector
+in the new generation. On format 3, the object-ID high-water mark stays
+the same. The previous generation can retain the removed file.
 
 Syscall 27 is reserved for console init on writable, flush-capable format-3
 volumes. It accepts a canonical absolute path other than `/`. The parent

@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "31621b6a660546c76a2556955c39174ea1a551f9",
+  "latest_verified_code_commit": "bfd8d36815d0ae7cdba6f8e0c7666a2164c3a834",
   "status": "in_development",
-  "current_milestone": "trusted native init polls real QEMU PS/2 mouse input in profile 24",
+  "current_milestone": "atomic typed regular-file rename and removal under /notes",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -36,10 +36,11 @@
     "console init creates a root directory atomically in a writable typed copy and exports the advanced generation for a fresh read-only boot",
     "console init creates typed nested directories after resolving the existing parent, with no export after interruption",
     "console init creates regular files directly under /notes and its editor can commit empty and nonempty content without changing the object ID",
-    "profile 24 delivers signed PS/2 mouse deltas and button states to init alongside keyboard input, with ordinary task denial"
+    "profile 24 delivers signed PS/2 mouse deltas and button states to init alongside keyboard input, with ordinary task denial",
+    "console init renames direct regular-file children of /notes with stable identity, extent and data, and removes them while preserving the prior generation"
   ],
   "next_dependencies": [
-    "typed copy, rename, and removal with explicit directory grants",
+    "typed copy with explicit source and destination permissions",
     "directory management and general file permissions beyond the fixed state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting",
     "trusted pointer routing and a framebuffer cursor"
@@ -55,7 +56,7 @@
     "editor opens printable ASCII with LF or CRLF and saves 1 to 512 bytes on flat volumes or 0 to 512 bytes on permitted typed files",
     "cp can only create a new state.txt on a writable generation volume",
     "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes",
-    "typed regular-file creation and replacement are restricted to direct children of /notes on an explicitly writable typed copy",
+    "typed regular-file creation, replacement, rename, and removal are restricted to direct children of /notes on an explicitly writable typed copy",
     "mouse initialization is limited to QEMU test profile 24 and has no desktop cursor or pointer routing"
   ],
   "verification": {
@@ -126,8 +127,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "7639a2e07358bcc86c90e684c091bd213d1fc2030781551d25f6be790fe99cbd",
-      "KERNEL.BIN": "27e3aec5a77a415ba75340db6277ec50e245f56910253c0e91b06363c13ef3d2",
-      "invariant-os.img": "1257b6d7a68fb4650981ac772d8198a19b2a9a2a0a34b8fa35af2b5a5c634d3b"
+      "KERNEL.BIN": "68635ae061bcb1f6099754514c6ff7c70a6deac93b63fb7b15ad328a814eef1b",
+      "invariant-os.img": "f17f73dd471c7bf7a2cfc77af7ee105df100ecaf281300f2c06f7196eb2ea8cb"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -178,7 +179,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 57,
+    "integrated_pass_markers": 58,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -231,7 +232,12 @@
         "keyboard character a"
       ],
       "authorization": "an ordinary CPL3 receiver task is denied"
-    }
+    },
+    "qemu_typed_file_namespace_sessions": [
+      "writable guest denies protected paths and directories, preserves existing destinations, and renames a note with stable identity, parent and bytes",
+      "writable guest removes the renamed note, preserves the preceding slot, and leaves the next-object ID unchanged",
+      "fresh read-only guest omits the removed note and preserves the unrelated file and directory"
+    ]
   },
   "work_directory": "independent",
   "build_and_test": [

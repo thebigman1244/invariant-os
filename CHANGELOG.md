@@ -2,6 +2,7 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added atomic rename and removal of typed regular files directly under `/notes`. Rename preserves file identity and data and rejects an existing destination.
 - Added scoped creation and replacement for typed regular files directly under `/notes`. The native editor can save an empty file and retain unsaved text after an unconfirmed save.
 
 - Added an independent x86-64 UEFI boot path, original assembly kernel, and reproducible GPT/FAT32 boot image.
