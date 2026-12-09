@@ -8,7 +8,10 @@ firmware provide the verification platform.
 
 ## Current checkpoint
 
-Concurrent CPL3 scheduling, native init, and read-only storage are integrated.
+Concurrent CPL3 scheduling, native init, versioned storage, and an optional
+native console are integrated. The console runs over the emulated UART or
+the PS/2 keyboard and GOP display. It can list and read files and run an
+isolated volume program.
 See the [machine-readable tracker](development-state.json), [volume format
 and file ABI](VOLUME.md), and [continuation instructions](NEXT-STEPS.md).
 The section below preserves the earlier bootstrap checkpoint for comparison.
@@ -118,7 +121,8 @@ PIT preemption, blocking receives, wait/reap, a bounded CPU budget, and timer
 sleep. It enters kernel idle when a pending timer can wake an otherwise
 blocked workload. Native init supervises three built-in service types.
 Only the initial program catalog and one root-file access policy exist today.
-The volume layer supports read-only root files. The Virtio driver can write
-and flush sectors, but the filesystem has no write transaction or recovery
-protocol. Hosted Actions is disabled. Native Windows and physical hardware
+Generation volumes support recoverable slot commits. In disposable writable
+guests, init can update an allowed existing file and create `state.txt`.
+The interactive console and normal launcher currently expose read-only
+file operations and native program launch. Hosted Actions is disabled. Native Windows and physical hardware
 remain untested.

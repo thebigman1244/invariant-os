@@ -17,18 +17,17 @@ python3 tests/check.py --jobs 2 --evidence-dir build/evidence
 
 ## Next dependency
 
-The kernel can replace an existing file on a writable two-generation
-volume and recover the previous snapshot if the latest commit is incomplete.
-The normal launcher attaches volumes read-only. The next dependency is to
-grant an explicit write capability and define how open handles behave when
-the active generation changes. Test revoked or pinned handles, failed
-commits, protected write sources, and repeated updates. Then add persistent
-file creation, directory changes, and a general permission policy.
+The native console accepts PS/2 or UART input and displays output in the
+QEMU window and on serial. Its `run` command starts a validated IVX1 child
+from the selected root volume.
 
-The current read-only VFS opens multiple files by name, enumerates the
-root, checks whole user buffers for bulk output, and runs a validated
-`service.ivx` through native init. Keep the normal, malformed-image and
-fault-containment VM cases when advancing the format.
+The next storage dependency is to allow interactive updates to an explicitly
+authorized disposable copy. Keep ordinary volume attachments read-only.
+Export a separate image only after verifying the clean console exit and
+the persisted generation. Test export collision, user cancellation, and
+commit failure, then extend creation and directory permissions. Use the
+existing tests for stale handles, protected pointers, denied writes, and
+cold reboot persistence.
 
 The scheduler is single-CPU, runs integer state, and serves a static table
 of test services. Production service management needs restart policies,
