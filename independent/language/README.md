@@ -1,9 +1,8 @@
 # Invariant Language
 
-The first compiler targets one status-only task. A task declares its effect
-up front, and its type-checked operand stack contains only private values.
-The status effect permits exit with a byte-sized result. This subset has no
-pointers, shared memory, or ambient filesystem authority.
+The Invariant Language compiler targets one native task with a byte-sized
+exit status and optional typed functions. The operand stack and local
+bindings contain private values.
 
 ```text
 task status {
@@ -25,6 +24,8 @@ itself, literals use no leading zeros.
 | `if { ... } else { ... }` | `bool` | The stack shared by both branches |
 | `let name` | One value of any supported type | Consumes the value |
 | `get name` | | A copy with the local's original type |
+| `call name` | The function's parameter types in order | The declared result type |
+| `return` | Exactly one value of the declared result type | Returns to the caller |
 | `to_status` | `i64` | `status` |
 | `exit` | Exactly one `status`, with no other operands | Terminates the task |
 
@@ -51,11 +52,12 @@ task status {
 
 Use `value let name` to store the top operand in an immutable local.
 `get name` pushes a copy and preserves its `i64`, `bool`, or `status` type.
-Declare locals in the outer task body before reading them. Both branches of
-a conditional can read existing locals. Names are case-sensitive ASCII
-identifiers. They start with a letter or underscore and can continue with
-letters, underscores, or digits. Language words and repeated names are
-invalid.
+Declare locals in the outer body of a task or function before reading them.
+Both branches of a conditional can read existing locals. Names are
+case-sensitive ASCII identifiers. They start with a letter or underscore
+and can continue with letters, underscores, or digits. Local names are
+unique within a routine. Existing local names `fn`, `call`, and `return`
+remain valid after `let` and `get`.
 
 ```text
 task status {
@@ -77,6 +79,40 @@ before evaluating the body. This fixed frame and the operand stack share
 the same 4,096-byte page. For programs without locals, the compiler emits
 the same code as before. Run `python3 tests/locals_qemu.py` from
 `independent/` to exercise compiled locals through the native console.
+
+## Typed functions
+
+Place function declarations before the final `task status` block. A
+signature lists its input types, an arrow, and one result type. Functions
+can use `i64`, `bool`, or `status` for any input or result. An empty input
+list is allowed.
+
+```text
+fn sum_pair i64 i64 -> i64 {
+    add return
+}
+
+fn calculate i64 i64 -> status {
+    call sum_pair to_status return
+}
+
+task status {
+    70 3 call calculate exit
+}
+```
+
+The last input is on top of the operand stack. Each call passes only the
+declared inputs and pushes a single result, leaving earlier caller
+operands in place. Functions have separate local bindings. They can call
+functions declared later in the file. Each function ends with one
+outer-body `return` that consumes its only remaining operand. Task
+termination uses `exit` in the task body.
+
+The compiler rejects recursive call cycles and checks the maximum combined
+stack use of each call chain within the 4,096-byte task stack. The check
+includes local slots, live operands, argument copies, return addresses, and
+saved frame pointers. Run `python3 tests/functions_qemu.py` from
+`independent/` to exercise nested and reused functions in the guest.
 
 Overflow and conversion outside 0–255
 terminate with status 255. Programs can also explicitly exit with status 255,
@@ -101,6 +137,5 @@ and the exit status in RDI.
 
 The [host assembler and linker](ASSEMBLER.md) build IVX1 executables from
 Intel-style assembly, including separately assembled modules with exports
-and imports. The Invariant Language compiler emits IVX1 directly. Functions,
-modules, allocation, and compiler self-hosting remain future work for the
-language compiler.
+and imports. The Invariant Language compiler emits IVX1 directly. Language
+modules, allocation, and compiler self-hosting remain future work.

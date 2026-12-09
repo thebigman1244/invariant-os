@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
 import re
@@ -15,6 +16,7 @@ HEADER = struct.Struct("<4sIII")
 IMAGE_LIMIT = 4096
 STACK_BYTES = 4096
 VALUE_BYTES = 8
+CALL_FRAME_SLOTS = 2  # Return address and saved frame pointer.
 STACK_SLOTS = STACK_BYTES // VALUE_BYTES
 SOURCE_LIMIT = 65536
 NESTING_LIMIT = 64
@@ -40,7 +42,7 @@ class Token:
 
 
 @dataclass(frozen=True)
-class Local:
+class NamedOperation:
     token: Token
     name: Token
 
@@ -48,14 +50,24 @@ class Local:
 @dataclass(frozen=True)
 class Conditional:
     token: Token
-    true_body: tuple[Token | Local | Conditional, ...]
-    false_body: tuple[Token | Local | Conditional, ...]
+    true_body: tuple[Token | NamedOperation | Conditional, ...]
+    false_body: tuple[Token | NamedOperation | Conditional, ...]
+
+
+@dataclass(frozen=True)
+class Function:
+    name: Token
+    parameters: tuple[str, ...]
+    result: str
+    body: tuple[Token | NamedOperation | Conditional, ...]
+    local_count: int
 
 
 @dataclass(frozen=True)
 class Task:
-    body: tuple[Token | Local | Conditional, ...]
+    body: tuple[Token | NamedOperation | Conditional, ...]
     local_count: int
+    functions: tuple[Function, ...] = ()
 
 
 class Op(Enum):
@@ -72,6 +84,8 @@ class Op(Enum):
     TO_STATUS = auto()
     STORE_LOCAL = auto()
     LOAD_LOCAL = auto()
+    CALL = auto()
+    RETURN = auto()
     EXIT = auto()
 
 
@@ -100,16 +114,56 @@ def lex(source):
     return tokens
 
 
+TYPES = frozenset(("i64", "bool", "status"))
+
+
+def count_locals(body):
+    return sum(isinstance(part, NamedOperation) and part.token.text == "let" for part in body)
+
+
 def parse(tokens):
-    for token, expected in zip(tokens, ("task", "status", "{")):
+    index = 0
+    functions = []
+    names = set()
+    while tokens[index].text == "fn":
+        name = tokens[index + 1]
+        validate_name(name, "function", FUNCTION_KEYWORDS)
+        if name.text in names:
+            raise name.error(f"duplicate function {name.text!r}")
+        names.add(name.text)
+
+        index += 2
+        parameters = []
+        while tokens[index].text != "->":
+            parameter = tokens[index]
+            if parameter.text not in TYPES:
+                raise parameter.error("expected a parameter type or '->'")
+            parameters.append(parameter.text)
+            index += 1
+        result = tokens[index + 1]
+        if result.text not in TYPES:
+            raise result.error("expected a function result type")
+        opening = tokens[index + 2]
+        if opening.text != "{":
+            raise opening.error("expected '{' after function signature")
+        body, index = parse_block(tokens, index + 3, 0)
+        functions.append(Function(name, tuple(parameters), result.text, body, count_locals(body)))
+
+    for token, expected in zip(tokens[index:index + 3], ("task", "status", "{")):
         if token.text != expected:
             raise token.error(f"expected {expected!r}")
-    body, index = parse_block(tokens, 3, 0)
+    body, index = parse_block(tokens, index + 3, 0)
     trailing = tokens[index]
     if trailing.text:
         raise trailing.error("expected end of source")
-    local_count = sum(isinstance(part, Local) and part.token.text == "let" for part in body)
-    return Task(body, local_count)
+    return Task(body, count_locals(body), tuple(functions))
+
+
+def validate_name(token, kind, reserved):
+    if not IDENTIFIER.fullmatch(token.text):
+        raise token.error(f"invalid {kind} name {token.text!r}")
+    if token.text in reserved:
+        raise token.error(f"{kind} name {token.text!r} is reserved")
 
 
 def parse_block(tokens, index, depth):
@@ -125,15 +179,14 @@ def parse_block(tokens, index, depth):
             raise token.error("unexpected '{'")
         if token.text == "else":
             raise token.error("unexpected 'else'")
-        if token.text in ("let", "get"):
+        if token.text in ("let", "get", "call"):
             name = tokens[index]
+            kind = "function" if token.text == "call" else "local"
             if name.text in ("", "{", "}"):
-                raise name.error(f"expected a local name after {token.text!r}")
-            if not IDENTIFIER.fullmatch(name.text):
-                raise name.error(f"invalid local name {name.text!r}")
-            if name.text in RESERVED_NAMES:
-                raise name.error(f"local name {name.text!r} is reserved")
-            body.append(Local(token, name))
+                raise name.error(f"expected a {kind} name after {token.text!r}")
+            reserved = FUNCTION_KEYWORDS if kind == "function" else RESERVED_NAMES
+            validate_name(name, kind, reserved)
+            body.append(NamedOperation(token, name))
             index += 1
             continue
         if token.text != "if":
@@ -167,59 +220,148 @@ RESERVED_NAMES = frozenset(ARITHMETIC) | frozenset(COMPARISON) | {
 }
 
 
-def lower(task):
-    if task.local_count > STACK_SLOTS:
+FUNCTION_KEYWORDS = RESERVED_NAMES | {"fn", "call", "return"}
+
+
+@dataclass(frozen=True)
+class CallSite:
+    token: Token
+    callee: int
+    depth: int
+
+
+@dataclass
+class Lowering:
+    signatures: dict[str, tuple[int, Function]]
+    function: Function | None
+    operand_limit: int
+    peak: int
+    bindings: dict[str, tuple[int, str]] = field(default_factory=dict)
+    calls: list[CallSite] = field(default_factory=list)
+
+
+def lower_routine(body, local_count, signatures, function=None):
+    fixed = local_count + (CALL_FRAME_SLOTS if function is not None else 0)
+    if fixed > STACK_SLOTS:
         raise CompileError(f"local frame exceeds {STACK_BYTES} bytes")
-    # The prologue reserves every local slot before the first operation.
-    operand_limit = STACK_SLOTS - task.local_count
-    return lower_block(task.body, [], {}, operand_limit, top_level=True)
+    stack = list(function.parameters) if function is not None else []
+    limit = STACK_SLOTS - fixed
+    if len(stack) > limit:
+        raise function.name.error(f"function arguments and frame exceed {STACK_BYTES} bytes")
+    state = Lowering(signatures, function, limit, len(stack))
+    return lower_block(body, stack, state, top_level=True), state
 
 
-def push_type(stack, value_type, operand_limit, token):
-    if len(stack) >= operand_limit:
-        if operand_limit == STACK_SLOTS:
+def lower(task):
+    signatures = {function.name.text: (index, function)
+                  for index, function in enumerate(task.functions)}
+    program, state = lower_routine(task.body, task.local_count, signatures)
+    functions = tuple(lower_routine(function.body, function.local_count, signatures, function)
+                      for function in task.functions)
+    verify_call_graph(task, state, functions)
+    return program, tuple(body for body, _ in functions)
+
+
+def routine_peak(state, fixed, costs):
+    peak = fixed + state.peak
+    for call in state.calls:
+        depth = fixed + call.depth + costs[call.callee]
+        if depth > STACK_SLOTS:
+            raise call.token.error(f"call chain exceeds {STACK_BYTES} stack bytes")
+        peak = max(peak, depth)
+    return peak
+
+
+def verify_call_graph(task, main, functions):
+    # Compute each callee's complete cost before visiting any of its callers.
+    dependencies = [{call.callee for call in state.calls} for _, state in functions]
+    callers = [[] for _ in functions]
+    for index, needed in enumerate(dependencies):
+        for callee in needed:
+            callers[callee].append(index)
+    ready = deque(index for index, needed in enumerate(dependencies) if not needed)
+    costs = [0] * len(functions)
+    while ready:
+        index = ready.popleft()
+        function = task.functions[index]
+        fixed = function.local_count + CALL_FRAME_SLOTS
+        costs[index] = routine_peak(functions[index][1], fixed, costs)
+        for caller in callers[index]:
+            dependencies[caller].remove(index)
+            if not dependencies[caller]:
+                ready.append(caller)
+    for index, needed in enumerate(dependencies):
+        if needed:
+            raise task.functions[index].name.error("recursive function calls are not supported")
+    routine_peak(main, task.local_count, costs)
+
+
+def push_type(stack, value_type, state, token):
+    if len(stack) >= state.operand_limit:
+        if state.operand_limit == STACK_SLOTS:
             raise token.error(f"operand stack exceeds {STACK_BYTES} bytes")
-        raise token.error(f"locals and operand stack exceed {STACK_BYTES} bytes")
+        if state.function is None:
+            raise token.error(f"locals and operand stack exceed {STACK_BYTES} bytes")
+        raise token.error(f"function frame and operand stack exceed {STACK_BYTES} bytes")
     stack.append(value_type)
+    state.peak = max(state.peak, len(stack))
 
 
-def lower_block(body, stack, bindings, operand_limit, *, top_level=False):
+def lower_named(part, stack, state, top_level):
+    token, name = part.token, part.name.text
+    bindings = state.bindings
+    if token.text == "let":
+        if not top_level:
+            raise token.error("let is only allowed at the top level")
+        if name in bindings:
+            raise part.name.error(f"duplicate local {name!r}")
+        if not stack:
+            raise token.error("let requires an operand")
+        slot = len(bindings)
+        bindings[name] = (slot, stack.pop())
+        return Instruction(Op.STORE_LOCAL, slot)
+    if token.text == "get":
+        if name not in bindings:
+            raise part.name.error(f"undefined local {name!r}")
+        slot, value_type = bindings[name]
+        push_type(stack, value_type, state, token)
+        return Instruction(Op.LOAD_LOCAL, slot)
+
+    if name not in state.signatures:
+        raise part.name.error(f"undefined function {name!r}")
+    index, function = state.signatures[name]
+    count = len(function.parameters)
+    if count and tuple(stack[-count:]) != function.parameters:
+        expected = " ".join(function.parameters)
+        raise token.error(f"call {name!r} requires operands of type {expected}")
+    state.calls.append(CallSite(token, index, len(stack)))
+    if count:
+        del stack[-count:]
+    push_type(stack, function.result, state, token)
+    return Instruction(Op.CALL, index)
+
+
+def lower_block(body, stack, state, *, top_level=False):
     program = []
-    exited = False
+    finished = None
     for part in body:
         token = part if isinstance(part, Token) else part.token
-        if exited:
-            raise token.error("operation after exit")
+        if finished:
+            raise token.error(f"operation after {finished}")
         if isinstance(part, Conditional):
             if stack[-1:] != ["bool"]:
                 raise token.error("if requires a bool condition")
             stack.pop()
             true_stack = stack.copy()
-            true_body = lower_block(part.true_body, true_stack, bindings, operand_limit)
-            false_body = lower_block(part.false_body, stack, bindings, operand_limit)
+            true_body = lower_block(part.true_body, true_stack, state)
+            false_body = lower_block(part.false_body, stack, state)
             if stack != true_stack:
                 raise token.error("if and else must leave the same stack types")
             program.append(Branch(true_body, false_body))
             continue
 
-        if isinstance(part, Local):
-            name = part.name.text
-            if token.text == "let":
-                if not top_level:
-                    raise token.error("let is only allowed at the top level")
-                if name in bindings:
-                    raise part.name.error(f"duplicate local {name!r}")
-                if not stack:
-                    raise token.error("let requires an operand")
-                slot = len(bindings)
-                bindings[name] = (slot, stack.pop())
-                program.append(Instruction(Op.STORE_LOCAL, slot))
-            else:
-                if name not in bindings:
-                    raise part.name.error(f"undefined local {name!r}")
-                slot, value_type = bindings[name]
-                push_type(stack, value_type, operand_limit, token)
-                program.append(Instruction(Op.LOAD_LOCAL, slot))
+        if isinstance(part, NamedOperation):
+            program.append(lower_named(part, stack, state, top_level))
             continue
 
         word = token.text
@@ -229,7 +371,7 @@ def lower_block(body, stack, bindings, operand_limit, *, top_level=False):
             number = int(word)
             if not -(1 << 63) <= number < 1 << 63:
                 raise token.error("integer does not fit i64")
-            push_type(stack, "i64", operand_limit, token)
+            push_type(stack, "i64", state, token)
             program.append(Instruction(Op.PUSH_I64, number))
         elif word in ARITHMETIC:
             if stack[-2:] != ["i64", "i64"]:
@@ -243,23 +385,35 @@ def lower_block(body, stack, bindings, operand_limit, *, top_level=False):
             program.append(Instruction(COMPARISON[word]))
         elif word == "to_status":
             if stack[-1:] != ["i64"]:
-                raise token.error("to_status requires an i64 operand")
+                raise token.error("to_status requires an i64")
             stack[-1] = "status"
             program.append(Instruction(Op.TO_STATUS))
         elif word == "exit":
+            if state.function is not None:
+                raise token.error("exit is only allowed in the task")
             if not top_level:
                 raise token.error("exit is only allowed at the top level")
             if stack != ["status"]:
                 raise token.error("exit requires exactly one status operand")
             stack.pop()
             program.append(Instruction(Op.EXIT))
-            exited = True
+            finished = word
+        elif word == "return":
+            function = state.function
+            if function is None or not top_level:
+                raise token.error("return is only allowed at a function's top level")
+            if stack != [function.result]:
+                raise token.error(f"return requires exactly one {function.result} operand")
+            stack.pop()
+            program.append(Instruction(Op.RETURN, len(function.parameters)))
+            finished = word
         else:
             raise token.error(f"unknown operation {word!r}")
-    if top_level and not exited:
+    if top_level and not finished:
+        if state.function is not None:
+            raise state.function.name.error("function must end with return")
         raise CompileError("task must end with exit")
     return tuple(program)
-
 
 MACHINE_ARITHMETIC = {
     Op.ADD_I64: bytes.fromhex("48 01 c8"),     # add rax, rcx
@@ -295,15 +449,15 @@ def patch_jump(code, offset, target):
     struct.pack_into("<i", code, offset, target - (offset + 4))
 
 
-def emit_block(program, code, traps):
+def emit_block(program, code, traps, calls):
     for instruction in program:
         if isinstance(instruction, Branch):
             # Consume the condition and skip exactly one branch at runtime.
             false_jump = jump_placeholder(code, bytes.fromhex("58 48 85 c0 0f 84"))
-            emit_block(instruction.true_body, code, traps)
+            emit_block(instruction.true_body, code, traps, calls)
             join_jump = jump_placeholder(code, b"\xe9")
             patch_jump(code, false_jump, len(code))
-            emit_block(instruction.false_body, code, traps)
+            emit_block(instruction.false_body, code, traps, calls)
             patch_jump(code, join_jump, len(code))
         else:
             op = instruction.op
@@ -324,18 +478,44 @@ def emit_block(program, code, traps):
             elif op in MACHINE_LOCAL:
                 displacement = -(instruction.operand + 1) * VALUE_BYTES
                 code.extend(MACHINE_LOCAL[op] + struct.pack("<i", displacement))
+            elif op is Op.CALL:
+                calls.append((jump_placeholder(code, b"\xe8"), instruction.operand))
+                code.extend(b"\x50")  # Push the returned RAX value.
+            elif op is Op.RETURN:
+                code.extend(b"\x58\xc9")  # pop rax; leave
+                if instruction.operand:
+                    code.extend(b"\xc2" + struct.pack("<H", instruction.operand * VALUE_BYTES))
+                else:
+                    code.extend(b"\xc3")
             elif op is Op.EXIT:
                 code.extend(b"\x5f" + EXIT)
         if HEADER.size + len(code) + len(TRAP) > IMAGE_LIMIT:
             raise CompileError("executable exceeds one 4096-byte page")
 
 
-def generate(program, local_count=0):
+def generate(program, local_count=0, functions=()):
     code = bytearray()
     if local_count:
         code.extend(FRAME_PROLOGUE + struct.pack("<I", local_count * VALUE_BYTES))
     traps = []
-    emit_block(program, code, traps)
+    calls = []
+    emit_block(program, code, traps, calls)
+    function_offsets = []
+    for function, body in functions:
+        function_offsets.append(len(code))
+        # Save the caller's frame pointer. The return address and original
+        # arguments stay above RBP until the callee returns.
+        code.extend(b"\x55")
+        if function.local_count:
+            code.extend(FRAME_PROLOGUE + struct.pack("<I", function.local_count * VALUE_BYTES))
+        else:
+            code.extend(FRAME_PROLOGUE[:3])
+        for index in reversed(range(len(function.parameters))):
+            offset = (CALL_FRAME_SLOTS + index) * VALUE_BYTES
+            code.extend(MACHINE_LOCAL[Op.LOAD_LOCAL] + struct.pack("<i", offset))
+        emit_block(body, code, traps, calls)
+    for offset, function_index in calls:
+        patch_jump(code, offset, function_offsets[function_index])
     trap_offset = len(code)
     code.extend(TRAP)
     for offset in traps:
@@ -348,7 +528,8 @@ def compile_source(source: str) -> bytes:
     if len(source) > SOURCE_LIMIT:
         raise CompileError("source exceeds 65536 characters")
     task = parse(lex(source))
-    return generate(lower(task), task.local_count)
+    program, functions = lower(task)
+    return generate(program, task.local_count, zip(task.functions, functions))
 
 
 def write_image(output, image):
