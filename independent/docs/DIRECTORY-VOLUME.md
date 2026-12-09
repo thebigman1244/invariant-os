@@ -1,0 +1,113 @@
+# Typed directory volume prototype
+
+Format 3 is a host codec and a proposed guest storage layout. Current guest
+mounts and export workflows continue to use formats 1 and 2. The separate
+format-3 marker reserves the new structure for a future guest reader.
+
+## Volume and commit records
+
+A format-3 image uses the same [two-generation placement and commit footer](VOLUME.md#recoverable-generation-volume)
+as format 2. All sectors are 512 bytes. Logical LBAs below are relative to
+a slot payload.
+
+| Physical LBA | Contents |
+| --- | --- |
+| 0 | Eight-byte magic `INVSL003`, followed by zeroes |
+| 1–10 | First slot payload |
+| 11 | First slot `INVCOM02` commit footer |
+| 12–21 | Second slot payload |
+| 22 | Second slot `INVCOM02` commit footer |
+
+Validate the footer, ten logical sector CRCs, and the entire typed payload
+before ranking a slot. Choose the highest valid generation from 1 through
+2⁶³−1. Two valid slots with the same generation make the volume ambiguous.
+A torn or invalid newer slot leaves the older committed snapshot mountable.
+
+A writer selects the inactive slot and writes all ten payload sectors,
+flushes, writes the new footer, then flushes again. Object IDs in each
+committed slot must remain meaningful when mounted alone. The writer
+keeps an issued object's ID and type across renames or changes to data.
+
+## Slot payload
+
+Logical LBA 0 contains the header. Integers use little-endian encoding.
+
+| Byte offset | Field |
+| --- | --- |
+| 0 | Eight-byte magic `INVFS003` |
+| 8 | u32 format version 3 |
+| 12 | u32 populated record count, from 0 to 8 |
+| 16 | u32 IEEE CRC32 of all 512 bytes of logical LBA 1 |
+| 20 | u32 next object ID, from 2 to 65,536 |
+| 24–511 | Zero |
+
+Logical LBA 1 contains eight 64-byte records. The populated records are
+packed first, with zeroes in every unused slot. The host encoder sorts by
+object ID. Placement within the table never determines object identity.
+
+| Record byte offset | Field |
+| --- | --- |
+| 0–31 | NUL-terminated, zero-padded ASCII component with 1–31 name bytes |
+| 32 | u64 logical data LBA, or zero for an extent-free object |
+| 40 | u32 file byte length |
+| 44 | u32 IEEE CRC32 of the file bytes |
+| 48 | u16 object ID |
+| 50 | u16 parent directory ID |
+| 52 | u8 type, 1 for directory and 2 for file |
+| 53–63 | Zero |
+
+Directories and zero-length files have zeroes in the LBA, length, and CRC
+fields. A nonempty file holds 1–512 bytes in a unique data sector from
+logical LBA 2 through 9. The bytes after its length and all bytes in unused
+sectors must be zero. Empty files and directories are distinguished by
+type.
+
+## Identity and paths
+
+Root directory ID 1 is implicit and counts outside the eight records.
+Every populated record has a unique ID from 2 through `next_object_id - 1`
+and a parent that identifies root or another directory. Parent chains
+must reach root without a cycle. Names must be unique among children of
+one directory under a case-sensitive ASCII byte comparison. Identically
+named children of different directories are independent objects. IDs and
+types describe the tree. Kernel permission policy supplies access grants
+separately.
+
+The next object ID is a high-water mark. Allocation uses an ID at or above
+the previous mark and advances it beyond all allocated IDs. Deletion keeps
+the mark so a future allocation cannot reuse an old ID. The value 65,536
+means the u16 ID space is exhausted.
+
+Lookup starts at root. The canonical spelling is an absolute path with a
+single slash between components. Each component uses printable, non-space
+ASCII with slash and backslash excluded and can contain 1–31 bytes.
+Components consisting of `.` or `..` are invalid. An empty component is valid
+only for the root path `/`. Paths hold at most eight components and 256 bytes.
+An intermediate file produces a type error. A missing child produces a
+lookup error.
+
+## Host fixture
+
+Run from `independent/` to produce an image for a future guest fixture.
+
+```sh
+mkdir -p build
+PYTHONPATH=tools python3 - <<'PY'
+from pathlib import Path
+from directory_volume import Entry, EntryType, Snapshot, create_volume
+
+snapshot = Snapshot((
+    Entry(2, 1, EntryType.DIRECTORY, "examples"),
+    Entry(3, 2, EntryType.FILE, "hello.txt", b"Hello from a typed volume.\n"),
+), next_object_id=4)
+Path("build/directory-v3.raw").write_bytes(create_volume(snapshot))
+PY
+```
+
+`encode_payload` and `decode_payload` work with a single ten-sector
+snapshot. `create_volume` emits the initial full image, `recover_volume`
+returns its highest valid commit and decoded snapshot, and
+`replacement_writes` returns the two ordered writes for an inactive slot.
+These APIs support deterministic fixtures for path validation, malformed
+trees, CRC errors, and interrupted writes. Guest mounting, VFS lookup,
+and console commands for this format remain future integration work.
