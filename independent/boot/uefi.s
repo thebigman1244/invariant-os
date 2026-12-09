@@ -56,6 +56,10 @@ uefi_entry:
     xor eax, eax
     mov ecx, PAGE_SIZE / 8
     rep stosq
+    lea rdi, [r13 + STACK_TOP_OFFSET]
+    mov [r13 + CTX_WORKSPACE], rdi
+    mov ecx, WORKSPACE_BYTES / 8
+    rep stosq
     mov dword ptr [r13 + CTX_MAGIC], HANDOFF_MAGIC
     mov dword ptr [r13 + CTX_FIRMWARE_REV], r14d
     lea rax, [r13 + PAGE_SIZE]
@@ -138,7 +142,7 @@ exit_services:
 enter_kernel:
     cli
     cld
-    lea rsp, [r13 + PAGE_SIZE + MAP_CAPACITY + STACK_BYTES]
+    lea rsp, [r13 + STACK_TOP_OFFSET]
     xor ebp, ebp
     mov rdi, r13
     jmp r14

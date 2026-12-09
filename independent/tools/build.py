@@ -19,10 +19,11 @@ def align(value, boundary):
     return (value + boundary - 1) // boundary * boundary
 
 
-def assemble(source, clang, temporary):
+def assemble(source, clang, temporary, *, test_mode=0):
     obj = temporary / (source.stem + ".obj")
     subprocess.run(
-        [clang, "--target=x86_64-pc-windows-msvc", "-c", str(source), "-o", str(obj)],
+        [clang, "--target=x86_64-pc-windows-msvc", f"-Wa,-defsym,INVARIANT_TEST={test_mode}",
+         "-c", str(source), "-o", str(obj)],
         cwd=ROOT,
         check=True,
     )

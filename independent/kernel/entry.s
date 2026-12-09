@@ -79,12 +79,57 @@ next_descriptor:
     mov rax, rbp
     call serial_hex64
     call print_newline
+    call cpu_init
+    lea rsi, [rip + cpu_tables_message]
+    call serial_string
+
+.if INVARIANT_TEST == 1
+    ud2
+.endif
+    # The descriptor-report loop exhausted r14 and advanced r15.
+    mov r14, [r12 + CTX_MAP_SIZE]
+    mov r15, [r12 + CTX_MAP]
+    call frame_init
+    jc init_failure
+    lea rsi, [rip + frames_message]
+    mov rbx, rax
+    call serial_string
+    mov rax, rbx
+    call serial_hex64
+    call print_newline
+    call frame_self_test
+    jc init_failure
+
+    call vm_init
+    jc init_failure
+    lea rsi, [rip + vm_message]
+    call serial_string
+
+.if INVARIANT_TEST == 2
+    xor eax, eax
+    mov rax, [rax]
+.endif
+.if INVARIANT_TEST == 3
+    mov rax, [r12 + CTX_KERNEL]
+    mov byte ptr [rax], 0
+.endif
+
+    call heap_init
+    jc init_failure
+    call heap_selftest
+    jc init_failure
+    lea rsi, [rip + heap_message]
+    call serial_string
     lea rsi, [rip + idle_message]
     call serial_string
 
 idle:
     cli
     hlt
+    jmp idle
+init_failure:
+    lea rsi, [rip + init_error]
+    call serial_string
     jmp idle
 invalid_context:
     lea rsi, [rip + handoff_error]
@@ -95,12 +140,21 @@ print_newline:
     jmp serial_string
 
 .include "boot/serial.inc"
+.include "kernel/cpu.inc"
+.include "kernel/frames.inc"
+.include "kernel/paging.inc"
+.include "kernel/heap.inc"
 
-boot_message:     .asciz "Invariant OS 0.1.0 bootstrap | original kernel | boot services exited\r\n"
+boot_message:     .asciz "Invariant OS 0.2.0 development | original kernel | boot services exited\r\n"
 firmware_message: .asciz "INV kernel: firmware revision 0x"
 cpu_message:      .asciz "INV kernel: CPU vendor "
 map_message:      .asciz "INV kernel: memory descriptors 0x"
 pages_message:    .asciz "INV kernel: conventional 4 KiB pages 0x"
+cpu_tables_message: .asciz "INV kernel: GDT/TSS/IDT ready\r\n"
+frames_message:     .asciz "INV kernel: allocatable frames 0x"
+vm_message:         .asciz "INV kernel: owned paging (NX, WP, guards)\r\n"
+heap_message:       .asciz "INV kernel: heap allocation checked\r\n"
+init_error:         .asciz "INV kernel error: initialization failed\r\n"
 idle_message:     .asciz "INV kernel: idle (CLI/HLT)\r\n"
 handoff_error:    .asciz "INV kernel error: invalid handoff\r\n"
 newline:          .asciz "\r\n"

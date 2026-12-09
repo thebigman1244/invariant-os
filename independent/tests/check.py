@@ -19,12 +19,13 @@ from time import monotonic, sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from build import build
+from build import ROOT, assemble, build
 from disk import write_disk
 from run_qemu import add_options, command, qemu_configuration
 
 IDLE = b"INV kernel: idle (CLI/HLT)"
-KERNEL = b"Invariant OS 0.1.0 bootstrap | original kernel | boot services exited"
+PANIC = b"INV panic: halted (CLI/HLT)"
+KERNEL = b"Invariant OS 0.2.0 development | original kernel | boot services exited"
 LOADER = b"INV loader: UEFI x86-64 entry"
 FORMAT_ERROR = b"INV loader error: invalid KERNEL.BIN header or bounds 0x8000000000000001"
 
@@ -138,7 +139,7 @@ def run_guest(configuration, image, scratch, memory, marker, timeout):
                     output = serial.read_bytes() if serial.is_file() else b""
                     if marker + b"\r\n" in output:
                         elapsed = monotonic() - start
-                        halted = observe_idle(process, messages) if marker == IDLE else None
+                        halted = observe_idle(process, messages) if marker in (IDLE, PANIC) else None
                         return output, elapsed, halted
                     require(process.poll() is None, f"QEMU exited with {process.returncode}")
                     sleep(0.05)
@@ -169,6 +170,8 @@ def verify_output(output, success):
             "incorrect boot stage order")
     require(re.search(rb"INV kernel: firmware revision 0x[0-9a-f]{16}", output),
             "firmware revision missing")
+    for stage in (b"GDT/TSS/IDT ready", b"allocatable frames", b"owned paging", b"heap allocation checked"):
+        require(b"INV kernel: " + stage in output, f"kernel stage missing: {stage.decode()}")
     require(re.search(rb"INV kernel: CPU vendor [ -~]{12}\r\n", output),
             "CPUID vendor missing")
     counts = []
@@ -179,7 +182,7 @@ def verify_output(output, success):
     return counts[1]
 
 
-def check_guests(configuration, scratch, first, timeout, evidence, jobs):
+def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     loader = (first / "BOOTX64.EFI").read_bytes()
     kernel = (first / "KERNEL.BIN").read_bytes()
     bad_entry = bytearray(kernel)
@@ -197,10 +200,31 @@ def check_guests(configuration, scratch, first, timeout, evidence, jobs):
         write_disk(fixture, loader, payload)
         cases.append((name, fixture, 256, marker))
 
+    faults = {
+        "undefined-instruction": (1, 6, 0, None),
+        "null-page": (2, 14, 0, 0),
+        "read-only-kernel": (3, 14, 3, None),
+    }
+    for name, (mode, _, _, _) in faults.items():
+        fixture = scratch / f"{name}.img"
+        fault_kernel = assemble(ROOT / "kernel" / "entry.s", clang, scratch, test_mode=mode)
+        write_disk(fixture, loader, fault_kernel)
+        cases.append((name, fixture, 256, PANIC))
+
     def check_case(case):
         name, image, memory, marker = case
         output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker, timeout)
-        pages = verify_output(output, marker == IDLE)
+        if marker == PANIC:
+            _, vector, error, address = faults[name]
+            report = f"INV panic: vector=0x{vector:016x} error=0x{error:016x} rip=0x".encode()
+            require(report in output and KERNEL in output and IDLE not in output,
+                    f"{name}: unexpected exception report\n{output!r}")
+            if address is not None:
+                require(f"cr2=0x{address:016x}".encode() in output,
+                        f"{name}: incorrect fault address")
+            pages = None
+        else:
+            pages = verify_output(output, marker == IDLE)
         # OVMF emits VT escapes and timestamps on some hosts. Preserve all
         # Invariant stage lines and the independently sampled halt state.
         lines = [line.decode("ascii") for line in output.splitlines()
@@ -248,7 +272,7 @@ def main():
         verify_gpt(first / "invariant-os.img")
         if not args.build_only:
             configuration = qemu_configuration(args)
-            check_guests(configuration, scratch, first, args.timeout, args.evidence_dir, args.jobs)
+            check_guests(configuration, scratch, first, clang, args.timeout, args.evidence_dir, args.jobs)
 
 
 if __name__ == "__main__":
