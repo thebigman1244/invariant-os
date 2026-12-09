@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "cddf738bc2530f8635d077ed35287eb72e4fb6c2",
+  "latest_verified_code_commit": "31621b6a660546c76a2556955c39174ea1a551f9",
   "status": "in_development",
-  "current_milestone": "hosted status tasks with Boolean comparisons and typed conditionals",
+  "current_milestone": "trusted native init polls real QEMU PS/2 mouse input in profile 24",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -35,12 +35,14 @@
     "launcher validates typed image copies, preserves format and source, and publishes a byte-identical copy after clean exit",
     "console init creates a root directory atomically in a writable typed copy and exports the advanced generation for a fresh read-only boot",
     "console init creates typed nested directories after resolving the existing parent, with no export after interruption",
-    "console init creates regular files directly under /notes and its editor can commit empty and nonempty content without changing the object ID"
+    "console init creates regular files directly under /notes and its editor can commit empty and nonempty content without changing the object ID",
+    "profile 24 delivers signed PS/2 mouse deltas and button states to init alongside keyboard input, with ordinary task denial"
   ],
   "next_dependencies": [
     "typed copy, rename, and removal with explicit directory grants",
     "directory management and general file permissions beyond the fixed state namespace",
-    "multiple application input and display contexts, networking, package management, installation, and self-hosting"
+    "multiple application input and display contexts, networking, package management, installation, and self-hosting",
+    "trusted pointer routing and a framebuffer cursor"
   ],
   "known_limits": [
     "GitHub Actions disabled for the repository",
@@ -53,7 +55,8 @@
     "editor opens printable ASCII with LF or CRLF and saves 1 to 512 bytes on flat volumes or 0 to 512 bytes on permitted typed files",
     "cp can only create a new state.txt on a writable generation volume",
     "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes",
-    "typed regular-file creation and replacement are restricted to direct children of /notes on an explicitly writable typed copy"
+    "typed regular-file creation and replacement are restricted to direct children of /notes on an explicitly writable typed copy",
+    "mouse initialization is limited to QEMU test profile 24 and has no desktop cursor or pointer routing"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -91,6 +94,7 @@
       "generation-write",
       "keyboard-input",
       "missing-kernel",
+      "mouse-input",
       "native-headless-console",
       "native-serial-console",
       "null-page",
@@ -122,8 +126,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "7639a2e07358bcc86c90e684c091bd213d1fc2030781551d25f6be790fe99cbd",
-      "KERNEL.BIN": "69dc871f93fe18bb0169e77e448023c4afd087369d524f9e9e2e289d5ae3ff29",
-      "invariant-os.img": "bdceadddcefbd8fa62a073e30be6ff8cc1a2f8b7ffa4b0115e673c189b6a1bfc"
+      "KERNEL.BIN": "27e3aec5a77a415ba75340db6277ec50e245f56910253c0e91b06363c13ef3d2",
+      "invariant-os.img": "1257b6d7a68fb4650981ac772d8198a19b2a9a2a0a34b8fa35af2b5a5c634d3b"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -174,7 +178,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 56,
+    "integrated_pass_markers": 57,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -215,7 +219,19 @@
       "writable console creates an empty note, replaces it, and the editor commits empty and nonempty contents with stable identity",
       "cold boot reads the final note and denies updates to the read-only attachment",
       "an exhausted generation rejects save, keeps the dirty editor buffer, and exports the same bytes after cancellation"
-    ]
+    ],
+    "qemu_ps2_mouse": {
+      "test_profile": 24,
+      "syscall": 29,
+      "readiness_marker": "INV input: waiting for QEMU mouse",
+      "verified_marker": "INV input: init verified native mouse and keyboard events",
+      "input": [
+        "relative dx=-17 dy=-23 left pressed",
+        "relative dx=9 dy=12 left released",
+        "keyboard character a"
+      ],
+      "authorization": "an ordinary CPL3 receiver task is denied"
+    }
   },
   "work_directory": "independent",
   "build_and_test": [

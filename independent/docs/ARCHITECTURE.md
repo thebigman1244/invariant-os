@@ -48,6 +48,29 @@ handle for that same file. The editor uses its private stack for the text
 buffer and saves through the ordinary generation commit path. Exit releases
 its handles and returns terminal control to console init.
 
+## PS/2 input test profile
+
+Profile 24 enables the i8042 auxiliary port, resets a standard PS/2 mouse, and
+enables streaming with bounded waits and retries. The driver decodes
+three-byte packets. The keyboard and mouse polls leave bytes for the other
+device in the shared controller queue. The profile's init polls both before
+sleeping. Ordinary boots keep the auxiliary port disabled.
+
+Syscall 29 takes no arguments. Trusted init receives zero for no event,
+`-19` when the mouse is unavailable, or a packed event in RAX. Ordinary
+tasks receive `-13`. The event layout is:
+
+| Bits | Value |
+| --- | --- |
+| 0–15 | Signed horizontal delta, positive right |
+| 16–31 | Signed PS/2 vertical delta, positive up |
+| 32–34 | Left, right, and middle button state |
+| 35 | Event valid, including zero-motion button events |
+| 36–63 | Zero |
+
+The signed fields use two’s complement. This profile has no desktop cursor
+or pointer routing.
+
 ## Trust boundaries and limits
 
 The development configuration trusts the host, emulator, firmware, and supplied boot artifacts. Boot images are unsigned. File and generation CRCs detect corruption. The guest checks executable structure, task identity, and user address ranges. Isolation still shares a privileged kernel, which includes the display, input, and block drivers. Fault containment has been tested for selected exceptions and does not cover every architectural fault. The current target has one CPU, integer-only task contexts, and a fixed capability and service policy.

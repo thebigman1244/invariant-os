@@ -41,9 +41,11 @@ non-fixed identities, permission grants, and general executable discovery.
 Additional architectural faults need a consistent containment policy before
 accepting external user executables.
 
-After the file and service lifecycle is stable, implement input and display
-drivers, an original framebuffer compositor, networking in an isolated VM,
-native applications, package updates, installation and recovery. Move the
+The PS/2 auxiliary driver has a verified init-only test profile. The next
+input step is to route pointer events through a trusted display service and
+render a cursor in the framebuffer. Later work includes a compositor,
+networking in an isolated VM, native applications, package updates,
+installation and recovery. Move the
 language toolchain onto Invariant after native files and executable launching
 can support it. The existing status-only compiler remains a host tool.
 

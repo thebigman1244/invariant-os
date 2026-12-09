@@ -54,6 +54,9 @@ task_validation_run:
 .if INVARIANT_TEST == 22
     lea rsi, [rip + task_input_message]
     call serial_string
+.elseif INVARIANT_TEST == 24
+    lea rsi, [rip + task_mouse_message]
+    call serial_string
 .endif
     lea rsi, [rip + task_validation_message]
     call serial_string
@@ -90,3 +93,7 @@ task_result_message: .asciz "INV sched error: init exit status 0x"
 task_volume_message: .asciz "INV sched: volume executable exit 0x"
 
 task_input_message: .asciz "INV input: init verified native keyboard events\r\n"
+
+.if INVARIANT_TEST == 24
+task_mouse_message: .asciz "INV input: init verified native mouse and keyboard events\r\n"
+.endif

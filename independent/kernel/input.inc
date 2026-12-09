@@ -25,3 +25,28 @@ keyboard_syscall_poll:
     ret
 
 keyboard_ready_message: .asciz "INV input: waiting for QEMU keyboard\r\n"
+
+# Return one packed event. A caller with both devices enabled polls each one
+# before sleeping, so neither device consumes the other's queued bytes.
+mouse_syscall_poll:
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Linput_denied
+.if INVARIANT_TEST == 24
+    cmp byte ptr [rbx + MOUSE_READY], 1
+    jne .Linput_unavailable
+    cmp byte ptr [rbx + MOUSE_FIRST_POLL], 0
+    jne .Linput_mouse_poll
+    mov byte ptr [rbx + MOUSE_FIRST_POLL], 1
+    sub rsp, 8
+    lea rsi, [rip + mouse_ready_message]
+    call serial_string
+    add rsp, 8
+.Linput_mouse_poll:
+    jmp mouse_poll
+.else
+    jmp .Linput_unavailable
+.endif
+
+.if INVARIANT_TEST == 24
+mouse_ready_message: .asciz "INV input: waiting for QEMU mouse\r\n"
+.endif

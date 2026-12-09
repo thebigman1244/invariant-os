@@ -152,6 +152,14 @@ init_start:
     jne .Linit_exit_error
 .Linit_after_keyboard:
 .endif
+.if INVARIANT_TEST == 24
+    cmp r10d, INIT_TRIALS
+    jne .Linit_after_mouse
+    call .Linit_mouse_check
+    test eax, eax
+    jne .Linit_exit_error
+.Linit_after_mouse:
+.endif
     mov r9d, 11
     mov eax, INIT_SYS_SPAWN
     mov edi, 1
@@ -642,9 +650,18 @@ init_start:
     .byte 'a', 'A', '1', 8, 13
 .Linit_keyboard_end:
 .endif
+.if INVARIANT_TEST == 24
+.include "tests/mouse.inc"
+.endif
 init_end:
 
 receiver_start:
+.if INVARIANT_TEST == 24
+    mov eax, MOUSE_POLL_SYSCALL
+    int 0x80
+    cmp rax, -13
+    jne .Lreceiver_fail
+.endif
     mov eax, INIT_SYS_KEYBOARD_POLL
     int 0x80
     cmp rax, -13

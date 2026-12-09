@@ -146,6 +146,11 @@ next_descriptor:
     call serial_string
     call root_prepare
     call keyboard_init
+.if INVARIANT_TEST == 24
+    jc init_failure
+    call mouse_init
+    jc init_failure
+.endif
     call task_validation_run
     jc init_failure
     call native_self_test
@@ -237,6 +242,9 @@ print_newline:
 .endif
 .include "kernel/services.inc"
 .include "kernel/keyboard.inc"
+.if INVARIANT_TEST == 24
+.include "kernel/mouse.inc"
+.endif
 .include "kernel/input.inc"
 .if INVARIANT_CONSOLE
 .include "kernel/console.inc"

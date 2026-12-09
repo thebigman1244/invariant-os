@@ -20,6 +20,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Boot and kernel | 256 MiB and 512 MiB boots, malformed or missing kernel rejection, exception handling, memory protection, scheduling, IPC, and resource reclamation |
 | Storage | Virtio I/O, CRC and capability checks, recovery from incomplete generations, and persistence after a fresh VM boot |
 | Console | UART commands, headless operation, PS/2 keyboard input, framebuffer output, and isolated IVX1 launch |
+| PS/2 input | Profile 22 verifies keyboard events. Profile 24 verifies relative mouse movement, button press and release, interleaved keyboard input, and ordinary-task denial. |
 | Compiled conditionals | Native IVX1 execution of a nested conditional from the serial and headless console fixtures, including an unselected overflow path |
 | Native editor | PS/2 input reaches the foreground editor, writes on read-only volumes and binary file opens are rejected, and ordinary IVX1 children lack terminal access |
 | Binary copy | Exact 512-byte copy to a new `state.txt`, invalid arguments, denied writes, existing destination, unchanged source image, and readability after cold reboot |
@@ -36,13 +37,21 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 33 host unit tests
-and 56 verification pass markers at code commit `cddf738`. The markers cover
+and 57 verification pass markers at code commit `31621b6`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
 signed ordering, both branch paths, nesting, and status 255 when the selected
 branch overflows. A byte-for-byte comparison against the prior compiler
 matched 150 straight-line executables.
+
+For profile 24, the QEMU harness waits for
+`INV input: waiting for QEMU mouse` before injecting input. Native init checks
+`(-17, -23)` with the left button pressed, then `(9, 12)` with it released,
+plus the keyboard character `a`. The guest reports
+`INV input: init verified native mouse and keyboard events` after the
+verification tasks complete. Profile 22 still checks the original keyboard
+sequence.
 
 The typed-volume checks cover path traversal, generation recovery, scoped file
 mutations, clean export, interruption, and cold boot. A separate QEMU syscall

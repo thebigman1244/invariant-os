@@ -11,6 +11,7 @@
 .equ ROOT_REPLACE_SYSCALL, 17
 .equ ROOT_CREATE_STATE_SYSCALL, 18
 .equ KEYBOARD_POLL_SYSCALL, 19
+.equ MOUSE_POLL_SYSCALL, 29
 .equ CONSOLE_PUTCHAR_SYSCALL, 20
 .equ CONSOLE_GETCHAR_SYSCALL, 21
 .equ CONSOLE_VOLUME_INFO_SYSCALL, 22
@@ -67,6 +68,8 @@ task_service_dispatch:
     je vfs_touch_note
     cmp rax, KEYBOARD_POLL_SYSCALL
     je keyboard_syscall_poll
+    cmp rax, MOUSE_POLL_SYSCALL
+    je mouse_syscall_poll
 .if INVARIANT_CONSOLE
     cmp rax, CONSOLE_PUTCHAR_SYSCALL
     je console_putchar
