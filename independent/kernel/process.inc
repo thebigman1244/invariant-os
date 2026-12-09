@@ -258,7 +258,7 @@ process_create:
     mov qword ptr [rbx + PROCESS_ENTRY], 0
     lea rdi, [rip + process_guest_start]
     mov esi, offset PROCESS_GUEST_SIZE
-    mov r8d, LAUNCH_BUILTIN
+    mov r8d, IMAGE_PROCESS_PROBE
     call launch_admit
     test rax, rax
     js .Lprocess_create_failed

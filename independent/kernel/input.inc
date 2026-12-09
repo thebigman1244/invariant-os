@@ -2,7 +2,7 @@
 
 # Initial console authority belongs to native init.
 keyboard_syscall_poll:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Linput_denied
     cmp byte ptr [rbx + KBD_READY], 1
     jne .Linput_unavailable
@@ -29,7 +29,7 @@ keyboard_ready_message: .asciz "INV input: waiting for QEMU keyboard\r\n"
 # Return one packed event. A caller with both devices enabled polls each one
 # before sleeping, so neither device consumes the other's queued bytes.
 mouse_syscall_poll:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Linput_denied
 .if INVARIANT_TEST == 24
     cmp byte ptr [rbx + MOUSE_READY], 1

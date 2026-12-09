@@ -1,9 +1,29 @@
 .intel_syntax noprefix
 .text
 .include "boot/abi.inc"
-.equ LAUNCH_BUILTIN, 1
-.equ LAUNCH_VOLUME_IVX, 2
-.equ LAUNCH_SELF_TEST_IVX, 3
+# Kernel-owned executable IDs are stable across build profiles.
+.equ IMAGE_VOLUME_IVX, 0
+.equ IMAGE_PROCESS_PROBE, 1
+.equ IMAGE_NATIVE_BAD_ENTRY, 2
+.equ IMAGE_NATIVE_STATUS, 3
+.equ IMAGE_NATIVE_OVERFLOW, 4
+.equ IMAGE_SCHEDULE_INIT, 5
+.equ IMAGE_RECEIVER, 6
+.equ IMAGE_SENDER, 7
+.equ IMAGE_FAULT_SERVICE, 8
+.equ IMAGE_CONSOLE, 9
+.equ IMAGE_EDITOR, 10
+.equ IMAGE_SURFACE_INIT, 11
+.equ IMAGE_SURFACE_PEER, 12
+.equ IMAGE_SURFACE_INPUT_INIT, 13
+.equ IMAGE_SURFACE_INPUT_PEER, 14
+.equ IMAGE_NET_INIT, 15
+.equ IMAGE_NET_PEER, 16
+
+.equ TASK_ROLE_NONE, 0
+.equ TASK_ROLE_INIT, 1
+.equ TASK_ROLE_RECEIVER, 2
+.equ TASK_ROLE_SENDER, 3
 .equ LAUNCH_MALFORMED, -8
 .equ LAUNCH_DENIED, -13
 .equ CONSOLE_ACTIVE, 106016
@@ -163,6 +183,10 @@ next_descriptor:
     jc init_failure
     call native_self_test
     jc init_failure
+.if INVARIANT_TEST == 32
+    call launch_catalog_test
+    jc init_failure
+.endif
     lea rsi, [rip + native_message]
     call serial_string
 .if INVARIANT_TEST == 10
@@ -269,6 +293,9 @@ print_newline:
 .include "kernel/ipc.inc"
 .include "kernel/native.inc"
 .include "kernel/launch.inc"
+.if INVARIANT_TEST == 32
+.include "tests/launch.inc"
+.endif
 .include "kernel/tasks.inc"
 .if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
 .include "kernel/surface.inc"

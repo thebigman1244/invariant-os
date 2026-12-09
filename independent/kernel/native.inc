@@ -25,11 +25,10 @@ native_validate:
     ret
 
 # Enter the early self-test process with a kernel-embedded IVX image in
-# RSI/RCX. Return its exit status, or set carry if admission or setup fails.
+# RSI/RCX and catalog ID in R8D. Return its exit status or set carry.
 native_exec:
     mov rdi, rsi
     mov rsi, rcx
-    mov r8d, LAUNCH_SELF_TEST_IVX
     sub rsp, 8
     call launch_admit
     lea rsp, [rsp + 8]
@@ -80,11 +79,13 @@ native_self_test:
     lea rsi, [rip + native_bad_entry]
     lea rcx, [rip + native_bad_entry_end]
     sub rcx, rsi
+    mov r8d, IMAGE_NATIVE_BAD_ENTRY
     call native_exec
     jnc .Lnative_test_failed
     lea rsi, [rip + native_status]
     lea rcx, [rip + native_status_end]
     sub rcx, rsi
+    mov r8d, IMAGE_NATIVE_STATUS
     call native_exec
     jc .Lnative_test_failed
     cmp rax, 42
@@ -92,6 +93,7 @@ native_self_test:
     lea rsi, [rip + native_overflow]
     lea rcx, [rip + native_overflow_end]
     sub rcx, rsi
+    mov r8d, IMAGE_NATIVE_OVERFLOW
     call native_exec
     jc .Lnative_test_failed
     cmp rax, 255

@@ -23,6 +23,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Virtual disk installation | Single Virtio boot disk, native edits and copied IVX1 after a cold boot, clean export, interruption and destination collision, GPT repair on the copy, conflicting geometry denial, and previous generation fallback |
 | Console | UART commands, headless operation, PS/2 keyboard input, framebuffer output, and isolated IVX1 launch |
 | Volume launch policy | Separate build denies valid IVX1 at startup and at `run`, retains file reads and the built-in editor, and reaches clean idle |
+| Built-in launch catalog | Profile 32 checks exact embedded spans, assigned roles, absent and unknown IDs, and the reserved init PID. Console fixtures verify denial of built-in authority to a volume program. |
 | PS/2 input | Profile 22 verifies keyboard events. Profile 24 verifies relative mouse movement, button press and release, interleaved keyboard input, and ordinary-task denial. |
 | Graphical pointer | QMP movement, corner clipping, exact pixel restoration over console output, keyboard input, and a no-VGA regression |
 | Compiled conditionals | Native IVX1 execution of a nested conditional from the serial and headless console fixtures, including an unselected overflow path |
@@ -56,7 +57,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 82 host unit tests
-and 77 verification pass markers at code commit `ba3acb7`. The markers cover
+and 78 verification pass markers at code commit `21859e1`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -141,6 +142,15 @@ extents or an invalid logical file CRC falls back to the previous valid
 generation. Evidence includes `large-typed-volume.txt` and
 `large-typed-volume.raw`. A separate QEMU probe confirmed that
 `--deny-volume-exec` rejects the full 4,096-byte IVX1 before execution.
+
+Profile 32 admits a cataloged init and rejects shortened, shifted, or
+wrong-slot images. It also rejects absent and unknown slots, and verifies
+that either direction of an init-role and PID mismatch fails. The console
+authority probe launches a volume IVX1 and checks denial of terminal output,
+keyboard input, state creation, and service spawn. The transcripts are
+`launch-catalog.txt`, `native-serial-console.txt`, and
+`native-headless-console.txt`. A separate QEMU run also exercised profile 32
+with the console and volume-deny policy enabled together.
 
 The installed-disk test boots with one Virtio disk. It saves a file with
 the native editor, copies and runs an IVX1 program, and checks both after a

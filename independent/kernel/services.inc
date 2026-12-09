@@ -29,7 +29,6 @@
 .equ SURFACE_RELEASE_SYSCALL, 34
 .equ SURFACE_INPUT_SYSCALL, 37
 .equ SURFACE_TEST_SYNC_SYSCALL, 0x7ff0
-.equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
 .equ SERVICE_FAULT_PID, 4
@@ -117,7 +116,7 @@ task_service_dispatch:
     mov rax, SERVICE_BAD_CALL
     ret
 .Lservice_spawn:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lservice_denied
     cmp rdi, 1
     je .Lservice_receiver
@@ -141,9 +140,11 @@ task_service_dispatch:
 .if INVARIANT_TEST == 25
     lea rdi, [rip + surface_fixture_peer]
     lea rsi, [rip + surface_fixture_peer_end]
+    mov r8d, IMAGE_SURFACE_PEER
 .else
     lea rdi, [rip + surface_input_fixture_peer]
     lea rsi, [rip + surface_input_fixture_peer_end]
+    mov r8d, IMAGE_SURFACE_INPUT_PEER
 .endif
     mov edx, SERVICE_VOLUME_PID
     jmp .Lservice_launch
@@ -152,22 +153,25 @@ task_service_dispatch:
     lea rdi, [rip + receiver_start]
     lea rsi, [rip + receiver_end]
     mov edx, SERVICE_RECEIVER_PID
+    mov r8d, IMAGE_RECEIVER
     jmp .Lservice_launch
 .Lservice_sender:
     lea rdi, [rip + sender_start]
     lea rsi, [rip + sender_end]
     mov edx, SERVICE_SENDER_PID
+    mov r8d, IMAGE_SENDER
     jmp .Lservice_launch
 .Lservice_fault:
     lea rdi, [rip + fault_service_start]
     lea rsi, [rip + fault_service_end]
     mov edx, SERVICE_FAULT_PID
+    mov r8d, IMAGE_FAULT_SERVICE
 .Lservice_launch:
     sub rsi, rdi
     jmp tasks_spawn
 
 .Lservice_wait:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lservice_denied
     cmp rdi, SERVICE_RECEIVER_PID
     jb .Lservice_no_child
@@ -198,7 +202,7 @@ task_service_dispatch:
 
 # Use one CRC-verified, supervisor-owned snapshot for admission and mapping.
 .Lservice_launch_volume:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lservice_denied
     sub rsp, 8
     lea rsi, [rbx + VFS_IO_BUFFER]

@@ -11,6 +11,7 @@ task_validation_run:
     lea rdi, [rip + init_start]
     lea rsi, [rip + init_end]
     sub rsi, rdi
+    mov r8d, IMAGE_SCHEDULE_INIT
     call tasks_run
     jc .Ltask_validation_fail
     mov rbx, [r12 + CTX_WORKSPACE]

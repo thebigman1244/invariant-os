@@ -21,6 +21,7 @@ surface_input_fixture_run:
     lea rdi, [rip + .Lsurface_input_fixture_init]
     lea rsi, [rip + .Lsurface_input_fixture_init_end]
     sub rsi, rdi
+    mov r8d, IMAGE_SURFACE_INPUT_INIT
     call tasks_run
     jc .Lsurface_input_run_failed
     call console_pointer_restore
@@ -41,14 +42,14 @@ surface_input_fixture_run:
 # Native fixture reporting. The UART readiness probe is nonblocking so the
 # PIT keeps advancing while the host drives the PS/2 device through QMP.
 surface_input_fixture_sync:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_VOLUME_PID
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_SURFACE_INPUT_PEER
     jne .Lsurface_input_sync_init
     cmp rdi, SURFACE_INPUT_FIXTURE_READY
     jne .Lsurface_input_sync_denied
     lea rsi, [rip + .Lsurface_input_ready]
     jmp .Lsurface_input_sync_print
 .Lsurface_input_sync_init:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_SURFACE_INPUT_INIT
     jne .Lsurface_input_sync_denied
     test rdi, rdi
     jz .Lsurface_input_sync_uart

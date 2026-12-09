@@ -17,6 +17,7 @@
 .equ TASKS_WATCHDOGS, TASKS_BASE + 112
 .equ TASKS_IDLE_TICKS, TASKS_BASE + 120
 .equ TASKS_RECORDS, TASKS_BASE + 128
+.equ SERVICE_INIT_PID, 1
 .equ SERVICE_VOLUME_PID, 5
 .equ TASKS_VOLUME_STATUS, TASKS_RECORDS + 16 * 128
 .equ TASKS_CONSOLE_FOREGROUND, TASKS_VOLUME_STATUS + 8
@@ -36,6 +37,8 @@
 .equ TASK_PREEMPTIONS, 80
 .equ TASK_WAKE_TICK, 88
 .equ TASK_NET_GRANT, 96
+.equ TASK_ROLE, 104
+.equ TASK_IMAGE_ID, 108
 
 .equ TASK_UNUSED, 0
 .equ TASK_RUNNABLE, 1
@@ -47,7 +50,6 @@
 .equ TASK_SLEEP_LIMIT, 100
 .equ TASK_BUDGET_TICKS, 32
 .equ TASK_RECEIVER, 2
-.equ TASK_SENDER, 3
 
 # At a CPL3 transition, RSP0 points to two supervisor-only metadata words
 # above the five IA-32e hardware slots. All entry points clear IF by gate
@@ -88,8 +90,8 @@
 .endm
 
 # Install the scheduled ring-3 entry points and launch the kernel-owned
-# program in RDI (RSI length). Clear carry only if init exits successfully
-# and all tasks have been reclaimed. Preserve the boot caller's context.
+# program in RDI (RSI length, R8D catalog ID). Clear carry only if init exits
+# successfully and all tasks have been reclaimed. Preserve the boot caller.
 tasks_run:
     push rbx
     push rbp
@@ -100,6 +102,7 @@ tasks_run:
     sub rsp, 8
     mov r14, rdi
     mov r15, rsi
+    mov [rsp], r8d
     mov rbx, [r12 + CTX_WORKSPACE]
     lea rdi, [rbx + TASKS_BASE]
     xor eax, eax
@@ -125,7 +128,8 @@ tasks_run:
 
     mov rdi, r14
     mov rsi, r15
-    mov edx, 1
+    mov edx, SERVICE_INIT_PID
+    mov r8d, [rsp]
     call tasks_spawn
     test rax, rax
     js .Ltasks_finish
@@ -171,21 +175,22 @@ tasks_collect:
     jne .Ltask_collect_live
     mov rax, [rdi + TASK_EXIT_STATUS]
     mov qword ptr [rdi + TASK_PID], 0
+    mov qword ptr [rdi + TASK_ROLE], 0  # Also clears the adjacent image ID.
     mov qword ptr [rdi + TASK_STATE], TASK_UNUSED
     ret
 .Ltask_collect_live:
     mov rax, IPC_WOULD_BLOCK
     ret
 
-# Supervisor-owned source, length and PID in RDI/RSI/RDX. The caller
-# selects the entry point for the source's provenance. RAX is PID or
-# negative errno; RDX points to the task record only on success.
-# Admission precedes allocation and publication as a runnable task.
+# Supervisor-owned source, length, PID and executable ID in RDI/RSI/RDX/R8D.
+# RAX is PID or negative errno; RDX points to the task record on success.
+# Admission derives the role before allocating or publishing a task.
 tasks_spawn:
-    mov r8d, LAUNCH_BUILTIN
+    test r8d, r8d
+    jz .Ltask_spawn_invalid
     jmp .Ltask_spawn_admit
 tasks_spawn_volume:
-    mov r8d, LAUNCH_VOLUME_IVX
+    mov r8d, IMAGE_VOLUME_IVX
 .Ltask_spawn_admit:
     sub rsp, 8
     call launch_admit
@@ -194,8 +199,17 @@ tasks_spawn_volume:
     js .Ltask_admit_rejected
     mov rcx, rax
     test rdx, rdx
-    jz .Ltask_spawn_invalid
-    js .Ltask_spawn_invalid
+    jle .Ltask_spawn_invalid
+    # The scheduler gives the init slot special shutdown and join semantics.
+    cmp r9d, TASK_ROLE_INIT
+    je .Ltask_spawn_init
+    cmp rdx, SERVICE_INIT_PID
+    je .Ltask_spawn_invalid
+    jmp .Ltask_spawn_prepare
+.Ltask_spawn_init:
+    cmp rdx, SERVICE_INIT_PID
+    jne .Ltask_spawn_invalid
+.Ltask_spawn_prepare:
     push rbx
     push rbp
     push r13
@@ -203,6 +217,8 @@ tasks_spawn_volume:
     push r15
     sub rsp, 16
     mov [rsp], rcx
+    mov [rsp + 8], r8d
+    mov [rsp + 12], r9d
     mov r13, rdi
     mov r14, rsi
     mov r15, rdx
@@ -258,6 +274,10 @@ tasks_spawn_volume:
     mov [rbp + TASK_ROOT], rax
     mov qword ptr [rbp + TASK_TICKS_LEFT], TASK_BUDGET_TICKS
     mov [rbp + TASK_PID], r15
+    mov ecx, [rsp + 8]
+    mov [rbp + TASK_IMAGE_ID], ecx
+    mov ecx, [rsp + 12]
+    mov [rbp + TASK_ROLE], ecx
     mov qword ptr [rbp + TASK_STATE], TASK_RUNNABLE
     inc qword ptr [rbx + TASKS_LAUNCHES]
     mov rax, r15
@@ -473,6 +493,7 @@ tasks_schedule:
     call tasks_release_resources
     adc qword ptr [rbx + TASKS_FAILURE], 0
     mov qword ptr [r13 + TASK_PID], 0
+    mov qword ptr [r13 + TASK_ROLE], 0
     mov qword ptr [r13 + TASK_STATE], TASK_UNUSED
     add r13, TASK_STRIDE
     dec ebp
@@ -535,7 +556,7 @@ task_timer_interrupt:
 .if INVARIANT_CONSOLE
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
     jne .Ltask_charge_tick
-    cmp qword ptr [r13 + TASK_PID], 1
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_CONSOLE
     je .Ltask_timer_reschedule
     # Only the kernel-selected built-in editor receives this foreground grant.
     cmp [rbx + TASKS_CONSOLE_FOREGROUND], r13
@@ -607,7 +628,7 @@ task_syscall:
     jmp task_terminate
 
 .Ltask_send:
-    cmp qword ptr [r13 + TASK_PID], TASK_SENDER
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_SENDER
     jne .Ltask_denied
     mov rdx, rsi
     mov rsi, rdi
@@ -620,6 +641,8 @@ task_syscall:
     test rax, rax
     jz .Ltask_sent
     cmp qword ptr [rax + TASK_STATE], TASK_BLOCKED_IPC
+    jne .Ltask_sent
+    cmp dword ptr [rax + TASK_ROLE], TASK_ROLE_RECEIVER
     jne .Ltask_sent
     mov rbp, rax
     mov edi, IPC_RECEIVE_PID
@@ -634,7 +657,7 @@ task_syscall:
     jmp .Ltask_syscall_return
 
 .Ltask_receive:
-    cmp qword ptr [r13 + TASK_PID], TASK_RECEIVER
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_RECEIVER
     jne .Ltask_denied
     mov rsi, rdi
     mov edi, IPC_RECEIVE_PID
