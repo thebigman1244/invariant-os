@@ -2,6 +2,9 @@
 .text
 .include "boot/abi.inc"
 .equ CONSOLE_ACTIVE, 106016
+.if INVARIANT_TEST == 25 && INVARIANT_CONSOLE
+.error "the surface scene and the native console are separate boot profiles"
+.endif
 
 image_start:
     .long IMAGE_MAGIC, IMAGE_VERSION
@@ -177,6 +180,10 @@ next_descriptor:
     call generation_commit_test
     jc init_failure
 .endif
+.if INVARIANT_TEST == 25
+    call surface_fixture_run
+    jc init_failure
+.endif
 .if INVARIANT_CONSOLE
     call console_boot
     jc init_failure
@@ -231,6 +238,9 @@ print_newline:
 .include "kernel/ipc.inc"
 .include "kernel/native.inc"
 .include "kernel/tasks.inc"
+.if INVARIANT_TEST == 25
+.include "kernel/surface.inc"
+.endif
 .include "kernel/virtio_blk.inc"
 .include "fs/volume.inc"
 .include "fs/commit.inc"
@@ -259,6 +269,9 @@ print_newline:
 .include "kernel/usercopy.inc"
 .include "userland/init.inc"
 .include "tests/schedule.inc"
+.if INVARIANT_TEST == 25
+.include "tests/surface.inc"
+.endif
 
 boot_message:     .asciz "Invariant OS 0.2.0 development | original kernel | boot services exited\r\n"
 firmware_message: .asciz "INV kernel: firmware revision 0x"
