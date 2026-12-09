@@ -40,9 +40,9 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 14, root entry | RDI zero-based index, RSI writable buffer for a 32-byte name | One for an entry, zero at end, or a negative error |
 | 15, launch | RDI executable file handle | Child PID 5, or a negative error |
 | 16, open for replacement | RDI filename pointer, RSI filename length | Write-only handle for init's `hello.txt` or `state.txt`, or a negative error |
-| 17, replace | RDI write handle, RSI source pointer, RDX byte count from 1 to 512 | Bytes committed, or a negative error |
+| 17, replace | RDI write handle, RSI source pointer, RDX byte count up to 512, including zero for typed files | Bytes committed, or a negative error |
 | 18, create state file | RDI source pointer, RSI byte count from 1 to 512 | Bytes committed to a new `state.txt`, or a negative error |
-| 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for read-only format 2, 3 for writable format 2, 4 for read-only format 3, or 5 for format 3 with directory creation enabled. Other callers receive a negative error. |
+| 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for read-only format 2, 3 for writable format 2, 4 for read-only format 3, or 5 for format 3 with directory creation and scoped regular-file writes enabled. Other callers receive a negative error. |
 | 23, launch console editor | RDI path pointer, RSI byte count, as in syscall 12 | Child PID for console init to wait on, or a negative error |
 | 24, rename state file | RDI source name pointer, RSI source length, RDX destination name pointer, R10 destination length | Zero or a negative error |
 | 25, remove state file | RDI name pointer, RSI name length | Zero or a negative error |
