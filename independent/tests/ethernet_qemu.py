@@ -17,6 +17,7 @@ FRAME_LENGTH = 60
 IDLE = b"INV kernel: idle (CLI/HLT)"
 VERIFIED = b"INV net: verified isolated Ethernet exchange"
 ECHO_VERIFIED = b"INV net: verified isolated IPv4 ICMP echo reply"
+ARP_VERIFIED = b"INV net: verified ARP resolution and IPv4 echo"
 INIT_ERROR = b"INV kernel error: initialization failed"
 GUEST_IP = bytes((192, 0, 2, 10))
 PEER_IP = bytes((192, 0, 2, 20))
@@ -43,13 +44,13 @@ def check_ethernet(configuration, scratch, loader, clang, timeout, evidence):
     write_disk(image, loader, assemble_kernel(clang, scratch, test_mode=26))
     request = ethernet_frame(PEER, GUEST, b"INVARIANT-TX-26")
     response = ethernet_frame(GUEST, PEER, b"INVARIANT-RX-26")
-    serial = run_exchange(configuration, scratch, image, timeout, request, response, VERIFIED)
+    serial = run_exchanges(configuration, scratch, image, timeout, ((request, response),), VERIFIED)
     if evidence:
         shutil.copyfile(serial, evidence / "ethernet-qemu.txt")
     print("PASS isolated QEMU Virtio Ethernet transmit and receive", flush=True)
 
 
-def run_exchange(configuration, scratch, image, timeout, request, response, marker):
+def run_exchanges(configuration, scratch, image, timeout, exchanges, marker):
     serial = scratch / "serial.txt"
     # The QEMU socket backend sends a network-order length followed by the
     # Ethernet frame. It connects only to this private localhost listener.
@@ -70,12 +71,13 @@ def run_exchange(configuration, scratch, image, timeout, request, response, mark
                 peer, _ = listener.accept()
                 with peer:
                     peer.settimeout(timeout)
-                    frame_length, = struct.unpack(">I", read_exact(peer, 4))
-                    if frame_length != len(request):
-                        raise RuntimeError(f"unexpected Ethernet frame length {frame_length}")
-                    if read_exact(peer, frame_length) != request:
-                        raise RuntimeError("guest transmitted the wrong Ethernet frame")
-                    peer.sendall(struct.pack(">I", len(response)) + response)
+                    for index, (request, response) in enumerate(exchanges, 1):
+                        frame_length, = struct.unpack(">I", read_exact(peer, 4))
+                        if frame_length != len(request):
+                            raise RuntimeError(f"unexpected Ethernet frame {index} length {frame_length}")
+                        if read_exact(peer, frame_length) != request:
+                            raise RuntimeError(f"guest transmitted the wrong Ethernet frame {index}")
+                        peer.sendall(struct.pack(">I", len(response)) + response)
 
                     deadline = monotonic() + timeout
                     while True:
@@ -140,9 +142,42 @@ def check_ipv4_echo(configuration, scratch, loader, clang, timeout, evidence):
     ):
         vm = scratch / name
         vm.mkdir()
-        serial = run_exchange(configuration, vm, image, timeout, request, reply, marker)
+        serial = run_exchanges(configuration, vm, image, timeout, ((request, reply),), marker)
         if marker == INIT_ERROR and ECHO_VERIFIED in serial.read_bytes():
             raise RuntimeError("guest accepted a reply with an invalid checksum")
         if evidence:
             shutil.copyfile(serial, evidence / f"ipv4-echo-{name}.txt")
     print("PASS isolated QEMU IPv4 ICMP echo and invalid-checksum rejection", flush=True)
+
+
+def arp_frame(ethernet_destination, source, source_ip, destination, destination_ip, operation):
+    packet = struct.pack("!HHBBH6s4s6s4s", 1, 0x0800, 6, 4, operation,
+                         source, source_ip, destination, destination_ip)
+    return (ethernet_destination + source + b"\x08\x06" + packet).ljust(FRAME_LENGTH, b"\0")
+
+
+def check_arp_echo(configuration, scratch, loader, clang, timeout, evidence):
+    scratch.mkdir()
+    image = scratch / "invariant-os.img"
+    write_disk(image, loader, assemble_kernel(clang, scratch, test_mode=28))
+    learned = bytes.fromhex("02 44 25 91 78 33")
+    query = arp_frame(b"\xff" * 6, GUEST, GUEST_IP, b"\0" * 6, PEER_IP, 1)
+    answer = arp_frame(GUEST, learned, PEER_IP, GUEST, GUEST_IP, 2)
+    echo = echo_frame(GUEST, learned, GUEST_IP, PEER_IP)
+    echo_reply = echo_frame(learned, GUEST, PEER_IP, GUEST_IP, reply=True)
+    mismatched = bytearray(answer)
+    mismatched[22] ^= 0x04  # ARP sender no longer matches the Ethernet source.
+
+    for name, exchanges, marker in (
+        ("resolved", ((query, answer), (echo, echo_reply)), ARP_VERIFIED),
+        ("bad-sender", ((query, mismatched),), INIT_ERROR),
+    ):
+        vm = scratch / name
+        vm.mkdir()
+        serial = run_exchanges(configuration, vm, image, timeout, exchanges, marker)
+        if marker == INIT_ERROR and ARP_VERIFIED in serial.read_bytes():
+            raise RuntimeError("guest accepted an ARP reply with mismatched sender addresses")
+        if evidence:
+            shutil.copyfile(serial, evidence / f"arp-echo-{name}.txt")
+    print("PASS isolated QEMU ARP resolution, learned IPv4 destination and invalid-sender rejection",
+          flush=True)
