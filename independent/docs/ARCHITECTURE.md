@@ -17,7 +17,10 @@ The scheduler uses PIT interrupts to preempt CPL3 tasks and wake sleepers. Each 
 
 The guest calls the kernel with `int 0x80`. RAX holds the operation number and the result. Negative results denote errors. The initial interface covers task identity and exit, a fixed capability-checked FIFO, service spawn and wait, yield and timer sleep, file operations, and console input and output. The scheduled file calls check task authority, opaque handle ownership, and the whole user buffer before copying. See the [service dispatcher](../kernel/services.inc) and the [volume ABI](VOLUME.md).
 
-Native init supervises a built-in service catalog and can launch a validated IVX1 image from a mounted volume. A volume-launched child receives a separate address space and starts without the parent’s VFS or IPC grants. The [Invariant Language compiler](../language/README.md) runs under host Python and produces IVX1 for status-only tasks with checked integer arithmetic, Boolean comparisons, and structured conditionals.
+Native init supervises a built-in service catalog and can launch a validated IVX1 image from a mounted volume. A volume-launched child receives a separate address space and starts without the parent’s VFS or IPC grants. The [Invariant Language compiler](../language/README.md) runs under host Python and produces IVX1 for status-only tasks with checked integer arithmetic, Boolean comparisons, and structured conditionals. The [IVX1 assembler](../language/ASSEMBLER.md)
+runs on host Python and emits a complete IVX1 task directly from a bounded
+Intel-style x86-64 subset, without an external assembler or linker for that
+task. The same guest loader validates and runs both kinds of task.
 
 ## Storage and console
 

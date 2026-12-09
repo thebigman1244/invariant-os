@@ -39,7 +39,7 @@ verified code commit and test evidence.
 | Processes and IPC | Native init supervises ring-3 tasks. Each task has a private address space, and kernel checks enforce endpoint and handle permissions. |
 | Storage | A secondary Virtio block disk holds the original root-volume format. Its two-generation layout preserves a previous valid snapshot across an interrupted commit. |
 | Executables | The loader validates IVX1 headers and maps native x86-64 code and a private writable stack. |
-| Language | The host compiler type-checks status-only tasks with checked arithmetic, signed comparisons, and structured branches, then emits native IVX1 code. |
+| Tools | The host compiler emits IVX1 from typed status tasks. A host assembler emits IVX1 from a bounded Intel-style x86-64 subset. |
 
 See the [architecture and threat model](independent/docs/ARCHITECTURE.md) and
 [volume format and system calls](independent/docs/VOLUME.md). The
@@ -115,6 +115,22 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --display --vol
 
 Enter `run app.ivx`. The console reports `Exit status 0x0049`. See the
 [language and IVX1 reference](independent/language/README.md).
+
+### Assemble an IVX1 task
+
+From `independent/`, assemble and boot the supplied x86-64 example:
+
+```sh
+python3 tools/build.py --console
+python3 language/assembler.py language/examples/status.asm build/status.ivx
+python3 tools/mkvolume.py build/status-volume.img build/status.ivx
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/status-volume.img
+```
+
+Enter `run status.ivx` to see `Exit status 0x0049`. The assembler runs
+on host Python and handles register operands, literals, and direct label
+branches. The bootloader and kernel still build with Clang. See the
+[assembler reference](independent/language/ASSEMBLER.md).
 
 ## Security and isolation
 
