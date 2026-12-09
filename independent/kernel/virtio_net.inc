@@ -28,26 +28,61 @@
 .equ VN_RX_QUEUE, 0
 .equ VN_TX_QUEUE, 1
 .equ VN_HEADER_BYTES, 10
-.equ VN_FRAME_BYTES, 60
+.equ VN_MIN_FRAME_BYTES, 14
+.equ VN_MAX_FRAME_BYTES, 1514
 .equ VN_RX_PACKET_CAPACITY, 1536
 .equ VN_RX_HEADER, 0
 .equ VN_RX_PACKET, 16
 .equ VN_TX_HEADER, 2048
 .equ VN_TX_PACKET, VN_TX_HEADER + 16
-.if VN_RX_PACKET + VN_RX_PACKET_CAPACITY > VN_TX_HEADER || VN_TX_PACKET + VN_FRAME_BYTES > PAGE_SIZE
+.if VN_RX_PACKET + VN_RX_PACKET_CAPACITY > VN_TX_HEADER || VN_TX_PACKET + VN_MAX_FRAME_BYTES > PAGE_SIZE
 .error "Virtio Ethernet buffers exceed their DMA page"
 .endif
 
-# Runs with interrupts masked. RBX holds the legacy I/O BAR, R13/R14 the
-# ring bases and R15 the DMA data page. Any failed reset retains those pages.
-virtio_net_exchange:
+# Stack scratch holds a CPU-only staging copy while the DMA pages are freed.
+.equ VN_SOURCE, 0
+.equ VN_DESTINATION, 8
+.equ VN_TX_BYTES, 16
+.equ VN_DEST_CAPACITY, 20
+.equ VN_RX_BYTES, 24
+.equ VN_FREE_FAILED, 28
+.equ VN_RX_COPY, 32
+.equ VN_LOCALS, (VN_RX_COPY + VN_MAX_FRAME_BYTES + 15) & -16
+
+# RDI/ESI is a trusted kernel frame and RDX/ECX a trusted output buffer.
+# Returns the received byte count in RAX with carry clear. Failure sets
+# carry, returns zero, and leaves the caller's destination unchanged.
+# Call with interrupts masked. An unconfirmed reset retains the DMA pages.
+virtio_net_frame_exchange:
+    cmp esi, VN_MIN_FRAME_BYTES
+    jb .Lvn_bad_arguments
+    cmp esi, VN_MAX_FRAME_BYTES
+    ja .Lvn_bad_arguments
+    cmp ecx, VN_MIN_FRAME_BYTES
+    jb .Lvn_bad_arguments
+    test rdi, rdi
+    jz .Lvn_bad_arguments
+    test rdx, rdx
+    jz .Lvn_bad_arguments
+    mov eax, esi
+    add rax, rdi
+    jc .Lvn_bad_arguments
+    mov eax, ecx
+    add rax, rdx
+    jc .Lvn_bad_arguments
+
     push rbp
     push rbx
     push r13
     push r14
     push r15
-    sub rsp, 16
-    mov byte ptr [rsp], 1
+    sub rsp, VN_LOCALS
+    mov [rsp + VN_SOURCE], rdi
+    mov [rsp + VN_DESTINATION], rdx
+    mov [rsp + VN_TX_BYTES], esi
+    mov [rsp + VN_DEST_CAPACITY], ecx
+    mov dword ptr [rsp + VN_RX_BYTES], 0
+    mov byte ptr [rsp + VN_FREE_FAILED], 0
     xor r13d, r13d
     xor r14d, r14d
     xor r15d, r15d
@@ -58,7 +93,8 @@ virtio_net_exchange:
     mov eax, 4
     call vn_pci_read
     mov bp, ax
-    or ax, VN_PCI_COMMAND_IO | VN_PCI_COMMAND_DMA | VN_PCI_COMMAND_INTX_OFF
+    or ax, VN_PCI_COMMAND_IO | VN_PCI_COMMAND_INTX_OFF
+    and ax, ~VN_PCI_COMMAND_DMA
     out dx, ax
     call vn_reset
     jc .Lvn_stop_without_free
@@ -91,9 +127,9 @@ virtio_net_exchange:
     call vn_configure_queue
     jc .Lvn_cleanup
 
-    lea rsi, [rip + vn_transmit_frame]
+    mov rsi, [rsp + VN_SOURCE]
     lea rdi, [r15 + VN_TX_PACKET]
-    mov ecx, VN_FRAME_BYTES
+    mov ecx, [rsp + VN_TX_BYTES]
     cld
     rep movsb
 
@@ -105,9 +141,16 @@ virtio_net_exchange:
     mov rdi, r14
     lea rsi, [r15 + VN_TX_HEADER]
     xor edx, edx
-    mov ecx, VN_FRAME_BYTES
+    mov ecx, [rsp + VN_TX_BYTES]
     call vn_publish_chain
 
+    mov eax, 4
+    call vn_pci_read
+    or ax, VN_PCI_COMMAND_DMA
+    out dx, ax
+    in ax, dx
+    test ax, VN_PCI_COMMAND_DMA
+    jz .Lvn_cleanup
     mov dx, bx
     add dx, VN_DEVICE_STATUS
     mov al, VN_ACKNOWLEDGE | VN_DRIVER | VN_DRIVER_OK
@@ -129,16 +172,18 @@ virtio_net_exchange:
     mov rdi, r13
     call vn_wait_used
     jc .Lvn_cleanup
-    cmp dword ptr [r13 + VN_RING_USED + 8], VN_HEADER_BYTES + VN_FRAME_BYTES
-    jne .Lvn_cleanup
+    mov eax, [r13 + VN_RING_USED + 8]
+    sub eax, VN_HEADER_BYTES
+    jc .Lvn_cleanup
+    cmp eax, VN_MIN_FRAME_BYTES
+    jb .Lvn_cleanup
+    cmp eax, VN_MAX_FRAME_BYTES
+    ja .Lvn_cleanup
+    cmp eax, [rsp + VN_DEST_CAPACITY]
+    ja .Lvn_cleanup
     cmp word ptr [r15 + VN_RX_HEADER], 0  # No checksum flags or segmentation.
     jne .Lvn_cleanup
-    lea rsi, [rip + vn_receive_frame]
-    lea rdi, [r15 + VN_RX_PACKET]
-    mov ecx, VN_FRAME_BYTES
-    repe cmpsb
-    jne .Lvn_cleanup
-    mov byte ptr [rsp], 0
+    mov [rsp + VN_RX_BYTES], eax
 
 .Lvn_cleanup:
     call vn_reset
@@ -147,42 +192,56 @@ virtio_net_exchange:
     jc .Lvn_failed
     test r15, r15
     jz .Lvn_free_tx
+    lea rsi, [r15 + VN_RX_PACKET]
+    lea rdi, [rsp + VN_RX_COPY]
+    mov ecx, [rsp + VN_RX_BYTES]
+    rep movsb
     mov rdi, r15
     call frame_free
     setc al
-    or [rsp], al
+    or [rsp + VN_FREE_FAILED], al
 .Lvn_free_tx:
     test r14, r14
     jz .Lvn_free_rx
     mov rdi, r14
     call vn_free_ring
     setc al
-    or [rsp], al
+    or [rsp + VN_FREE_FAILED], al
 .Lvn_free_rx:
     test r13, r13
     jz .Lvn_check_result
     mov rdi, r13
     call vn_free_ring
     setc al
-    or [rsp], al
+    or [rsp + VN_FREE_FAILED], al
 .Lvn_check_result:
-    cmp byte ptr [rsp], 0
-    je .Lvn_success
-    jmp .Lvn_failed
+    cmp byte ptr [rsp + VN_FREE_FAILED], 0
+    jne .Lvn_failed
+    mov eax, [rsp + VN_RX_BYTES]
+    test eax, eax
+    jz .Lvn_failed
+    mov ecx, eax
+    lea rsi, [rsp + VN_RX_COPY]
+    mov rdi, [rsp + VN_DESTINATION]
+    rep movsb
+    clc
+    jmp .Lvn_return
 .Lvn_stop_without_free:
     call vn_disable_dma
 .Lvn_failed:
+    xor eax, eax
     stc
-    jmp .Lvn_return
-.Lvn_success:
-    clc
 .Lvn_return:
-    lea rsp, [rsp + 16]
+    lea rsp, [rsp + VN_LOCALS]
     pop r15
     pop r14
     pop r13
     pop rbx
     pop rbp
+    ret
+.Lvn_bad_arguments:
+    xor eax, eax
+    stc
     ret
 
 # Read a dword at an aligned configuration offset in EAX.
@@ -404,6 +463,33 @@ vn_wait_used:
     stc
     ret
 
+.if INVARIANT_TEST == 26
+.equ VN_FRAME_BYTES, 60
+
+# Profile 26 expects both an exact transmit frame and an exact peer reply.
+virtio_net_exchange:
+    sub rsp, 72
+    lea rdi, [rip + vn_transmit_frame]
+    mov esi, VN_FRAME_BYTES
+    mov rdx, rsp
+    mov ecx, VN_FRAME_BYTES
+    call virtio_net_frame_exchange
+    jc .Lvn_fixture_failed
+    cmp eax, VN_FRAME_BYTES
+    jne .Lvn_fixture_failed
+    lea rsi, [rip + vn_receive_frame]
+    mov rdi, rsp
+    mov ecx, VN_FRAME_BYTES
+    repe cmpsb
+    jne .Lvn_fixture_failed
+    clc
+    jmp .Lvn_fixture_return
+.Lvn_fixture_failed:
+    stc
+.Lvn_fixture_return:
+    lea rsp, [rsp + 72]
+    ret
+
 vn_transmit_frame:
     .byte 0x02, 0x00, 0x00, 0x00, 0x00, 0x01
     .byte 0x52, 0x54, 0x00, 0x12, 0x34, 0x77
@@ -417,3 +503,4 @@ vn_receive_frame:
     .ascii "INVARIANT-RX-26"
     .zero VN_FRAME_BYTES - (. - vn_receive_frame)
 virtio_net_test_message: .asciz "INV net: verified isolated Ethernet exchange\r\n"
+.endif
