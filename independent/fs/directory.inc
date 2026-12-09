@@ -89,15 +89,27 @@ volume_mount_typed:
     mov edx, [r13 + VOLUME_LENGTH_FIELD]
     test edx, edx
     jz .Ltyped_no_extent
-    cmp edx, VOLUME_SECTOR_BYTES
+    cmp edx, VOLUME_TYPED_FILE_BYTES
     ja .Ltyped_bad
     mov rax, [r13 + VOLUME_LBA_FIELD]
-    cmp rax, 2
+    cmp rax, VOLUME_TYPED_DATA_FIRST
     jb .Ltyped_bad
     cmp rax, VOLUME_SLOT_SECTORS
     jae .Ltyped_bad
-    bts r15d, eax
-    jc .Ltyped_bad
+    lea ecx, [rdx + VOLUME_SECTOR_BYTES - 1]
+    shr ecx, 9
+    lea edx, [rax + rcx]
+    cmp edx, VOLUME_SLOT_SECTORS
+    ja .Ltyped_bad
+    # Expand the complete contiguous extent into the sector ownership map.
+    mov edx, 1
+    shl edx, cl
+    dec edx
+    mov ecx, eax
+    shl edx, cl
+    test r15d, edx
+    jnz .Ltyped_bad
+    or r15d, edx
     jmp .Ltyped_unique
 .Ltyped_no_extent:
     mov rax, [r13 + VOLUME_LBA_FIELD]

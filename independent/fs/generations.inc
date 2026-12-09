@@ -8,6 +8,12 @@
 .equ VOLUME_FOOTER_SECTOR_CRCS, 16
 .equ VOLUME_FOOTER_CRC, 56
 .equ VOLUME_FOOTER_BYTES, 60
+.equ VOLUME_TYPED_DATA_FIRST, 2
+.equ VOLUME_TYPED_DATA_SECTORS, VOLUME_SLOT_SECTORS - VOLUME_TYPED_DATA_FIRST
+.equ VOLUME_TYPED_FILE_BYTES, VOLUME_TYPED_DATA_SECTORS * VOLUME_SECTOR_BYTES
+.if VOLUME_TYPED_FILE_BYTES > PAGE_SIZE
+.error "typed slot data must fit one frame"
+.endif
 
 # Validate both slots before ranking them. Fully valid duplicate generations
 # make the disk ambiguous. RDI is capacity, ESI is the inner format selector,
@@ -134,9 +140,11 @@ volume_mount_generation_payload:
     je volume_mount_typed
     jmp volume_mount_inner
 
-# Check the logical CRC and zero padding for each file extent, and require
-# unused sectors to be zero. Typed directories and empty files have no LBA.
+# Check data CRCs and zero padding before a generation can be selected.
 volume_validate_slot_data:
+    mov rax, [r12 + CTX_WORKSPACE]
+    cmp dword ptr [rax + VOLUME_FORMAT], VOLUME_TYPED
+    je volume_validate_typed_slot_data
     push rbx
     push r13
     push r14
@@ -191,5 +199,77 @@ volume_validate_slot_data:
     pop r15
     pop r14
     pop r13
+    pop rbx
+    ret
+
+
+# Read the typed data area into one frame. The checked directory supplies
+# non-overlapping extents, so walk runs and gaps in ascending sector order.
+volume_validate_typed_slot_data:
+    push rbx
+    push rbp
+    push r13
+    push r14
+    push r15
+    mov rbx, [r12 + CTX_WORKSPACE]
+    cld
+    call vm_zero_frame
+    jc .Ltyped_data_bad
+    mov rbp, rax
+    mov rdi, [rbx + VOLUME_BASE]
+    add rdi, VOLUME_TYPED_DATA_FIRST
+    mov rsi, rbp
+    mov edx, VOLUME_TYPED_DATA_SECTORS
+    call volume_read_sector_run
+    jc .Ltyped_data_reject
+    mov r13d, VOLUME_TYPED_DATA_FIRST
+.Ltyped_data_sector:
+    mov r15, [rbx + VOLUME_STATE]
+    dec r15
+    lea r14, [rbx + VOLUME_DIRECTORY]
+.Ltyped_data_lookup:
+    test r15, r15
+    jz .Ltyped_data_check
+    cmp r13, [r14 + VOLUME_LBA_FIELD]
+    je .Ltyped_data_check
+    add r14, VOLUME_ENTRY_BYTES
+    dec r15
+    jmp .Ltyped_data_lookup
+.Ltyped_data_check:
+    lea rax, [r13 - VOLUME_TYPED_DATA_FIRST]
+    shl rax, 9
+    lea rsi, [rbp + rax]
+    test r15, r15
+    jz .Ltyped_data_gap
+    mov rdi, r14
+    call volume_check_typed_extent
+    jc .Ltyped_data_reject
+    add eax, VOLUME_SECTOR_BYTES - 1
+    shr eax, 9
+    jmp .Ltyped_data_next
+.Ltyped_data_gap:
+    mov rdi, rsi
+    mov ecx, VOLUME_SECTOR_BYTES / 8
+    xor eax, eax
+    repe scasq
+    jne .Ltyped_data_reject
+    mov eax, 1
+.Ltyped_data_next:
+    add r13d, eax
+    cmp r13d, VOLUME_SLOT_SECTORS
+    jb .Ltyped_data_sector
+    mov rdi, rbp
+    call frame_free
+    jmp .Ltyped_data_return
+.Ltyped_data_reject:
+    mov rdi, rbp
+    call frame_free
+.Ltyped_data_bad:
+    stc
+.Ltyped_data_return:
+    pop r15
+    pop r14
+    pop r13
+    pop rbp
     pop rbx
     ret

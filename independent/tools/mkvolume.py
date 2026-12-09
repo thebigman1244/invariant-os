@@ -38,7 +38,7 @@ def volume_image(files):
 
 
 def directory_image(root):
-    from directory_volume import Entry, EntryType, ROOT_ID, Snapshot, create_volume
+    from directory_volume import Entry, EntryType, MAX_FILE_BYTES, ROOT_ID, Snapshot, create_volume
 
     if root.is_symlink() or not root.is_dir():
         raise ValueError("tree input must be a directory")
@@ -59,7 +59,7 @@ def directory_image(root):
                 add_children(child, object_id)
             elif child.is_file():
                 with child.open("rb") as stream:
-                    data = stream.read(SECTOR + 1)
+                    data = stream.read(MAX_FILE_BYTES + 1)
                 entries.append(Entry(object_id, parent_id, EntryType.FILE, child.name, data))
             else:
                 raise ValueError(f"input is not a file or directory: {child}")

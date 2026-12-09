@@ -23,6 +23,7 @@ from build import ROOT, assemble_kernel, build
 from console_qemu import check_console, check_denied_volume_launch, check_export
 from functions_qemu import check_functions_console
 from installed_qemu import check_installed_disk
+from large_volume_qemu import check_large_volume
 from linker_qemu import check_linked_console
 from locals_qemu import check_locals_console
 from native_install_qemu import check_native_install
@@ -671,6 +672,8 @@ def main():
                          args.timeout, args.evidence_dir)
             check_directory_volumes(configuration, scratch / "typed-volume", console_image,
                                     args.timeout, args.evidence_dir)
+            check_large_volume(configuration, scratch / "large-volume", console_image, clang,
+                               args.timeout, args.evidence_dir)
             check_typed_export(configuration, scratch / "typed-export", console_image,
                                args.timeout, args.evidence_dir)
             check_installed_disk(configuration, scratch / "installed-disk", clang,

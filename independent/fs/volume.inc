@@ -299,18 +299,22 @@ volume_read:
     pop rsi
     jc .Lvolume_read_missing
     mov rdi, rax
+    mov edx, VOLUME_SECTOR_BYTES
     jmp volume_read_index
 .Lvolume_read_missing:
     xor eax, eax
     stc
     ret
 
-# RDI is a directory index and RSI points to a kernel buffer of one sector.
-# A miss leaves the mount valid. Any I/O or CRC failure invalidates it.
+# RDI is a directory index, RSI trusted output, RDX its byte capacity.
+# An insufficient capacity leaves the mount valid. A failed data check
+# invalidates it. Only checked logical bytes are copied to the caller.
 volume_read_index:
     push rbx
+    push rbp
     push r13
     push r14
+    push r15
     cld
     mov rbx, [r12 + CTX_WORKSPACE]
     mov r13, rsi
@@ -322,43 +326,157 @@ volume_read_index:
     jae .Lvolume_read_bad
     shl rdi, 6
     lea r14, [rbx + VOLUME_DIRECTORY + rdi]
+    mov ebp, [r14 + VOLUME_LENGTH_FIELD]
+    cmp rbp, rdx
+    ja .Lvolume_read_bad
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
-    jne .Lvolume_read_sector
+    jne .Lvolume_read_flat
     cmp byte ptr [r14 + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
     jne .Lvolume_read_bad
-    cmp dword ptr [r14 + VOLUME_LENGTH_FIELD], 0
-    jne .Lvolume_read_sector
-    xor eax, eax
-    clc
-    jmp .Lvolume_read_done
-.Lvolume_read_sector:
+    test ebp, ebp
+    jz .Lvolume_read_empty
+    test r13, r13
+    jz .Lvolume_read_bad
+    cmp ebp, VOLUME_SECTOR_BYTES
+    jbe .Lvolume_read_typed_small
+
+    call vm_zero_frame
+    jc .Lvolume_read_bad
+    mov r15, rax
     mov rdi, [r14 + VOLUME_LBA_FIELD]
     add rdi, [rbx + VOLUME_BASE]
+    mov rsi, r15
+    lea edx, [rbp + VOLUME_SECTOR_BYTES - 1]
+    shr edx, 9
+    call volume_read_sector_run
+    jc .Lvolume_read_typed_reject
+    mov rdi, r14
+    mov rsi, r15
+    call volume_check_typed_extent
+    jc .Lvolume_read_typed_reject
+    mov rdi, r13
+    mov rsi, r15
+    mov ecx, ebp
+    rep movsb
+    mov rdi, r15
+    call frame_free
+    jc .Lvolume_read_bad
+    jmp .Lvolume_read_success
+
+.Lvolume_read_typed_small:
+    call .Lvolume_read_cached_sector
+    jc .Lvolume_read_invalidate
+    mov rdi, r14
     lea rsi, [rbx + VOLUME_BUFFER]
-    call volume_read_sector
+    call volume_check_typed_extent
+    jc .Lvolume_read_invalidate
+    jmp .Lvolume_read_copy_cached
+.Lvolume_read_flat:
+    test r13, r13
+    jz .Lvolume_read_bad
+    call .Lvolume_read_cached_sector
     jc .Lvolume_read_invalidate
     lea rdi, [rbx + VOLUME_BUFFER]
-    mov esi, [r14 + VOLUME_LENGTH_FIELD]
+    mov esi, ebp
     call volume_crc32
     cmp eax, [r14 + VOLUME_CRC_FIELD]
     jne .Lvolume_read_invalidate
-    mov eax, [r14 + VOLUME_LENGTH_FIELD]
-    mov ecx, eax
+.Lvolume_read_copy_cached:
     mov rdi, r13
     lea rsi, [rbx + VOLUME_BUFFER]
+    mov ecx, ebp
     rep movsb
+.Lvolume_read_success:
+.Lvolume_read_empty:
+    mov eax, ebp
     clc
     jmp .Lvolume_read_done
 
+.Lvolume_read_typed_reject:
+    mov rdi, r15
+    call frame_free
 .Lvolume_read_invalidate:
     call volume_unpublish
 .Lvolume_read_bad:
     xor eax, eax
     stc
 .Lvolume_read_done:
+    pop r15
     pop r14
     pop r13
+    pop rbp
     pop rbx
+    ret
+.Lvolume_read_cached_sector:
+    mov rdi, [r14 + VOLUME_LBA_FIELD]
+    add rdi, [rbx + VOLUME_BASE]
+    lea rsi, [rbx + VOLUME_BUFFER]
+    jmp volume_read_sector
+
+# RDI volume-relative first sector, RSI trusted output, RDX sector count.
+# Callers reserve enough space for every sector, including the final tail.
+volume_read_sector_run:
+    test rdx, rdx
+    jz .Lvolume_run_bad
+    cmp rdx, VOLUME_TYPED_DATA_SECTORS
+    ja .Lvolume_run_bad
+    push r13
+    push r14
+    push r15
+    mov r13, rdi
+    mov r14, rsi
+    mov r15, rdx
+.Lvolume_run_next:
+    mov rdi, r13
+    mov rsi, r14
+    call volume_read_sector
+    jc .Lvolume_run_done
+    inc r13
+    add r14, VOLUME_SECTOR_BYTES
+    dec r15
+    jnz .Lvolume_run_next
+    clc
+.Lvolume_run_done:
+    pop r15
+    pop r14
+    pop r13
+    ret
+.Lvolume_run_bad:
+    stc
+    ret
+
+# RDI is a validated nonempty typed record, RSI its full rounded extent.
+# Return the logical byte length only when the CRC and final tail match.
+volume_check_typed_extent:
+    push r13
+    push r14
+    push r15
+    mov r13, rdi
+    mov r14, rsi
+    mov r15d, [r13 + VOLUME_LENGTH_FIELD]
+    mov rdi, r14
+    mov esi, r15d
+    call volume_crc32
+    cmp eax, [r13 + VOLUME_CRC_FIELD]
+    jne .Lvolume_check_extent_bad
+    mov ecx, r15d
+    neg ecx
+    and ecx, VOLUME_SECTOR_BYTES - 1
+    jz .Lvolume_check_extent_ok
+    lea rdi, [r14 + r15]
+    xor eax, eax
+    repe scasb
+    jne .Lvolume_check_extent_bad
+.Lvolume_check_extent_ok:
+    mov eax, r15d
+    clc
+    jmp .Lvolume_check_extent_done
+.Lvolume_check_extent_bad:
+    stc
+.Lvolume_check_extent_done:
+    pop r15
+    pop r14
+    pop r13
     ret
 
 # Reflected IEEE CRC-32. RDI bytes, RSI length, EAX result.
