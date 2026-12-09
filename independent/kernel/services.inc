@@ -61,7 +61,7 @@ task_service_dispatch:
     cmp rax, ROOT_READ_TYPED_DIR_SYSCALL
     je vfs_read_typed_dir
     cmp rax, ROOT_MKDIR_SYSCALL
-    je vfs_mkdir_root
+    je vfs_mkdir
     cmp rax, KEYBOARD_POLL_SYSCALL
     je keyboard_syscall_poll
 .if INVARIANT_CONSOLE

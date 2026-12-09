@@ -63,14 +63,30 @@ vfs_open_path:
     mov rax, -21
     ret
 
-# Copy the entire counted path into private kernel scratch before parsing.
-# Callers have already checked the mount format and caller authority.
+# Resolve a counted absolute path. Callers have checked the mount format
+# and caller authority.
 vfs_resolve_typed_path:
+    sub rsp, VOLUME_TYPED_PATH_BYTES + 8
+    mov rdx, rsp
+    call vfs_read_typed_path
+    test rax, rax
+    js .Lvfs_typed_lookup_return
+    mov rdi, rsp
+    mov rsi, rax
+    call volume_typed_resolve
+.Lvfs_typed_lookup_return:
+    add rsp, VOLUME_TYPED_PATH_BYTES + 8
+    ret
+
+# Copy and parse the entire counted user path. RDX is trusted scratch for
+# the padded components. Return a component count, or a negative errno.
+vfs_read_typed_path:
     test rsi, rsi
     jz .Lvfs_bounds
     cmp rsi, VOLUME_TYPED_PATH_BYTES
     ja .Lvfs_bounds
     sub rsp, VOLUME_TYPED_PATH_BYTES + 8
+    mov [rsp + VOLUME_TYPED_PATH_BYTES], rdx
     mov rdx, rsi
     mov rsi, rdi
     mov rdi, rsp
@@ -78,7 +94,8 @@ vfs_resolve_typed_path:
     jc .Lvfs_path_fault
     mov rdi, rsp
     mov rsi, rdx
-    call volume_typed_resolve
+    mov rdx, [rsp + VOLUME_TYPED_PATH_BYTES]
+    call volume_typed_parse_path
     jmp .Lvfs_path_return
 .Lvfs_path_fault:
     mov rax, -14

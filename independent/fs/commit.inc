@@ -67,7 +67,7 @@ volume_commit_file:
     ja .Lcommit_invalid
     jmp .Lcommit_prepare
 
-# RDI is a preflighted 32-byte padded name for a new typed root directory.
+# RDI is a preflighted padded name and ESI is its validated typed parent ID.
 volume_commit_mkdir:
     mov rcx, rdi
     mov r8d, COMMIT_MKDIR
@@ -206,7 +206,7 @@ volume_commit_rename:
     # The unused row is zeroed at mount, including the extent fields.
     mov eax, [r14 + VOLUME_NEXT_OBJECT_ID]
     mov [rdi + VOLUME_TYPED_ID - VOLUME_NAME_BYTES], ax
-    mov word ptr [rdi + VOLUME_TYPED_PARENT - VOLUME_NAME_BYTES], VOLUME_ROOT_ID
+    mov [rdi + VOLUME_TYPED_PARENT - VOLUME_NAME_BYTES], r15w
     mov byte ptr [rdi + VOLUME_TYPED_KIND - VOLUME_NAME_BYTES], VOLUME_KIND_DIRECTORY
     mov qword ptr [rsp + COMMIT_FILE_SECTOR], -1
     jmp .Lcommit_directory_checksum
