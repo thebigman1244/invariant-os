@@ -1,5 +1,5 @@
-# Init selects a replacement target. Typed grants are issued only to the
-# active console and apply to regular files directly under /notes.
+# Init selects a replacement target. Typed grants belong to the active
+# console and cover direct regular-file children of its writable directory.
 vfs_open_write:
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
     je vfs_open_typed_write
@@ -57,17 +57,11 @@ vfs_open_typed_write:
     test rax, rax
     js .Lvfs_write_typed_return
     mov rdi, rsp
-    call vfs_check_note_scope
-    jc .Lvfs_write_typed_denied
-    call vfs_check_generation_writer
-    jc .Lvfs_write_typed_readonly
-    mov rdi, rsp
-    mov esi, 1
-    call volume_typed_resolve
-    call volume_typed_directory_id
+    mov rsi, rax
+    call vfs_resolve_write_parent
     test rax, rax
     js .Lvfs_write_typed_return
-    lea rdi, [rsp + VOLUME_NAME_BYTES]
+    mov rdi, rdx
     mov esi, eax
     call volume_typed_find_child
     test rax, rax
@@ -83,12 +77,6 @@ vfs_open_typed_write:
 .Lvfs_write_typed_flat:
     add rsp, VOLUME_TYPED_PATH_BYTES + 8
     jmp .Lvfs_write_open_flat
-.Lvfs_write_typed_denied:
-    mov rax, -13
-    jmp .Lvfs_write_typed_return
-.Lvfs_write_typed_readonly:
-    mov rax, -30
-    jmp .Lvfs_write_typed_return
 .Lvfs_write_typed_missing:
     mov rax, -2
     jmp .Lvfs_write_typed_return
@@ -104,19 +92,84 @@ vfs_open_typed_write:
     mov rax, -13
     ret
 
-# RDI is the parsed path; RAX is the component count. The first padded name
-# must be exactly "notes" and the target must be its direct child.
-vfs_check_note_scope:
-    cmp rax, 2
-    jne .Lvfs_note_outside
-    cmp dword ptr [rdi], 0x65746f6e
-    jne .Lvfs_note_outside
-    cmp dword ptr [rdi + 4], 's'
-    jne .Lvfs_note_outside
-    clc
+# Resolve a canonical counted directory path and replace the session grant
+# only after every check has succeeded. The mount never supplies this grant.
+vfs_select_write_directory:
+    cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
+    jne .Lvfs_write_grant_denied
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lvfs_write_grant_denied
+    cmp qword ptr [rbx + VOLUME_STATE], 0
+    je .Lvfs_write_grant_missing
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lvfs_write_grant_readonly
+    sub rsp, 8
+    call vfs_check_generation_writer
+    jc .Lvfs_write_grant_device
+    call vfs_resolve_typed_path
+    call volume_typed_directory_id
+    test rax, rax
+    js .Lvfs_write_grant_return
+    mov [rbx + VFS_WRITE_DIRECTORY_ID], eax
+    call vfs_revoke_handles
+.Lvfs_write_grant_return:
+    add rsp, 8
     ret
-.Lvfs_note_outside:
-    stc
+.Lvfs_write_grant_device:
+    add rsp, 8
+.Lvfs_write_grant_readonly:
+    mov rax, -30
+    ret
+.Lvfs_write_grant_missing:
+    mov rax, -2
+    ret
+.Lvfs_write_grant_denied:
+    mov rax, -13
+    ret
+
+# RDI points to parsed components and RSI is their count. Return the allowed
+# parent ID in RAX and the name pointer in RDX, or a negative errno in RAX.
+# A zero session grant leaves the original exact /notes scope in effect.
+vfs_resolve_write_parent:
+    test rsi, rsi
+    jz .Lvfs_write_grant_denied
+    push r14
+    push r15
+    sub rsp, 8
+    mov r14d, [rbx + VFS_WRITE_DIRECTORY_ID]
+    test r14d, r14d
+    jnz .Lvfs_write_parent_device
+    cmp rsi, 2
+    jne .Lvfs_write_parent_denied
+    cmp dword ptr [rdi], 0x65746f6e
+    jne .Lvfs_write_parent_denied
+    cmp dword ptr [rdi + 4], 's'
+    jne .Lvfs_write_parent_denied
+.Lvfs_write_parent_device:
+    call vfs_check_generation_writer
+    jc .Lvfs_write_parent_readonly
+    dec rsi
+    mov r15, rsi
+    shl r15, 5
+    add r15, rdi
+    call volume_typed_resolve
+    call volume_typed_directory_id
+    test rax, rax
+    js .Lvfs_write_parent_return
+    mov rdx, r15
+    test r14d, r14d
+    jz .Lvfs_write_parent_return
+    cmp eax, r14d
+    je .Lvfs_write_parent_return
+.Lvfs_write_parent_denied:
+    mov rax, -13
+    jmp .Lvfs_write_parent_return
+.Lvfs_write_parent_readonly:
+    mov rax, -30
+.Lvfs_write_parent_return:
+    add rsp, 8
+    pop r15
+    pop r14
     ret
 
 # RDI write handle, RSI user source, RDX byte count. Preflight copies the
@@ -411,9 +464,7 @@ state_backup_file_name: .asciz "state-backup.txt"
 .equ STATE_BACKUP_NAME_LENGTH, . - state_backup_file_name - 1
     .zero VOLUME_NAME_BYTES - STATE_BACKUP_NAME_LENGTH - 1
 
-.equ VFS_NOTE_SOURCE_NAME, VOLUME_NAME_BYTES
 .equ VFS_NOTE_DEST_PATH, VOLUME_TYPED_PATH_BYTES
-.equ VFS_NOTE_DEST_NAME, VFS_NOTE_DEST_PATH + VOLUME_NAME_BYTES
 .equ VFS_NOTE_RENAME, 2 * VOLUME_TYPED_PATH_BYTES
 .equ VFS_NOTE_PARENT, VFS_NOTE_RENAME + 4
 .equ VFS_NOTE_OBJECT, VFS_NOTE_PARENT + 4
@@ -421,10 +472,12 @@ state_backup_file_name: .asciz "state-backup.txt"
 .equ VFS_NOTE_COUNT, VFS_NOTE_NEXT_ID + 4
 .equ VFS_NOTE_EXTENT, VFS_NOTE_COUNT + 8
 .equ VFS_NOTE_CONTENT, VFS_NOTE_EXTENT + 8
-.equ VFS_NOTE_LOCALS, 2 * VOLUME_TYPED_PATH_BYTES + 48
+.equ VFS_NOTE_SOURCE_NAME, VFS_NOTE_CONTENT + 8
+.equ VFS_NOTE_DEST_NAME, VFS_NOTE_SOURCE_NAME + 8
+.equ VFS_NOTE_LOCALS, 2 * VOLUME_TYPED_PATH_BYTES + 64
 
-# Typed 24/25 accept only paths to direct children of the root notes
-# directory. R8D is one for rename and zero for remove.
+# Typed 24/25 accept paths to direct children of the writable directory.
+# R8D is one for rename and zero for remove.
 vfs_note_mutation:
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
     jne .Lvfs_state_denied
@@ -441,10 +494,14 @@ vfs_note_mutation:
     test rax, rax
     js .Lvfs_note_mutation_return
     mov rdi, rsp
-    call vfs_check_note_scope
-    jc .Lvfs_note_mutation_denied
+    mov rsi, rax
+    call vfs_resolve_write_parent
+    test rax, rax
+    js .Lvfs_note_mutation_return
+    mov [rsp + VFS_NOTE_PARENT], eax
+    mov [rsp + VFS_NOTE_SOURCE_NAME], rdx
     cmp dword ptr [rsp + VFS_NOTE_RENAME], 0
-    je .Lvfs_note_mutation_parent
+    je .Lvfs_note_mutation_source
     mov rdi, rbp
     mov rsi, r15
     lea rdx, [rsp + VFS_NOTE_DEST_PATH]
@@ -452,21 +509,17 @@ vfs_note_mutation:
     test rax, rax
     js .Lvfs_note_mutation_return
     lea rdi, [rsp + VFS_NOTE_DEST_PATH]
-    call vfs_check_note_scope
-    jc .Lvfs_note_mutation_denied
-
-.Lvfs_note_mutation_parent:
-    call vfs_check_generation_writer
-    jc .Lvfs_note_mutation_readonly
-    mov rdi, rsp
-    mov esi, 1
-    call volume_typed_resolve
-    call volume_typed_directory_id
+    mov rsi, rax
+    call vfs_resolve_write_parent
     test rax, rax
     js .Lvfs_note_mutation_return
-    mov [rsp + VFS_NOTE_PARENT], eax
-    lea rdi, [rsp + VFS_NOTE_SOURCE_NAME]
-    mov esi, eax
+    cmp eax, [rsp + VFS_NOTE_PARENT]
+    jne .Lvfs_note_mutation_denied
+    mov [rsp + VFS_NOTE_DEST_NAME], rdx
+
+.Lvfs_note_mutation_source:
+    mov rdi, [rsp + VFS_NOTE_SOURCE_NAME]
+    mov esi, [rsp + VFS_NOTE_PARENT]
     call volume_typed_find_child
     test rax, rax
     jz .Lvfs_note_mutation_missing
@@ -491,7 +544,7 @@ vfs_note_mutation:
     xor r15d, r15d
     cmp dword ptr [rsp + VFS_NOTE_RENAME], 0
     je .Lvfs_note_mutation_remove
-    lea r15, [rsp + VFS_NOTE_DEST_NAME]
+    mov r15, [rsp + VFS_NOTE_DEST_NAME]
     mov rdi, r15
     mov esi, [rsp + VFS_NOTE_PARENT]
     call volume_typed_find_child
@@ -549,7 +602,7 @@ vfs_note_mutation:
     xor eax, eax
     jmp .Lvfs_note_mutation_return
 .Lvfs_note_mutation_verify_remove:
-    lea rdi, [rsp + VFS_NOTE_SOURCE_NAME]
+    mov rdi, [rsp + VFS_NOTE_SOURCE_NAME]
     call volume_typed_find_child
     test rax, rax
     jz .Lvfs_note_mutation_return
@@ -558,9 +611,6 @@ vfs_note_mutation:
     jmp .Lvfs_note_mutation_return
 .Lvfs_note_mutation_denied:
     mov rax, -13
-    jmp .Lvfs_note_mutation_return
-.Lvfs_note_mutation_readonly:
-    mov rax, -30
     jmp .Lvfs_note_mutation_return
 .Lvfs_note_mutation_missing:
     mov rax, -2
@@ -621,31 +671,33 @@ vfs_copy_note:
     call vfs_read_typed_path
     test rax, rax
     js .Lvfs_node_return
-    cmp dword ptr [rsp + VFS_NODE_KIND], VOLUME_KIND_FILE
-    jne .Lvfs_node_count
-    mov rdi, rsp
-    call vfs_check_note_scope
-    jc .Lvfs_node_outside
-.Lvfs_node_count:
-    test rax, rax
-    jz .Lvfs_node_invalid
-    lea rbp, [rax - 1]  # All but the final component name the parent.
-    mov r15, rbp
-    shl r15, 5
-    add r15, rsp
-
     cmp qword ptr [rbx + VOLUME_STATE], 0
     je .Lvfs_node_unmounted
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
     jne .Lvfs_node_readonly
+    mov rsi, rax
+    mov rdi, rsp
+    cmp dword ptr [rsp + VFS_NODE_KIND], VOLUME_KIND_FILE
+    je .Lvfs_node_file_parent
+
+    test rsi, rsi
+    jz .Lvfs_node_invalid
     call vfs_check_generation_writer
     jc .Lvfs_node_readonly
-    mov rdi, rsp
-    mov rsi, rbp
+    dec rsi
+    mov r15, rsi
+    shl r15, 5
+    add r15, rsp
     call volume_typed_resolve
     call volume_typed_directory_id
+    mov rdx, r15
+    jmp .Lvfs_node_parent_result
+.Lvfs_node_file_parent:
+    call vfs_resolve_write_parent
+.Lvfs_node_parent_result:
     test rax, rax
     js .Lvfs_node_return
+    mov r15, rdx
     mov ebp, eax
     mov rdi, r15
     mov esi, ebp
@@ -731,9 +783,6 @@ vfs_copy_note:
     jmp .Lvfs_node_return
 .Lvfs_node_readonly:
     mov rax, -30
-    jmp .Lvfs_node_return
-.Lvfs_node_outside:
-    mov rax, -13
     jmp .Lvfs_node_return
 .Lvfs_node_exists:
     mov rax, -17

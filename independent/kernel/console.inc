@@ -2,6 +2,7 @@
 console_boot:
     push rbx
     mov rbx, [r12 + CTX_WORKSPACE]
+    mov dword ptr [rbx + VFS_WRITE_DIRECTORY_ID], 0
     mov byte ptr [rbx + CONSOLE_ACTIVE], 1
     mov rdi, [rbx + FB_VIRTUAL_ADDRESS]
     call text_screen_init
@@ -15,6 +16,7 @@ console_boot:
     sub rsi, rdi
     call tasks_run
     mov byte ptr [rbx + CONSOLE_ACTIVE], 0
+    mov dword ptr [rbx + VFS_WRITE_DIRECTORY_ID], 0
     jc .Lconsole_boot_failed
     call console_pointer_restore
     lea rsi, [rip + console_closed_message]
