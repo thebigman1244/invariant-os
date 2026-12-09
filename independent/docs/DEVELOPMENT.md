@@ -11,7 +11,8 @@ firmware provide the verification platform.
 Concurrent CPL3 scheduling, native init, versioned storage, and an optional
 native console are integrated. The console runs over the emulated UART or
 the PS/2 keyboard and GOP display. It can list and read files and run an
-isolated volume program.
+isolated volume program. On an explicitly writable generation volume, it can
+replace permitted files, create `state.txt`, and export a separate image.
 See the [machine-readable tracker](development-state.json), [volume format
 and file ABI](VOLUME.md), and [continuation instructions](NEXT-STEPS.md).
 The section below preserves the earlier bootstrap checkpoint for comparison.
@@ -115,6 +116,7 @@ blocked workload. Native init supervises three built-in service types.
 Only the initial program catalog and one root-file access policy exist today.
 Generation volumes support recoverable slot commits. In disposable writable
 guests, init can update an allowed existing file and create `state.txt`.
-The interactive console and normal launcher currently expose read-only
-file operations and native program launch. Hosted Actions is disabled. Native Windows and physical hardware
-remain untested.
+Ordinary launcher attachments are read-only. The opt-in export mode opens a
+writable temporary copy and publishes the validated image after a clean
+console exit. Hosted Actions is disabled. Native Windows and physical
+hardware remain untested.

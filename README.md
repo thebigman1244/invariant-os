@@ -15,12 +15,12 @@ verified code commit and test evidence.
 - **Verified in QEMU.** Independent UEFI boot, preemptive ring-3 tasks,
   capability-scoped IPC, recoverable storage commits, native executable
   loading, and a console with PS/2 keyboard, framebuffer, and UART support.
-  The console can list and read files and run programs from a root volume.
+  The console can list and read files, run IVX1 programs, and export permitted
+  file changes from a writable copy of a generation volume.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer. Writable storage
   tests use disposable images and a narrowly scoped init policy.
-- **In development.** Interactive persistent-volume operations and broader
-  filesystem permissions.
+- **In development.** File management commands and broader filesystem permissions.
 - **Planned.** Graphical desktop, mouse input, networking, package management,
   virtual-disk installation, native development tools, and self-hosting.
 
@@ -73,7 +73,9 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --display
 
 The normal runner operates on virtual disk images. If firmware discovery fails,
 pass the matching pair with `--firmware-code` and `--firmware-vars`. See the
-[build guide and troubleshooting](independent/README.md).
+[build guide and troubleshooting](independent/README.md). Ordinary volume attachments
+are read-only. Use the [writable console workflow](independent/README.md#save-console-changes)
+to make and export a disposable copy.
 
 ## Native programming language
 

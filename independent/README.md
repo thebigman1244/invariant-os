@@ -90,13 +90,13 @@ python3 tools/build.py --console
 python3 tools/run_qemu.py --image build/console/invariant-os.img
 ```
 
-The prompt is `invariant>`. Commands are `help`, `version`, `ls`,
-`cat <name>`, `run <name>`, and `exit`. Attach a root volume using `--volume` to
+The prompt is `invariant>`. Use `help` to see the available commands.
+`fsinfo` reports whether the current root volume is writable. Attach a root volume using `--volume` to
 enumerate files and read their text. The shell runs as native ring-3 init,
 uses a short fixed command line, and opens files through the VFS. It sleeps
 on the PIT between empty UART reads. Pass `--display` to open a QEMU window with the same console on the guest
 framebuffer. The emulated keyboard works in that window, and the UART stays
-available. Interactive file commands are read-only.
+available. Ordinary `--volume` attachments are read-only.
 
 `run` starts an IVX1 executable as an isolated child and prints its exit
 status in hexadecimal. For a sample executable:
@@ -109,3 +109,28 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --display --vol
 
 At the console prompt, enter `run app.ivx`. The sample exits with status
 73, displayed as `0x0049`.
+
+### Save console changes
+
+Build the console image, create a generation volume, and open a writable copy:
+
+```sh
+python3 tools/build.py --console
+python3 tools/mkvolume.py --generations build/storage.img
+python3 tools/run_qemu.py --volume build/storage.img --export-volume build/saved.img
+```
+
+At the prompt, enter `create draft text` to create `state.txt`. Then enter
+`write state.txt revised text` to replace it, or `cat state.txt` to read it.
+The console can also replace an existing `hello.txt`. Enter `exit` to close
+the console and export the verified copy to `build/saved.img`.
+
+The source image stays intact. The export path must be new. Interrupting the
+guest discards the temporary copy, even after a guest command reports `Saved`.
+To check the exported state from a fresh boot:
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/saved.img
+```
+
+Enter `cat state.txt` again to read the committed text.

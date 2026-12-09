@@ -21,13 +21,12 @@ The native console accepts PS/2 or UART input and displays output in the
 QEMU window and on serial. Its `run` command starts a validated IVX1 child
 from the selected root volume.
 
-The next storage dependency is to allow interactive updates to an explicitly
-authorized disposable copy. Keep ordinary volume attachments read-only.
-Export a separate image only after verifying the clean console exit and
-the persisted generation. Test export collision, user cancellation, and
-commit failure, then extend creation and directory permissions. Use the
-existing tests for stale handles, protected pointers, denied writes, and
-cold reboot persistence.
+The console can now create or replace designated state on an explicitly
+writable volume copy and export it after a clean exit. Ordinary volume
+attachments are read-only. The next storage work is to extend creation and
+file management within a scoped capability policy, then add versioned
+directory support. Keep flat volume readers and verify authorization, bounds,
+rollback, and cold-reboot persistence with each mutation.
 
 The scheduler is single-CPU, runs integer state, and serves a static table
 of test services. Production service management needs restart policies,

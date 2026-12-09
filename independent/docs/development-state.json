@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
+  "latest_verified_code_commit": "5d7050cc19d49bc4edc41d9e172ed3282b55f809",
   "status": "in_development",
-  "current_milestone": "native graphical and serial console with isolated executable launch",
+  "current_milestone": "native console with isolated executable launch and recoverable volume export",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -19,10 +19,14 @@
     "verified dual-generation recovery and durable file replacement on a disposable Virtio disk across a fresh VM",
     "task-owned writable handles and durable creation of designated state on writable generation volumes",
     "supervisor-only GOP framebuffer, printable ASCII text rendering and PS/2 keyboard input",
-    "optional native console lists and reads volume files and launches isolated IVX1 children"
+    "optional native console lists and reads volume files and launches isolated IVX1 children",
+    "console creates state.txt and replaces hello.txt or state.txt on an explicitly writable generation-volume copy",
+    "clean console exit publishes a verified export which persists across a fresh read-only VM",
+    "interrupting the guest preserves the source and produces no export",
+    "export ranks fully validated generations and preserves existing destinations"
   ],
   "next_dependencies": [
-    "explicit writable-volume export from the disposable QEMU console and interactive writes to permitted objects",
+    "scoped root file management on generation volumes",
     "general file creation rights, directory nesting, and a durable permission policy",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting"
   ],
@@ -32,7 +36,7 @@
     "static system-service catalog and initial capability grants",
     "physical hardware and Windows unverified",
     "writable application policy is limited to init replacing hello.txt or state.txt and creating state.txt",
-    "normal launcher attaches volume inputs read-only, and the interactive console exposes reads and launches",
+    "ordinary volume attachments are read-only and export requires an explicit destination that does not exist",
     "graphical text and keyboard verified in QEMU q35 at 1280x800"
   ],
   "verification": {
@@ -131,7 +135,14 @@
       "width_pixels": 1280,
       "height_pixels": 800,
       "measured_text_contrast_ratio": 14.34
-    }
+    },
+    "host_export_unit_tests": 2,
+    "qemu_export_sessions": [
+      "writable console commits and exports generation 4 while preserving the input",
+      "fresh read-only guest reads the committed files and denies replacement",
+      "interrupted console session preserves the input and publishes nothing"
+    ],
+    "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5"
   },
   "work_directory": "independent",
   "build_and_test": [
