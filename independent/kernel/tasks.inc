@@ -35,6 +35,7 @@
 .equ TASK_TICKS_LEFT, 72
 .equ TASK_PREEMPTIONS, 80
 .equ TASK_WAKE_TICK, 88
+.equ TASK_NET_GRANT, 96
 
 .equ TASK_UNUSED, 0
 .equ TASK_RUNNABLE, 1
@@ -457,6 +458,9 @@ tasks_schedule:
 .Ltask_cleanup_next:
     mov rdi, [r13 + TASK_PID]
     call vfs_release_owner
+.if INVARIANT_TEST == 30
+    mov qword ptr [r13 + TASK_NET_GRANT], 0
+.endif
 .if INVARIANT_TEST == 25
     mov rdi, r13
     call surface_release_owner
@@ -680,6 +684,9 @@ task_terminate:
     mov rsp, [rbx + TASKS_RETURN_SP]
     mov rdi, [r13 + TASK_PID]
     call vfs_release_owner
+.if INVARIANT_TEST == 30
+    mov qword ptr [r13 + TASK_NET_GRANT], 0
+.endif
 .if INVARIANT_TEST == 25
     mov rdi, r13
     call surface_release_owner

@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "299cac8b5dd39af516be4ed3ffdb3797f084d7b2",
+  "latest_verified_code_commit": "8924d0e6453b5887a22a8b240e008a4ff414c4b0",
   "status": "in_development",
-  "current_milestone": "common kernel launch admission and opt-in volume execution denial",
+  "current_milestone": "one-use ring-3 UDP grant on the isolated QEMU profile",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -50,10 +50,11 @@
     "foreground native editor undoes one buffered append, replacement or deletion and preserves the snapshot across rejected commands",
     "compiler emits immutable typed locals, executes both branch paths in QEMU, and preserves bytes for unchanged sources without locals",
     "profile 29 exchanges one IPv4 UDP datagram after ARP and rejects six invalid replies",
-    "kernel denies valid volume IVX1 at startup and console run in the opt-in deny build while preserving file reads and the built-in editor"
+    "kernel denies valid volume IVX1 at startup and console run in the opt-in deny build while preserving file reads and the built-in editor",
+    "one native task in profile 30 receives an instance-bound UDP grant; malformed calls preserve it, an admitted exchange consumes it, and failed replies leave user memory unchanged"
   ],
   "next_dependencies": [
-    "bounded neighbor state, address configuration and transport over the isolated Virtio link",
+    "asynchronous bounded network exchanges, neighbor state and address configuration",
     "explicit writable-directory delegation for untrusted applications",
     "directory management and general file permissions beyond the fixed state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting",
@@ -77,7 +78,7 @@
     "mouse initializes in profile 24 and the graphical console when GOP and PS/2 are ready; click handling and desktop routing are pending",
     "the assembler is a host tool for bounded IVX1 tasks; bootloader and kernel still require Clang",
     "application surfaces are available only in QEMU test profile 25; the normal graphical console retains its pointer",
-    "Ethernet, ARP, IPv4 echo and UDP remain isolated to QEMU profiles 26\u201329; ordinary boots have no network device, and routing and the guest network API are pending",
+    "Ethernet, ARP, IPv4 echo and UDP are confined to QEMU profiles 26\u201330; profile 30 uses a fixed peer and synchronous one-use grants, and ordinary boots expose no network device or socket API",
     "IVXO linking runs on host Python and targets the bounded IVX1 task format",
     "editor undo holds only one buffered edit and is available for writable documents",
     "volume denial is a kernel build policy; owner approvals, cryptographic verification, and fresh launch grants remain planned"
@@ -202,7 +203,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 70,
+    "integrated_pass_markers": 71,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -401,6 +402,22 @@
         "clean console exit"
       ],
       "transcript": "native-volume-launch-denied.txt"
+    },
+    "qemu_ring3_udp_grant": {
+      "profile": 30,
+      "syscall": 36,
+      "guest_endpoint": "192.0.2.10:49152",
+      "peer_endpoint": "192.0.2.20:49153",
+      "host_peer_address": "127.0.0.1",
+      "request_limit_bytes": 64,
+      "reply_capacity_limit_bytes": 64,
+      "successful_reply_bytes": 11,
+      "rejected": [
+        "bad checksum",
+        "reply beyond supplied capacity"
+      ],
+      "suite_marker": "ring-3 UDP capability ownership, spans, single use and checked reply bytes",
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },
   "work_directory": "independent",

@@ -42,6 +42,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Isolated IPv4 echo | Profile 27 verifies a valid ICMP echo reply and separately rejects an invalid IPv4 header checksum and an invalid ICMP checksum |
 | Isolated ARP | Profile 28 verifies a broadcast ARP request, use of the learned non-default MAC for the subsequent echo, and rejection of inconsistent Ethernet and ARP sender addresses |
 | Isolated UDP | Profile 29 resolves the peer by ARP and accepts a checked UDP reply. Six separate guests reject invalid replies. |
+| Ring-3 UDP grant | Profile 30 checks ownership, length and span rejection before I/O, single use, exact payload copy, and unchanged output on checksum or capacity failure |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Typed volume export | Launcher validation, byte-identical export, destination protection, and cold-reboot nested reads |
 
@@ -50,7 +51,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 58 host unit tests
-and 70 verification pass markers at code commit `299cac8`. The markers cover
+and 71 verification pass markers at code commit `8924d0e`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -106,6 +107,12 @@ mismatched sender. Evidence is saved as `arp-echo-resolved.txt` and
 and separately rejects an incorrect checksum, a zero checksum, a wrong
 destination port, a wrong IPv4 protocol, an inconsistent UDP length, and
 a truncated IPv4 datagram. Its transcripts use the `ipv4-udp-*.txt` names.
+Profile 30 rejects use of the child's grant by init and a wrong token from
+the child itself. It also checks invalid input spans, an oversized send, and
+denial on reuse. The valid reply returns 11 bytes without changing the buffer
+tail. Invalid-checksum and over-capacity replies leave the entire output
+untouched. The suite writes `udp-task-valid.txt`, `udp-task-checksum.txt`,
+and `udp-task-capacity.txt`.
 
 The typed-volume checks cover path traversal, generation recovery, scoped file
 mutations, clean export, interruption, and cold boot. A separate QEMU syscall

@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added a one-use UDP exchange grant for a specific ring-3 task in QEMU profile 30. The fixed peer and bounded buffers stay under kernel control.
+
 - Added a common kernel launch gate and a development build that denies volume executables at startup and in the console.
 
 - Added one-step undo for buffered append, replace, and delete in the native editor.

@@ -155,8 +155,26 @@ the expected payload, and a nonzero checksum over the UDP header, data,
 and IPv4 pseudo-header. The profile explicitly requires a transmitted UDP
 checksum. [RFC 768](https://www.rfc-editor.org/rfc/rfc768)
 
-The default QEMU launcher attaches no network device. Routing and
-a guest-facing networking API remain pending.
+Profile 30 gives one native ring-3 fixture a grant bound to its task
+instance. Syscall 36 takes an opaque grant in RDI, source pointer in RSI,
+source byte count in RDX, reply buffer pointer in R10, and reply capacity
+in R8. The send length and reply capacity each range from 1 to 64 bytes. The
+reply buffer must fit within the user's writable stack page. The kernel
+copies request bytes before starting I/O and copies back only a checked
+reply. It returns the received length or a negative error.
+
+The kernel fixes the route to `192.0.2.20:49153` from
+`192.0.2.10:49152` on the isolated QEMU link. The host peer listens only on
+`127.0.0.1`. ARP and UDP use synchronous Virtio exchanges with bounded
+reset and completion polling. An absent, foreign, or spent grant returns
+`-13`. Invalid lengths or spans return `-22` before consumption. Once the
+kernel accepts the request, it consumes the grant before I/O. Transport
+failure or reply rejection returns `-5` without changing the user buffer,
+and the grant stays spent. Exit clears any unused grant.
+
+The default QEMU launcher attaches no network device. Syscall 36 is
+available only in profile 30. General network services and a socket API
+remain pending.
 
 ## Trust boundaries and limits
 

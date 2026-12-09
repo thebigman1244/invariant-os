@@ -25,7 +25,7 @@ from linker_qemu import check_linked_console
 from locals_qemu import check_locals_console
 from directory_qemu import check_directory_volumes
 from surface_qemu import check_surfaces
-from ethernet_qemu import check_arp_echo, check_ethernet, check_ipv4_echo, check_udp
+from ethernet_qemu import check_arp_echo, check_ethernet, check_ipv4_echo, check_udp, check_udp_task
 from typed_export_qemu import check_typed_export
 from disk import write_disk
 from mkvolume import volume_image
@@ -654,6 +654,8 @@ def main():
                            args.timeout, args.evidence_dir)
             check_udp(configuration, scratch / "ipv4-udp", loader, clang,
                       args.timeout, args.evidence_dir)
+            check_udp_task(configuration, scratch / "ipv4-udp-task", loader, clang,
+                           args.timeout, args.evidence_dir)
             console_image = scratch / "console" / "boot" / "invariant-os.img"
             check_linked_console(configuration, scratch / "linked-ivx1", clang, args.timeout,
                                  args.evidence_dir, image=console_image)
