@@ -126,7 +126,9 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
     build(scratch / "boot", clang, console=True)
     args = command(configuration, scratch / "boot" / "invariant-os.img", scratch,
                    data_fixture=volume_image({
-                       "app.ivx": compile_source("task status { 70 3 add to_status exit }"),
+                       "app.ivx": compile_source(
+                           "task status { 7 9 lt if { 10 9 lt if { 9223372036854775807 1 add } "
+                           "else { 73 } } else { 1 } to_status exit }"),
                        "hello.txt": b"Hello from an Invariant volume.\n",
                        "readme.txt": b"The kernel opened this persistent file.\n",
                        "terminal.ivx": terminal_permission_probe(),
