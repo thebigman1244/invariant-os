@@ -172,6 +172,7 @@ volume_mount_typed:
     inc r14
     mov [rbx + VOLUME_STATE], r14
     mov dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    mov [rbx + VOLUME_NEXT_OBJECT_ID], ebp
     clc
     jmp .Ltyped_return
 .Ltyped_bad:

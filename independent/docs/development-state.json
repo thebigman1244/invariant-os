@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "d1c15e959c8f2216d7548b9aa9b6d55710ad730b",
+  "latest_verified_code_commit": "6268320314e67f8d90709d42315a5532b03b9ae4",
   "status": "in_development",
-  "current_milestone": "read-only typed directory navigation and verified typed image export",
+  "current_milestone": "atomic root directory creation and advancing typed volume export",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -31,10 +31,11 @@
     "guest mounts the newest valid typed generation read-only, falls back from invalid metadata and rejects duplicate valid generations",
     "legacy guest open and list expose regular typed root files and read empty files through EOF",
     "console init enumerates typed directories with ls / and ls /path and opens nested files for read-only cat and edit",
-    "launcher validates typed image copies, preserves format and source, and publishes a byte-identical copy after clean exit"
+    "launcher validates typed image copies, preserves format and source, and publishes a byte-identical copy after clean exit",
+    "console init creates a root directory atomically in a writable typed copy and exports the advanced generation for a fresh read-only boot"
   ],
   "next_dependencies": [
-    "guest atomic typed directory creation and cold reboot through a verified advancing typed export",
+    "typed nested directory creation with scoped permissions",
     "typed file mutations and permission policy beyond the fixed flat state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting"
   ],
@@ -49,7 +50,7 @@
     "editor opens existing printable ASCII files with LF or CRLF line endings and saves 1 to 512 bytes",
     "cp can only create a new state.txt on a writable generation volume",
     "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes",
-    "typed volumes expose read-only absolute paths and export byte-identical copies; guest typed mutations are pending"
+    "typed volumes support nested read-only browsing and root-only directory creation on a writable copy; nested mkdir and typed file mutations are pending"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -103,8 +104,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "7639a2e07358bcc86c90e684c091bd213d1fc2030781551d25f6be790fe99cbd",
-      "KERNEL.BIN": "07b4fa4742eaf721e8fae87e8d086cfc8e8414b4eee26535bac2477c15ee8178",
-      "invariant-os.img": "1391669fce8961a719b9d611da867d7bb994d9e6fe23743852d60be7e15459bb"
+      "KERNEL.BIN": "b350a32d16623c6c19f824c93988becd03aa4c93d97a611184a6e0d75c985921",
+      "invariant-os.img": "1a4a3aac6727378c1654b5733495093abcf700a9bdd820e660098cbde8da4b82"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -155,7 +156,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 53,
+    "integrated_pass_markers": 54,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -182,6 +183,10 @@
       "clean exit exports typed generation 2 byte-for-byte while preserving the original and both slot generations",
       "cold boot of the exported image permits nested reads and preserves guest read-only behavior",
       "existing export destination is preserved"
+    ],
+    "qemu_typed_mkdir_sessions": [
+      "writable guest rejects invalid paths and collisions, creates a root directory, and exports an advanced generation with its source and prior snapshot preserved",
+      "fresh read-only guest lists the newly created directory and rejects directory creation"
     ]
   },
   "work_directory": "independent",

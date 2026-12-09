@@ -4,6 +4,7 @@
 .equ VOLUME_BASE, VOLUME_BUFFER + 512
 .equ VOLUME_GENERATION, VOLUME_BASE + 8
 .equ VOLUME_FORMAT, VOLUME_GENERATION + 8
+.equ VOLUME_NEXT_OBJECT_ID, VOLUME_FORMAT + 4
 .equ VOLUME_TYPED, 3
 .equ VOLUME_SECTOR_BYTES, 512
 .equ VOLUME_ENTRIES, 8
@@ -175,6 +176,7 @@ volume_unpublish:
     mov qword ptr [rbx + VOLUME_BASE], 0
     mov qword ptr [rbx + VOLUME_GENERATION], 0
     mov dword ptr [rbx + VOLUME_FORMAT], 0
+    mov dword ptr [rbx + VOLUME_NEXT_OBJECT_ID], 0
     ret
 
 # RDI addresses one directory entry. Reject empty and reserved path names,

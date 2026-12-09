@@ -13,10 +13,11 @@ import struct
 from threading import Thread
 from time import monotonic, sleep
 
+import directory_volume
 from build import build
 from language.compiler import compile_source
 from generations import create_volume, replace_volume
-from mkvolume import volume_image
+from mkvolume import SECTOR, volume_image
 from run_qemu import ROOT, command, export_generation
 
 PROMPT = b"invariant> "
@@ -349,3 +350,41 @@ def check_export(configuration, scratch, image, timeout, evidence):
             readonly_mutation_log + mutation_log + cold_mutation_log)
         shutil.copyfile(mutation_destination, evidence / "console-namespace-mutations.raw")
     print("PASS console rename and remove, protected names, collisions and cold reboot", flush=True)
+
+    typed_source = scratch / "typed-mkdir-source.raw"
+    typed_destination = scratch / "typed-mkdir-export.raw"
+    typed_volume = directory_volume.create_volume(directory_volume.Snapshot((
+        directory_volume.Entry(2, 1, directory_volume.EntryType.FILE,
+                               "state.txt", b"unchanged typed file"),
+        directory_volume.Entry(3, 1, directory_volume.EntryType.DIRECTORY, "existing"),
+    ), 4))
+    typed_source.write_bytes(typed_volume)
+    mkdir_log = session(typed_source, [
+        (b"fsinfo", b"Typed volume (root directory creation enabled)"),
+        (b"mkdir /", b"Invalid directory path"),
+        (b"mkdir /state.txt", b"Destination already exists"),
+        (b"mkdir /existing", b"Destination already exists"),
+        (b"mkdir /notes", b"Directory created"),
+        (b"mkdir /notes", b"Destination already exists"),
+        (b"mkdir /notes/nested", b"Invalid directory path"),
+        (b"ls /", b"notes/"),
+        (b"write state.txt denied", b"Write denied"),
+    ], export=typed_destination, generation=2)
+    exported = typed_destination.read_bytes()
+    committed, snapshot = directory_volume.recover_volume(exported)
+    directory = snapshot.lookup("/notes")
+    if (typed_source.read_bytes() != typed_volume or exported[:12 * SECTOR] != typed_volume[:12 * SECTOR]
+            or committed.generation != 2 or snapshot.next_object_id != 5
+            or directory.kind != directory_volume.EntryType.DIRECTORY
+            or directory.object_id != 4 or directory.parent_id != 1):
+        raise RuntimeError("mkdir did not preserve its source and prior committed generation")
+    cold_mkdir_log = session(typed_destination, [
+        (b"fsinfo", b"Typed volume (read-only)"),
+        (b"ls /", b"notes/"),
+        (b"cat /state.txt", b"unchanged typed file"),
+        (b"mkdir /denied", b"Write denied"),
+    ])
+    if evidence:
+        (evidence / "console-typed-mkdir.txt").write_bytes(mkdir_log + cold_mkdir_log)
+        shutil.copyfile(typed_destination, evidence / "console-typed-mkdir.raw")
+    print("PASS typed mkdir, collisions, preserved prior snapshot, export and cold boot", flush=True)

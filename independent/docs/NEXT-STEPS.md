@@ -27,13 +27,12 @@ writable volume copy and export it after a clean exit. It can also copy a
 readable file into a new `state.txt`, rename between the two designated
 state names, or remove either state file. Ordinary attachments are read-only.
 
-Typed directory volumes support read-only nested lookup and enumeration
-from the native console. Next, verify a typed commit path before enabling
-guest writes. Define the permission policy for directory creation and typed
-mutations, then verify authorization, bounds, rollback, and cold-reboot
-persistence. The launcher already validates and exports byte-identical typed
-images. Verify advancing typed generations through that workflow and preserve
-flat-volume reads and writes.
+Typed directory volumes support nested lookup and enumeration. Console
+init can create a root directory on an explicitly writable typed copy,
+and the launcher validates and exports the committed generation. Next,
+define scoped permissions for nested directory creation and typed file
+mutations. Preserve flat-volume reads and writes. Verify authorization,
+bounds, rollback, and cold-reboot persistence with each new mutation.
 
 The scheduler is single-CPU, runs integer state, and serves a static table
 of test services. Production service management needs restart policies,

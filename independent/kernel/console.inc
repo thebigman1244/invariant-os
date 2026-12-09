@@ -30,12 +30,17 @@ console_volume_info:
     mov eax, 1
     cmp qword ptr [rbx + VOLUME_GENERATION], 0
     je .Lconsole_volume_done
+    mov r8d, 2
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lconsole_volume_check_device
+    mov r8d, 4
+.Lconsole_volume_check_device:
     sub rsp, 8
-    call vfs_check_writable
+    call vfs_check_generation_writer
     setnc al
     add rsp, 8
     movzx eax, al
-    add eax, 2
+    add eax, r8d
 .Lconsole_volume_done:
     ret
 

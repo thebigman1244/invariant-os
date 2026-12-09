@@ -28,8 +28,11 @@ earlier file handles.
 
 The [typed directory format](DIRECTORY-VOLUME.md) adds object IDs, parent
 IDs, and distinct directory and file records. The guest validates the tree
-before selecting a generation and publishes its regular root files through
-the existing VFS calls. It mounts typed volumes read-only.
+before selecting a generation and exposes absolute paths and directory
+listings to init. Plain names and bare `ls` still expose regular root files
+through the existing VFS calls. On an explicitly writable typed volume,
+console init can append a new root directory record and advance the object-ID
+high-water mark using the shared inactive-slot commit writer.
 
 The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its file commands use root-volume system calls under init's authority.
 The copy command reads the source into the console's private buffer, then
