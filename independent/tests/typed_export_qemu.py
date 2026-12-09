@@ -44,7 +44,7 @@ def check_typed_export(configuration, scratch, image, timeout, evidence):
             read_until, enter = serial_commands(process, chunks, transcript, timeout)
             try:
                 read_until(PROMPT, 0)
-                status = (b"Typed volume (directory creation enabled)" if export is not None
+                status = (b"Typed volume (directory creation and /notes file writes enabled)" if export is not None
                           else b"Typed volume (read-only)")
                 enter(b"fsinfo\r", expected=(status,))
                 enter(b"cat state.txt\r", expected=(current.data,))

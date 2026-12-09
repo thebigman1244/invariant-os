@@ -308,15 +308,19 @@ editor_start:
 .Leditor_save:
     test r12, r12
     jz .Leditor_readonly
-    test r14, r14
-    jz .Leditor_empty_save
     mov rdi, r12
     mov rsi, r15
     mov rdx, r14
     mov eax, EDITOR_REPLACE
     int 0x80
     cmp rax, r14
-    jne .Leditor_save_error
+    je .Leditor_save_confirmed
+    test r14, r14
+    jnz .Leditor_save_error
+    cmp rax, -22
+    je .Leditor_empty_save
+    jmp .Leditor_save_error
+.Leditor_save_confirmed:
     lea rsi, [rip + editor_saved]
     jmp .Leditor_finish
 .Leditor_cancel:
