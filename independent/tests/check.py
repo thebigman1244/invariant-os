@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from build import ROOT, assemble_kernel, build
 from console_qemu import check_console, check_export
 from directory_qemu import check_directory_volumes
+from typed_export_qemu import check_typed_export
 from disk import write_disk
 from mkvolume import volume_image
 from generations import SLOT_SIZE, SLOT_STARTS, create_volume, replace_volume, replacement_writes, slot_footer
@@ -612,6 +613,8 @@ def main():
                          args.timeout, args.evidence_dir)
             check_directory_volumes(configuration, scratch / "typed-volume", console_image,
                                     args.timeout, args.evidence_dir)
+            check_typed_export(configuration, scratch / "typed-export", console_image,
+                               args.timeout, args.evidence_dir)
 
 
 if __name__ == "__main__":
