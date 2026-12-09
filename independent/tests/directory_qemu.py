@@ -12,18 +12,24 @@ from generations import SLOT_SIZE, slot_footer
 
 def check_directory_volumes(configuration, scratch, image, timeout, evidence):
     scratch.mkdir()
+    long_directory = "a" * 31
+    nested_directory = "b" * 31
+    long_path = f"/folder/{long_directory}/{nested_directory}/witness.txt".encode()
     base = (
         Entry(2, 1, EntryType.DIRECTORY, "folder"),
         Entry(3, 2, EntryType.FILE, "state.txt", b"nested shadow"),
         Entry(4, 2, EntryType.FILE, "nested.txt", b"outside root"),
         Entry(5, 1, EntryType.FILE, "empty.txt"),
+        Entry(7, 2, EntryType.DIRECTORY, long_directory),
+        Entry(8, 7, EntryType.DIRECTORY, nested_directory),
+        Entry(9, 8, EntryType.FILE, "witness.txt", b"deep path witness"),
     )
     previous = create_volume(Snapshot(base + (
         Entry(6, 1, EntryType.FILE, "state.txt", b"original root"),
-    ), 7))
+    ), 10))
     next_snapshot = Snapshot(base + (
         Entry(6, 1, EntryType.FILE, "state.txt", b"updated root"),
-    ), 7)
+    ), 10)
     (payload_start, payload), (footer_start, footer) = replacement_writes(previous, next_snapshot)
 
     current = bytearray(previous)
@@ -64,6 +70,16 @@ def check_directory_volumes(configuration, scratch, image, timeout, evidence):
                     enter(b"cat state.txt\r", expected=(expected_text,))
                     enter(b"cat nested.txt\r", expected=(b"Cannot open file",))
                     enter(b"cat folder\r", expected=(b"Cannot open file",))
+                    enter(b"ls /\r", expected=(b"folder/", b"state.txt"))
+                    enter(b"ls /folder\r", expected=(b"nested.txt", long_directory.encode() + b"/"))
+                    enter(b"cat /folder/state.txt\r", expected=(b"nested shadow",))
+                    enter(b"cat " + long_path + b"\r", expected=(b"deep path witness",))
+                    enter(b"cat /folder//state.txt\r", expected=(b"Cannot open file",))
+                    enter(b"ls /folder/state.txt\r", expected=(b"Cannot list directory",))
+                    enter(b"edit /folder/nested.txt\r", marker=b"edit> ",
+                          expected=(b"Text editor (read-only)",))
+                    enter(b"p\r", marker=b"edit> ", expected=(b"1  outside root",))
+                    enter(b"q\r", expected=(b"Canceled",))
                     enter(b"write state.txt changed\r", expected=(b"Write denied",))
                     enter(b"edit empty.txt\r", marker=b"edit> ",
                           expected=(b"Text editor (read-only)",))

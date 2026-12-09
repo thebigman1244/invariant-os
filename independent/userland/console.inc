@@ -15,8 +15,10 @@
 .equ CONSOLE_EDIT, 23
 .equ CONSOLE_RENAME, 24
 .equ CONSOLE_REMOVE, 25
+.equ CONSOLE_LIST_PATH, 26
 
-.equ CONSOLE_LINE_CAPACITY, 64
+.equ CONSOLE_PATH_CAPACITY, 256
+.equ CONSOLE_LINE_CAPACITY, CONSOLE_PATH_CAPACITY + 16
 .equ CONSOLE_FILE_CAPACITY, 512
 .equ CONSOLE_FILE_BUFFER, CONSOLE_LINE_CAPACITY
 .equ CONSOLE_STACK_BYTES, CONSOLE_LINE_CAPACITY + CONSOLE_FILE_CAPACITY
@@ -131,6 +133,8 @@ console_start:
     je .Lconsole_move_command
     cmp word ptr [r15], 0x6d72   # rm
     je .Lconsole_remove_command
+    cmp word ptr [r15], 0x736c   # ls
+    je .Lconsole_list_path_command
     cmp r14d, 4
     jb .Lconsole_cat_prefix
     cmp dword ptr [r15], 0x74696465   # edit
@@ -201,8 +205,19 @@ console_start:
     dec rsi
     jmp .Lconsole_cat_trim_space
 .Lconsole_cat_open:
+    cmp r12d, 3
+    je .Lconsole_plain_name
+    cmp byte ptr [rdi], '/'
+    jne .Lconsole_plain_name
+    cmp rsi, CONSOLE_PATH_CAPACITY
+    ja .Lconsole_usage
+    jmp .Lconsole_open_path
+.Lconsole_plain_name:
     cmp rsi, 31
     ja .Lconsole_usage
+.Lconsole_open_path:
+    cmp r12d, 4
+    je .Lconsole_list_path
     cmp r12d, 3
     je .Lconsole_remove_file
     cmp r12d, 2
@@ -231,6 +246,14 @@ console_start:
     jbe .Lconsole_prompt
     lea rsi, [rip + console_edit_stopped]
     jmp .Lconsole_report
+
+.Lconsole_list_path_command:
+    mov r12d, 4
+    mov ecx, 2
+    jmp .Lconsole_parse_file
+.Lconsole_list_path:
+    call console_list_path
+    jmp .Lconsole_prompt
 
 .Lconsole_remove_command:
     mov r12d, 3
@@ -473,6 +496,9 @@ console_start:
     cmp r12d, 2
     je .Lconsole_report
     lea rsi, [rip + console_remove_usage]
+    cmp r12d, 3
+    je .Lconsole_report
+    lea rsi, [rip + console_list_path_usage]
     jmp .Lconsole_report
 .Lconsole_line_too_long:
     lea rsi, [rip + console_too_long_text]
@@ -514,7 +540,42 @@ console_list:
     pop rbx
     ret
 
-# Read one whole file into the shared file buffer. On failure RSI identifies
+# Enumerate the selected typed directory. A slash suffix identifies a directory.
+console_list_path:
+    push rbx
+    mov r8, rdi
+    mov r9, rsi
+    xor ebx, ebx
+.Lconsole_path_entry:
+    mov rdi, r8
+    mov rsi, r9
+    mov edx, ebx
+    lea r10, [r15 + CONSOLE_FILE_BUFFER]
+    mov eax, CONSOLE_LIST_PATH
+    int 0x80
+    test rax, rax
+    js .Lconsole_path_error
+    jz .Lconsole_path_done
+    lea rsi, [r15 + CONSOLE_FILE_BUFFER]
+    call console_puts
+    cmp byte ptr [r15 + CONSOLE_FILE_BUFFER + 32], 1
+    jne .Lconsole_path_newline
+    mov edi, '/'
+    mov eax, CONSOLE_PUTCHAR
+    int 0x80
+.Lconsole_path_newline:
+    lea rsi, [rip + console_newline]
+    call console_puts
+    inc ebx
+    jmp .Lconsole_path_entry
+.Lconsole_path_error:
+    lea rsi, [rip + console_list_path_error]
+    call console_puts
+.Lconsole_path_done:
+    pop rbx
+    ret
+
+# Read one whole file into the shared buffer. On failure RSI identifies
 # the step that failed. The source handle is closed before returning.
 console_read_file:
     push rbx
@@ -635,7 +696,7 @@ console_puts:
 console_prompt: .asciz "invariant> "
 console_newline: .asciz "\r\n"
 console_erase: .asciz "\b \b"
-console_help_text: .asciz "help  version  ls  cat <name>  run <name>  edit <name>  rm <name>  exit\r\nfsinfo  write <name> <text>  create <text>  cp <source> state.txt  mv <source> <destination>\r\n"
+console_help_text: .asciz "help  version  ls [/<directory>]  cat <name>  run <name>  edit <name>  rm <name>  exit\r\nfsinfo  write <name> <text>  create <text>  cp <source> state.txt  mv <source> <destination>\r\n"
 console_version_text: .asciz "Invariant OS 0.2.0\r\n"
 console_unknown_text: .asciz "Unknown command\r\n"
 console_usage_text: .asciz "Usage: cat <name>\r\n"
@@ -662,6 +723,8 @@ console_volume_missing: .asciz "No mounted volume\r\n"
 console_volume_v1: .asciz "V1 volume (read-only)\r\n"
 console_volume_generation_ro: .asciz "Generation volume (read-only)\r\n"
 console_volume_generation_rw: .asciz "Generation volume (writable)\r\n"
+console_list_path_usage: .asciz "Usage: ls /directory\r\n"
+console_list_path_error: .asciz "Cannot list directory\r\n"
 console_remove_usage: .asciz "Usage: rm <name>\r\n"
 console_rename_usage: .asciz "Usage: mv <source> <destination>\r\n"
 console_removed: .asciz "Removed\r\n"
