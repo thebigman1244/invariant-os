@@ -46,7 +46,11 @@ See the [architecture and threat model](independent/docs/ARCHITECTURE.md) and
 The capture shows the native console listing and reading an Invariant volume,
 then running an isolated IVX1 program. The screenshot came from the guest
 framebuffer through QEMU, with the captured text checked in the local suite.
-The repository stores the PNG under `assets/screenshots/`.
+Both captures are stored under `assets/screenshots/`.
+
+![Invariant OS native editor showing a replaced line in QEMU](assets/screenshots/native-editor-qemu.png)
+
+The editor capture shows a line replaced in `state.txt` before saving.
 
 ## Build and run
 
