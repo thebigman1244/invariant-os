@@ -126,7 +126,7 @@ up to 64 objects.
 
 Each source is limited to 65,536 characters. The IVX1 header and code fit
 in one 4,096-byte page. The header records the selected entry's byte offset
-from the start of the file. An executable attached through the current root
-volume can contain up to 512 bytes. Failed assembly or linking leaves an
-existing output file intact. The guest loader and syscall checks enforce
-the usual IVX1 process and capability boundaries.
+from the start of the file. A typed volume can hold the full 4,096-byte
+image. Flat volumes hold files up to 512 bytes. Failed assembly or linking
+leaves an existing output file intact. The guest loader and syscall checks
+enforce the usual IVX1 process and capability boundaries.

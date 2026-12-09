@@ -109,6 +109,47 @@ class DirectoryVolumeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     v3.decode_payload(corrupted)
 
+    def test_multi_sector_extents_share_exact_data_capacity(self):
+        first = (bytes(range(256)) * 3)[:-1]
+        second = bytes(range(256)) * 12
+        empty = self.snapshot.lookup("/docs/empty")
+        first_entry = replace(self.snapshot.entries[0], data=first)
+        second_entry = replace(self.snapshot.entries[2], data=second)
+        snapshot = replace(self.snapshot, entries=(first_entry, self.snapshot.entries[1],
+                                                   second_entry, self.snapshot.entries[3], empty))
+        payload = v3.encode_payload(snapshot)
+        self.assertEqual(len(payload), SLOT_SIZE)
+        self.assertEqual(struct.unpack_from("<QII", payload, SECTOR + 32),
+                         (2, len(first), crc32(first)))
+        self.assertEqual(struct.unpack_from("<QII", payload, SECTOR + 2 * 64 + 32),
+                         (4, len(second), crc32(second)))
+        self.assertEqual(payload[2 * SECTOR:4 * SECTOR], first.ljust(2 * SECTOR, b"\0"))
+        self.assertEqual(payload[4 * SECTOR:], second)
+        self.assertEqual(v3.decode_payload(payload), snapshot)
+        with self.assertRaisesRegex(ValueError, "8-sector data area"):
+            replace(snapshot, entries=(*snapshot.entries[:-1], replace(empty, data=b"x")))
+        with self.assertRaisesRegex(ValueError, "4096 bytes"):
+            v3.Snapshot((v3.Entry(2, 1, v3.EntryType.FILE, "large", bytes(4097)),), 3)
+
+    def test_multi_sector_overlap_bounds_crc_and_final_padding(self):
+        first = replace(self.snapshot.entries[0], data=self.binary + b"X")
+        second = replace(self.snapshot.entries[2], data=b"X")
+        snapshot = replace(self.snapshot, entries=(first, self.snapshot.entries[1],
+                                                   second, self.snapshot.entries[3]))
+        payload = v3.encode_payload(snapshot)
+        for index, bad_lba in ((2, 3), (0, 9)):
+            with self.subTest(index=index, bad_lba=bad_lba):
+                malformed = bytearray(payload)
+                struct.pack_into("<Q", malformed, SECTOR + index * 64 + 32, bad_lba)
+                with self.assertRaisesRegex(ValueError, "duplicate or invalid file extent"):
+                    v3.decode_payload(repair_directory_checksum(malformed))
+        for index in (3 * SECTOR, 3 * SECTOR + 1):
+            with self.subTest(index=index):
+                malformed = bytearray(payload)
+                malformed[index] ^= 1
+                with self.assertRaisesRegex(ValueError, "incorrect file CRC or padding"):
+                    v3.decode_payload(malformed)
+
     def test_unsorted_records_decode_to_stable_object_order(self):
         reordered = bytearray(self.payload)
         first = reordered[SECTOR:SECTOR + 64]

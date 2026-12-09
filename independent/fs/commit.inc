@@ -2,6 +2,8 @@
 .equ COMMIT_SLOT_SECTORS, 10
 .equ COMMIT_FIRST_SLOT, 1
 .equ COMMIT_SECOND_SLOT, 12
+.equ COMMIT_FIRST_DATA_SECTOR, 2
+.equ COMMIT_DATA_BYTES, (COMMIT_SLOT_SECTORS - COMMIT_FIRST_DATA_SECTOR) * COMMIT_SECTOR
 .equ COMMIT_MAGIC, 0x32304d4f43564e49  # INVCOM02
 .equ COMMIT_DIRECTORY, COMMIT_SECTOR
 .equ COMMIT_FOOTER, 2 * COMMIT_SECTOR
@@ -14,7 +16,9 @@
 .equ COMMIT_OPERATION, 48
 .equ COMMIT_TYPED_PARENT, 56
 .equ COMMIT_TYPED_KIND, 60
-.equ COMMIT_LOCALS, 64
+.equ COMMIT_WRITE_MASK, 64
+.equ COMMIT_RELEASE_MASK, 68
+.equ COMMIT_LOCALS, 80
 .equ COMMIT_REPLACE, 0
 .equ COMMIT_CREATE, 1
 .equ COMMIT_RENAME, 2
@@ -54,8 +58,7 @@ volume_commit_create:
     pop r15
     pop r14
     pop r13
-    stc
-    ret
+    jmp .Lcommit_invalid
 
 # Replace one existing root file in a mounted generation volume.
 # RDI directory index, RSI trusted file bytes, RDX byte count. Commit to the
@@ -73,15 +76,20 @@ volume_commit_file:
 # Replace a console-authorized typed file in place in the directory.
 # RDI is the record index, RSI is trusted content and RDX is its length.
 volume_commit_typed_file:
-    cmp rdx, COMMIT_SECTOR
+    cmp rdx, COMMIT_DATA_BYTES
     ja .Lcommit_invalid
+    test rdx, rdx
+    jz .Lcommit_typed_file_args
+    test rsi, rsi
+    jz .Lcommit_invalid
+.Lcommit_typed_file_args:
     mov r8d, COMMIT_TYPED_REPLACE
     jmp .Lcommit_typed_prepare
 
 # RDI is a preflighted padded name, ESI its parent ID, EDX its kind,
 # RCX its trusted content buffer, and R8 its byte count.
 volume_commit_typed_node:
-    cmp r8, COMMIT_SECTOR
+    cmp r8, COMMIT_DATA_BYTES
     ja .Lcommit_invalid
     test r8, r8
     jz .Lcommit_typed_node_args
@@ -146,6 +154,8 @@ volume_commit_typed_rename:
     sub rsp, COMMIT_LOCALS
     mov [rsp + COMMIT_NAME], rcx
     mov [rsp + COMMIT_OPERATION], r8
+    mov qword ptr [rsp + COMMIT_FILE_SECTOR], 0
+    mov qword ptr [rsp + COMMIT_WRITE_MASK], 0
     cld
     mov rbp, rdx
     mov r15, rsi
@@ -210,7 +220,7 @@ volume_commit_typed_rename:
     jne .Lcommit_write_failed
 .Lcommit_entry_operation:
     cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_REPLACE
-    je .Lcommit_file_slot_ready
+    je .Lcommit_legacy_replace
     cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_TYPED_REPLACE
     je .Lcommit_typed_extent
     cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_REMOVE
@@ -223,57 +233,83 @@ volume_commit_typed_rename:
 
     jmp .Lcommit_allocate_extent
 .Lcommit_typed_extent:
+    mov edx, [rdi + VOLUME_LBA_FIELD]
+    mov eax, [rdi + VOLUME_LENGTH_FIELD]
+    call .Lcommit_extent_mask
+    mov [rsp + COMMIT_RELEASE_MASK], eax
+    mov [rsp + COMMIT_FILE_SECTOR], rdx
     test rbp, rbp
-    jz .Lcommit_clear_extent
-    cmp qword ptr [rdi + VOLUME_LBA_FIELD], 0
-    jne .Lcommit_file_slot_ready
+    jnz .Lcommit_allocate_extent
+    mov qword ptr [rdi + VOLUME_LBA_FIELD], 0
+    mov qword ptr [rdi + VOLUME_LENGTH_FIELD], 0
+    jmp .Lcommit_directory_checksum
 
 .Lcommit_allocate_extent:
-    # Mark all sectors in use, including entries after the selected file.
-    # Directories and empty files have LBA zero, already marked reserved.
+    # Replacement can reuse its own sectors. Every other live record keeps
+    # its full extent, including records after the selected entry.
     lea r8, [r13 + COMMIT_DIRECTORY]
-    mov rcx, [r14 + VOLUME_STATE]
-    dec rcx
-    shl rcx, 6
-    lea r9, [r8 + rcx]
-    mov edx, 3
+    mov rax, [r14 + VOLUME_STATE]
+    dec rax
+    shl rax, 6
+    lea r9, [r8 + rax]
+    mov r10d, (1 << COMMIT_FIRST_DATA_SECTOR) - 1
 .Lcommit_used_sectors:
     cmp r8, r9
-    je .Lcommit_find_sector
-    mov eax, [r8 + VOLUME_LBA_FIELD]
-    bts edx, eax
+    je .Lcommit_prefer_old_extent
+    cmp r8, rdi
+    je .Lcommit_next_extent
+    mov edx, [r8 + VOLUME_LBA_FIELD]
+    mov eax, [r8 + VOLUME_LENGTH_FIELD]
+    call .Lcommit_extent_mask
+    or r10d, eax
+.Lcommit_next_extent:
     add r8, VOLUME_ENTRY_BYTES
     jmp .Lcommit_used_sectors
-.Lcommit_find_sector:
-    not edx
-    and edx, (1 << COMMIT_SLOT_SECTORS) - 1
-    jz .Lcommit_write_failed
-    bsf eax, edx
-    mov [rdi + VOLUME_LBA_FIELD], rax
+.Lcommit_prefer_old_extent:
+    mov edx, [rsp + COMMIT_FILE_SECTOR]
+    test edx, edx
+    jz .Lcommit_first_extent
+    mov eax, ebp
+    call .Lcommit_extent_mask
+    cmp eax, 1 << COMMIT_SLOT_SECTORS
+    jae .Lcommit_first_extent
+    test eax, r10d
+    jz .Lcommit_extent_ready
+.Lcommit_first_extent:
+    mov edx, COMMIT_FIRST_DATA_SECTOR
+    mov eax, ebp
+    call .Lcommit_extent_mask
+.Lcommit_find_extent:
+    cmp eax, 1 << COMMIT_SLOT_SECTORS
+    jae .Lcommit_no_space
+    test eax, r10d
+    jz .Lcommit_extent_ready
+    inc edx
+    shl eax, 1
+    jmp .Lcommit_find_extent
+.Lcommit_extent_ready:
+    mov [rdi + VOLUME_LBA_FIELD], rdx
+    mov [rsp + COMMIT_FILE_SECTOR], rdx
+    mov [rsp + COMMIT_WRITE_MASK], eax
     cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_CREATE
-    jne .Lcommit_file_slot_ready
+    jne .Lcommit_file_metadata
+    mov rsi, [rsp + COMMIT_NAME]
     mov ecx, VOLUME_NAME_BYTES / 8
     rep movsq
     lea rdi, [r13 + COMMIT_DIRECTORY + rbx]
-.Lcommit_file_slot_ready:
-    mov eax, [rdi + VOLUME_LBA_FIELD]
-    mov [rsp + COMMIT_FILE_SECTOR], rax
+    jmp .Lcommit_file_metadata
+.Lcommit_legacy_replace:
+    mov edx, [rdi + VOLUME_LBA_FIELD]
+    mov eax, ebp
+    call .Lcommit_extent_mask
+    mov [rsp + COMMIT_FILE_SECTOR], rdx
+    mov [rsp + COMMIT_WRITE_MASK], eax
+.Lcommit_file_metadata:
     mov [rdi + VOLUME_LENGTH_FIELD], ebp
     mov rdi, r15
     mov rsi, rbp
     call volume_crc32
     mov [r13 + COMMIT_DIRECTORY + rbx + VOLUME_CRC_FIELD], eax
-    jmp .Lcommit_directory_checksum
-.Lcommit_clear_extent:
-    # Rewrite the released sector with zeroes in the new generation only.
-    # An already empty file has no sector to rewrite.
-    mov rax, [rdi + VOLUME_LBA_FIELD]
-    mov rdx, -1
-    test rax, rax
-    cmovz rax, rdx
-    mov [rsp + COMMIT_FILE_SECTOR], rax
-    mov qword ptr [rdi + VOLUME_LBA_FIELD], 0
-    mov qword ptr [rdi + VOLUME_LENGTH_FIELD], 0
     jmp .Lcommit_directory_checksum
 .Lcommit_typed_node_entry:
     mov ecx, VOLUME_NAME_BYTES / 8
@@ -288,20 +324,16 @@ volume_commit_typed_rename:
     mov [rdi + VOLUME_TYPED_KIND], al
     test rbp, rbp
     jnz .Lcommit_allocate_extent
-    mov qword ptr [rsp + COMMIT_FILE_SECTOR], -1
     jmp .Lcommit_directory_checksum
 .Lcommit_rename_entry:
     mov ecx, VOLUME_NAME_BYTES / 8
     rep movsq
-    # No file sector needs rewriting on rename.
-    mov qword ptr [rsp + COMMIT_FILE_SECTOR], -1
     jmp .Lcommit_directory_checksum
 .Lcommit_remove_entry:
-    mov rax, [rdi + VOLUME_LBA_FIELD]
-    mov rdx, -1
-    test rax, rax
-    cmovz rax, rdx  # An empty typed file has no extent.
-    mov [rsp + COMMIT_FILE_SECTOR], rax
+    mov edx, [rdi + VOLUME_LBA_FIELD]
+    mov eax, [rdi + VOLUME_LENGTH_FIELD]
+    call .Lcommit_extent_mask
+    mov [rsp + COMMIT_RELEASE_MASK], eax
     # Shift the remaining entries forward and zero the final vacant entry.
     lea rsi, [rdi + VOLUME_ENTRY_BYTES]
     mov rcx, [r14 + VOLUME_STATE]
@@ -327,8 +359,10 @@ volume_commit_typed_rename:
 .Lcommit_sector:
     cmp ebx, 1
     je .Lcommit_directory
-    cmp rbx, [rsp + COMMIT_FILE_SECTOR]
-    je .Lcommit_file
+    mov eax, [rsp + COMMIT_WRITE_MASK]
+    or eax, [rsp + COMMIT_RELEASE_MASK]
+    bt eax, ebx
+    jc .Lcommit_file
     mov rdi, [rsp + COMMIT_OLD_BASE]
     add rdi, rbx
     mov rsi, r13
@@ -356,15 +390,24 @@ volume_commit_typed_rename:
     dec dword ptr [r13 + 12]
     jmp .Lcommit_buffer
 .Lcommit_file:
+    # Released sectors are only cleared in the inactive slot. A sector
+    # retained or newly allocated also carries a slice of the file bytes.
     mov rdi, r13
     mov ecx, COMMIT_SECTOR / 8
     xor eax, eax
     rep stosq
-    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_REMOVE
-    je .Lcommit_buffer
-    mov rdi, r13
-    mov rsi, r15
+    bt dword ptr [rsp + COMMIT_WRITE_MASK], ebx
+    jnc .Lcommit_buffer
+    mov eax, ebx
+    sub eax, [rsp + COMMIT_FILE_SECTOR]
+    shl eax, 9
+    lea rsi, [r15 + rax]
     mov rcx, rbp
+    sub rcx, rax
+    mov edx, COMMIT_SECTOR
+    cmp rcx, rdx
+    cmova rcx, rdx
+    mov rdi, r13
     rep movsb
 .Lcommit_buffer:
     mov rdi, r13
@@ -400,11 +443,19 @@ volume_commit_typed_rename:
     jc .Lcommit_write_failed
     mov rdi, r13
     call frame_free
+    jc .Lcommit_no_page
+    jmp .Lcommit_return
+.Lcommit_no_space:
+    mov rdi, r13
+    call frame_free
+    mov eax, -28
+    stc
     jmp .Lcommit_return
 .Lcommit_write_failed:
     mov rdi, r13
     call frame_free
 .Lcommit_no_page:
+    mov eax, -5
     stc
 .Lcommit_return:
     lea rsp, [rsp + COMMIT_LOCALS]
@@ -415,7 +466,19 @@ volume_commit_typed_rename:
     pop rbp
     ret
 .Lcommit_invalid:
+    mov eax, -5
     stc
+    ret
+
+# EAX is the byte length and EDX is the first sector. Return its sector mask.
+.Lcommit_extent_mask:
+    lea ecx, [rax + COMMIT_SECTOR - 1]
+    shr ecx, 9
+    mov eax, 1
+    shl eax, cl
+    dec eax
+    mov ecx, edx
+    shl eax, cl
     ret
 
 # RDI is a 32-byte padded name. Carry is clear only for a canonical,

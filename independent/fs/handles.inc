@@ -1,4 +1,7 @@
-.equ VFS_IO_BUFFER, 105032
+.equ VFS_IO_BUFFER, 131072
+.if VFS_IO_BUFFER + PAGE_SIZE > WORKSPACE_BYTES
+.error "VFS I/O buffer exceeds kernel workspace"
+.endif
 .equ VFS_NEXT_HANDLE, 105600
 .equ VFS_HANDLE_TABLE, 105608
 .equ VFS_HANDLE_ID, 0
@@ -224,15 +227,16 @@ vfs_find:
     jne .Lvfs_find_missing
     ret
 
-# RDI handle, RSI trusted 512-byte buffer. Return checked size or errno.
+# RDI handle, RSI trusted buffer, RDX capacity. Return checked size or errno.
 vfs_load_handle:
-    sub rsp, 8
+    push rdx
     call vfs_find
     test rdx, rdx
     jz .Lvfs_load_denied
     cmp qword ptr [rdx + VFS_HANDLE_RIGHTS], VFS_RIGHT_READ
     jne .Lvfs_load_denied
     mov rdi, [rdx + VFS_HANDLE_INDEX]
+    mov rdx, [rsp]
     call volume_read_index
     jnc .Lvfs_load_done
     mov rax, -5
@@ -247,6 +251,7 @@ vfs_read_byte:
     push r14
     mov r14, rsi
     lea rsi, [rbx + VFS_IO_BUFFER]
+    mov edx, PAGE_SIZE
     call vfs_load_handle
     test rax, rax
     js .Lvfs_byte_done
@@ -270,6 +275,7 @@ vfs_read_bulk:
     mov r14, rdx
     mov r15, r10
     lea rsi, [rbx + VFS_IO_BUFFER]
+    mov edx, PAGE_SIZE
     call vfs_load_handle
     test rax, rax
     js .Lvfs_bulk_done

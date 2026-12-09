@@ -39,8 +39,8 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 13, bulk read | RDI handle, RSI offset, RDX output pointer, R10 capacity | Bytes copied through EOF, or a negative error |
 | 14, root entry | RDI zero-based index, RSI writable buffer for a 32-byte name | One for an entry, zero at end, or a negative error |
 | 15, launch | RDI executable file handle | Child PID 5, or a negative error. The volume-deny build returns `-13` for a readable executable snapshot. |
-| 16, open for replacement | RDI filename pointer, RSI filename length | Write-only handle for init's `hello.txt` or `state.txt`, or a negative error |
-| 17, replace | RDI write handle, RSI source pointer, RDX byte count up to 512, including zero for typed files | Bytes committed, or a negative error |
+| 16, open for replacement | RDI name or path pointer, RSI byte count | Write-only handle for an allowed flat state file or a direct regular-file child of the selected typed directory, or a negative error |
+| 17, replace | RDI write handle, RSI source pointer, RDX byte count from 1 to 512 on flat volumes or 0 to 4,096 on typed volumes | Bytes committed, or a negative error |
 | 18, create state file | RDI source pointer, RSI byte count from 1 to 512 | Bytes committed to a new `state.txt`, or a negative error |
 | 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for read-only format 2, 3 for writable format 2, 4 for read-only format 3, or 5 for format 3 with directory creation and scoped regular-file writes enabled. Other callers receive a negative error. |
 | 23, launch console editor | RDI path pointer, RSI byte count, as in syscall 12 | Child PID for console init to wait on, or a negative error |
@@ -49,7 +49,7 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 26, typed directory entry | RDI absolute directory path pointer, RSI byte count from 1 to 256, RDX zero-based child index, R10 output pointer for 33 bytes | One for an entry, zero at end, or a negative error |
 | 27, create typed directory | RDI absolute path pointer, RSI byte count from 2 to 256 | Zero or a negative error |
 | 28, create empty typed file | RDI canonical absolute path pointer, RSI byte count | Zero for a new direct regular-file child of the writable directory, or a negative error |
-| 30, copy typed file | RDI owned source read handle, RSI destination path pointer, RDX destination byte count | Bytes committed (0–512), or a negative error |
+| 30, copy typed file | RDI owned source read handle, RSI destination path pointer, RDX destination byte count | Bytes committed (0–4,096), or a negative error |
 | 35, select typed writable directory | RDI canonical absolute directory path pointer, RSI byte count | Zero or a negative error |
 
 On typed volumes, console init can select a writable directory with syscall
@@ -59,7 +59,7 @@ console session and revokes existing file handles. Rejected requests
 preserve the old selection and handles. The default scope on a fresh boot
 is `/notes`. Syscall 16 grants console init a replacement handle only for
 a direct regular-file child of the current scope. Syscall 17
-accepts 0–512 bytes with that typed handle and continues to require 1–512 bytes
+accepts 0–4,096 bytes with that typed handle and continues to require 1–512 bytes
 for legacy handles. The foreground editor receives only the read handle and
 the optional replacement handle for its selected file.
 
@@ -69,7 +69,8 @@ absent. On format 3, `cp` passes the owned read handle to syscall 30.
 Console init can copy any readable typed regular file to a new canonical
 path directly under the selected writable directory.
 The commit allocates a distinct object ID and preserves the source bytes.
-Empty copies have no data extent.
+Empty copies have no data extent. Typed replacement and copy return `-28`
+when no contiguous run can hold the data.
 
 Syscall 12 keeps flat filenames scoped to regular root files. On format 3,
 a leading slash selects the typed resolver. It returns -2 for a missing
@@ -86,9 +87,9 @@ user memory, -13 for a caller other than init, and -95 for a mounted
 format-1 or format-2 volume. The output buffer is used only for an entry.
 
 The editor launch transfers the selected file's read handle and any
-authorized replacement handle to the child. Files on format 3 receive
-a read grant only. The editor receives no directory
-open or create grant. A save uses syscall 17 under the transferred handle.
+authorized replacement handle to the child. The editor accepts files up
+to 512 bytes and receives no directory open or create grant. A save uses
+syscall 17 under the transferred handle.
 
 Path reads can use the task's code or stack page. Directory and bulk-read
 output must fit entirely within the writable stack page. A failed check copies
@@ -104,7 +105,8 @@ python3 tools/run_qemu.py --volume build/root.img
 ```
 
 The program exits with status 73, recorded as hex `49` in the serial log.
-Volume executables are limited to one sector by this filesystem version.
+Flat volumes hold executables up to 512 bytes. Typed volumes can hold an
+executable image up to 4,096 bytes, including its IVX1 header.
 The scheduler maps the code and stack in a separate address space and gives
 the child no VFS or IPC capability. The driver supports sector writes and
 flushes. Standalone format-1 volumes support read operations only.

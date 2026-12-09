@@ -200,12 +200,13 @@ task_service_dispatch:
 .Lservice_launch_volume:
     cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
     jne .Lservice_denied
-    sub rsp, 520
-    mov rsi, rsp
+    sub rsp, 8
+    lea rsi, [rbx + VFS_IO_BUFFER]
+    mov edx, PAGE_SIZE
     call vfs_load_handle
     test rax, rax
     js .Lservice_volume_done
-    mov rdi, rsp
+    lea rdi, [rbx + VFS_IO_BUFFER]
     mov rsi, rax
     mov edx, SERVICE_VOLUME_PID
     call tasks_spawn_volume
@@ -226,7 +227,7 @@ task_service_dispatch:
     call serial_string
     mov rax, [rsp]
 .Lservice_volume_done:
-    add rsp, 520
+    add rsp, 8
     ret
 
 service_bad_image_message: .asciz "INV kernel: rejected invalid volume executable\r\n"

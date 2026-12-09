@@ -20,8 +20,10 @@ verified code commit and test evidence.
   copy, rename, or remove designated state files and export the committed
   changes. On typed volumes, it can browse by absolute path, create
   directories, and mutate regular files in one session-selected directory
-  before exporting. The default write scope is `/notes`. A separate QEMU
-  test profile verifies two native applications presenting isolated pixel
+  before exporting. Typed files and IVX1 programs can span up to eight
+  512-byte data sectors, shared by all files in a snapshot. The default
+  write scope is `/notes`. A separate QEMU test profile verifies two
+  native applications presenting isolated pixel
   surfaces and receiving focused pointer input. Invariant OS's UEFI installer
   writes a prepared system image to a blank virtual disk. The installed
   system boots from that disk, and saved edits and copied programs persist

@@ -53,3 +53,29 @@ class FormatTreeTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b"outside the input tree", result.stderr)
         self.assertFalse((self.tree / "output.raw").exists())
+
+    def test_typed_tree_accepts_4096_bytes_and_preserves_flat_limit(self):
+        large = self.tree / "binary"
+        data = bytes(range(256)) * 16
+        large.write_bytes(data)
+        result = self.format(self.disk)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        image = self.disk.read_bytes()
+        self.assertEqual(len(image), 23 * 512)
+        self.assertEqual(recover_volume(image)[1].lookup("/binary").data, data)
+
+        for options in ((), ("--generations",)):
+            flat = self.workspace / "flat.raw"
+            result = subprocess.run(
+                [sys.executable, str(TOOLS / "mkvolume.py"), str(flat), str(large), *options],
+                capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"must contain 1 to 512 bytes", result.stderr)
+            self.assertFalse(flat.exists())
+
+        (self.tree / "extra").write_bytes(b"x")
+        result = self.format(self.disk)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"8-sector data area", result.stderr)
+        self.assertEqual(self.disk.read_bytes(), image)

@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "4599fb927ebafef944ec0562bc1dd878fa951603",
+  "latest_verified_code_commit": "ba3acb7808b435b2371ba6dcdd0e5efe4e7b5d78",
   "status": "in_development",
-  "current_milestone": "native UEFI installation to a marked blank virtual disk",
+  "current_milestone": "contiguous multi-sector typed files and full-page IVX1 launch",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -59,7 +59,10 @@
     "installed root mounting rejects a checksummed layout conflict in either GPT copy; the host repairs one damaged copy privately and the guest falls back from an incomplete volume generation",
     "native UEFI app verifies sparse installation media, writes and reads back one marked blank target, and flushes the protective MBR last",
     "guest-written disk matches the prepared reference; it boots without installer media and retains saved data and copied IVX1 after a further cold boot",
-    "native installation rejects malformed payloads, dirty targets, ambiguous marked targets, and unmarked targets without changing any target bytes"
+    "native installation rejects malformed payloads, dirty targets, ambiguous marked targets, and unmarked targets without changing any target bytes",
+    "V3 mounts contiguous file extents up to 4096 bytes within an eight-sector data budget, validating ownership, logical CRC and all padding",
+    "typed copy, replace, rename and remove operate on full extents; previous generations and other file data remain intact",
+    "native console streams typed text beyond one sector and launches full-page IVX1; the editor explicitly rejects files above 512 bytes"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -90,11 +93,12 @@
     "IVXO linking runs on host Python and targets the bounded IVX1 task format",
     "editor undo holds only one buffered edit and is available for writable documents",
     "volume denial is a kernel build policy; owner approvals, cryptographic verification, and fresh launch grants remain planned",
-    "native installer writes a prebuilt image to a fresh marked QEMU disk; physical hardware, repartitioning existing disks, and Secure Boot are pending"
+    "native installer writes a prebuilt image to a fresh marked QEMU disk; physical hardware, repartitioning existing disks, and Secure Boot are pending",
+    "typed files share eight data sectors per generation, each file uses a contiguous run, and IVX1 images fit in one code page"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 79,
+    "host_unit_tests": 82,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -159,9 +163,9 @@
       "volume-user-write"
     ],
     "clean_build_artifact_sha256": {
-      "BOOTX64.EFI": "7639a2e07358bcc86c90e684c091bd213d1fc2030781551d25f6be790fe99cbd",
-      "KERNEL.BIN": "83ad1c79c43724de4cb41081519cbec60115ca7fc94f12e78684300df5cf915e",
-      "invariant-os.img": "2e379d42706be32246321d0610ac53b0285e1035df5e9e89f2072ef276fc842a"
+      "BOOTX64.EFI": "8966ea491b3775cc550a99ade0d659357a4830e405790bc2e2a1918bc00e71b6",
+      "KERNEL.BIN": "a54871fc51b074061ec37bcc881df7c8e0733f593b26c6d56809e7600a3df417",
+      "invariant-os.img": "88e498a2f6673c69cab69cb3cdfa26021d2e670ec5bf487d7500921db906e601"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -212,7 +216,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 76,
+    "integrated_pass_markers": 77,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -223,7 +227,7 @@
       "writable guest rejects protected names, invalid paths and a destination collision, then commits four authorized state updates",
       "fresh guest confirms the renamed bytes, missing removed file and unchanged protected file"
     ],
-    "host_directory_unit_tests": 12,
+    "host_directory_unit_tests": 15,
     "qemu_typed_volume_sessions": [
       "latest valid generation supports typed root and nested listing, scoped root lookup, absolute reads, read-only editor, empty files and denied writes",
       "newer generation with valid checksums but invalid typed metadata falls back to the older generation",
@@ -475,6 +479,16 @@
       ],
       "separate_flat_generation_seed_boot": true,
       "ordinary_boot_artifacts_match_previous_checkpoint": true
+    },
+    "qemu_multi_sector_typed_volume": {
+      "compiled_ivx1_bytes": 824,
+      "maximum_ivx1_bytes": 4096,
+      "ivx1_exit_status": 73,
+      "transcript": "large-typed-volume.txt",
+      "exported_volume": "large-typed-volume.raw",
+      "suite_marker": "multi-sector typed volume copy, cold boot, full-page native launch and invalid-extent recovery",
+      "previous_single_sector_typed_images_encode_identically": true,
+      "separate_full_page_volume_launch_denial": true
     }
   },
   "work_directory": "independent",

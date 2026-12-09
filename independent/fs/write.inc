@@ -180,10 +180,12 @@ vfs_replace_file:
     push rbp
     push r14
     push r15
-    cmp rdx, VOLUME_SECTOR_BYTES
+    cmp rdx, PAGE_SIZE
     ja .Lvfs_replace_bounds
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
     je .Lvfs_replace_find
+    cmp rdx, VOLUME_SECTOR_BYTES
+    ja .Lvfs_replace_bounds
     test rdx, rdx
     jz .Lvfs_replace_bounds
 .Lvfs_replace_find:
@@ -296,6 +298,14 @@ vfs_revoke_handles:
 # Carry reports the disk mutation. R14 is the expected new generation
 # and RBP is the submitted byte count. Always verify the new mount.
 vfs_remount_transaction:
+    jnc .Lvfs_remount_attempt
+    cmp eax, -28
+    jne .Lvfs_remount_io_failed
+    mov rax, -28
+    ret
+.Lvfs_remount_io_failed:
+    stc
+.Lvfs_remount_attempt:
     setc al
     push rax
     mov rdi, [rbx + VB_WORKSPACE + VB_CAPACITY]
@@ -718,6 +728,7 @@ vfs_copy_note:
     # The full source is loaded and checked before any handle revocation
     # or writes to the inactive generation.
     lea rsi, [rbx + VFS_IO_BUFFER]
+    mov edx, PAGE_SIZE
     call vfs_load_handle
     test rax, rax
     js .Lvfs_node_return

@@ -24,6 +24,9 @@ RECORD = struct.Struct("<32sQIIHHB11s")
 ROOT_ID = 1
 MAX_OBJECT_ID = 0xffff
 MAX_NODES = SECTOR // RECORD.size
+DATA_FIRST_LBA = 2
+DATA_SECTORS = SLOT_SECTORS - DATA_FIRST_LBA
+MAX_FILE_BYTES = DATA_SECTORS * SECTOR
 
 
 class EntryType(IntEnum):
@@ -89,6 +92,10 @@ def path_components(path: str) -> tuple[str, ...]:
     return components
 
 
+def _extent_sectors(length: int) -> int:
+    return (length + SECTOR - 1) // SECTOR
+
+
 def _validate_tree(snapshot):
     if len(snapshot.entries) > MAX_NODES:
         raise ValueError("volume contains too many directory records")
@@ -97,6 +104,7 @@ def _validate_tree(snapshot):
         raise ValueError("invalid next object ID")
     objects = {ROOT_ID: ROOT}
     siblings = set()
+    data_sectors = 0
     for entry in snapshot.entries:
         if (type(entry.object_id) is not int or type(entry.parent_id) is not int
                 or not ROOT_ID < entry.object_id < snapshot.next_object_id or entry.object_id in objects):
@@ -107,12 +115,17 @@ def _validate_tree(snapshot):
             raise ValueError("duplicate name under one parent")
         if not isinstance(entry.kind, EntryType):
             raise ValueError("unknown directory record type")
-        if not isinstance(entry.data, bytes) or len(entry.data) > SECTOR:
-            raise ValueError("file exceeds one data sector or lacks immutable bytes")
+        if not isinstance(entry.data, bytes):
+            raise ValueError("file contents must be immutable bytes")
+        if len(entry.data) > MAX_FILE_BYTES:
+            raise ValueError(f"file exceeds {MAX_FILE_BYTES} bytes")
         if entry.kind == EntryType.DIRECTORY and entry.data:
             raise ValueError("directory has a data extent")
         siblings.add(sibling)
         objects[entry.object_id] = entry
+        data_sectors += _extent_sectors(len(entry.data))
+    if data_sectors > DATA_SECTORS:
+        raise ValueError(f"files exceed the {DATA_SECTORS}-sector data area")
 
     for entry in snapshot.entries:
         visited = {entry.object_id}
@@ -132,8 +145,9 @@ def encode_payload(snapshot: Snapshot) -> bytes:
     data = bytearray()
     for index, entry in enumerate(sorted(snapshot.entries, key=lambda entry: entry.object_id)):
         if entry.data:
-            lba = 2 + len(data) // SECTOR
-            data.extend(entry.data.ljust(SECTOR, b"\0"))
+            lba = DATA_FIRST_LBA + len(data) // SECTOR
+            extent_bytes = _extent_sectors(len(entry.data)) * SECTOR
+            data.extend(entry.data.ljust(extent_bytes, b"\0"))
         else:
             lba = 0
         RECORD.pack_into(directory, index * RECORD.size, _encode_name(entry.name), lba,
@@ -168,15 +182,18 @@ def decode_payload(payload: bytes) -> Snapshot:
                 raise ValueError("directory or empty file has extent fields")
             contents = b""
         else:
-            if not 2 <= lba < SLOT_SECTORS or lba in allocated or length > SECTOR:
+            stop_lba = lba + _extent_sectors(length)
+            extent_lbas = range(lba, stop_lba)
+            if (not DATA_FIRST_LBA <= lba < stop_lba <= SLOT_SECTORS
+                    or not allocated.isdisjoint(extent_lbas)):
                 raise ValueError("duplicate or invalid file extent")
-            sector = payload[lba * SECTOR:(lba + 1) * SECTOR]
-            contents = bytes(sector[:length])
-            if crc32(contents) != data_crc or any(sector[length:]):
+            extent = payload[lba * SECTOR:stop_lba * SECTOR]
+            contents = bytes(extent[:length])
+            if crc32(contents) != data_crc or any(extent[length:]):
                 raise ValueError("incorrect file CRC or padding")
-            allocated.add(lba)
+            allocated.update(extent_lbas)
         entries.append(Entry(object_id, parent_id, kind, name.decode("ascii"), contents))
-    for lba in range(2, SLOT_SECTORS):
+    for lba in range(DATA_FIRST_LBA, SLOT_SECTORS):
         if lba not in allocated and any(payload[lba * SECTOR:(lba + 1) * SECTOR]):
             raise ValueError("unallocated sector contains data")
     return Snapshot(tuple(sorted(entries, key=lambda entry: entry.object_id)), next_id)

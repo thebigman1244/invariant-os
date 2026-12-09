@@ -25,10 +25,12 @@ editor_start:
     mov eax, EDITOR_READ
     xor esi, esi
     mov rdx, r15
-    mov r10d, EDITOR_FILE_BYTES
+    mov r10d, EDITOR_FILE_BYTES + 1
     int 0x80
+    test rax, rax
+    js .Leditor_read_error
     cmp rax, EDITOR_FILE_BYTES
-    ja .Leditor_read_error
+    ja .Leditor_open_full
     mov r14, rax
     xor ecx, ecx
 .Leditor_validate:
@@ -351,6 +353,9 @@ editor_start:
     call editor_puts
     xor edi, edi
     jmp .Leditor_exit
+.Leditor_open_full:
+    lea rsi, [rip + editor_file_full]
+    jmp .Leditor_start_error
 .Leditor_read_error:
     lea rsi, [rip + editor_read_error]
     jmp .Leditor_start_error

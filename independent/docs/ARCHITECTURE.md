@@ -40,7 +40,8 @@ The guest calls the kernel with `int 0x80`. RAX holds the operation number and t
 Native init supervises a built-in service catalog and can launch a validated IVX1 image from a mounted volume. The kernel launch gate uses the same volume snapshot for IVX1 validation and
 mapping, and a separate development build can deny volume launches entirely.
 A volume-launched child receives a separate address space and starts without
-the parent’s VFS or IPC grants. See [owner-authorized execution](OWNER-AUTHORIZED-EXECUTION.md). The [Invariant Language compiler](../language/README.md) runs under host Python and produces IVX1 for status-only tasks with checked integer arithmetic, Boolean comparisons, and structured conditionals. Immutable `let` bindings and typed `get` reads use
+the parent’s VFS or IPC grants. Typed volumes can hold an IVX1 image up to
+one 4 KiB page. See [owner-authorized execution](OWNER-AUTHORIZED-EXECUTION.md). The [Invariant Language compiler](../language/README.md) runs under host Python and produces IVX1 for status-only tasks with checked integer arithmetic, Boolean comparisons, and structured conditionals. Immutable `let` bindings and typed `get` reads use
 fixed slots on the task's private stack, which shares one page with the
 operand stack. Typed functions declare their inputs and one result. The
 compiler rejects recursive call cycles and checks the largest combined
@@ -75,6 +76,12 @@ Typed copy reads through an owned source handle and creates a new object
 in the same writable directory. It preserves the source and commits the
 copy in one generation.
 
+Each typed file uses a contiguous extent within the slot's eight data
+sectors. The kernel checks ownership of every sector, validates the file
+CRC across its complete length, and checks final padding and unused sectors.
+Replacement can reuse or relocate an extent. It clears released sectors
+in the inactive slot and preserves the old snapshot for fallback.
+
 The default file write scope is the exact `/notes` directory. Syscall 35
 lets console init select an existing absolute directory path on a writable
 typed attachment. The kernel stores its resolved object ID in session
@@ -101,7 +108,8 @@ uses the existing fixed-name creation syscall for `state.txt`. The launcher disa
 waits while the editor holds exclusive terminal access. The kernel transfers
 a read handle for the selected file and, when authorized, a replacement
 handle for that same file. The editor uses its private stack for the text
-buffer and saves through the ordinary generation commit path. The editor
+buffer and saves through the ordinary generation commit path. Its buffer
+holds up to 512 bytes and larger files are declined on open. The editor
 takes one private byte snapshot before each successful append, replacement,
 or deletion. `u` restores that snapshot, including line endings. Rejected
 commands preserve the pending snapshot. Exit releases its handles and

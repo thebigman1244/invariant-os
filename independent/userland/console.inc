@@ -717,45 +717,38 @@ console_list_path:
     pop rbx
     ret
 
-# Read one whole file into the shared buffer. On failure RSI identifies
-# the step that failed. The source handle is closed before returning.
+# Read one legacy file for flat-volume copy. Typed copy stays in the VFS.
 console_read_file:
     push rbx
-    mov eax, CONSOLE_OPEN
-    int 0x80
-    lea rsi, [rip + console_open_error]
-    test rax, rax
+    call console_file_open
     js .Lconsole_read_file_done
-    mov rbx, rax
-    mov rdi, rbx
     xor esi, esi
-    lea rdx, [r15 + CONSOLE_FILE_BUFFER]
-    mov r10d, CONSOLE_FILE_CAPACITY
-    mov eax, CONSOLE_BULK
-    int 0x80
-    mov r8, rax
-    mov rdi, rbx
-    mov eax, CONSOLE_CLOSE
-    int 0x80
-    mov rax, r8
-    lea rsi, [rip + console_read_error]
+    call console_read_chunk
+    call console_file_close
 .Lconsole_read_file_done:
     pop rbx
     ret
 
-# Emit supported console characters without changing the file contents.
+# Emit supported console characters in bounded chunks.
 console_cat:
-    call console_read_file
-    test rax, rax
+    push rbx
+    push r12
+    call console_file_open
     js .Lconsole_cat_error
-    mov r8, rax
+    xor r12d, r12d
+.Lconsole_cat_next:
+    mov rsi, r12
+    call console_read_chunk
+    test rax, rax
+    jle .Lconsole_cat_close
+    add r12, rax
+    mov ecx, eax
     lea r9, [r15 + CONSOLE_FILE_BUFFER]
 .Lconsole_file_byte:
-    test r8, r8
-    jz .Lconsole_cat_done
+    jecxz .Lconsole_cat_next
     movzx edi, byte ptr [r9]
     inc r9
-    dec r8
+    dec ecx
     cmp edi, 32
     jae .Lconsole_file_printable
     cmp edi, 10
@@ -770,9 +763,40 @@ console_cat:
     mov eax, CONSOLE_PUTCHAR
     int 0x80
     jmp .Lconsole_file_byte
+.Lconsole_cat_close:
+    call console_file_close
+    test rax, rax
+    jns .Lconsole_cat_done
 .Lconsole_cat_error:
-    jmp console_puts
+    call console_puts
 .Lconsole_cat_done:
+    pop r12
+    pop rbx
+    ret
+
+console_file_open:
+    mov eax, CONSOLE_OPEN
+    int 0x80
+    lea rsi, [rip + console_open_error]
+    mov rbx, rax
+    test rax, rax
+    ret
+
+console_read_chunk:
+    mov rdi, rbx
+    lea rdx, [r15 + CONSOLE_FILE_BUFFER]
+    mov r10d, CONSOLE_FILE_CAPACITY
+    mov eax, CONSOLE_BULK
+    int 0x80
+    lea rsi, [rip + console_read_error]
+    ret
+
+console_file_close:
+    mov r8, rax
+    mov rdi, rbx
+    mov eax, CONSOLE_CLOSE
+    int 0x80
+    mov rax, r8
     ret
 
 # Launch a native child through an owned file handle and wait for its exit.
