@@ -25,6 +25,7 @@ from functions_qemu import check_functions_console
 from installed_qemu import check_installed_disk
 from linker_qemu import check_linked_console
 from locals_qemu import check_locals_console
+from native_install_qemu import check_native_install
 from directory_qemu import check_directory_volumes
 from surface_input_qemu import check_surface_input
 from surface_qemu import check_surfaces
@@ -673,6 +674,8 @@ def main():
             check_typed_export(configuration, scratch / "typed-export", console_image,
                                args.timeout, args.evidence_dir)
             check_installed_disk(configuration, scratch / "installed-disk", clang,
+                                 args.timeout, args.evidence_dir)
+            check_native_install(configuration, scratch / "native-install", clang,
                                  args.timeout, args.evidence_dir)
             check_surfaces(configuration, scratch / "owned-surfaces", clang,
                            args.timeout, args.evidence_dir)

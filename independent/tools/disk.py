@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 import os
+import re
 import stat
 import struct
 import tempfile
@@ -45,6 +46,8 @@ FIRST_FILE_CLUSTER = 5
 END_OF_CHAIN = 0x0FFFFFFF
 VOLUME_LABEL = b"INVARIANT  "
 FAT_EPOCH_DATE = 0x0021  # 1980-01-01
+KERNEL_NAME = b"KERNEL  BIN"
+SHORT_NAME = re.compile(rb"[A-Z0-9_]+")
 
 
 def write_at(image: BinaryIO, lba: int, data: bytes | bytearray) -> None:
@@ -145,7 +148,13 @@ def clusters_for(size: int) -> int:
 
 
 def write_fat(image: BinaryIO, loader: bytes, kernel: bytes | None,
-              *, esp_sectors=ESP_SECTORS) -> None:
+              *, esp_sectors=ESP_SECTORS, root_name=KERNEL_NAME) -> None:
+    base = root_name[:8].rstrip(b" ")
+    extension = root_name[8:].rstrip(b" ")
+    if (len(root_name) != 11 or root_name == b"EFI        "
+            or not SHORT_NAME.fullmatch(base)
+            or (extension and not SHORT_NAME.fullmatch(extension))):
+        raise ValueError("Invalid FAT short root file name")
     cluster_count = esp_sectors - RESERVED_SECTORS - FAT_COUNT * FAT_SECTORS
     if not 65525 <= cluster_count <= FAT_SECTORS * SECTOR_SIZE // 4 - ROOT_CLUSTER:
         raise ValueError("EFI System Partition does not fit the fixed FAT32 layout")
@@ -174,7 +183,7 @@ def write_fat(image: BinaryIO, loader: bytes, kernel: bytes | None,
 
     root = directory_entry(VOLUME_LABEL, 0x08) + directory_entry(b"EFI        ", 0x10, EFI_CLUSTER)
     if kernel is not None:
-        root += directory_entry(b"KERNEL  BIN", 0x20, kernel_start if kernel_clusters else 0,
+        root += directory_entry(root_name, 0x20, kernel_start if kernel_clusters else 0,
                                 len(kernel))
     write_cluster(image, ROOT_CLUSTER, root)
     write_cluster(image, EFI_CLUSTER,
@@ -268,21 +277,23 @@ def validate_install_volume(volume: bytes) -> None:
         raise ValueError("Installed volume has no valid committed generation")
 
 
-def write_disk(path: Path, loader: bytes, kernel: bytes | None, *, volume: bytes | None = None) -> None:
+def write_disk(path: Path, loader: bytes, kernel: bytes | None, *, volume: bytes | None = None,
+               root_name: bytes = KERNEL_NAME, exclusive: bool = False) -> None:
     """Write a deterministic boot disk, or publish a new installed disk with a volume."""
     if not loader:
         raise ValueError("The EFI loader is empty")
     installed = volume is not None
     esp_sectors = ESP_SECTORS
-    if installed:
+    if installed or exclusive:
         if os.path.lexists(path):
-            raise FileExistsError(f"Installed disk destination already exists: {path}")
+            raise FileExistsError(f"Disk image destination already exists: {path}")
+    elif path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError("The disk image destination must be a regular file")
+    if installed:
         if not kernel:
             raise ValueError("Installed disk requires a kernel")
         validate_install_volume(volume)
         esp_sectors = INSTALLED_ESP_LAST_LBA - ESP_FIRST_LBA + 1
-    elif path.is_symlink() or (path.exists() and not path.is_file()):
-        raise ValueError("The disk image destination must be a regular file")
 
     temporary = None
     try:
@@ -290,12 +301,13 @@ def write_disk(path: Path, loader: bytes, kernel: bytes | None, *, volume: bytes
             temporary = Path(image.name)
             image.truncate(DISK_SECTORS * SECTOR_SIZE)
             write_gpt(image, installed=installed)
-            write_fat(image, loader, kernel, esp_sectors=esp_sectors)
+            write_fat(image, loader, kernel, esp_sectors=esp_sectors, root_name=root_name)
             if installed:
                 write_at(image, INSTALLED_VOLUME_FIRST_LBA, volume)
+            if installed or exclusive:
                 image.flush()
                 os.fsync(image.fileno())
-        if installed:
+        if installed or exclusive:
             os.link(temporary, path)
         else:
             temporary.replace(path)
