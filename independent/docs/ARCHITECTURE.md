@@ -17,7 +17,9 @@ The scheduler uses PIT interrupts to preempt CPL3 tasks and wake sleepers. Each 
 
 The guest calls the kernel with `int 0x80`. RAX holds the operation number and the result. Negative results denote errors. The initial interface covers task identity and exit, a fixed capability-checked FIFO, service spawn and wait, yield and timer sleep, file operations, and console input and output. The scheduled file calls check task authority, opaque handle ownership, and the whole user buffer before copying. See the [service dispatcher](../kernel/services.inc) and the [volume ABI](VOLUME.md).
 
-Native init supervises a built-in service catalog and can launch a validated IVX1 image from a mounted volume. A volume-launched child receives a separate address space and starts without the parent’s VFS or IPC grants. The [Invariant Language compiler](../language/README.md) runs under host Python and produces IVX1 for status-only tasks with checked integer arithmetic, Boolean comparisons, and structured conditionals. The [IVX1 assembler](../language/ASSEMBLER.md)
+Native init supervises a built-in service catalog and can launch a validated IVX1 image from a mounted volume. A volume-launched child receives a separate address space and starts without the parent’s VFS or IPC grants. The [Invariant Language compiler](../language/README.md) runs under host Python and produces IVX1 for status-only tasks with checked integer arithmetic, Boolean comparisons, and structured conditionals. Immutable `let` bindings and typed `get` reads use
+fixed slots on the task's private stack, which shares one page with the
+operand stack. The [IVX1 assembler](../language/ASSEMBLER.md)
 runs on host Python and emits IVX1 or relocatable IVXO objects from a
 bounded Intel-style x86-64 subset. The host linker resolves explicit
 imports to exports, patches relative branch displacements, and uses the
@@ -63,8 +65,11 @@ uses the existing fixed-name creation syscall for `state.txt`. The launcher disa
 waits while the editor holds exclusive terminal access. The kernel transfers
 a read handle for the selected file and, when authorized, a replacement
 handle for that same file. The editor uses its private stack for the text
-buffer and saves through the ordinary generation commit path. Exit releases
-its handles and returns terminal control to console init.
+buffer and saves through the ordinary generation commit path. The editor
+takes one private byte snapshot before each successful append, replacement,
+or deletion. `u` restores that snapshot, including line endings. Rejected
+commands preserve the pending snapshot. Exit releases its handles and
+returns terminal control to console init.
 
 ## PS/2 input and console pointer
 
@@ -120,7 +125,7 @@ The pixel values carry 24-bit RGB in 32-bit words. The scene checks clipped
 draws, rejects cross-owner calls, and keeps the GOP aperture supervisor-only.
 Window interaction and pointer routing to applications are pending.
 
-## Isolated Ethernet, ARP, and IPv4 tests
+## Isolated Ethernet, ARP, IPv4, and UDP tests
 
 QEMU test profile 26 uses the legacy interface of a transitional Virtio PCI
 network device on q35. The guest uses separate transmit and receive split
@@ -140,6 +145,12 @@ Profile 28 first broadcasts an ARP request for the configured IPv4 peer.
 It validates the reply's sender and target fields, then uses the learned
 unicast MAC as the Ethernet destination of the echo request. The learned
 address is held only for that exchange. The profile has no neighbor cache.
+
+Profile 29 resolves the same isolated IPv4 peer through ARP and exchanges
+one UDP datagram. It checks IPv4 protocol and bounds, UDP ports and length,
+the expected payload, and a nonzero checksum over the UDP header, data,
+and IPv4 pseudo-header. The profile explicitly requires a transmitted UDP
+checksum. [RFC 768](https://www.rfc-editor.org/rfc/rfc768)
 
 The default QEMU launcher attaches no network device. Routing and
 a guest-facing networking API remain pending.
