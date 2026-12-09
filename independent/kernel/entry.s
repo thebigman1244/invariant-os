@@ -234,6 +234,7 @@ print_newline:
 .include "kernel/input.inc"
 .if INVARIANT_CONSOLE
 .include "kernel/console.inc"
+.include "kernel/text_screen.inc"
 .include "userland/console.inc"
 .endif
 .include "fs/root.inc"

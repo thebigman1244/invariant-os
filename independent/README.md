@@ -81,7 +81,7 @@ kernel's GOP calibration pattern. The kernel discovers the linear RGB or BGR
 aperture through UEFI and maps it supervisor-only. Serial output remains
 available through headless boots.
 
-## Native serial console
+## Native console
 
 Build the optional console image and boot it with the normal serial terminal:
 
@@ -94,5 +94,6 @@ The prompt is `invariant>`. Commands are `help`, `version`, `ls`,
 `cat <name>`, and `exit`. Attach a root volume using `--volume` to
 enumerate files and read their text. The shell runs as native ring-3 init,
 uses a short fixed command line, and opens files through the VFS. It sleeps
-on the PIT between empty UART reads. The optional console has no interactive
-write commands.
+on the PIT between empty UART reads. Pass `--display` to open a QEMU window with the same console on the guest
+framebuffer. The emulated keyboard works in that window, and the UART stays
+available. Interactive file commands are read-only.

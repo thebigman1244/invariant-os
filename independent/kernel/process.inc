@@ -60,6 +60,10 @@ process_guest_start:
     xor eax, eax
     mov eax, [rax + 0x100000]
 .endif
+.if INVARIANT_TEST == 23
+    movabs rax, 0xffff800000000000
+    mov eax, [rax]
+.endif
 .if INVARIANT_TEST == 6
     lea rax, [rsp - 8]
     jmp rax
@@ -125,7 +129,7 @@ process_smoke:
     je .Lprocess_smoke_failed
     lea rdi, [rbx + PROCESS_FIRST]
     call process_enter
-.if INVARIANT_TEST == 4 || INVARIANT_TEST == 6
+.if INVARIANT_TEST == 4 || INVARIANT_TEST == 6 || INVARIANT_TEST == 23
     cmp eax, 256 + 14
 .elseif INVARIANT_TEST == 8
     cmp eax, PROCESS_TIMEOUT

@@ -1,11 +1,10 @@
 .equ MMIO_VIRTUAL_BASE, 0xffff800000000000
-.equ MMIO_PML4_SLOT, 256
 .equ MMIO_HUGE_PAGE, 0x200000
 .equ MMIO_FRAMEBUFFER_LIMIT, 0x1000000
 
 # Map the framebuffer in a kernel-only upper-half region. RDI is its physical
 # address, RSI is its visible byte span. Return the virtual byte address in
-# RAX, or zero. User roots omit the upper-half slot.
+# RAX, or zero. User roots inherit this slot with supervisor-only access.
 vm_map_framebuffer:
     test rsi, rsi
     jz .Lmmio_invalid

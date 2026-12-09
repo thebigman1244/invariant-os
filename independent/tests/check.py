@@ -275,6 +275,7 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
         "null-page": (2, 14, 0, 0),
         "read-only-kernel": (3, 14, 3, None),
         "user-supervisor-read": (4, 14, 5, 0x100000),
+        "user-framebuffer-read": (23, 14, 5, 0xffff800000000000),
         "double-fault-ist": (5, 8, 0, None),
         "user-execute-stack": (6, 14, 0x15, 0x40002ff8),
     }
@@ -603,6 +604,8 @@ def main():
             configuration = qemu_configuration(args)
             check_guests(configuration, scratch, first, clang, args.timeout, args.evidence_dir, args.jobs)
             check_console(configuration, scratch / "console", clang, args.timeout, args.evidence_dir)
+            check_console(configuration, scratch / "headless-console", clang, args.timeout, args.evidence_dir,
+                          no_vga=True)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 .equ VM_LIMIT, 0x40000000
 .equ VM_PD, 98304
 .equ VM_ROOT, VM_PD + 8
+.equ MMIO_PML4_SLOT, 256
 
 # Identity mapping for the initial single-CPU kernel. Leaves have no user bit.
 vm_init:
@@ -179,6 +180,10 @@ vm_create_user:
     mov rax, rdx
     or al, 7
     mov [rdi], rax
+    mov rax, [r12 + CTX_WORKSPACE]
+    mov rax, [rax + VM_ROOT]
+    mov rax, [rax + MMIO_PML4_SLOT * 8]
+    mov [rdi + MMIO_PML4_SLOT * 8], rax
     mov rax, [r12 + CTX_WORKSPACE]
     mov rax, [rax + VM_PD]
     or al, 3  # The entire low identity subtree remains supervisor-only.

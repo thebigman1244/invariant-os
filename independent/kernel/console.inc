@@ -3,6 +3,8 @@ console_boot:
     push rbx
     mov rbx, [r12 + CTX_WORKSPACE]
     mov byte ptr [rbx + CONSOLE_ACTIVE], 1
+    mov rdi, [rbx + FB_VIRTUAL_ADDRESS]
+    call text_screen_init
     lea rdi, [rip + console_start]
     lea rsi, [rip + console_end]
     sub rsi, rdi
@@ -35,6 +37,7 @@ console_putchar:
     sub rsp, 8
     mov eax, edi
     call serial_byte
+    call text_screen_putchar
     add rsp, 8
     xor eax, eax
     ret
@@ -47,14 +50,13 @@ console_getchar:
     mov dx, 0x3fd
     in al, dx
     test al, 1
-    jz .Lconsole_empty
+    jz .Lconsole_keyboard
     mov dx, 0x3f8
     in al, dx
     movzx eax, al
     ret
-.Lconsole_empty:
-    xor eax, eax
-    ret
+.Lconsole_keyboard:
+    jmp keyboard_poll
 .Lconsole_denied:
     mov rax, -13
     ret
