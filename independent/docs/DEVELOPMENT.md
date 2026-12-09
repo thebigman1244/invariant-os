@@ -6,7 +6,14 @@ frontend and machine-code generator are original. Clang assembles the
 bootstrap. Python runs the host build and compiler. QEMU/TCG and x64 EDK II
 firmware provide the verification platform.
 
-## Changes since first boot
+## Current checkpoint
+
+Concurrent CPL3 scheduling, native init, and read-only storage are integrated.
+See the [machine-readable tracker](development-state.json), [volume format
+and file ABI](VOLUME.md), and [continuation instructions](NEXT-STEPS.md).
+The section below preserves the earlier bootstrap checkpoint for comparison.
+
+## Changes through the sequential process checkpoint
 
 - Retired the Debian/KDE source and build recipes from this branch. Preserved
   prototype history through `main` and `archive/debian-kde-alpha8`.
@@ -87,7 +94,7 @@ kernel and workspace, giving 376 KiB of directly accounted physical
 reservations at idle. This excludes firmware, virtual devices, and emulator
 memory. These are development measurements, without a comparison baseline.
 
-## Known issues and next dependencies
+## Limits at the sequential process checkpoint
 
 Current process execution is sequential with an eight-tick watchdog.
 The fixed page footprint and PIT tick budget apply to the bootstrap
@@ -104,3 +111,14 @@ The next kernel step is to make user processes independently schedulable
 and allow them to block and wake. That enables a native init process and
 service launch. Storage work starts with a virtual block driver and VFS,
 using a dedicated disposable secondary disk for persistence tests.
+
+
+The current scheduler uses per-task kernel and user stacks, private CR3 roots,
+PIT preemption, blocking receives, wait/reap, a bounded CPU budget, and timer
+sleep. It enters kernel idle when a pending timer can wake an otherwise
+blocked workload. Native init supervises three built-in service types.
+Only the initial program catalog and one root-file access policy exist today.
+The volume layer supports read-only root files. The Virtio driver can write
+and flush sectors, but the filesystem has no write transaction or recovery
+protocol. Hosted Actions is disabled. Native Windows and physical hardware
+remain untested.

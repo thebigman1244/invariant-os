@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/thebigman1244/invariant-os",
+  "branch": "independent/migration",
+  "latest_verified_code_commit": "5dd76cd0cbae88e61192d8d426279d5a5dea42b1",
+  "status": "in_development",
+  "current_milestone": "read-only VFS with per-task file handles",
+  "verified": [
+    "UEFI boot and deterministic GPT/FAT32 image",
+    "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
+    "concurrent CPL3 scheduling, register context switches, timer deadlines, and idle wake",
+    "blocking capability-checked FIFO, process fault containment, and native init supervision",
+    "IVX1 execution and host-side Invariant Language compiler",
+    "Virtio block read, exact-LBA write, flush, and missing-device handling",
+    "CRC-checked root volume and opaque task-owned read-only handles"
+  ],
+  "next_dependencies": [
+    "checked user copy for filenames and buffers",
+    "path-based opens and directory iteration with per-task VFS capabilities",
+    "launch a native executable from the root volume",
+    "write transactions, crash recovery, and permissioned persistence",
+    "input, display, networking, applications, package management, installation, and self-hosting"
+  ],
+  "known_limits": [
+    "GitHub Actions disabled for the repository",
+    "single CPU and integer-only task contexts",
+    "static system-service catalog and initial capability grants",
+    "read-only filesystem and no crash-recovery protocol",
+    "physical hardware and Windows unverified"
+  ],
+  "verification": {
+    "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
+    "compiler_unit_tests": 6,
+    "qemu_cases": [
+      "allocator-synthetic",
+      "bad-entry",
+      "boot-256",
+      "boot-512",
+      "double-fault-ist",
+      "missing-kernel",
+      "null-page",
+      "oversized-kernel",
+      "read-only-kernel",
+      "truncated-header",
+      "undefined-instruction",
+      "user-execute-stack",
+      "user-supervisor-read",
+      "user-timeout",
+      "virtio-absent",
+      "virtio-block",
+      "volume-directory-crc",
+      "volume-file-crc",
+      "volume-init-capability",
+      "volume-read"
+    ],
+    "clean_build_artifact_sha256": {
+      "BOOTX64.EFI": "68b1bf60862eb68aa96c8d32f134e22271d5efde1b46d563f4ee4194e246003c",
+      "KERNEL.BIN": "6e5ed5c4d6de3fab4c0f0a128b9422a6fe16c8c4c7064f4ce05279d68f93597f",
+      "invariant-os.img": "e24dad02372b583188e9acc0be90c4e99f14be03e817ab61a8c4ab5ac055381b"
+    },
+    "qemu_launch_to_idle_seconds": {
+      "boot-512": 2.22,
+      "boot-256": 2.23
+    },
+    "scheduler_event_counts": {
+      "boot-512": {
+        "context switches": 100,
+        "PIT task switches": 43,
+        "IPC blocks": 8,
+        "IPC wakes": 8,
+        "launched": 25,
+        "reaped": 25,
+        "idle PIT ticks": 3
+      },
+      "boot-256": {
+        "context switches": 101,
+        "PIT task switches": 44,
+        "IPC blocks": 8,
+        "IPC wakes": 8,
+        "launched": 25,
+        "reaped": 25,
+        "idle PIT ticks": 3
+      }
+    },
+    "allocator_frames_retained_at_idle": 7,
+    "measurements_pending": [
+      "scheduler latency",
+      "context-switch overhead",
+      "process creation",
+      "IPC latency",
+      "application startup",
+      "isolation overhead"
+    ]
+  },
+  "work_directory": "independent",
+  "build_and_test": [
+    "python3 -m compileall -q tools tests language",
+    "python3 -m unittest discover -s tests",
+    "python3 tools/build.py",
+    "python3 tests/check.py --jobs 2 --evidence-dir build/evidence"
+  ],
+  "bootstrap_dependencies": [
+    "host filesystem and OS",
+    "Python 3",
+    "Clang integrated assembler",
+    "QEMU TCG",
+    "x64 EDK II firmware",
+    "Git and authenticated GitHub access"
+  ]
+}
