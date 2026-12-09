@@ -83,9 +83,10 @@ available through headless boots.
 
 ## Virtual disk installation
 
-The host installer creates a raw QEMU disk with its own UEFI boot files and
-Invariant root partition. Follow the setup, read-only boot, and export
-commands in the [installation guide](docs/INSTALLATION.md).
+The host prepares installation media and a blank QEMU target. The native
+UEFI installer writes the system to the target so it can boot separately.
+For the native workflow, host-only fallback, and export commands, see the
+[installation guide](docs/INSTALLATION.md).
 
 ## Native console
 

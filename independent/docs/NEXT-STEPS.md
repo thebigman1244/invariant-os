@@ -37,9 +37,9 @@ rules before untrusted applications can receive write access.
 Preserve flat-volume reads and writes. Verify authorization, bounds,
 rollback, and cold-reboot persistence with each new mutation.
 
-The host installer provisions a fixed 64 MiB QEMU image with a boot
-partition and a native root volume. In-guest provisioning, updates and
-recovery, and physical-device support remain future work. See the
+The native UEFI installer writes a prepared system image to a fresh 64 MiB
+QEMU disk. Installation on physical devices, existing-disk partitioning,
+and system updates and recovery remain future work. See the
 [installation guide](INSTALLATION.md).
 
 The scheduler is single-CPU, runs integer state, and serves a static table

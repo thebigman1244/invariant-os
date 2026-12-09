@@ -19,6 +19,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Clean builds | Byte equality for the EFI loader, kernel, and raw image. Protective MBR and both GPT copies. |
 | Boot and kernel | 256 MiB and 512 MiB boots, malformed or missing kernel rejection, exception handling, memory protection, scheduling, IPC, and resource reclamation |
 | Storage | Virtio I/O, CRC and capability checks, recovery from incomplete generations, and persistence after a fresh VM boot |
+| Native UEFI installer | Sparse payload checks, byte-identical installed image, cold boot without installer media, durable updates, and malformed payload or unsafe target rejection without writes |
 | Virtual disk installation | Single Virtio boot disk, native edits and copied IVX1 after a cold boot, clean export, interruption and destination collision, GPT repair on the copy, conflicting geometry denial, and previous generation fallback |
 | Console | UART commands, headless operation, PS/2 keyboard input, framebuffer output, and isolated IVX1 launch |
 | Volume launch policy | Separate build denies valid IVX1 at startup and at `run`, retains file reads and the built-in editor, and reaches clean idle |
@@ -53,8 +54,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 74 host unit tests
-and 75 verification pass markers at code commit `765de3f`. The markers cover
+The [development tracker](development-state.json) records 79 host unit tests
+and 76 verification pass markers at code commit `4599fb9`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -137,6 +138,16 @@ from an incomplete generation, and denies CRC-valid conflicting partitions
 in the primary, backup, or both GPT copies. `installed-disk.txt` records the
 serial sessions. `installed-disk-saved.raw` contains the exported test disk.
 See the [provisioning and export commands](INSTALLATION.md).
+
+The native installer test compares the guest-written disk with the host
+reference, boots the result without installer media, exports a file
+update and a copied IVX1, then checks both on the next cold boot. Separate
+guests reject a wrong payload CRC, an out-of-bounds record with a valid
+CRC, a target containing data in its last byte, two marked targets, and an
+unmarked target. The test compares all rejected targets byte for byte.
+Evidence includes `native-install.txt` and `native-installed.raw`.
+A separate `--volume` run installed a supplied flat-generation image. The
+file from that image was visible after boot and the input stayed byte-identical.
 
 The recorded environment was Apple Silicon macOS 26.5.2, Apple Clang
 17.0.0, Python 3.14.4, and QEMU 11.1.2 with a single q35 guest CPU under TCG and

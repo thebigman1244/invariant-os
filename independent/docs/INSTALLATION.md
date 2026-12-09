@@ -1,17 +1,21 @@
 # Virtual disk installation
 
-The host installer builds a bootable 64 MiB raw image for x86-64 QEMU
-with x64 OVMF. One legacy Virtio disk holds the GPT, the FAT32 EFI System
-Partition with `BOOTX64.EFI` and `KERNEL.BIN`, and a 23-sector Invariant
-root partition. The installed guest reads and commits changes through
-the same native volume and console code used with split media.
+The native installer runs as a UEFI application inside x86-64 QEMU with
+x64 OVMF. The host builds a reference system image and packages it with
+the installer, then starts QEMU with that boot media and one marked blank
+64 MiB target. The UEFI app writes the target. The host publishes the output
+after the app exits successfully and the disk exactly matches the reference.
+
+A single Virtio disk holds the GPT, a FAT32 EFI System Partition with
+`BOOTX64.EFI` and `KERNEL.BIN`, and a 23-sector Invariant root partition.
+After installation, the disk boots on its own.
 
 Run these commands from `independent/` on macOS with the usual
 [host prerequisites](../README.md#host-tools).
 
 ```sh
 mkdir -p build
-python3 tools/install.py build/installed.raw
+python3 tools/native_install.py build/installed.raw
 python3 tools/run_qemu.py --installed-disk build/installed.raw
 ```
 
@@ -21,11 +25,19 @@ and a welcome file. At `invariant>`, enter `run app.ivx` for exit status
 root volume as read-only. Enter `exit` to close the guest. Add `--display`
 to use the graphical console.
 
-Pass `--volume PATH` to `install.py` to seed the disk from a regular volume
-image containing a valid committed generation. It accepts the 23-sector
-flat-generation and typed-directory formats. The runner's `--installed-disk`
-option uses the disk's root partition and is exclusive with `--image`,
-`--volume`, and `--export-volume`.
+Pass `--volume PATH` to `native_install.py` to seed the disk from a regular
+23-sector flat-generation or typed-directory image with a valid committed
+generation. Use `--clang` to select Clang, `--timeout SECONDS` for a slower
+host, or `--qemu` for a different QEMU binary. To override firmware
+discovery, specify both `--firmware-code` and `--firmware-vars`. The boot
+runner's `--installed-disk` uses the installed root partition and is
+exclusive with `--image`, `--volume`, and `--export-volume`.
+
+### Host-only fallback
+
+`python3 tools/install.py build/host-installed.raw` assembles the boot files
+and builds the same fixed-layout disk directly on the host. It also
+accepts `--volume PATH`. Boot it using `--installed-disk` as above.
 
 ## Save changes
 
@@ -54,5 +66,6 @@ using the intact layout. It rejects checksummed conflicting geometry.
 The kernel selects the previous valid volume generation if the newer
 commit is incomplete.
 
-This workflow provisions regular virtual disk files on the host. In-guest
-installation and physical-disk support remain pending.
+The installer writes a prebuilt layout to a fresh virtual disk created for
+that run. Physical devices, existing-disk partitioning, and Secure Boot
+remain outside this workflow.
