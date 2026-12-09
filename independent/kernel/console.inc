@@ -37,6 +37,12 @@ console_putchar:
     sub rsp, 8
     mov eax, edi
     call serial_byte
+    cmp edi, 10
+    jne .Lconsole_mirror
+    mov edi, 13
+    call text_screen_putchar
+    mov edi, 10
+.Lconsole_mirror:
     call text_screen_putchar
     add rsp, 8
     xor eax, eax

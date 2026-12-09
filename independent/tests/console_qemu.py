@@ -51,14 +51,17 @@ def capture_console(monitor, scratch, evidence):
         raise RuntimeError("console background was not displayed")
     foreground = b"\xe4\xed\xf1"
     # The first two cells hold the 'in' in the opening prompt.
-    for column, expected in enumerate(((4, 0, 12, 4, 4, 4, 14), (0, 0, 22, 25, 17, 17, 17))):
+    prompt_i = (4, 0, 12, 4, 4, 4, 14)
+    # Row 10 begins immediately after cat prints a file with a bare LF.
+    for line, column, expected in ((0, 0, prompt_i), (0, 1, (0, 0, 22, 25, 17, 17, 17)),
+                                   (10, 0, prompt_i)):
         glyph = []
         for row in range(7):
-            start = ((16 + row * 2) * width + 16 + column * 12) * 3
+            start = ((16 + line * 18 + row * 2) * width + 16 + column * 12) * 3
             glyph.append(sum(1 << (4 - pixel) for pixel in range(5)
                              if pixels[start + pixel * 6:start + pixel * 6 + 3] == foreground))
         if tuple(glyph) != expected:
-            raise RuntimeError(f"console prompt glyph {column} did not render correctly")
+            raise RuntimeError(f"console prompt glyph at {line},{column} did not render correctly")
     lit = sum(pixels[i:i + 3] == foreground for i in range(0, len(pixels), 3))
     if lit < 300:
         raise RuntimeError("console did not render enough foreground text pixels")
