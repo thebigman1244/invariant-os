@@ -42,7 +42,13 @@ def create_volume(files):
 
 
 def committed_slots(image, *, validate_payloads=False):
-    if len(image) != DISK_SIZE or image[:SECTOR] != VOLUME_MARKER:
+    validator = validate_inner_volume if validate_payloads else None
+    return find_committed_slots(image, VOLUME_MARKER, validator)
+
+
+def find_committed_slots(image, volume_marker, validate_payload):
+    """Verify the shared sector and footer layout before selecting a slot."""
+    if len(image) != DISK_SIZE or image[:SECTOR] != volume_marker:
         raise ValueError("expected an Invariant generation volume")
     slots = []
     for offset in SLOT_STARTS:
@@ -56,9 +62,9 @@ def committed_slots(image, *, validate_payloads=False):
         payload = image[offset:offset + SLOT_SIZE]
         if tuple(sectors) != sector_checksums(payload):
             continue
-        if validate_payloads:
+        if validate_payload is not None:
             try:
-                validate_inner_volume(payload)
+                validate_payload(payload)
             except ValueError:
                 continue
         slots.append(Slot(offset, generation))

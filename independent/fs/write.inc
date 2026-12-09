@@ -160,6 +160,8 @@ vfs_remount_transaction:
     ret
 
 vfs_check_writable:
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    je .Lvfs_write_unavailable
     cmp qword ptr [rbx + VOLUME_GENERATION], 0
     jle .Lvfs_write_unavailable
     cmp byte ptr [rbx + VB_WORKSPACE + VB_INITIALIZED], 1

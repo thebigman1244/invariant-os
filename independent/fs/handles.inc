@@ -201,11 +201,19 @@ vfs_read_dir:
     mov rax, [rbx + VOLUME_STATE]
     test rax, rax
     jz .Lvfs_missing
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    je .Lvfs_dir_typed
     dec rax
     cmp rdi, rax
     jae .Lvfs_dir_end
     shl rdi, 6
     lea rax, [rbx + VOLUME_DIRECTORY + rdi]
+    jmp .Lvfs_dir_copy
+.Lvfs_dir_typed:
+    call volume_typed_root_file_at
+    test rax, rax
+    jz .Lvfs_dir_end
+.Lvfs_dir_copy:
     mov rdi, rsi
     mov rsi, rax
     mov edx, VOLUME_NAME_BYTES

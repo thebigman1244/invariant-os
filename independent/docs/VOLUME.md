@@ -2,7 +2,9 @@
 
 The guest mounts a root volume from the disposable secondary
 Virtio block disk. The primary GPT/FAT32 UEFI image serves the bootloader.
-Every volume sector is 512 bytes.
+Every volume sector is 512 bytes. This document covers the flat formats.
+See the [typed directory format](DIRECTORY-VOLUME.md) for format 3, which
+currently mounts read-only and exposes only regular files at its root.
 
 | Sector | Format |
 | --- | --- |

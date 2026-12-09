@@ -27,10 +27,12 @@ writable volume copy and export it after a clean exit. It can also copy a
 readable file into a new `state.txt`, rename between the two designated
 state names, or remove either state file. Ordinary attachments are read-only.
 
-The next storage work is versioned directory support and a permission policy
-for names beyond the fixed state namespace. Keep the flat-volume readers.
-Verify authorization, bounds, rollback, and cold-reboot persistence with each
-new mutation.
+The host formatter and guest read-only mount support typed directory volumes.
+The guest currently exposes regular root files. Next, add guest nested-path
+lookup, directory enumeration, and a permission policy for names beyond the
+fixed state namespace. Directory creation and typed writable export depend
+on that policy and an atomic typed commit path. Preserve flat-volume reads
+and verify authorization, bounds, rollback, and cold-reboot persistence.
 
 The scheduler is single-CPU, runs integer state, and serves a static table
 of test services. Production service management needs restart policies,

@@ -17,7 +17,8 @@ verified code commit and test evidence.
   loading, and a console with PS/2 keyboard, framebuffer, and UART support.
   The console can list files, run IVX1 programs, and open an isolated line
   editor. On a writable volume copy, it can create, copy, rename, or remove
-  designated state files and export the committed changes.
+  designated state files and export the committed changes. The guest also
+  mounts typed directory volumes read-only and exposes their root files.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer. Writable storage
   tests use disposable images and a narrowly scoped init policy.
@@ -37,7 +38,9 @@ verified code commit and test evidence.
 | Language | The host compiler parses and type-checks status-only tasks, then directly emits native machine code. |
 
 See the [architecture and threat model](independent/docs/ARCHITECTURE.md) and
-[volume format and system calls](independent/docs/VOLUME.md).
+[volume format and system calls](independent/docs/VOLUME.md). The
+[typed directory volume spec](independent/docs/DIRECTORY-VOLUME.md) covers
+the read-only directory format.
 
 ## Screenshot
 
@@ -46,7 +49,11 @@ See the [architecture and threat model](independent/docs/ARCHITECTURE.md) and
 The capture shows the native console listing and reading an Invariant volume,
 then running an isolated IVX1 program. The screenshot came from the guest
 framebuffer through QEMU, with the captured text checked in the local suite.
-The repository stores the PNG under `assets/screenshots/`.
+Both captures are stored under `assets/screenshots/`.
+
+![Invariant OS native editor showing a replaced line in QEMU](assets/screenshots/native-editor-qemu.png)
+
+The editor capture shows a line replaced in `state.txt` before saving.
 
 ## Build and run
 

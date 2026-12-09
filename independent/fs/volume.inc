@@ -3,6 +3,8 @@
 .equ VOLUME_BUFFER, VOLUME_DIRECTORY + 512
 .equ VOLUME_BASE, VOLUME_BUFFER + 512
 .equ VOLUME_GENERATION, VOLUME_BASE + 8
+.equ VOLUME_FORMAT, VOLUME_GENERATION + 8
+.equ VOLUME_TYPED, 3
 .equ VOLUME_SECTOR_BYTES, 512
 .equ VOLUME_ENTRIES, 8
 .equ VOLUME_ENTRY_BYTES, 64
@@ -14,9 +16,10 @@
 .equ VOLUME_MAGIC, 0x3130305346564e49  # INVFS001
 
 .include "fs/generations.inc"
+.include "fs/directory.inc"
 
 # R12 is the boot context and RDI is the initialized disk's physical sector
-# count. LBA 0 identifies either a direct v1 volume or two v1 generations.
+# count. LBA 0 identifies a direct v1 volume or a generation wrapper.
 volume_mount:
     push rbx
     push rbp
@@ -30,14 +33,21 @@ volume_mount:
     lea rsi, [rbx + VOLUME_BUFFER]
     call virtio_block_read
     jc .Lvolume_discover_bad
+    mov rdi, rbp
+    xor esi, esi
     movabs rax, VOLUME_SLOT_MAGIC
     cmp qword ptr [rbx + VOLUME_BUFFER], rax
-    mov rdi, rbp
+    je .Lvolume_discover_generations
+    movabs rax, VOLUME_TYPED_SLOT_MAGIC
+    cmp qword ptr [rbx + VOLUME_BUFFER], rax
     jne .Lvolume_discover_v1
+    cmp rbp, VOLUME_DISK_SECTORS
+    jne .Lvolume_discover_bad
+    mov esi, VOLUME_TYPED
+.Lvolume_discover_generations:
     call volume_mount_generations
     jmp .Lvolume_discover_done
 .Lvolume_discover_v1:
-    xor esi, esi
     call volume_mount_inner
     jmp .Lvolume_discover_done
 .Lvolume_discover_bad:
@@ -164,6 +174,7 @@ volume_unpublish:
     mov qword ptr [rbx + VOLUME_STATE], 0
     mov qword ptr [rbx + VOLUME_BASE], 0
     mov qword ptr [rbx + VOLUME_GENERATION], 0
+    mov dword ptr [rbx + VOLUME_FORMAT], 0
     ret
 
 # RDI addresses one directory entry. Reject empty and reserved path names,
@@ -203,23 +214,32 @@ volume_validate_name:
     clc
     ret
 
-# RDI is a trusted NUL-padded name. Return its zero-based index in RAX
-# with carry clear, or carry set when the volume or name is absent.
+# RDI is a trusted NUL-padded root filename. Return its table index in RAX
+# with carry clear, or carry set when the volume or file is absent.
 volume_find:
     mov rdx, [r12 + CTX_WORKSPACE]
     mov r9, rdi
     mov r8, [rdx + VOLUME_STATE]
+    mov r10d, [rdx + VOLUME_FORMAT]
     lea rdx, [rdx + VOLUME_DIRECTORY]
     xor eax, eax
 .Lvolume_find_next:
     cmp r8, 1
     jbe .Lvolume_not_found
     dec r8
+    cmp r10d, VOLUME_TYPED
+    jne .Lvolume_find_compare
+    cmp word ptr [rdx + VOLUME_TYPED_PARENT], VOLUME_ROOT_ID
+    jne .Lvolume_find_skip
+    cmp byte ptr [rdx + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
+    jne .Lvolume_find_skip
+.Lvolume_find_compare:
     mov rdi, r9
     mov rsi, rdx
     mov ecx, VOLUME_NAME_BYTES / 8
     repe cmpsq
     je .Lvolume_find_done
+.Lvolume_find_skip:
     inc eax
     add rdx, VOLUME_ENTRY_BYTES
     jmp .Lvolume_find_next
@@ -261,7 +281,16 @@ volume_read_index:
     jae .Lvolume_read_bad
     shl rdi, 6
     lea r14, [rbx + VOLUME_DIRECTORY + rdi]
-
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lvolume_read_sector
+    cmp byte ptr [r14 + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
+    jne .Lvolume_read_bad
+    cmp dword ptr [r14 + VOLUME_LENGTH_FIELD], 0
+    jne .Lvolume_read_sector
+    xor eax, eax
+    clc
+    jmp .Lvolume_read_done
+.Lvolume_read_sector:
     mov rdi, [r14 + VOLUME_LBA_FIELD]
     add rdi, [rbx + VOLUME_BASE]
     lea rsi, [rbx + VOLUME_BUFFER]

@@ -15,7 +15,8 @@ isolated volume program. On an explicitly writable generation volume, it can
 replace permitted files, create or copy into `state.txt`, and rename or
 remove designated state files before exporting a separate image.
 The native text editor runs in its own ring-3 task with scoped terminal and
-file access. See the [machine-readable tracker](development-state.json), [volume format
+file access. The guest also mounts typed directory volumes read-only and
+exposes their regular root files through the current VFS. See the [machine-readable tracker](development-state.json), [volume format
 and file ABI](VOLUME.md), and [continuation instructions](NEXT-STEPS.md).
 The section below preserves the earlier bootstrap checkpoint for comparison.
 

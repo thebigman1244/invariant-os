@@ -100,6 +100,8 @@ volume_commit_rename:
     mov rbp, rdx
     mov r15, rsi
     mov r14, [r12 + CTX_WORKSPACE]
+    cmp dword ptr [r14 + VOLUME_FORMAT], VOLUME_TYPED
+    je .Lcommit_no_page
     mov eax, [r14 + VB_WORKSPACE + VB_NEGOTIATED]
     and eax, VB_FEATURE_RO | VB_FEATURE_FLUSH
     cmp eax, VB_FEATURE_FLUSH

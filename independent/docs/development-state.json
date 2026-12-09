@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "59b1a083245099b6c840328fff91fad1691e8365",
+  "latest_verified_code_commit": "5bbe3f8be339f086c462d75f0ed9d889f8fbdbf6",
   "status": "in_development",
-  "current_milestone": "atomic rename and removal in the native console state namespace",
+  "current_milestone": "guest read-only mounting and host tree formatting for typed directory volumes",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -26,11 +26,14 @@
     "export ranks fully validated generations and preserves existing destinations",
     "native CPL3 line editor receives foreground terminal access and scoped file handles, and its saves survive a fresh read-only VM",
     "native cp copies all 512 binary bytes into an absent state.txt using existing read and create rights, with exact export and cold reboot verification",
-    "native console renames between absent state destinations or removes either state file atomically, with protected-name checks and cold reboot verification"
+    "native console renames between absent state destinations or removes either state file atomically, with protected-name checks and cold reboot verification",
+    "host tree formatter writes typed volumes with bounded files, directories and stable object IDs",
+    "guest mounts the newest valid typed generation read-only, falls back from invalid metadata and rejects duplicate valid generations",
+    "legacy guest open and list expose regular typed root files and read empty files through EOF"
   ],
   "next_dependencies": [
-    "versioned directory support with legacy flat volume reads",
-    "file and directory permissions beyond the fixed state namespace",
+    "guest nested-path lookup and directory enumeration on typed volumes",
+    "typed atomic commits, directory creation, and permission policy beyond the fixed state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting"
   ],
   "known_limits": [
@@ -43,7 +46,8 @@
     "graphical text and keyboard verified in QEMU q35 at 1280x800",
     "editor opens existing printable ASCII files with LF or CRLF line endings and saves 1 to 512 bytes",
     "cp can only create a new state.txt on a writable generation volume",
-    "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes"
+    "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes",
+    "typed volumes are read-only in the guest, expose regular files at root through existing calls, and cannot be exported in the current launcher"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -97,8 +101,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "7639a2e07358bcc86c90e684c091bd213d1fc2030781551d25f6be790fe99cbd",
-      "KERNEL.BIN": "06ba9dcbeabff66208c1ef4a1a41abec27bd4b939eee8e9b119d42f4e78a1061",
-      "invariant-os.img": "506565b5f5b634ea811204be7232d7a897d513c2a9c457286845e9176f373cc8"
+      "KERNEL.BIN": "71a0989b72e0524991e90600d33cff47c4e0268a125805770eca721bf02e31cf",
+      "invariant-os.img": "559d48a2840a600b888964c1598f655f6d1a2dca3b4d10639f7e1e0bce522f48"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -149,7 +153,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 51,
+    "integrated_pass_markers": 52,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -159,6 +163,12 @@
       "read-only guest denies removal",
       "writable guest rejects protected names, invalid paths and a destination collision, then commits four authorized state updates",
       "fresh guest confirms the renamed bytes, missing removed file and unchanged protected file"
+    ],
+    "host_directory_unit_tests": 12,
+    "qemu_typed_volume_sessions": [
+      "latest valid generation exposes only regular root files, permits empty file reads and denies writes",
+      "newer generation with valid checksums but invalid typed metadata falls back to the older generation",
+      "two fully valid slots with the same generation leave the root unmounted"
     ]
   },
   "work_directory": "independent",

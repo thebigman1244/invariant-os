@@ -110,6 +110,23 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --display --vol
 At the console prompt, enter `run app.ivx`. The sample exits with status
 73, displayed as `0x0049`.
 
+### Mount a typed directory volume
+
+Format a host directory tree and boot with the resulting volume:
+
+```sh
+python3 tools/build.py --console
+mkdir -p build/tree/examples
+printf 'Visible at the volume root.\n' > build/tree/hello.txt
+python3 tools/mkvolume.py build/dir.raw --tree build/tree
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/dir.raw
+```
+
+Enter `ls` or `cat hello.txt` at the prompt. The console exposes regular
+files at the volume root, including empty files. The volume stores directories
+and their descendants. Guest path traversal, directory creation, and
+writable export are pending for this format. See the [typed volume spec](docs/DIRECTORY-VOLUME.md).
+
 ### Save console changes
 
 Build the console image, create a generation volume, and open a writable copy:
