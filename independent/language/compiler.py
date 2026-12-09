@@ -13,13 +13,16 @@ import tempfile
 
 HEADER = struct.Struct("<4sIII")
 IMAGE_LIMIT = 4096
-STACK_SLOTS = 4096 // 8
+STACK_BYTES = 4096
+VALUE_BYTES = 8
+STACK_SLOTS = STACK_BYTES // VALUE_BYTES
 SOURCE_LIMIT = 65536
 NESTING_LIMIT = 64
 EXIT = bytes.fromhex("b8 01 00 00 00 cd 80 0f 0b")
 
 TOKEN = re.compile(r"#[^\n]*|[{}]|[^\s{}#]+")
 INTEGER = re.compile(r"-?(?:0|[1-9][0-9]*)")
+IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 class CompileError(ValueError):
@@ -37,15 +40,22 @@ class Token:
 
 
 @dataclass(frozen=True)
+class Local:
+    token: Token
+    name: Token
+
+
+@dataclass(frozen=True)
 class Conditional:
     token: Token
-    true_body: tuple[Token | Conditional, ...]
-    false_body: tuple[Token | Conditional, ...]
+    true_body: tuple[Token | Local | Conditional, ...]
+    false_body: tuple[Token | Local | Conditional, ...]
 
 
 @dataclass(frozen=True)
 class Task:
-    body: tuple[Token | Conditional, ...]
+    body: tuple[Token | Local | Conditional, ...]
+    local_count: int
 
 
 class Op(Enum):
@@ -60,6 +70,8 @@ class Op(Enum):
     GT_I64 = auto()
     GE_I64 = auto()
     TO_STATUS = auto()
+    STORE_LOCAL = auto()
+    LOAD_LOCAL = auto()
     EXIT = auto()
 
 
@@ -96,7 +108,8 @@ def parse(tokens):
     trailing = tokens[index]
     if trailing.text:
         raise trailing.error("expected end of source")
-    return Task(body)
+    local_count = sum(isinstance(part, Local) and part.token.text == "let" for part in body)
+    return Task(body, local_count)
 
 
 def parse_block(tokens, index, depth):
@@ -112,6 +125,17 @@ def parse_block(tokens, index, depth):
             raise token.error("unexpected '{'")
         if token.text == "else":
             raise token.error("unexpected 'else'")
+        if token.text in ("let", "get"):
+            name = tokens[index]
+            if name.text in ("", "{", "}"):
+                raise name.error(f"expected a local name after {token.text!r}")
+            if not IDENTIFIER.fullmatch(name.text):
+                raise name.error(f"invalid local name {name.text!r}")
+            if name.text in RESERVED_NAMES:
+                raise name.error(f"local name {name.text!r} is reserved")
+            body.append(Local(token, name))
+            index += 1
+            continue
         if token.text != "if":
             body.append(token)
             continue
@@ -138,15 +162,32 @@ COMPARISON = {
 }
 
 
+RESERVED_NAMES = frozenset(ARITHMETIC) | frozenset(COMPARISON) | {
+    "task", "status", "bool", "i64", "to_status", "if", "else", "exit", "let", "get",
+}
+
+
 def lower(task):
-    return lower_block(task.body, [], top_level=True)
+    if task.local_count > STACK_SLOTS:
+        raise CompileError(f"local frame exceeds {STACK_BYTES} bytes")
+    # The prologue reserves every local slot before the first operation.
+    operand_limit = STACK_SLOTS - task.local_count
+    return lower_block(task.body, [], {}, operand_limit, top_level=True)
 
 
-def lower_block(body, stack, *, top_level=False):
+def push_type(stack, value_type, operand_limit, token):
+    if len(stack) >= operand_limit:
+        if operand_limit == STACK_SLOTS:
+            raise token.error(f"operand stack exceeds {STACK_BYTES} bytes")
+        raise token.error(f"locals and operand stack exceed {STACK_BYTES} bytes")
+    stack.append(value_type)
+
+
+def lower_block(body, stack, bindings, operand_limit, *, top_level=False):
     program = []
     exited = False
     for part in body:
-        token = part.token if isinstance(part, Conditional) else part
+        token = part if isinstance(part, Token) else part.token
         if exited:
             raise token.error("operation after exit")
         if isinstance(part, Conditional):
@@ -154,11 +195,31 @@ def lower_block(body, stack, *, top_level=False):
                 raise token.error("if requires a bool condition")
             stack.pop()
             true_stack = stack.copy()
-            true_body = lower_block(part.true_body, true_stack)
-            false_body = lower_block(part.false_body, stack)
+            true_body = lower_block(part.true_body, true_stack, bindings, operand_limit)
+            false_body = lower_block(part.false_body, stack, bindings, operand_limit)
             if stack != true_stack:
                 raise token.error("if and else must leave the same stack types")
             program.append(Branch(true_body, false_body))
+            continue
+
+        if isinstance(part, Local):
+            name = part.name.text
+            if token.text == "let":
+                if not top_level:
+                    raise token.error("let is only allowed at the top level")
+                if name in bindings:
+                    raise part.name.error(f"duplicate local {name!r}")
+                if not stack:
+                    raise token.error("let requires an operand")
+                slot = len(bindings)
+                bindings[name] = (slot, stack.pop())
+                program.append(Instruction(Op.STORE_LOCAL, slot))
+            else:
+                if name not in bindings:
+                    raise part.name.error(f"undefined local {name!r}")
+                slot, value_type = bindings[name]
+                push_type(stack, value_type, operand_limit, token)
+                program.append(Instruction(Op.LOAD_LOCAL, slot))
             continue
 
         word = token.text
@@ -168,9 +229,7 @@ def lower_block(body, stack, *, top_level=False):
             number = int(word)
             if not -(1 << 63) <= number < 1 << 63:
                 raise token.error("integer does not fit i64")
-            if len(stack) == STACK_SLOTS:
-                raise token.error("operand stack exceeds 4096 bytes")
-            stack.append("i64")
+            push_type(stack, "i64", operand_limit, token)
             program.append(Instruction(Op.PUSH_I64, number))
         elif word in ARITHMETIC:
             if stack[-2:] != ["i64", "i64"]:
@@ -217,6 +276,11 @@ MACHINE_COMPARISON = {
     Op.GT_I64: 0x9f,  # setg
     Op.GE_I64: 0x9d,  # setge
 }
+MACHINE_LOCAL = {
+    Op.STORE_LOCAL: bytes.fromhex("8f 85"),  # pop qword ptr [rbp + disp32]
+    Op.LOAD_LOCAL: bytes.fromhex("ff b5"),   # push qword ptr [rbp + disp32]
+}
+FRAME_PROLOGUE = bytes.fromhex("48 89 e5 48 81 ec")  # mov rbp, rsp; sub rsp, imm32
 TRAP = bytes.fromhex("bf ff 00 00 00") + EXIT
 
 
@@ -257,14 +321,19 @@ def emit_block(program, code, traps):
                 # Unsigned comparison includes negative i64s in the out-of-range values.
                 opcode = bytes.fromhex("48 81 3c 24 ff 00 00 00 0f 87")
                 traps.append(jump_placeholder(code, opcode))  # ja trap
+            elif op in MACHINE_LOCAL:
+                displacement = -(instruction.operand + 1) * VALUE_BYTES
+                code.extend(MACHINE_LOCAL[op] + struct.pack("<i", displacement))
             elif op is Op.EXIT:
                 code.extend(b"\x5f" + EXIT)
         if HEADER.size + len(code) + len(TRAP) > IMAGE_LIMIT:
             raise CompileError("executable exceeds one 4096-byte page")
 
 
-def generate(program):
+def generate(program, local_count=0):
     code = bytearray()
+    if local_count:
+        code.extend(FRAME_PROLOGUE + struct.pack("<I", local_count * VALUE_BYTES))
     traps = []
     emit_block(program, code, traps)
     trap_offset = len(code)
@@ -278,7 +347,8 @@ def compile_source(source: str) -> bytes:
     """Compile one complete task, raising CompileError for invalid source."""
     if len(source) > SOURCE_LIMIT:
         raise CompileError("source exceeds 65536 characters")
-    return generate(lower(parse(lex(source))))
+    task = parse(lex(source))
+    return generate(lower(task), task.local_count)
 
 
 def write_image(output, image):

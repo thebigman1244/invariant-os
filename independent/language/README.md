@@ -23,6 +23,8 @@ itself, literals use no leading zeros.
 | `add`, `sub`, `mul` | `i64 i64` | `i64` |
 | `eq`, `ne`, `lt`, `le`, `gt`, `ge` | `i64 i64` | `bool` |
 | `if { ... } else { ... }` | `bool` | The stack shared by both branches |
+| `let name` | One value of any supported type | Consumes the value |
+| `get name` | | A copy with the local's original type |
 | `to_status` | `i64` | `status` |
 | `exit` | Exactly one `status`, with no other operands | Terminates the task |
 
@@ -45,12 +47,42 @@ task status {
 }
 ```
 
+## Immutable local bindings
+
+Use `value let name` to store the top operand in an immutable local.
+`get name` pushes a copy and preserves its `i64`, `bool`, or `status` type.
+Declare locals in the outer task body before reading them. Both branches of
+a conditional can read existing locals. Names are case-sensitive ASCII
+identifiers. They start with a letter or underscore and can continue with
+letters, underscores, or digits. Language words and repeated names are
+invalid.
+
+```text
+task status {
+    70 let base
+    3 let step
+    get base get step gt let ready
+    get ready if {
+        get base get step add
+    } else {
+        1
+    }
+    to_status let result
+    get result exit
+}
+```
+
+The compiler reserves eight bytes per local in the private task stack
+before evaluating the body. This fixed frame and the operand stack share
+the same 4,096-byte page. For programs without locals, the compiler emits
+the same code as before. Run `python3 tests/locals_qemu.py` from
+`independent/` to exercise compiled locals through the native console.
+
 Overflow and conversion outside 0–255
 terminate with status 255. Programs can also explicitly exit with status 255,
 so that status alone cannot distinguish an arithmetic fault from a requested
 exit. Source is limited to 65,536 characters and 64 nested conditionals.
-The operand stack has at most 4096 bytes, and the executable including its
-header fits in one page.
+The executable including its header fits in one 4,096-byte page.
 
 ## Compiler and format
 
