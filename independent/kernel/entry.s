@@ -86,6 +86,16 @@ next_descriptor:
 .if INVARIANT_TEST == 1
     ud2
 .endif
+.if INVARIANT_TEST == 5
+    xor esp, esp
+    ud2
+.endif
+.if INVARIANT_TEST == 7
+    call synthetic_frames_test
+    jc init_failure
+    lea rsi, [rip + synthetic_frames_message]
+    call serial_string
+.endif
     # The descriptor-report loop exhausted r14 and advanced r15.
     mov r14, [r12 + CTX_MAP_SIZE]
     mov r15, [r12 + CTX_MAP]
@@ -144,6 +154,9 @@ print_newline:
 .include "boot/serial.inc"
 .include "kernel/cpu.inc"
 .include "kernel/frames.inc"
+.if INVARIANT_TEST == 7
+.include "tests/frames.inc"
+.endif
 .include "kernel/paging.inc"
 .include "kernel/heap.inc"
 .include "kernel/scheduler.inc"

@@ -207,12 +207,18 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
         "undefined-instruction": (1, 6, 0, None),
         "null-page": (2, 14, 0, 0),
         "read-only-kernel": (3, 14, 3, None),
+        "double-fault-ist": (5, 8, 0, None),
     }
     for name, (mode, _, _, _) in faults.items():
         fixture = scratch / f"{name}.img"
         fault_kernel = assemble(ROOT / "kernel" / "entry.s", clang, scratch, test_mode=mode)
         write_disk(fixture, loader, fault_kernel)
         cases.append((name, fixture, 256, PANIC))
+
+    synthetic = scratch / "allocator-synthetic.img"
+    payload = assemble(ROOT / "kernel" / "entry.s", clang, scratch, test_mode=7)
+    write_disk(synthetic, loader, payload)
+    cases.append(("allocator-synthetic", synthetic, 256, IDLE))
 
     def check_case(case):
         name, image, memory, marker = case
@@ -228,6 +234,9 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
             pages = None
         else:
             pages = verify_output(output, marker == IDLE)
+            if name == "allocator-synthetic":
+                require(b"INV kernel: synthetic frame allocator edge tests passed" in output,
+                        "synthetic allocator cases did not run")
         # OVMF emits VT escapes and timestamps on some hosts. Preserve all
         # Invariant stage lines and the independently sampled halt state.
         lines = [line.decode("ascii") for line in output.splitlines()
