@@ -14,6 +14,7 @@
 .equ CONSOLE_PUTCHAR_SYSCALL, 20
 .equ CONSOLE_GETCHAR_SYSCALL, 21
 .equ CONSOLE_VOLUME_INFO_SYSCALL, 22
+.equ CONSOLE_EDIT_SYSCALL, 23
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -58,6 +59,8 @@ task_service_dispatch:
     je console_getchar
     cmp rax, CONSOLE_VOLUME_INFO_SYSCALL
     je console_volume_info
+    cmp rax, CONSOLE_EDIT_SYSCALL
+    je console_launch_editor
 .endif
     mov rax, SERVICE_BAD_CALL
     ret

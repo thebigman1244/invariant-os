@@ -242,6 +242,7 @@ print_newline:
 .include "kernel/console.inc"
 .include "kernel/text_screen.inc"
 .include "userland/console.inc"
+.include "userland/editor.inc"
 .endif
 .include "fs/root.inc"
 .include "fs/handles.inc"
