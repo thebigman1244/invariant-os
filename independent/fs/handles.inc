@@ -5,12 +5,21 @@
 .equ VFS_HANDLE_OWNER, 8
 .equ VFS_HANDLE_INDEX, 16
 .equ VFS_HANDLE_COUNT, 8
-.equ VFS_HANDLE_STRIDE, 24
+.equ VFS_HANDLE_RIGHTS, 24
+.equ VFS_HANDLE_STRIDE, 32
+.equ VFS_RIGHT_READ, 1
+.equ VFS_RIGHT_REPLACE, 2
 .equ VFS_ROOT_OBJECT, 1
 .equ VFS_PATH_BUFFER, VFS_HANDLE_TABLE + VFS_HANDLE_COUNT * VFS_HANDLE_STRIDE
 
 # The initial policy grants PID 1 access to validated root files.
 vfs_open_path:
+    sub rsp, 8
+    call vfs_resolve_path
+    add rsp, 8
+    jmp .Lvfs_open_read_index
+
+vfs_resolve_path:
     cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
     jne .Lvfs_denied
     test rsi, rsi
@@ -39,7 +48,7 @@ vfs_open_path:
     repne scasb
     je .Lvfs_missing
     lea rdi, [rbx + VFS_PATH_BUFFER]
-    jmp .Lvfs_open_name
+    jmp vfs_resolve_name
 
 # The legacy fixed object remains bound to hello.txt.
 vfs_open_root:
@@ -48,12 +57,26 @@ vfs_open_root:
     cmp rdi, VFS_ROOT_OBJECT
     jne .Lvfs_missing
     lea rdi, [rip + root_file_name]
-.Lvfs_open_name:
+    sub rsp, 8
+    call vfs_resolve_name
+    add rsp, 8
+.Lvfs_open_read_index:
+    test rax, rax
+    js .Lvfs_open_return
+    mov esi, VFS_RIGHT_READ
+    jmp vfs_issue_index
+.Lvfs_open_return:
+    ret
+
+vfs_resolve_name:
     sub rsp, 8
     call volume_find
     lea rsp, [rsp + 8]
     jc .Lvfs_missing
+    ret
 
+# RAX validated directory index, RSI right to grant.
+vfs_issue_index:
     lea rdx, [rbx + VFS_HANDLE_TABLE]
     mov ecx, VFS_HANDLE_COUNT
 .Lvfs_slot:
@@ -68,6 +91,7 @@ vfs_open_root:
     inc rcx
     js .Lvfs_exhausted
     mov [rdx + VFS_HANDLE_INDEX], rax
+    mov [rdx + VFS_HANDLE_RIGHTS], rsi
     mov [rbx + VFS_NEXT_HANDLE], rcx
     mov [rdx + VFS_HANDLE_ID], rcx
     mov rax, [r13 + TASK_PID]
@@ -104,6 +128,8 @@ vfs_load_handle:
     call vfs_find
     test rdx, rdx
     jz .Lvfs_load_denied
+    cmp qword ptr [rdx + VFS_HANDLE_RIGHTS], VFS_RIGHT_READ
+    jne .Lvfs_load_denied
     mov rdi, [rdx + VFS_HANDLE_INDEX]
     call volume_read_index
     jnc .Lvfs_load_done

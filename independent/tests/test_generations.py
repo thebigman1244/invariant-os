@@ -1,6 +1,8 @@
+import struct
 import sys
 from pathlib import Path
 import unittest
+from zlib import crc32
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
@@ -32,7 +34,21 @@ class GenerationTests(unittest.TestCase):
             working[offset:offset + len(payload)] = payload
         self.assertEqual([slot.generation for slot in committed_slots(working)], [3, 2])
 
-    def test_host_refuses_outer_valid_noncanonical_inner_image(self):
+    def test_host_updates_a_guest_directory_in_append_order(self):
+        image = bytearray(create_volume({"a": b"first", "z": b"second"}))
+        offset = SLOT_STARTS[0]
+        directory_start = offset + SECTOR
+        first = image[directory_start:directory_start + 64]
+        second = image[directory_start + 64:directory_start + 128]
+        image[directory_start:directory_start + 128] = second + first
+        directory = image[directory_start:directory_start + SECTOR]
+        struct.pack_into("<I", image, offset + 16, crc32(directory))
+        footer = offset + SLOT_SIZE
+        image[footer:footer + SECTOR] = slot_footer(1, image[offset:footer])
+        updated = replace_volume(image, {"new": b"replacement"})
+        self.assertEqual([slot.generation for slot in committed_slots(updated)], [2, 1])
+
+    def test_host_refuses_outer_valid_invalid_inner_image(self):
         image = bytearray(self.second)
         offset = SLOT_STARTS[1]
         image[offset] ^= 1

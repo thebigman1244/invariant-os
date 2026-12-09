@@ -11,6 +11,12 @@ MAX_FILES = 8
 NAME_BYTES = 32
 
 
+def valid_volume_name(encoded):
+    return (1 <= len(encoded) < NAME_BYTES and encoded not in (b".", b"..")
+            and all(0x21 <= value <= 0x7e and value not in (ord("/"), ord("\\"))
+                    for value in encoded))
+
+
 def volume_image(files):
     """Pack named, nonempty files into a deterministic Invariant volume."""
     if len(files) > MAX_FILES:
@@ -19,10 +25,7 @@ def volume_image(files):
     data = bytearray()
     for index, (name, payload) in enumerate(sorted(files.items())):
         encoded = name.encode("ascii")
-        if not 1 <= len(encoded) < NAME_BYTES or name in (".", "..") or any(
-            value < 0x21 or value > 0x7e or value in (ord("/"), ord("\\"))
-            for value in encoded
-        ):
+        if not valid_volume_name(encoded):
             raise ValueError(f"invalid root file name: {name!r}")
         if not 1 <= len(payload) <= SECTOR:
             raise ValueError(f"{name!r} must contain 1 to {SECTOR} bytes")

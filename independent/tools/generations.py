@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import struct
 from zlib import crc32
 
-from mkvolume import SECTOR, volume_image
+from mkvolume import MAX_FILES, SECTOR, valid_volume_name, volume_image
 
 VOLUME_MARKER = b"INVSL002".ljust(SECTOR, b"\0")
 FOOTER_MAGIC = b"INVCOM02"
@@ -61,20 +61,31 @@ def committed_slots(image):
 
 
 def validate_inner_volume(payload):
-    """Require the host formatter's canonical inner image before replacement."""
-    magic, version, count, _ = struct.unpack_from("<8sIII", payload)
-    if magic != b"INVFS001" or version != 1 or count > 8:
+    """Check the same directory and payload invariants as the guest."""
+    magic, version, count, directory_crc = struct.unpack_from("<8sIII", payload)
+    directory = payload[SECTOR:2 * SECTOR]
+    if (magic != b"INVFS001" or version != 1 or count > MAX_FILES
+            or any(payload[20:SECTOR]) or crc32(directory) != directory_crc
+            or any(directory[count * 64:])):
         raise ValueError("invalid inner volume metadata")
-    files = {}
+    names = set()
+    allocated = set()
     for index in range(count):
-        name, lba, length, _ = struct.unpack_from("<32sQII", payload, SECTOR + 64 * index)
-        if not 2 <= lba < SLOT_SECTORS or not 1 <= length <= SECTOR:
-            raise ValueError("invalid inner file extent")
-        name = name.split(b"\0", 1)[0].decode("ascii")
-        start = lba * SECTOR
-        files[name] = payload[start:start + length]
-    if slot_payload(files) != payload:
-        raise ValueError("inner volume is not in the host formatter's canonical layout")
+        entry = directory[index * 64:(index + 1) * 64]
+        name_field, lba, length, data_crc = struct.unpack_from("<32sQII", entry)
+        name, separator, padding = name_field.partition(b"\0")
+        if (not separator or any(padding) or not valid_volume_name(name) or name in names
+                or not 2 <= lba < SLOT_SECTORS or not 1 <= length <= SECTOR
+                or lba in allocated or any(entry[48:])):
+            raise ValueError("invalid inner directory entry")
+        sector = payload[lba * SECTOR:(lba + 1) * SECTOR]
+        if crc32(sector[:length]) != data_crc or any(sector[length:]):
+            raise ValueError("invalid inner file data")
+        names.add(name)
+        allocated.add(lba)
+    for lba in range(2, SLOT_SECTORS):
+        if lba not in allocated and any(payload[lba * SECTOR:(lba + 1) * SECTOR]):
+            raise ValueError("unused inner data sector contains bytes")
 
 
 def replacement_writes(image, files):

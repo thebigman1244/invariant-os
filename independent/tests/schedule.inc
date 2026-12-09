@@ -35,6 +35,12 @@ task_validation_run:
 .if INVARIANT_TEST == 15
     lea rsi, [rip + task_root_message]
     call serial_string
+.elseif INVARIANT_TEST == 17
+    lea rsi, [rip + task_root_write_message]
+    call serial_string
+.elseif INVARIANT_TEST == 18
+    lea rsi, [rip + task_root_readonly_message]
+    call serial_string
 .endif
     lea rsi, [rip + task_validation_message]
     call serial_string
@@ -61,6 +67,8 @@ task_launches_message:       .asciz "INV sched: launched 0x"
 task_reaps_message:          .asciz "INV sched: reaped 0x"
 task_idle_message:           .asciz "INV sched: idle PIT ticks 0x"
 task_root_message:           .asciz "INV kernel: init verified its read-only file handle\r\n"
+task_root_write_message:     .asciz "INV kernel: init replaced a file through a writable handle\r\n"
+task_root_readonly_message:  .asciz "INV kernel: init read persisted bytes and was denied a write grant\r\n"
 task_validation_message:     .asciz "INV kernel: init supervised eight service cycles\r\n"
 task_result_message: .asciz "INV sched error: init exit status 0x"
 task_volume_message: .asciz "INV sched: volume executable exit 0x"

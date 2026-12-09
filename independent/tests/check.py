@@ -315,6 +315,26 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     cases.append(("generation-write", write_fixture, 256, IDLE))
     updated_program = compile_source((ROOT / "userland" / "status.iv").read_text(encoding="utf-8"))
 
+    initial_file = b"Original contents.\n"
+    replacement_file = b"One durable user replacement.\n"
+    guarded_file = b"Unchanged by a user transaction.\n"
+    user_write_volume = create_volume({"hello.txt": initial_file, "other.txt": guarded_file})
+    expected_user_volume = replace_volume(
+        user_write_volume, {"hello.txt": replacement_file, "other.txt": guarded_file})
+    old_format_volume = volume_image({"hello.txt": replacement_file, "other.txt": guarded_file})
+    user_write_fixture = scratch / "volume-user-write.img"
+    user_readonly_fixture = scratch / "volume-user-readonly.img"
+    write_disk(user_write_fixture, loader, assemble_kernel(clang, scratch, test_mode=17))
+    write_disk(user_readonly_fixture, loader, assemble_kernel(clang, scratch, test_mode=18))
+    cases.extend((
+        ("volume-user-write", user_write_fixture, 256, IDLE),
+        ("volume-user-readonly", user_readonly_fixture, 256, IDLE),
+        ("volume-user-v1", user_readonly_fixture, 256, IDLE),
+    ))
+    user_write_marker = b"INV kernel: init replaced a file through a writable handle"
+    user_readonly_marker = b"INV kernel: init read persisted bytes and was denied a write grant"
+
+
     root_volume = volume_image({"hello.txt": b"Invariant read from a persistent volume.\n",
                                 "readme.txt": b"Native volume format 1.\n"})
 
@@ -323,6 +343,12 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
         data_fixture = blank if name == "virtio-block" else None
         if name == "generation-write":
             data_fixture = second_generation
+        elif name == "volume-user-write":
+            data_fixture = user_write_volume
+        elif name == "volume-user-readonly":
+            data_fixture = expected_user_volume
+        elif name == "volume-user-v1":
+            data_fixture = old_format_volume
         elif name in generated_volumes:
             data_fixture = generated_volumes[name][0]
         elif name in volume_programs:
@@ -336,7 +362,8 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
             data_fixture = bytes(data_fixture)
         output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker,
                                           timeout, data_fixture=data_fixture,
-                                          data_readonly=name in volumes or name in generated_volumes)
+                                          data_readonly=(name in volumes or name in generated_volumes or
+                                                         name == "volume-user-readonly"))
         if name == "generation-write":
             require(b"INV kernel: flushed replacement volume generation" in output,
                     "guest did not complete its durable volume replacement")
@@ -355,6 +382,27 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
                 serial_lines.append(reboot_idle)
                 (evidence / "generation-reboot.txt").write_text(
                     "\n".join(serial_lines) + "\n", encoding="utf-8")
+        if name == "volume-user-write":
+            require(user_write_marker in output, "init's user-mode write checks did not complete")
+            persisted = (scratch / name / "data.raw").read_bytes()
+            require(persisted == expected_user_volume,
+                    "user transaction differed from the expected volume image")
+            reboot_out, _, reboot_idle = run_guest(
+                configuration, user_readonly_fixture, scratch / "volume-user-reboot", memory,
+                IDLE, timeout, data_fixture=persisted, data_readonly=True)
+            require(user_readonly_marker in reboot_out,
+                    "init could not read the persisted replacement after reboot")
+            verify_output(reboot_out, True)
+            if evidence:
+                serial_lines = [line.decode("ascii") for line in reboot_out.splitlines()
+                                if line.startswith((b"INV ", b"Invariant OS "))]
+                serial_lines.append(reboot_idle)
+                (evidence / "volume-user-reboot.txt").write_text(
+                    "\n".join(serial_lines) + "\n", encoding="utf-8")
+        if name in ("volume-user-readonly", "volume-user-v1"):
+            require(user_readonly_marker in output, "init did not enforce the read-only policy")
+            require((scratch / name / "data.raw").read_bytes() == data_fixture,
+                    f"{name} unexpectedly changed the secondary disk")
         if name in generated_volumes:
             status = generated_volumes[name][1]
             prefix = b"INV sched: volume executable exit"

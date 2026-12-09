@@ -13,7 +13,10 @@
 .equ INIT_SYS_ROOT_BULK, 13
 .equ INIT_SYS_ROOT_DIR, 14
 .equ INIT_SYS_ROOT_LAUNCH, 15
+.equ INIT_SYS_ROOT_OPEN_WRITE, 16
+.equ INIT_SYS_ROOT_REPLACE, 17
 .equ INIT_TRIALS, 8
+.equ INIT_FOREIGN_WRITE_HANDLE, 4
 .equ INIT_PIT_SPIN_CYCLES, 50000000
 .equ INIT_FAULT_STATUS, 256 + 6
 
@@ -101,6 +104,10 @@ init_start:
     call .Linit_check_bulk
     test eax, eax
     jne .Linit_exit_error
+.endif
+
+.if INVARIANT_TEST == 17 || INVARIANT_TEST == 18
+    call .Linit_check_write
 .endif
 
     # The optional root volume may supply one startup program for init.
@@ -297,6 +304,150 @@ init_start:
 .Linit_root_expected: .ascii "Invariant read from a persistent volume.\n"
 .Linit_root_expected_end:
 .endif
+.if INVARIANT_TEST == 17 || INVARIANT_TEST == 18
+.Linit_write_name: .ascii "hello.txt"
+.Linit_write_other: .ascii "other.txt"
+.Linit_write_bytes: .ascii "One durable user replacement.\n"
+.Linit_write_end:
+.equ INIT_WRITE_BYTES, .Linit_write_end - .Linit_write_bytes
+
+.Linit_check_write:
+    mov r9d, 40
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    lea rdi, [rip + .Linit_write_name]
+    mov esi, 9
+    int 0x80
+    test rax, rax
+    jle .Linit_exit_error
+    mov r14, rax
+
+.if INVARIANT_TEST == 17
+    # The read handle cannot replace a file, and the grant is path-specific.
+    inc r9d
+    mov eax, INIT_SYS_ROOT_REPLACE
+    mov rdi, r14
+    lea rsi, [rip + .Linit_write_bytes]
+    mov edx, offset INIT_WRITE_BYTES
+    int 0x80
+    cmp rax, -13
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_OPEN_WRITE
+    lea rdi, [rip + .Linit_write_other]
+    mov esi, 9
+    int 0x80
+    cmp rax, -13
+    jne .Linit_exit_error
+.endif
+
+    inc r9d
+    mov eax, INIT_SYS_ROOT_OPEN_WRITE
+    lea rdi, [rip + .Linit_write_name]
+    mov esi, 9
+    int 0x80
+.if INVARIANT_TEST == 17
+    test rax, rax
+    jle .Linit_exit_error
+    mov r15, rax
+    mov eax, INIT_SYS_ROOT_READ
+    mov rdi, r15
+    xor esi, esi
+    int 0x80
+    cmp rax, -13
+    jne .Linit_exit_error
+
+    # Neither a bad source nor a bad length starts a transaction.
+    inc r9d
+    mov eax, INIT_SYS_ROOT_REPLACE
+    mov esi, 0x40000fff
+    mov edx, 2
+    int 0x80
+    cmp rax, -14
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_REPLACE
+    lea rsi, [rip + .Linit_write_bytes]
+    xor edx, edx
+    int 0x80
+    cmp rax, -22
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_REPLACE
+    mov edx, 513
+    int 0x80
+    cmp rax, -22
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_READ
+    mov rdi, r14
+    xor esi, esi
+    int 0x80
+    cmp rax, 'O'
+    jne .Linit_exit_error
+
+    inc r9d
+    mov eax, INIT_SYS_ROOT_REPLACE
+    mov rdi, r15
+    lea rsi, [rip + .Linit_write_bytes]
+    mov edx, offset INIT_WRITE_BYTES
+    int 0x80
+    cmp rax, offset INIT_WRITE_BYTES
+    jne .Linit_exit_error
+
+    # A completed commit replaces the mount. Old handles must stay revoked.
+    inc r9d
+    mov eax, INIT_SYS_ROOT_REPLACE
+    int 0x80
+    cmp rax, -13
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_READ
+    mov rdi, r14
+    xor esi, esi
+    int 0x80
+    cmp rax, -13
+    jne .Linit_exit_error
+    mov eax, INIT_SYS_ROOT_OPEN_PATH
+    lea rdi, [rip + .Linit_write_name]
+    mov esi, 9
+    int 0x80
+    test rax, rax
+    jle .Linit_exit_error
+    cmp rax, r14
+    je .Linit_exit_error
+    mov r14, rax
+.else
+    cmp rax, -30
+    jne .Linit_exit_error
+.endif
+
+    inc r9d
+    push r10
+    sub rsp, 64
+    mov eax, INIT_SYS_ROOT_BULK
+    mov rdi, r14
+    xor esi, esi
+    mov rdx, rsp
+    mov r10d, 64
+    int 0x80
+    cmp rax, offset INIT_WRITE_BYTES
+    jne .Linit_exit_error
+    mov rdi, rsp
+    lea rsi, [rip + .Linit_write_bytes]
+    mov ecx, offset INIT_WRITE_BYTES
+    repe cmpsb
+    jne .Linit_exit_error
+    add rsp, 64
+    pop r10
+
+.if INVARIANT_TEST == 17
+    # Keep a live write handle for the receiver's cross-task denial test.
+    inc r9d
+    mov eax, INIT_SYS_ROOT_OPEN_WRITE
+    lea rdi, [rip + .Linit_write_name]
+    mov esi, 9
+    int 0x80
+    cmp rax, INIT_FOREIGN_WRITE_HANDLE
+    jne .Linit_exit_error
+.endif
+    ret
+
+.endif
 init_end:
 
 receiver_start:
@@ -317,6 +468,22 @@ receiver_start:
     int 0x80
     cmp rax, -13
     jne .Lreceiver_fail
+
+.if INVARIANT_TEST == 17
+    mov eax, INIT_SYS_ROOT_OPEN_WRITE
+    lea rdi, [rip + .Lreceiver_write_name]
+    mov esi, 9
+    int 0x80
+    cmp rax, -13
+    jne .Lreceiver_fail
+    mov eax, INIT_SYS_ROOT_REPLACE
+    mov edi, INIT_FOREIGN_WRITE_HANDLE
+    lea rsi, [rip + .Lreceiver_write_name]
+    mov edx, 9
+    int 0x80
+    cmp rax, -13
+    jne .Lreceiver_fail
+.endif
 
     mov eax, INIT_SYS_SEND
     mov edi, 1
@@ -341,6 +508,9 @@ receiver_start:
     mov eax, INIT_SYS_EXIT
     int 0x80
     ud2
+.if INVARIANT_TEST == 17
+.Lreceiver_write_name: .ascii "hello.txt"
+.endif
 receiver_end:
 
 # No syscalls occur inside the spin. A timer IRQ can switch away even when

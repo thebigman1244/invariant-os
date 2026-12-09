@@ -36,6 +36,8 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 13, bulk read | RDI handle, RSI offset, RDX output pointer, R10 capacity | Bytes copied through EOF, or a negative error |
 | 14, root entry | RDI zero-based index, RSI writable buffer for a 32-byte name | One for an entry, zero at end, or a negative error |
 | 15, launch | RDI executable file handle | Child PID 5, or a negative error |
+| 16, open for replacement | RDI filename pointer, RSI filename length | Write-only handle for init's `hello.txt`, or a negative error |
+| 17, replace | RDI write handle, RSI source pointer, RDX byte count from 1 to 512 | Bytes committed, or a negative error |
 
 Path reads can use the task's code or stack page. Directory and bulk-read
 output must fit entirely within the writable stack page. A failed check copies
@@ -75,10 +77,17 @@ same number make the volume ambiguous.
 
 A replacement writes the inactive payload, flushes the device, writes its
 commit record, and flushes again. The previous active region stays intact.
-The kernel can replace one existing file under this protocol. The current
-user ABI and the normal QEMU launcher keep volumes read-only. The QEMU
-storage test exercises the writer on a separate disposable disk and
-reboots the resulting image read-only.
+Only init can open the existing `hello.txt` for replacement on a writable,
+flush-capable generation volume. Each attempt first copies the entire user
+buffer through the checked code or stack mapping. Once disk work begins,
+all old handles expire. The kernel remounts and acknowledges success only
+after both flushes and verification of the expected generation. A failed
+preflight leaves existing handles valid. After a commit attempt, reopen
+files to obtain handles for the current directory.
+
+The normal QEMU launcher attaches a copy read-only. The writable QEMU
+fixtures use separate disposable disks and reboot the resulting images
+read-only to verify persistence.
 
 The host formatter can produce a generation volume or create a separate
 image from a prior canonical snapshot:
