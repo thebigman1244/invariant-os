@@ -18,9 +18,10 @@
 .equ CONSOLE_LIST_PATH, 26
 .equ CONSOLE_MKDIR, 27
 .equ CONSOLE_TOUCH, 28
+.equ CONSOLE_COPY_TYPED, 30
 
 .equ CONSOLE_PATH_CAPACITY, 256
-.equ CONSOLE_LINE_CAPACITY, CONSOLE_PATH_CAPACITY + 16
+.equ CONSOLE_LINE_CAPACITY, 2 * CONSOLE_PATH_CAPACITY + 32
 .equ CONSOLE_FILE_CAPACITY, 512
 .equ CONSOLE_FILE_BUFFER, CONSOLE_LINE_CAPACITY
 .equ CONSOLE_STACK_BYTES, CONSOLE_LINE_CAPACITY + CONSOLE_FILE_CAPACITY
@@ -357,6 +358,8 @@ console_start:
 .Lconsole_handle_destination:
     test r12d, r12d
     jnz .Lconsole_rename_file
+    cmp byte ptr [rcx], '/'
+    je .Lconsole_copy_typed
     cmp rdx, 9
     jne .Lconsole_copy_destination
     movabs r8, 0x78742e6574617473   # state.tx
@@ -387,6 +390,32 @@ console_start:
     je .Lconsole_report
     lea rsi, [rip + console_copy_error]
     jmp .Lconsole_report
+.Lconsole_copy_typed:
+    cmp rdx, CONSOLE_PATH_CAPACITY
+    ja .Lconsole_copy_usage
+    mov r8, rcx
+    mov r9, rdx
+    mov eax, CONSOLE_OPEN
+    int 0x80
+    lea rsi, [rip + console_open_error]
+    test rax, rax
+    js .Lconsole_report
+    mov rdi, rax
+    mov rsi, r8
+    mov rdx, r9
+    mov eax, CONSOLE_COPY_TYPED
+    int 0x80
+    mov r8, rax
+    mov eax, CONSOLE_CLOSE
+    int 0x80
+    mov rax, r8
+    test rax, rax
+    js .Lconsole_typed_copy_result
+    xor eax, eax
+.Lconsole_typed_copy_result:
+    lea rsi, [rip + console_copied]
+    jmp .Lconsole_mutation_result
+
 .Lconsole_rename_file:
     mov r8d, 31
     cmp byte ptr [rcx], '/'
@@ -772,7 +801,7 @@ console_puts:
 console_prompt: .asciz "invariant> "
 console_newline: .asciz "\r\n"
 console_erase: .asciz "\b \b"
-console_help_text: .asciz "help  version  ls [/<dir>]  cat <path>  run <path>  edit <path>  fsinfo  rm <path>  exit\r\nwrite <path> <text>  create <text>  cp <src> state.txt  mv <src> <dst>  mkdir /path  touch <path>\r\n"
+console_help_text: .asciz "help  version  ls [/<dir>]  cat <path>  run <path>  edit <path>  fsinfo  rm <path>  exit\r\nwrite <path> <text>  create <text>  cp <src> <dst>  mv <src> <dst>  mkdir /path  touch <path>\r\n"
 console_version_text: .asciz "Invariant OS 0.2.0\r\n"
 console_unknown_text: .asciz "Unknown command\r\n"
 console_usage_text: .asciz "Usage: cat <name>\r\n"
@@ -817,7 +846,7 @@ console_destination_exists: .asciz "Destination already exists\r\n"
 console_regular_file_expected: .asciz "Expected a regular file\r\n"
 console_invalid_path: .asciz "Invalid path\r\n"
 console_mutation_error: .asciz "File change could not be confirmed\r\n"
-console_copy_usage: .asciz "Usage: cp <source> state.txt\r\n"
+console_copy_usage: .asciz "Usage: cp <source> <destination>\r\n"
 console_copy_destination: .asciz "Copy destination must be state.txt\r\n"
 console_copied: .asciz "Copied\r\n"
 console_copy_denied: .asciz "Copy denied\r\n"

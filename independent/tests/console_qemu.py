@@ -169,7 +169,7 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
                     enter(b"cat missing.txt\r", expected=(b"Cannot open",))
                     enter(b"run app.ivx\r", expected=(b"Exit status 0x0049",))
                     enter(b"run readme.txt\r", expected=(b"Cannot run file",))
-                    enter(b"x" * 273 + b"\r", expected=(b"Input too long",))
+                    enter(b"x" * 545 + b"\r", expected=(b"Input too long",))
                     enter(b"bogus\r", expected=(b"Unknown command",))
                     if not no_vga:
                         capture_console(monitor, scratch, evidence)
@@ -302,7 +302,7 @@ def check_export(configuration, scratch, image, timeout, evidence):
     copy_source.write_bytes(copy_volume)
     readonly_log = session(copy_source, [(b"cp archive.bin state.txt", b"Copy denied")])
     copy_log = session(copy_source, [
-        (b"cp archive.bin", b"Usage: cp <source> state.txt"),
+        (b"cp archive.bin", b"Usage: cp <source> <destination>"),
         (b"cp missing.bin state.txt", b"Cannot open file"),
         (b"cp archive.bin hello.txt", b"Copy destination must be state.txt"),
         (b"cp   archive.bin   state.txt  ", b"Copied"),
@@ -535,3 +535,38 @@ def check_export(configuration, scratch, image, timeout, evidence):
             rename_log + removal_log + cold_removal_log)
         shutil.copyfile(removal_destination, evidence / "console-typed-rename-remove.raw")
     print("PASS typed file rename and removal, stable identity, and cold reboot", flush=True)
+
+    typed_copy_source = scratch / "typed-copy-source.raw"
+    typed_copy_destination = scratch / "typed-copy-export.raw"
+    typed_copy_volume = directory_volume.create_volume(directory_volume.Snapshot((
+        directory_volume.Entry(2, 1, directory_volume.EntryType.DIRECTORY, "notes"),
+        directory_volume.Entry(3, 1, directory_volume.EntryType.FILE, "blob.bin", blob),
+        directory_volume.Entry(4, 1, directory_volume.EntryType.FILE, "empty.txt"),
+    ), 5))
+    typed_copy_source.write_bytes(typed_copy_volume)
+    typed_copy_log = session(typed_copy_source, [
+        (b"cp /blob.bin /elsewhere", b"Write denied"),
+        (b"cp /absent /notes/missing", b"Cannot open file"),
+        (b"cp /blob.bin /notes/exact", b"Copied"),
+        (b"cp /empty.txt /notes/zero", b"Copied"),
+        (b"cp /empty.txt /notes/exact", b"Destination already exists"),
+    ], export=typed_copy_destination, generation=3)
+    copied_image = typed_copy_destination.read_bytes()
+    _, copied_tree = directory_volume.recover_volume(copied_image)
+    if (typed_copy_source.read_bytes() != typed_copy_volume
+            or copied_tree.lookup("/notes/exact").data != blob
+            or copied_tree.lookup("/blob.bin").data != blob
+            or copied_tree.lookup("/notes/zero").data != b""
+            or copied_tree.lookup("/notes/exact").object_id != 5
+            or copied_tree.lookup("/notes/zero").object_id != 6
+            or copied_tree.next_object_id != 7):
+        raise RuntimeError("typed copy lost bytes, used the wrong identity, or changed the input")
+    cold_typed_copy = session(typed_copy_destination, [
+        (b"cat /notes/exact", witness.strip()),
+        (b"ls /notes", b"zero"),
+        (b"cp /empty.txt /notes/denied", b"Write denied"),
+    ])
+    if evidence:
+        (evidence / "console-typed-copy.txt").write_bytes(typed_copy_log + cold_typed_copy)
+        shutil.copyfile(typed_copy_destination, evidence / "console-typed-copy.raw")
+    print("PASS exact and empty typed copy, scope, no overwrite and cold reboot", flush=True)
