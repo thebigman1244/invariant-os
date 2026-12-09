@@ -24,11 +24,13 @@ def align(value, boundary):
     return (value + boundary - 1) // boundary * boundary
 
 
-def assemble(source, clang, temporary, *, test_mode=0, console=False):
+def assemble(source, clang, temporary, *, test_mode=0, console=False, deny_volume_exec=False):
     obj = temporary / (source.stem + ".obj")
     subprocess.run(
         [clang, "--target=x86_64-pc-windows-msvc", f"-Wa,-defsym,INVARIANT_TEST={test_mode}",
-         f"-Wa,-defsym,INVARIANT_CONSOLE={int(console)}", "-I", str(temporary), "-c", str(source), "-o", str(obj)],
+         f"-Wa,-defsym,INVARIANT_CONSOLE={int(console)}",
+         f"-Wa,-defsym,INVARIANT_DENY_VOLUME_EXEC={int(deny_volume_exec)}",
+         "-I", str(temporary), "-c", str(source), "-o", str(obj)],
         cwd=ROOT,
         check=True,
     )
@@ -92,18 +94,19 @@ def pe32_plus(code):
     return bytes(image)
 
 
-def assemble_kernel(clang, temporary, *, test_mode=0, console=False):
+def assemble_kernel(clang, temporary, *, test_mode=0, console=False, deny_volume_exec=False):
     for name in ("status", "overflow"):
         source = ROOT / "userland" / f"{name}.iv"
         (temporary / f"{name}.ivx").write_bytes(compile_source(source.read_text(encoding="utf-8")))
-    return assemble(ROOT / "kernel" / "entry.s", clang, temporary, test_mode=test_mode, console=console)
+    return assemble(ROOT / "kernel" / "entry.s", clang, temporary, test_mode=test_mode,
+                    console=console, deny_volume_exec=deny_volume_exec)
 
 
-def build(output, clang, *, console=False):
+def build(output, clang, *, console=False, deny_volume_exec=False):
     with tempfile.TemporaryDirectory(prefix="invariant-build-") as temp:
         temporary = Path(temp)
         loader = pe32_plus(assemble(ROOT / "boot" / "uefi.s", clang, temporary))
-        kernel = assemble_kernel(clang, temporary, console=console)
+        kernel = assemble_kernel(clang, temporary, console=console, deny_volume_exec=deny_volume_exec)
     output.mkdir(parents=True, exist_ok=True)
     (output / "BOOTX64.EFI").write_bytes(loader)
     (output / "KERNEL.BIN").write_bytes(kernel)
@@ -114,13 +117,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--console", action="store_true", help="include the interactive native serial console")
+    parser.add_argument("--deny-volume-exec", action="store_true",
+                        help="build a kernel that denies all launches from the data volume")
     parser.add_argument("--clang", default="clang")
     args = parser.parse_args()
     clang = shutil.which(args.clang)
     if clang is None:
         parser.error(f"assembly tool not found: {args.clang}")
     output = args.output or ROOT / "build" / ("console" if args.console else ".")
-    build(output, clang, console=args.console)
+    if args.output is None and args.deny_volume_exec:
+        output /= "deny-volume-exec"
+    build(output, clang, console=args.console, deny_volume_exec=args.deny_volume_exec)
     print(output.resolve() / "invariant-os.img")
 
 

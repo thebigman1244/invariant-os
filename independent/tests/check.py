@@ -20,7 +20,7 @@ from time import monotonic, sleep
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from build import ROOT, assemble_kernel, build
-from console_qemu import check_console, check_export
+from console_qemu import check_console, check_denied_volume_launch, check_export
 from linker_qemu import check_linked_console
 from locals_qemu import check_locals_console
 from directory_qemu import check_directory_volumes
@@ -643,6 +643,8 @@ def main():
             check_console(configuration, scratch / "console", clang, args.timeout, args.evidence_dir)
             check_console(configuration, scratch / "headless-console", clang, args.timeout, args.evidence_dir,
                           no_vga=True)
+            check_denied_volume_launch(configuration, scratch / "volume-launch-denied", clang,
+                                       args.timeout, args.evidence_dir)
             loader = (first / "BOOTX64.EFI").read_bytes()
             check_ethernet(configuration, scratch / "ethernet", loader, clang,
                            args.timeout, args.evidence_dir)

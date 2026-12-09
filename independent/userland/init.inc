@@ -133,8 +133,12 @@ init_start:
     int 0x80
     test rax, rax
     jne .Linit_exit_error
-    cmp r8, -8
+    cmp r8, LAUNCH_MALFORMED
     je .Linit_trial
+.if INVARIANT_DENY_VOLUME_EXEC
+    cmp r8, LAUNCH_DENIED
+    je .Linit_trial
+.endif
     cmp r8, 5
     jne .Linit_exit_error
     mov rdi, r8

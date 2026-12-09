@@ -177,8 +177,7 @@ task_service_dispatch:
     mov rax, SERVICE_NO_CHILD
     ret
 
-# Copy the CRC-verified executable into kernel scratch. tasks_spawn_at
-# copies it to a private code page before the handle can be closed.
+# Use one CRC-verified, supervisor-owned snapshot for admission and mapping.
 .Lservice_launch_volume:
     cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
     jne .Lservice_denied
@@ -187,22 +186,31 @@ task_service_dispatch:
     call vfs_load_handle
     test rax, rax
     js .Lservice_volume_done
-    mov rsi, rsp
-    mov rcx, rax
-    call native_validate
-    jc .Lservice_volume_bad_image
     mov rdi, rsp
-    mov rsi, rcx
-    mov ecx, edx
+    mov rsi, rax
     mov edx, SERVICE_VOLUME_PID
-    call tasks_spawn_at
+    call tasks_spawn_volume
+    cmp rax, LAUNCH_MALFORMED
+    je .Lservice_volume_bad_image
+.if INVARIANT_DENY_VOLUME_EXEC
+    cmp rax, LAUNCH_DENIED
+    jne .Lservice_volume_done
+    lea rsi, [rip + service_denied_image_message]
+    jmp .Lservice_volume_report
+.else
     jmp .Lservice_volume_done
+.endif
 .Lservice_volume_bad_image:
     lea rsi, [rip + service_bad_image_message]
+.Lservice_volume_report:
+    mov [rsp], rax
     call serial_string
-    mov rax, -8
+    mov rax, [rsp]
 .Lservice_volume_done:
     add rsp, 520
     ret
 
 service_bad_image_message: .asciz "INV kernel: rejected invalid volume executable\r\n"
+.if INVARIANT_DENY_VOLUME_EXEC
+service_denied_image_message: .asciz "INV launch: volume executable denied by build policy\r\n"
+.endif
