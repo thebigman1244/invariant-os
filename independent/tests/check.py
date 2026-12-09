@@ -23,6 +23,7 @@ from build import ROOT, assemble_kernel, build
 from console_qemu import check_console, check_export
 from directory_qemu import check_directory_volumes
 from surface_qemu import check_surfaces
+from ethernet_qemu import check_ethernet
 from typed_export_qemu import check_typed_export
 from disk import write_disk
 from mkvolume import volume_image
@@ -640,6 +641,8 @@ def main():
             check_console(configuration, scratch / "console", clang, args.timeout, args.evidence_dir)
             check_console(configuration, scratch / "headless-console", clang, args.timeout, args.evidence_dir,
                           no_vga=True)
+            check_ethernet(configuration, scratch / "ethernet", (first / "BOOTX64.EFI").read_bytes(),
+                           clang, args.timeout, args.evidence_dir)
             console_image = scratch / "console" / "boot" / "invariant-os.img"
             check_export(configuration, scratch / "console-export", console_image,
                          args.timeout, args.evidence_dir)
