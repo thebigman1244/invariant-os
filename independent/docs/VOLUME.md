@@ -55,3 +55,35 @@ Volume executables are limited to one sector by this filesystem version.
 The scheduler maps the code and stack in a separate address space and gives
 the child no VFS or IPC capability. The driver supports sector writes and
 flushes. The volume layer currently supports read-only filesystem operations.
+
+## Recoverable generation volume
+
+The generation format keeps two complete root-volume snapshots on a single
+secondary disk. Every sector is 512 bytes. LBA 0 contains `INVSL002` followed
+by zeroes. Slot A uses payload sectors 1–10 and commit sector 11. Slot B
+uses payload sectors 12–21 and commit sector 22. Each payload contains a
+format-1 volume with logical sector addresses relative to its slot.
+Unused payload sectors are zeroed.
+
+The commit sector contains `INVCOM02` at byte 0, a little-endian u64
+generation at byte 8, ten little-endian u32 sector CRCs at byte 16, and
+a CRC32 of the first 56 bytes at byte 56. Remaining bytes are zero.
+Generation numbers range from 1 through 2⁶³−1. Mount checks each
+candidate's commit record, payload sectors, directory, and file data. It
+selects the highest valid generation. Two fully valid generations with the
+same number make the volume ambiguous.
+
+A replacement writes the inactive payload, flushes the device, writes its
+commit record, and flushes again. The previous active region stays intact.
+The kernel can replace one existing file under this protocol. The current
+user ABI and the normal QEMU launcher keep volumes read-only. The QEMU
+storage test exercises the writer on a separate disposable disk and
+reboots the resulting image read-only.
+
+The host formatter can produce a generation volume or create a separate
+image from a prior canonical snapshot:
+
+```sh
+python3 tools/mkvolume.py --generations build/root.img build/service.ivx
+python3 tools/mkvolume.py --generations --previous build/root.img build/next.img build/service.ivx
+```

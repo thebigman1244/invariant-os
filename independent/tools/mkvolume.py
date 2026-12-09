@@ -37,9 +37,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("disk", type=Path)
     parser.add_argument("files", nargs="*", type=Path)
+    parser.add_argument("--generations", action="store_true",
+                        help="create a two-generation volume")
+    parser.add_argument("--previous", type=Path,
+                        help="copy a prior generation volume and commit a new snapshot")
     args = parser.parse_args()
     if args.disk.is_symlink() or (args.disk.exists() and not args.disk.is_file()):
         parser.error("disk output must be a regular image file")
+    if args.previous and not args.generations:
+        parser.error("--previous requires --generations")
     names = {path.name for path in args.files}
     if len(names) != len(args.files):
         parser.error("input files must have distinct names")
@@ -53,7 +59,18 @@ def main():
                 raise ValueError("disk output and source file must be different")
             with source.open("rb") as stream:
                 files[source.name] = stream.read(SECTOR + 1)
-        disk = volume_image(files)
+        if args.generations:
+            from generations import DISK_SIZE, create_volume, replace_volume
+
+            if args.previous:
+                if not args.previous.is_file() or args.previous.resolve() == args.disk.resolve():
+                    raise ValueError("previous volume must be a distinct regular image file")
+                with args.previous.open("rb") as stream:
+                    disk = replace_volume(stream.read(DISK_SIZE + 1), files)
+            else:
+                disk = create_volume(files)
+        else:
+            disk = volume_image(files)
         with tempfile.NamedTemporaryFile(dir=args.disk.parent, delete=False) as output:
             temporary = Path(output.name)
             output.write(disk)

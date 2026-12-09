@@ -1,6 +1,8 @@
 .equ VOLUME_STATE, 103424
 .equ VOLUME_DIRECTORY, VOLUME_STATE + 8
 .equ VOLUME_BUFFER, VOLUME_DIRECTORY + 512
+.equ VOLUME_BASE, VOLUME_BUFFER + 512
+.equ VOLUME_GENERATION, VOLUME_BASE + 8
 .equ VOLUME_SECTOR_BYTES, 512
 .equ VOLUME_ENTRIES, 8
 .equ VOLUME_ENTRY_BYTES, 64
@@ -11,9 +13,44 @@
 .equ VOLUME_RESERVED_FIELD, 48
 .equ VOLUME_MAGIC, 0x3130305346564e49  # INVFS001
 
-# R12 is the boot context and RDI is the initialized block device's sector
-# count. Mount only after validating the superblock and complete directory.
+.include "fs/generations.inc"
+
+# R12 is the boot context and RDI is the initialized disk's physical sector
+# count. LBA 0 identifies either a direct v1 volume or two v1 generations.
 volume_mount:
+    push rbx
+    push rbp
+    sub rsp, 8
+    mov rbx, [r12 + CTX_WORKSPACE]
+    call volume_unpublish
+    mov rbp, rdi
+    cmp rbp, 2
+    jb .Lvolume_discover_bad
+    xor edi, edi
+    lea rsi, [rbx + VOLUME_BUFFER]
+    call virtio_block_read
+    jc .Lvolume_discover_bad
+    movabs rax, VOLUME_SLOT_MAGIC
+    cmp qword ptr [rbx + VOLUME_BUFFER], rax
+    mov rdi, rbp
+    jne .Lvolume_discover_v1
+    call volume_mount_generations
+    jmp .Lvolume_discover_done
+.Lvolume_discover_v1:
+    xor esi, esi
+    call volume_mount_inner
+    jmp .Lvolume_discover_done
+.Lvolume_discover_bad:
+    stc
+.Lvolume_discover_done:
+    lea rsp, [rsp + 8]
+    pop rbp
+    pop rbx
+    ret
+
+# RDI is the inner v1 sector count and RSI is its physical start sector.
+# At base zero, volume_mount has already read the header into VOLUME_BUFFER.
+volume_mount_inner:
     push rbx
     push rbp
     push r13
@@ -21,16 +58,17 @@ volume_mount:
     push r15
     cld
     mov rbx, [r12 + CTX_WORKSPACE]
-    mov qword ptr [rbx + VOLUME_STATE], 0
+    call volume_unpublish
     mov rbp, rdi
-    cmp rbp, 2
-    jb .Lvolume_mount_bad
-
+    mov [rbx + VOLUME_BASE], rsi
     lea r13, [rbx + VOLUME_BUFFER]
-    xor edi, edi
+    test rsi, rsi
+    jz .Lvolume_mount_header
+    mov rdi, rsi
     mov rsi, r13
     call virtio_block_read
     jc .Lvolume_mount_bad
+.Lvolume_mount_header:
     movabs rax, VOLUME_MAGIC
     cmp qword ptr [r13], rax
     jne .Lvolume_mount_bad
@@ -47,7 +85,8 @@ volume_mount:
     jne .Lvolume_mount_bad
 
     lea r13, [rbx + VOLUME_DIRECTORY]
-    mov edi, 1
+    mov rdi, [rbx + VOLUME_BASE]
+    inc rdi
     mov rsi, r13
     call virtio_block_read
     jc .Lvolume_mount_bad
@@ -110,6 +149,7 @@ volume_mount:
     clc
     jmp .Lvolume_mount_done
 .Lvolume_mount_bad:
+    call volume_unpublish
     stc
 .Lvolume_mount_done:
     pop r15
@@ -117,6 +157,13 @@ volume_mount:
     pop r13
     pop rbp
     pop rbx
+    ret
+
+# RBX addresses the filesystem workspace.
+volume_unpublish:
+    mov qword ptr [rbx + VOLUME_STATE], 0
+    mov qword ptr [rbx + VOLUME_BASE], 0
+    mov qword ptr [rbx + VOLUME_GENERATION], 0
     ret
 
 # RDI addresses one directory entry. Reject empty and reserved path names,
@@ -216,6 +263,7 @@ volume_read_index:
     lea r14, [rbx + VOLUME_DIRECTORY + rdi]
 
     mov rdi, [r14 + VOLUME_LBA_FIELD]
+    add rdi, [rbx + VOLUME_BASE]
     lea rsi, [rbx + VOLUME_BUFFER]
     call virtio_block_read
     jc .Lvolume_read_invalidate
@@ -233,7 +281,7 @@ volume_read_index:
     jmp .Lvolume_read_done
 
 .Lvolume_read_invalidate:
-    mov qword ptr [rbx + VOLUME_STATE], 0
+    call volume_unpublish
 .Lvolume_read_bad:
     xor eax, eax
     stc

@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from build import ROOT, assemble_kernel, build
 from disk import write_disk
 from mkvolume import volume_image
+from generations import SLOT_SIZE, SLOT_STARTS, create_volume, replace_volume, replacement_writes, slot_footer
 from language.compiler import compile_source
 from run_qemu import add_options, command, qemu_configuration
 
@@ -282,13 +283,49 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     })
     cases.extend((name, image, 256, IDLE) for name in volume_programs)
 
+    commands = [{"service.ivx": compile_source(f"task status {{ {status} to_status exit }}")}
+                for status in (73, 74, 75)]
+    first_generation = create_volume(commands[0])
+    second_generation = replace_volume(first_generation, commands[1])
+    (payload_offset, payload), (footer_offset, footer) = replacement_writes(second_generation, commands[2])
+    torn_payload = bytearray(second_generation)
+    torn_payload[payload_offset:payload_offset + 1024] = payload[:1024]
+    torn_footer = bytearray(second_generation)
+    torn_footer[payload_offset:payload_offset + SLOT_SIZE] = payload
+    torn_footer[footer_offset:footer_offset + 32] = footer[:32]
+    invalid_volume = bytearray(replace_volume(second_generation, commands[2]))
+    invalid_volume[payload_offset] ^= 1
+    invalid_volume[footer_offset:footer_offset + 512] = slot_footer(
+        3, invalid_volume[payload_offset:payload_offset + SLOT_SIZE])
+    duplicate_generation = bytearray(second_generation)
+    duplicate_payload = second_generation[SLOT_STARTS[0]:SLOT_STARTS[0] + SLOT_SIZE]
+    duplicate_footer = SLOT_STARTS[0] + SLOT_SIZE
+    duplicate_generation[duplicate_footer:duplicate_footer + 512] = slot_footer(2, duplicate_payload)
+    generated_volumes = {
+        "generation-latest": (second_generation, 74),
+        "generation-torn-payload": (bytes(torn_payload), 74),
+        "generation-torn-footer": (bytes(torn_footer), 74),
+        "generation-invalid-inner": (bytes(invalid_volume), 74),
+        "generation-duplicate": (bytes(duplicate_generation), None),
+        "generation-replaced": (replace_volume(second_generation, commands[2]), 75),
+    }
+    cases.extend((name, image, 256, IDLE) for name in generated_volumes)
+    write_fixture = scratch / "generation-write.img"
+    write_disk(write_fixture, loader, assemble_kernel(clang, scratch, test_mode=16))
+    cases.append(("generation-write", write_fixture, 256, IDLE))
+    updated_program = compile_source((ROOT / "userland" / "status.iv").read_text(encoding="utf-8"))
+
     root_volume = volume_image({"hello.txt": b"Invariant read from a persistent volume.\n",
                                 "readme.txt": b"Native volume format 1.\n"})
 
     def check_case(case):
         name, image, memory, marker = case
         data_fixture = blank if name == "virtio-block" else None
-        if name in volume_programs:
+        if name == "generation-write":
+            data_fixture = second_generation
+        elif name in generated_volumes:
+            data_fixture = generated_volumes[name][0]
+        elif name in volume_programs:
             data_fixture = volume_image({"service.ivx": volume_programs[name]})
         elif name in volumes:
             data_fixture = bytearray(root_volume)
@@ -298,7 +335,36 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
                 data_fixture[1024] ^= 0x80
             data_fixture = bytes(data_fixture)
         output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker,
-                                          timeout, data_fixture=data_fixture, data_readonly=name in volumes)
+                                          timeout, data_fixture=data_fixture,
+                                          data_readonly=name in volumes or name in generated_volumes)
+        if name == "generation-write":
+            require(b"INV kernel: flushed replacement volume generation" in output,
+                    "guest did not complete its durable volume replacement")
+            persisted = (scratch / name / "data.raw").read_bytes()
+            require(persisted == replace_volume(second_generation, {"service.ivx": updated_program}),
+                    "guest transaction differs from the expected committed image")
+            reboot_out, _, reboot_idle = run_guest(
+                configuration, first / "invariant-os.img", scratch / "generation-reboot", memory,
+                IDLE, timeout, data_fixture=persisted, data_readonly=True)
+            require(b"INV sched: volume executable exit 0x000000000000002a\r\n" in reboot_out,
+                    "a fresh guest did not load the persisted replacement file")
+            verify_output(reboot_out, True, volume_program=True)
+            if evidence:
+                serial_lines = [line.decode("ascii") for line in reboot_out.splitlines()
+                                if line.startswith((b"INV ", b"Invariant OS "))]
+                serial_lines.append(reboot_idle)
+                (evidence / "generation-reboot.txt").write_text(
+                    "\n".join(serial_lines) + "\n", encoding="utf-8")
+        if name in generated_volumes:
+            status = generated_volumes[name][1]
+            prefix = b"INV sched: volume executable exit"
+            if status is None:
+                require(prefix not in output, f"{name} unexpectedly launched a disk program")
+            else:
+                expected = prefix + f" 0x{status:016x}\r\n".encode()
+                require(expected in output, f"{name} did not launch the selected generation")
+            require((scratch / name / "data.raw").read_bytes() == data_fixture,
+                    f"{name} changed a read-only volume")
         if name in volumes:
             require(volumes[name][1] in output, f"{name} did not exercise the expected volume path")
             require((scratch / name / "data.raw").read_bytes() == data_fixture,
@@ -324,7 +390,9 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
         pages = None
         if marker != PANIC:
             pages = verify_output(output, marker == IDLE,
-                                  volume_program=name in ("volume-exec", "volume-exec-fault"),
+                                  volume_program=(name in ("volume-exec", "volume-exec-fault", "generation-write") or
+                                                  (name in generated_volumes and
+                                                   generated_volumes[name][1] is not None)),
                                   faulting_volume_program=name == "volume-exec-fault")
             if name == "user-timeout":
                 require(b"INV process: terminated at PIT tick budget" in output,

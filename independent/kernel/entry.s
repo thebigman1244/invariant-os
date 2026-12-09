@@ -165,6 +165,10 @@ next_descriptor:
     call volume_validation
     jc init_failure
 .endif
+.if INVARIANT_TEST == 16
+    call generation_commit_test
+    jc init_failure
+.endif
     call frame_owned
     cmp r15, rax
     jne init_failure
@@ -208,6 +212,10 @@ print_newline:
 .include "kernel/tasks.inc"
 .include "kernel/virtio_blk.inc"
 .include "fs/volume.inc"
+.include "fs/commit.inc"
+.if INVARIANT_TEST == 16
+.include "tests/commit.inc"
+.endif
 .if INVARIANT_TEST >= 12 && INVARIANT_TEST <= 14
 .include "tests/volume.inc"
 .endif
