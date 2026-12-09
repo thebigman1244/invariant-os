@@ -21,6 +21,7 @@
 .equ ROOT_READ_TYPED_DIR_SYSCALL, 26
 .equ ROOT_MKDIR_SYSCALL, 27
 .equ ROOT_TOUCH_NOTE_SYSCALL, 28
+.equ ROOT_COPY_NOTE_SYSCALL, 30
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -66,6 +67,8 @@ task_service_dispatch:
     je vfs_mkdir
     cmp rax, ROOT_TOUCH_NOTE_SYSCALL
     je vfs_touch_note
+    cmp rax, ROOT_COPY_NOTE_SYSCALL
+    je vfs_copy_note
     cmp rax, KEYBOARD_POLL_SYSCALL
     je keyboard_syscall_poll
     cmp rax, MOUSE_POLL_SYSCALL

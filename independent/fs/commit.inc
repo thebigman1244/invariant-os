@@ -12,6 +12,8 @@
 .equ COMMIT_CURRENT_BUFFER, 32
 .equ COMMIT_NAME, 40
 .equ COMMIT_OPERATION, 48
+.equ COMMIT_TYPED_PARENT, 56
+.equ COMMIT_TYPED_KIND, 60
 .equ COMMIT_LOCALS, 64
 .equ COMMIT_REPLACE, 0
 .equ COMMIT_CREATE, 1
@@ -76,9 +78,22 @@ volume_commit_typed_file:
     mov r8d, COMMIT_TYPED_REPLACE
     jmp .Lcommit_typed_prepare
 
-# RDI is a preflighted padded name, ESI its parent ID, and EDX its kind.
-# Append either a directory or an empty regular file.
+# RDI is a preflighted padded name, ESI its parent ID, EDX its kind,
+# RCX its trusted content buffer, and R8 its byte count.
 volume_commit_typed_node:
+    cmp r8, COMMIT_SECTOR
+    ja .Lcommit_invalid
+    test r8, r8
+    jz .Lcommit_typed_node_args
+    cmp edx, VOLUME_KIND_FILE
+    jne .Lcommit_invalid
+    test rcx, rcx
+    jz .Lcommit_invalid
+.Lcommit_typed_node_args:
+    mov r10d, esi
+    mov r11d, edx
+    mov rsi, rcx
+    mov rdx, r8
     mov rcx, rdi
     mov r8d, COMMIT_TYPED_NODE
     jmp .Lcommit_typed_prepare
@@ -139,6 +154,8 @@ volume_commit_typed_rename:
     jne .Lcommit_no_page
     cmp r8d, COMMIT_TYPED_NODE
     jne .Lcommit_device
+    mov [rsp + COMMIT_TYPED_PARENT], r10d
+    mov [rsp + COMMIT_TYPED_KIND], r11d
     cmp dword ptr [r14 + VOLUME_NEXT_OBJECT_ID], VOLUME_MAX_NEXT_ID
     jae .Lcommit_no_page
 .Lcommit_device:
@@ -261,11 +278,16 @@ volume_commit_typed_rename:
 .Lcommit_typed_node_entry:
     mov ecx, VOLUME_NAME_BYTES / 8
     rep movsq
-    # The unused row is zeroed at mount, including the extent fields.
+    lea rdi, [r13 + COMMIT_DIRECTORY + rbx]
+    # An unused directory row has zero extent fields.
     mov eax, [r14 + VOLUME_NEXT_OBJECT_ID]
-    mov [rdi + VOLUME_TYPED_ID - VOLUME_NAME_BYTES], ax
-    mov [rdi + VOLUME_TYPED_PARENT - VOLUME_NAME_BYTES], r15w
-    mov [rdi + VOLUME_TYPED_KIND - VOLUME_NAME_BYTES], bpl
+    mov [rdi + VOLUME_TYPED_ID], ax
+    mov eax, [rsp + COMMIT_TYPED_PARENT]
+    mov [rdi + VOLUME_TYPED_PARENT], ax
+    mov eax, [rsp + COMMIT_TYPED_KIND]
+    mov [rdi + VOLUME_TYPED_KIND], al
+    test rbp, rbp
+    jnz .Lcommit_allocate_extent
     mov qword ptr [rsp + COMMIT_FILE_SECTOR], -1
     jmp .Lcommit_directory_checksum
 .Lcommit_rename_entry:

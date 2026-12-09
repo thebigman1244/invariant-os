@@ -580,13 +580,29 @@ vfs_note_mutation:
 .equ VFS_NODE_OBJECT, VOLUME_TYPED_PATH_BYTES
 .equ VFS_NODE_PARENT, VFS_NODE_OBJECT + 4
 .equ VFS_NODE_KIND, VFS_NODE_PARENT + 4
-.equ VFS_NODE_LOCALS, VOLUME_TYPED_PATH_BYTES + 16
+.equ VFS_NODE_LENGTH, VFS_NODE_KIND + 4
+.equ VFS_NODE_SOURCE, VFS_NODE_LENGTH + 4
+.equ VFS_NODE_CRC, VFS_NODE_SOURCE + 8
+.equ VFS_NODE_COUNT, VFS_NODE_CRC + 4
+.equ VFS_NODE_LOCALS, VOLUME_TYPED_PATH_BYTES + 32
 
 # RDI/RSI is the counted absolute path of a new typed object.
 vfs_mkdir:
     mov r8d, VOLUME_KIND_DIRECTORY
+    xor r9d, r9d
     jmp .Lvfs_create_typed_node
 vfs_touch_note:
+    mov r8d, VOLUME_KIND_FILE
+    xor r9d, r9d
+    jmp .Lvfs_create_typed_node
+
+# RDI is the owned read handle and RSI/RDX is the destination path.
+vfs_copy_note:
+    test rdi, rdi
+    jz .Lvfs_node_denied
+    mov r9, rdi
+    mov rdi, rsi
+    mov rsi, rdx
     mov r8d, VOLUME_KIND_FILE
 .Lvfs_create_typed_node:
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
@@ -598,6 +614,9 @@ vfs_touch_note:
     push r15
     sub rsp, VFS_NODE_LOCALS
     mov [rsp + VFS_NODE_KIND], r8d
+    mov [rsp + VFS_NODE_SOURCE], r9
+    mov dword ptr [rsp + VFS_NODE_LENGTH], 0
+    mov dword ptr [rsp + VFS_NODE_CRC], 0
     mov rdx, rsp
     call vfs_read_typed_path
     test rax, rax
@@ -641,6 +660,25 @@ vfs_touch_note:
     inc r14
     js .Lvfs_node_io
 
+    mov rdi, [rsp + VFS_NODE_SOURCE]
+    test rdi, rdi
+    jz .Lvfs_node_commit
+    # The full source is loaded and checked before any handle revocation
+    # or writes to the inactive generation.
+    lea rsi, [rbx + VFS_IO_BUFFER]
+    call vfs_load_handle
+    test rax, rax
+    js .Lvfs_node_return
+    mov [rsp + VFS_NODE_LENGTH], eax
+    lea rdi, [rbx + VFS_IO_BUFFER]
+    mov rsi, rax
+    call volume_crc32
+    mov [rsp + VFS_NODE_CRC], eax
+
+.Lvfs_node_commit:
+    mov eax, [rbx + VOLUME_STATE]
+    inc eax
+    mov [rsp + VFS_NODE_COUNT], eax
     mov eax, [rbx + VOLUME_NEXT_OBJECT_ID]
     mov [rsp + VFS_NODE_OBJECT], eax
     mov [rsp + VFS_NODE_PARENT], ebp
@@ -648,12 +686,17 @@ vfs_touch_note:
     mov rdi, r15
     mov esi, ebp
     mov edx, [rsp + VFS_NODE_KIND]
+    lea rcx, [rbx + VFS_IO_BUFFER]
+    mov r8d, [rsp + VFS_NODE_LENGTH]
     xor ebp, ebp
     call volume_commit_typed_node
     call vfs_remount_transaction
     test rax, rax
     jnz .Lvfs_node_return
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lvfs_node_io
+    mov ecx, [rsp + VFS_NODE_COUNT]
+    cmp [rbx + VOLUME_STATE], ecx
     jne .Lvfs_node_io
     mov ecx, [rsp + VFS_NODE_OBJECT]
     inc ecx
@@ -672,7 +715,13 @@ vfs_touch_note:
     mov ecx, [rsp + VFS_NODE_OBJECT]
     cmp [rax + VOLUME_TYPED_ID], cx
     jne .Lvfs_node_io
-    xor eax, eax
+    mov ecx, [rsp + VFS_NODE_CRC]
+    cmp [rax + VOLUME_CRC_FIELD], ecx
+    jne .Lvfs_node_io
+    mov ecx, [rsp + VFS_NODE_LENGTH]
+    cmp [rax + VOLUME_LENGTH_FIELD], ecx
+    jne .Lvfs_node_io
+    mov eax, ecx
     jmp .Lvfs_node_return
 .Lvfs_node_invalid:
     mov rax, -22
