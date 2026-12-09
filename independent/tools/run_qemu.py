@@ -7,7 +7,9 @@ import shutil
 import subprocess
 import tempfile
 
+from directory_volume import VOLUME_MARKER as DIRECTORY_VOLUME_MARKER, recover_volume
 from generations import DISK_SIZE, committed_slots
+from mkvolume import SECTOR
 
 EXPORT_EXIT_STATUS = 33
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,10 +88,22 @@ def add_options(parser):
 
 
 def export_generation(image):
+    if image[:SECTOR] == DIRECTORY_VOLUME_MARKER:
+        active, _ = recover_volume(image)
+        return active.generation
     slots = committed_slots(image, validate_payloads=True)
     if slots:
         return slots[0].generation
     raise ValueError("volume contains no valid committed generation")
+
+
+def verify_export(initial, updated, initial_generation):
+    if initial[:SECTOR] != updated[:SECTOR]:
+        raise ValueError("guest output changed the volume format")
+    generation = export_generation(updated)
+    if generation < initial_generation or (generation == initial_generation and updated != initial):
+        raise ValueError("guest output does not contain the expected committed volume")
+    return generation
 
 
 def publish_export(destination, image):
@@ -153,9 +167,7 @@ def main():
                 raise ValueError(f"guest did not complete a clean console exit (QEMU status {status})")
             with (scratch / "data.raw").open("rb") as stream:
                 updated = stream.read(DISK_SIZE + 1)
-            generation = export_generation(updated)
-            if generation < initial_generation or (generation == initial_generation and updated != volume):
-                raise ValueError("guest output does not contain the expected committed volume")
+            generation = verify_export(volume, updated, initial_generation)
             publish_export(destination, updated)
             print(f"Exported generation {generation} to {destination}")
             return 0
