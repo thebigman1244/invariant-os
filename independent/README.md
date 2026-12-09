@@ -75,3 +75,8 @@ guest variants for CPU exceptions, allocator limits, and user-page protections. 
 `--build-only` for the build and image checks without a VM. Use
 `--evidence-dir PATH` to retain diagnostics and `--jobs 2` to run two guests
 at a time. These commands use regular virtual disk image files only.
+
+Use `python3 tools/run_qemu.py --display` to open the VM display and see the
+kernel's GOP calibration pattern. The kernel discovers the linear RGB or BGR
+aperture through UEFI and maps it supervisor-only. Serial output remains
+available through headless boots.

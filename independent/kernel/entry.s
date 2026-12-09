@@ -112,6 +112,7 @@ next_descriptor:
 
     call vm_init
     jc init_failure
+    call framebuffer_boot_draw
     lea rsi, [rip + vm_message]
     call serial_string
 
@@ -204,6 +205,9 @@ print_newline:
 .include "tests/frames.inc"
 .endif
 .include "kernel/paging.inc"
+.include "kernel/mmio.inc"
+.include "kernel/framebuffer.inc"
+.include "kernel/framebuffer_boot.inc"
 .include "kernel/heap.inc"
 .include "kernel/scheduler.inc"
 .include "kernel/process.inc"

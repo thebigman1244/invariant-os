@@ -29,3 +29,15 @@
 .equ WORKSPACE_BYTES, 131072
 .equ CTX_WORKSPACE, 96
 .equ CONTEXT_PAGES, (STACK_TOP_OFFSET + WORKSPACE_BYTES) / PAGE_SIZE
+
+# Optional GOP handoff. BASE is physical and zero if no usable mode exists.
+.equ CTX_FB_BASE, 104
+.equ CTX_FB_SIZE, 112
+.equ CTX_FB_WIDTH, 120
+.equ CTX_FB_HEIGHT, 124
+.equ CTX_FB_STRIDE, 128  # Pixels per scan line.
+.equ CTX_FB_FORMAT, 132  # UEFI RGB (0) or BGR (1) byte order.
+.equ FB_MAX_BYTES, 0x1000000
+.equ FB_MAX_WIDTH, 4096
+.equ FB_MAX_HEIGHT, 4096
+.equ FB_MAX_STRIDE, 16384

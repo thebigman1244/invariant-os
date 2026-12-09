@@ -9,6 +9,18 @@
 .equ BS_GET_MEMORY_MAP, 56
 .equ BS_HANDLE_PROTOCOL, 152
 .equ BS_EXIT_BOOT_SERVICES, 232
+.equ BS_LOCATE_PROTOCOL, 320
+.equ GOP_MODE, 24
+.equ GOP_CURRENT_MODE, 4
+.equ GOP_INFO, 8
+.equ GOP_INFO_SIZE, 16
+.equ GOP_FB_BASE, 24
+.equ GOP_FB_SIZE, 32
+.equ GOP_HORIZONTAL, 4
+.equ GOP_VERTICAL, 8
+.equ GOP_PIXEL_FORMAT, 12
+.equ GOP_SCAN_LINE, 32
+.equ GOP_MIN_INFO_SIZE, 36
 .equ LI_DEVICE_HANDLE, 24
 .equ FS_OPEN_VOLUME, 8
 .equ FILE_OPEN, 8
@@ -117,6 +129,7 @@ uefi_entry:
 
     lea rsi, [rip + kernel_message]
     call serial_string
+    call discover_framebuffer
     call read_memory_map
     lea rbx, [rip + map_error]
     test rax, rax
@@ -146,6 +159,77 @@ enter_kernel:
     xor ebp, ebp
     mov rdi, r13
     jmp r14
+
+# Keep drawing optional. The loader transfers a scalar description, never
+# a pointer to firmware-owned GOP structures.
+discover_framebuffer:
+    sub rsp, 40
+    mov qword ptr [rsp + 32], 0
+    lea rcx, [rip + graphics_output_guid]
+    xor edx, edx
+    lea r8, [rsp + 32]
+    call qword ptr [r12 + BS_LOCATE_PROTOCOL]
+    test rax, rax
+    jnz .Lframebuffer_discovered
+    mov r10, [rsp + 32]
+    test r10, r10
+    jz .Lframebuffer_discovered
+    mov r10, [r10 + GOP_MODE]
+    test r10, r10
+    jz .Lframebuffer_discovered
+    mov eax, [r10 + GOP_CURRENT_MODE]
+    cmp eax, [r10]  # MaxMode
+    jae .Lframebuffer_discovered
+    cmp qword ptr [r10 + GOP_INFO_SIZE], GOP_MIN_INFO_SIZE
+    jb .Lframebuffer_discovered
+    mov r11, [r10 + GOP_INFO]
+    test r11, r11
+    jz .Lframebuffer_discovered
+
+    mov ecx, [r11 + GOP_HORIZONTAL]
+    cmp ecx, 3
+    jb .Lframebuffer_discovered
+    cmp ecx, FB_MAX_WIDTH
+    ja .Lframebuffer_discovered
+    mov edx, [r11 + GOP_VERTICAL]
+    cmp edx, 4
+    jb .Lframebuffer_discovered
+    cmp edx, FB_MAX_HEIGHT
+    ja .Lframebuffer_discovered
+    mov r8d, [r11 + GOP_SCAN_LINE]
+    cmp r8d, ecx
+    jb .Lframebuffer_discovered
+    cmp r8d, FB_MAX_STRIDE
+    ja .Lframebuffer_discovered
+    mov r9d, [r11 + GOP_PIXEL_FORMAT]
+    cmp r9d, 1  # Reject bit masks and BLT-only modes.
+    ja .Lframebuffer_discovered
+
+    mov eax, r8d
+    imul rax, rdx
+    shl rax, 2
+    cmp rax, FB_MAX_BYTES
+    ja .Lframebuffer_discovered
+    cmp rax, [r10 + GOP_FB_SIZE]
+    ja .Lframebuffer_discovered
+    mov r11, [r10 + GOP_FB_BASE]
+    test r11, r11
+    jz .Lframebuffer_discovered
+    test r11b, 3
+    jnz .Lframebuffer_discovered
+    mov r10, r11
+    add r10, rax
+    jc .Lframebuffer_discovered
+
+    mov [r13 + CTX_FB_SIZE], rax
+    mov [r13 + CTX_FB_WIDTH], ecx
+    mov [r13 + CTX_FB_HEIGHT], edx
+    mov [r13 + CTX_FB_STRIDE], r8d
+    mov [r13 + CTX_FB_FORMAT], r9d
+    mov [r13 + CTX_FB_BASE], r11
+.Lframebuffer_discovered:
+    add rsp, 40
+    ret
 
 read_memory_map:
     sub rsp, 40
@@ -236,6 +320,10 @@ filesystem_guid:
     .long 0x964e5b22
     .short 0x6459, 0x11d2
     .byte 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b
+graphics_output_guid:
+    .long 0x9042a9de
+    .short 0x23dc, 0x4a38
+    .byte 0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a
 kernel_path:
     .short 92, 'K', 'E', 'R', 'N', 'E', 'L', '.', 'B', 'I', 'N', 0
 

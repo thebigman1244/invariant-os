@@ -37,7 +37,7 @@ def image_option(path):
     return str(path.resolve()).replace(",", ",,")
 
 
-def command(configuration, image, scratch, memory=256, serial="stdio", *, data_fixture=None, data_readonly=False):
+def command(configuration, image, scratch, memory=256, serial="stdio", *, data_fixture=None, data_readonly=False, graphical=False, no_vga=False):
     executable, code, template = configuration
     if not image.is_file():
         raise ValueError(f"image is not a regular file: {image}")
@@ -51,13 +51,16 @@ def command(configuration, image, scratch, memory=256, serial="stdio", *, data_f
         "-smp", "1",
         "-nic", "none",
         "-no-reboot",
-        "-display", "none",
         "-monitor", "none",
         "-serial", serial,
         "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={image_option(code)}",
         "-drive", f"if=pflash,format=raw,unit=1,file={image_option(variables)}",
         "-drive", f"if=ide,index=0,format=raw,snapshot=on,file={image_option(image)}",
     ]
+    if no_vga:
+        args.extend(["-vga", "none"])
+    if not graphical:
+        args.extend(["-display", "none"])
     if data_fixture is not None:
         data_disk = scratch / "data.raw"
         with data_disk.open("xb") as stream:
@@ -79,6 +82,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_options(parser)
     parser.add_argument("--image", type=Path, default=ROOT / "build" / "invariant-os.img")
+    parser.add_argument("--display", action="store_true", help="open the QEMU display window")
     parser.add_argument("--volume", type=Path, help="copy a regular Invariant volume into a read-only guest disk")
     parser.add_argument("--memory", type=int, default=256, metavar="MIB")
     args = parser.parse_args()
@@ -96,7 +100,7 @@ def main():
                 raise ValueError("volume must contain 2 to 2048 complete 512-byte sectors")
         with tempfile.TemporaryDirectory(prefix="invariant-qemu-") as temp:
             return subprocess.call(command(configuration, args.image, Path(temp), args.memory,
-                                           data_fixture=volume, data_readonly=True))
+                                           data_fixture=volume, data_readonly=True, graphical=args.display))
     except (OSError, ValueError) as error:
         parser.error(str(error))
     except KeyboardInterrupt:

@@ -124,12 +124,12 @@ def observe_idle(process, messages):
     raise RuntimeError("CPU did not halt with interrupts disabled")
 
 
-def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fixture=None, data_readonly=False):
+def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fixture=None, data_readonly=False, capture_display=False, no_vga=False):
     scratch.mkdir()
     serial = scratch / "serial.log"
     stderr = scratch / "qemu-error.log"
     args = command(configuration, image, scratch, memory, f"file:{serial}",
-                   data_fixture=data_fixture, data_readonly=data_readonly)
+                   data_fixture=data_fixture, data_readonly=data_readonly, no_vga=no_vga)
     args += ["-qmp", "stdio"]
     with stderr.open("w", encoding="utf-8") as error_stream:
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -144,6 +144,9 @@ def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fi
                     if marker + b"\r\n" in output:
                         elapsed = monotonic() - start
                         halted = observe_idle(process, messages) if marker in (IDLE, PANIC) else None
+                        if capture_display:
+                            screenshot = scratch / "display.ppm"
+                            qmp_execute(process, messages, "screendump", {"filename": str(screenshot.resolve())})
                         return output, elapsed, halted
                     require(process.poll() is None, f"QEMU exited with {process.returncode}")
                     sleep(0.05)
@@ -160,6 +163,26 @@ def run_guest(configuration, image, scratch, memory, marker, timeout, *, data_fi
                         process.kill()
                         process.wait()
                 reader.join(timeout=5)
+
+
+def verify_calibration(screenshot):
+    raster = screenshot.read_bytes()
+    header = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\n", raster)
+    require(header is not None, "QEMU did not produce a binary RGB screenshot")
+    width, height = (int(value) for value in header.groups())
+    pixels = raster[header.end():]
+    require(width >= 12 and height >= 8 and len(pixels) == width * height * 3,
+            "invalid QEMU screenshot dimensions")
+    columns = (width // 6, width // 2, 5 * width // 6)
+    for y, colors in (
+        (height // 8, (b"\xff\x00\x00", b"\x00\xff\x00", b"\x00\x00\xff")),
+        (7 * height // 8, (b"\xff\xff\xff", b"\x80\x80\x80", b"\x00\x00\x00")),
+    ):
+        for x, expected in zip(columns, colors):
+            offset = (y * width + x) * 3
+            require(pixels[offset:offset + 3] == expected,
+                    f"framebuffer sample at {x},{y} differed from the expected calibration color")
+    return f"{width}x{height}"
 
 
 def verify_output(output, success, *, volume_program=False, faulting_volume_program=False):
@@ -223,6 +246,8 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     ]
     image = first / "invariant-os.img"
     cases = [("boot-256", image, 256, IDLE), ("boot-512", image, 512, IDLE)]
+    cases.append(("framebuffer-calibration", image, 256, IDLE))
+    cases.append(("boot-no-vga", image, 256, IDLE))
     for name, payload, marker in fixtures:
         fixture = scratch / f"{name}.img"
         write_disk(fixture, loader, payload)
@@ -388,7 +413,19 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
         output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker,
                                           timeout, data_fixture=data_fixture,
                                           data_readonly=(name in volumes or name in generated_volumes or
-                                                         name in ("volume-user-readonly", "volume-create-readonly")))
+                                                         name in ("volume-user-readonly", "volume-create-readonly")),
+                                          capture_display=name == "framebuffer-calibration", no_vga=name == "boot-no-vga")
+        if name == "boot-no-vga":
+            require(b"INV kernel: GOP framebuffer calibration drawn" not in output,
+                    "headless firmware unexpectedly admitted a framebuffer")
+        if name == "framebuffer-calibration":
+            require(b"INV kernel: GOP framebuffer calibration drawn" in output,
+                    "kernel did not draw to the GOP framebuffer")
+            screenshot = scratch / name / "display.ppm"
+            dimensions = verify_calibration(screenshot)
+            if evidence:
+                shutil.copyfile(screenshot, evidence / "framebuffer-calibration.ppm")
+            print(f"PASS QMP framebuffer pixels ({dimensions})", flush=True)
         if name == "generation-write":
             require(b"INV kernel: flushed replacement volume generation" in output,
                     "guest did not complete its durable volume replacement")
