@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "014436f0a32eb6d60f8636bb80976d2231127927",
+  "latest_verified_code_commit": "960bc7758b975e41dd19ecab40662a8321a4da4c",
   "status": "in_development",
-  "current_milestone": "read-only multi-file root, directory iteration, bulk reads, and native volume launch",
+  "current_milestone": "recoverable generation volumes with kernel-level file replacement",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -15,18 +15,19 @@
     "CRC-checked root volume and opaque task-owned read-only handles",
     "checked user-read spans in code and stack pages with guard-page and high-address rejection",
     "init launches a CRC-checked IVX1 program from disk and reaps normal and fault exits",
-    "indexed root enumeration and whole-buffer bulk reads into writable user pages"
+    "indexed root enumeration and whole-buffer bulk reads into writable user pages",
+    "verified dual-generation recovery and durable file replacement on a disposable Virtio disk across a fresh VM"
   ],
   "next_dependencies": [
-    "recoverable dual-generation volume metadata and fault-injected remount tests",
-    "permissioned file writes using Virtio flush",
+    "grant writable handles explicitly and invalidate or preserve existing handles across volume commits",
+    "checked write buffers, user-facing update syscall, and persistent file creation",
     "input, display, networking, applications, package management, installation, and self-hosting"
   ],
   "known_limits": [
     "GitHub Actions disabled for the repository",
     "single CPU and integer-only task contexts",
     "static system-service catalog and initial capability grants",
-    "read-only filesystem and no crash-recovery protocol",
+    "user filesystem ABI is read-only; kernel can replace an existing file on a writable generation disk",
     "physical hardware and Windows unverified"
   ],
   "verification": {
@@ -38,6 +39,14 @@
       "boot-256",
       "boot-512",
       "double-fault-ist",
+      "generation-duplicate",
+      "generation-invalid-inner",
+      "generation-latest",
+      "generation-reboot",
+      "generation-replaced",
+      "generation-torn-footer",
+      "generation-torn-payload",
+      "generation-write",
       "missing-kernel",
       "null-page",
       "oversized-kernel",
@@ -59,26 +68,26 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "68b1bf60862eb68aa96c8d32f134e22271d5efde1b46d563f4ee4194e246003c",
-      "KERNEL.BIN": "d6a93c2bc4efcf15ee1123e61d261e33efff472feb7867f99d140c7de02d924c",
-      "invariant-os.img": "eb367b932bbddcec1d5e5fa6d9c4f94824a65cea9e8143a55aa94d84303db47b"
+      "KERNEL.BIN": "b9cf19d47d70369fa88b14e4c75473e5521869f2df2625e294cc8237f17923d0",
+      "invariant-os.img": "2a5ec19496564db4d4d9c8230d675d785c999b30cf0ba1800a995ea1aa4eccfb"
     },
     "qemu_launch_to_idle_seconds": {
-      "boot-256": 2.56,
-      "boot-512": 2.57
+      "boot-512": 2.34,
+      "boot-256": 2.35
     },
     "scheduler_event_counts": {
-      "boot-256": {
-        "context switches": 100,
-        "PIT task switches": 43,
+      "boot-512": {
+        "context switches": 97,
+        "PIT task switches": 41,
         "IPC blocks": 8,
         "IPC wakes": 8,
         "launched": 25,
         "reaped": 25,
         "idle PIT ticks": 3
       },
-      "boot-512": {
-        "context switches": 102,
-        "PIT task switches": 45,
+      "boot-256": {
+        "context switches": 99,
+        "PIT task switches": 43,
         "IPC blocks": 8,
         "IPC wakes": 8,
         "launched": 25,
@@ -94,7 +103,8 @@
       "IPC latency",
       "application startup",
       "isolation overhead"
-    ]
+    ],
+    "storage_unit_tests": 2
   },
   "work_directory": "independent",
   "build_and_test": [

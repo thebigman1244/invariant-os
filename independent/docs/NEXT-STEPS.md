@@ -17,13 +17,13 @@ python3 tests/check.py --jobs 2 --evidence-dir build/evidence
 
 ## Next dependency
 
-Implement persistent file updates with a recoverable metadata commit.
-Specify an on-disk version with independent current and previous metadata
-records. Keep the existing read-only format mountable. Use the verified
-Virtio flush path and separate disposable backing files. Test lost or torn
-writes between each phase and verify the next boot recovers the previous
-or new committed file. Add directory nesting, permissions, and broader
-service startup after the update protocol has those guarantees.
+The kernel can replace an existing file on a writable two-generation
+volume and recover the previous snapshot if the latest commit is incomplete.
+The normal launcher attaches volumes read-only. The next dependency is to
+grant an explicit write capability and define how open handles behave when
+the active generation changes. Test revoked or pinned handles, failed
+commits, protected write sources, and repeated updates. Then add persistent
+file creation, directory changes, and a general permission policy.
 
 The current read-only VFS opens multiple files by name, enumerates the
 root, checks whole user buffers for bulk output, and runs a validated
