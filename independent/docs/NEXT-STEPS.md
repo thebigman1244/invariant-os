@@ -29,8 +29,9 @@ state names, or remove either state file. Ordinary attachments are read-only.
 
 Typed directory volumes support nested lookup and enumeration. Console
 init can create directories on an explicitly writable typed copy, and
-the launcher validates and exports the committed generation. Next, define
-scoped permissions and transactions for typed regular-file mutations.
+the launcher validates and exports the committed generation. Typed file
+creation and replacement are available for direct children of `/notes`.
+Extend typed copy, rename, and removal through explicit directory grants.
 Preserve flat-volume reads and writes. Verify authorization, bounds,
 rollback, and cold-reboot persistence with each new mutation.
 

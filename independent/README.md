@@ -143,11 +143,15 @@ new export destination:
 python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/dir.raw --export-volume build/dir-copy.raw
 ```
 
-At the console, `fsinfo` reports `Typed volume (directory creation enabled)`.
+At the console, `fsinfo` reports `Typed volume (directory creation and /notes file writes enabled)`.
 Enter `mkdir /notes`, then `mkdir /notes/projects`. Use `ls /notes` to see
 `projects/`. The parent must already exist and be a directory. The command
 preserves any file or directory with the same name under that parent.
-Typed regular-file mutations are pending.
+To create an empty file, enter `touch /notes/draft.txt`. Then use
+`write /notes/draft.txt Hello` or `edit /notes/draft.txt`. The console can
+create and replace only direct regular-file children of `/notes` on a
+writable typed copy. The editor can save files of 0–512 bytes in that scope.
+If a save fails, the editor keeps the text available to print or discard.
 
 Enter `exit` to export the committed image. The source image stays intact.
 For a fresh read-only check, boot with `--volume build/dir-copy.raw` and

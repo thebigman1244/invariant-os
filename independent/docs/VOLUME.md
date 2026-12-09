@@ -5,7 +5,7 @@ Virtio block disk. The primary GPT/FAT32 UEFI image serves the bootloader.
 Every volume sector is 512 bytes. This document covers the flat formats.
 The guest also mounts [typed directory volumes](DIRECTORY-VOLUME.md).
 Format 3 adds absolute file paths, typed directory enumeration, and
-directory creation on a writable volume.
+directory creation and scoped regular-file writes on a writable volume.
 
 | Sector | Format |
 | --- | --- |
@@ -48,6 +48,13 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 25, remove state file | RDI name pointer, RSI name length | Zero or a negative error |
 | 26, typed directory entry | RDI absolute directory path pointer, RSI byte count from 1 to 256, RDX zero-based child index, R10 output pointer for 33 bytes | One for an entry, zero at end, or a negative error |
 | 27, create typed directory | RDI absolute path pointer, RSI byte count from 2 to 256 | Zero or a negative error |
+| 28, create empty typed file | RDI canonical absolute path pointer, RSI byte count | Zero for a new direct regular-file child of `/notes`, or a negative error |
+
+On typed volumes, syscall 16 grants console init a replacement handle only for
+a direct regular-file child of `/notes` on a writable attachment. Syscall 17
+accepts 0–512 bytes with that typed handle and continues to require 1–512 bytes
+for legacy handles. The foreground editor receives only the read handle and
+the optional replacement handle for its selected file.
 
 The console's `cp <source> state.txt` command calls open, bulk read, and
 close before passing the exact byte count to syscall 18. It inherits the

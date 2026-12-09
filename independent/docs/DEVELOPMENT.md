@@ -17,7 +17,9 @@ remove designated state files before exporting a separate image.
 The native text editor runs in its own ring-3 task with scoped terminal and
 file access. It can view files at absolute paths on typed volumes.
 The console lists typed children with `ls /` and `ls /path` and can create
-directories on a writable typed copy. The launcher validates and
+directories on a writable typed copy. Console init can create and replace
+regular files directly under `/notes` and transfer a selected file's write
+handle to the foreground editor. The launcher validates and
 exports the committed format-3 generation after clean exit. See the [machine-readable tracker](development-state.json), [volume format
 and file ABI](VOLUME.md), and [continuation instructions](NEXT-STEPS.md).
 The section below preserves the earlier bootstrap checkpoint for comparison.

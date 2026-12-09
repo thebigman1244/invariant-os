@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added scoped creation and replacement for typed regular files directly under `/notes`. The native editor can save an empty file and retain unsaved text after an unconfirmed save.
+
 - Added an independent x86-64 UEFI boot path, original assembly kernel, and reproducible GPT/FAT32 boot image.
 - Added kernel-owned paging and CPU tables, timer-preempted ring-3 tasks, capability-checked IPC, and native init with a fixed service catalog.
 - Added the IVX1 executable format and a host-side compiler for the initial Invariant Language subset.
