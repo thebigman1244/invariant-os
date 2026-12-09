@@ -151,3 +151,109 @@ vm_set_page:
     pop r13
     pop rbp
     ret
+
+.equ VM_USER_CODE, 0x40000000
+.equ VM_USER_STACK_TOP, 0x40003000
+
+# Build a private CPL3 mapping at a separate 1 GiB slot. Only the shared
+# supervisor subtree remains visible under the low identity addresses.
+# RDI: owned code frame, RSI: owned stack frame; RAX: new CR3 or zero.
+vm_create_user:
+    push rbx
+    push r13
+    push r14
+    sub rsp, 32
+    mov r13, rdi
+    mov r14, rsi
+    xor ebx, ebx
+.Lvm_user_allocate:
+    call vm_zero_frame
+    jc .Lvm_user_rollback
+    mov [rsp + rbx*8], rax
+    inc ebx
+    cmp ebx, 4
+    jb .Lvm_user_allocate
+
+    mov rdi, [rsp]
+    mov rdx, [rsp + 8]
+    mov rax, rdx
+    or al, 7
+    mov [rdi], rax
+    mov rax, [r12 + CTX_WORKSPACE]
+    mov rax, [rax + VM_PD]
+    or al, 3  # The entire low identity subtree remains supervisor-only.
+    mov [rdx], rax
+
+    mov rsi, [rsp + 16]
+    mov rax, rsi
+    or al, 7
+    mov [rdx + 8], rax
+    mov rcx, [rsp + 24]
+    mov rax, rcx
+    or al, 7
+    mov [rsi], rax
+
+    or r13, 5  # User read/execute
+    mov [rcx], r13
+    or r14, 7
+    bts r14, 63  # User read/write; no execute
+    mov [rcx + 2 * 8], r14
+    mov rax, rdi
+    jmp .Lvm_user_create_done
+
+.Lvm_user_rollback:
+    test ebx, ebx
+    jz .Lvm_user_empty
+    dec ebx
+    mov rdi, [rsp + rbx*8]
+    call frame_free
+    jmp .Lvm_user_rollback
+.Lvm_user_empty:
+    xor eax, eax
+.Lvm_user_create_done:
+    add rsp, 32
+    pop r14
+    pop r13
+    pop rbx
+    ret
+
+# RDI is the inactive root returned by vm_create_user. Release only the four
+# private tables. The caller owns the backing code and stack frames.
+vm_destroy_user:
+    mov rax, cr3
+    cmp rax, rdi
+    je .Lvm_user_active
+    push rbp
+    push rbx
+    push r13
+    push r14
+    sub rsp, 8
+    xor ebp, ebp
+    mov rbx, rdi
+    mov r13, [rdi]
+    and r13, -PAGE_SIZE
+    mov r14, [r13 + 8]
+    and r14, -PAGE_SIZE
+    mov rdi, [r14]
+    and rdi, -PAGE_SIZE
+    call frame_free
+    adc ebp, 0
+    mov rdi, r14
+    call frame_free
+    adc ebp, 0
+    mov rdi, r13
+    call frame_free
+    adc ebp, 0
+    mov rdi, rbx
+    call frame_free
+    adc ebp, 0
+    add rsp, 8
+    neg ebp
+    pop r14
+    pop r13
+    pop rbx
+    pop rbp
+    ret
+.Lvm_user_active:
+    stc
+    ret

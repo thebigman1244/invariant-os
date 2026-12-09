@@ -6,6 +6,7 @@
 .equ FRAMES_ELIGIBLE_OFFSET, 16384
 .equ FRAMES_BUSY_OFFSET, FRAMES_ELIGIBLE_OFFSET + FRAME_BITMAP_BYTES
 .equ FRAMES_CURSOR_OFFSET, FRAMES_BUSY_OFFSET + FRAME_BITMAP_BYTES
+.equ FRAMES_OWNED_OFFSET, FRAMES_CURSOR_OFFSET + 8
 
 # Single-CPU initialization. R12 is the handoff record. R13 is the descriptor
 # stride, R14 the map length, and R15 its base. Returns eligible pages in RAX
@@ -101,6 +102,7 @@ frame_init:
     rep stosq
     mov rax, [r12 + CTX_WORKSPACE]
     mov qword ptr [rax + FRAMES_CURSOR_OFFSET], FRAME_FIRST_PAGE / 64
+    mov qword ptr [rax + FRAMES_OWNED_OFFSET], 0
     mov rax, rsi
     clc
     ret
@@ -131,6 +133,7 @@ frame_alloc:
 .Lframes_claim:
     bsf rcx, rax
     bts qword ptr [r8 + FRAMES_BUSY_OFFSET + rdx * 8], rcx
+    inc qword ptr [r8 + FRAMES_OWNED_OFFSET]
     mov [r8 + FRAMES_CURSOR_OFFSET], rdx
     shl rdx, 6
     lea rax, [rdx + rcx]
@@ -162,6 +165,7 @@ frame_free:
     jnc .Lframes_reject_free
     btr qword ptr [r8 + FRAMES_BUSY_OFFSET], rax
     jnc .Lframes_reject_free
+    dec qword ptr [r8 + FRAMES_OWNED_OFFSET]
     shr rax, 6
     cmp rax, rdx
     jae .Lframes_freed
@@ -171,6 +175,12 @@ frame_free:
     ret
 .Lframes_reject_free:
     stc
+    ret
+
+# Count owned frames while interrupts are disabled.
+frame_owned:
+    mov rax, [r12 + CTX_WORKSPACE]
+    mov rax, [rax + FRAMES_OWNED_OFFSET]
     ret
 
 # Checks the active allocator through its public calls. Requires an identity

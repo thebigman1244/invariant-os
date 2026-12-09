@@ -130,8 +130,23 @@ next_descriptor:
     jc init_failure
     lea rsi, [rip + heap_message]
     call serial_string
+    call frame_owned
+    mov r15, rax
     call scheduler_run
     jc init_failure
+    call process_smoke
+    jc init_failure
+    lea rsi, [rip + process_message]
+    call serial_string
+    call frame_owned
+    cmp r15, rax
+    jne init_failure
+    mov rbx, rax
+    lea rsi, [rip + owned_message]
+    call serial_string
+    mov rax, rbx
+    call serial_hex64
+    call print_newline
     lea rsi, [rip + idle_message]
     call serial_string
 
@@ -160,6 +175,7 @@ print_newline:
 .include "kernel/paging.inc"
 .include "kernel/heap.inc"
 .include "kernel/scheduler.inc"
+.include "kernel/process.inc"
 
 boot_message:     .asciz "Invariant OS 0.2.0 development | original kernel | boot services exited\r\n"
 firmware_message: .asciz "INV kernel: firmware revision 0x"
@@ -170,6 +186,8 @@ cpu_tables_message: .asciz "INV kernel: GDT/TSS/IDT ready\r\n"
 frames_message:     .asciz "INV kernel: allocatable frames 0x"
 vm_message:         .asciz "INV kernel: owned paging (NX, WP, guards)\r\n"
 heap_message:       .asciz "INV kernel: heap allocation checked\r\n"
+process_message:    .asciz "INV kernel: two CPL3 images used private pages and syscalls\r\n"
+owned_message:      .asciz "INV kernel: allocator frames in use 0x"
 init_error:         .asciz "INV kernel error: initialization failed\r\n"
 idle_message:     .asciz "INV kernel: idle (CLI/HLT)\r\n"
 handoff_error:    .asciz "INV kernel error: invalid handoff\r\n"
