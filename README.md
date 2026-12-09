@@ -21,10 +21,11 @@ verified code commit and test evidence.
   it can browse by absolute path, create directories, and create or edit
   files directly under `/notes` before exporting the committed generation.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
-  Graphics testing covers the emulated GOP framebuffer. Writable storage
+  Graphics testing covers the emulated GOP framebuffer and a separate PS/2
+  mouse input profile. Desktop cursor support is pending. Writable storage
   tests use disposable images and a narrowly scoped init policy.
 - **In development.** File management commands and broader filesystem permissions.
-- **Planned.** Graphical desktop, mouse input, networking, package management,
+- **Planned.** Graphical desktop, networking, package management,
   virtual-disk installation, native development tools, and self-hosting.
 
 ## Architecture

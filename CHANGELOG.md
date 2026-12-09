@@ -8,6 +8,7 @@
 - Added kernel-owned paging and CPU tables, timer-preempted ring-3 tasks, capability-checked IPC, and native init with a fixed service catalog.
 - Added the IVX1 executable format and a host compiler for status-only Invariant Language tasks. The subset includes checked arithmetic, signed comparisons, and typed `if`/`else` blocks.
 - Added a Virtio block driver, root volume enumeration and reads, and a recoverable two-generation volume format. Disposable guest fixtures verify replacement and creation of permitted state across a fresh boot.
+- Added an init-only PS/2 mouse poll ABI in QEMU test profile 24. The profile verifies relative movement and button transitions alongside keyboard input.
 - Added an optional native console with serial and graphical output, PS/2 keyboard input in QEMU, and commands to list files, view text, and run IVX1 programs.
 - Added console commands to replace permitted text files and create `state.txt`. The runner can export a verified generation to a new image after a clean console exit while preserving its source image.
 - Added a native line editor that runs in a separate ring-3 task with foreground terminal access and handles scoped to the selected file.
