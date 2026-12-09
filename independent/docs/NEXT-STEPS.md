@@ -50,12 +50,13 @@ surface focus and placement. Later work includes a compositor,
 native applications, package updates,
 installation and recovery.
 
-The isolated fixtures verify raw Ethernet and an IPv4 ICMP echo exchange
-with static neighbors. Add bounded ARP resolution on the same loopback-only
-link before exposing guest networking interfaces.
+The isolated fixtures verify raw Ethernet, one ARP resolution, and an IPv4
+ICMP echo exchange on a loopback-only link. Further work includes bounded
+neighbor state, address configuration, and transport before exposing guest
+networking interfaces.
 
-The compiler and bounded IVX1 assembler run
-on the host. Clang still assembles the system loader and kernel. Expand
+The compiler, bounded x86-64 assembler, and IVXO linker run on the host.
+Clang still assembles the system loader and kernel. Expand
 assembly coverage and build the native toolchain and build utilities needed
 for self-hosting.
 

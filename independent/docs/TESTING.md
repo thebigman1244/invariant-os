@@ -24,6 +24,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Graphical pointer | QMP movement, corner clipping, exact pixel restoration over console output, keyboard input, and a no-VGA regression |
 | Compiled conditionals | Native IVX1 execution of a nested conditional from the serial and headless console fixtures, including an unselected overflow path |
 | IVX1 assembler | Host encoding and validation tests, assembled program execution in both graphical and headless console fixtures, and separate native runs for selected assembly paths |
+| IVXO linking | Host symbol and relocation checks, failed-output preservation, and a native call across both independently assembled module orders |
 | Native editor | PS/2 input reaches the foreground editor, writes on read-only volumes and binary file opens are rejected, and ordinary IVX1 children lack terminal access |
 | Binary copy | Exact 512-byte copy to a new `state.txt`, invalid arguments, denied writes, existing destination, unchanged source image, and readability after cold reboot |
 | State rename and remove | Read-only and protected-name denial, existing destination preservation, authorized rename and removal, and committed state after reboot |
@@ -37,6 +38,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Writable directory grant | Default scope, selection, rejected changes preserving the old grant, scoped mutations, remount persistence, export, and reset on reboot |
 | Isolated Ethernet | Profile 26 verifies exact 60-byte transmit and receive frames against a loopback-only QEMU peer, followed by a controlled guest halt |
 | Isolated IPv4 echo | Profile 27 verifies a valid ICMP echo reply and separately rejects an invalid IPv4 header checksum and an invalid ICMP checksum |
+| Isolated ARP | Profile 28 verifies a broadcast ARP request, use of the learned non-default MAC for the subsequent echo, and rejection of inconsistent Ethernet and ARP sender addresses |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Typed volume export | Launcher validation, byte-identical export, destination protection, and cold-reboot nested reads |
 
@@ -44,8 +46,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 41 host unit tests
-and 65 verification pass markers at code commit `4ac4df2`. The markers cover
+The [development tracker](development-state.json) records 51 host unit tests
+and 67 verification pass markers at code commit `a7aa30d`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -56,7 +58,10 @@ matched 150 straight-line executables.
 Both console fixtures also ran `assembled.ivx` and checked exit status 73.
 Four standalone runs checked the assembler sample, a nonzero exit, a comparison
 fixture, and an overflow branch. The observed
-statuses were 73, 1, 74, and 75.
+statuses were 73, 1, 74, and 75. The linker fixture separately assembles
+an entry module and a helper, links them in both orders, and runs both
+executables in the headless console. Both return `0x0049`. The suite saves
+the transcript as `linked-ivx1.txt`.
 
 For profile 24, the QEMU harness waits for
 `INV input: waiting for QEMU mouse` before injecting input. Native init checks
@@ -82,7 +87,11 @@ serial transcript to `ethernet-qemu.txt`. Profile 27 uses three disposable
 guests to verify the good reply and the two checksum failures. The positive
 guest reports `INV net: verified isolated IPv4 ICMP echo reply`. Evidence
 is saved as `ipv4-echo-valid.txt`, `ipv4-echo-bad-ip-checksum.txt`, and
-`ipv4-echo-bad-icmp-checksum.txt`.
+`ipv4-echo-bad-icmp-checksum.txt`. Profile 28 makes the peer reply with a
+different MAC from the static IPv4 fixture. It checks that the next ICMP
+request targets the learned address and rejects an ARP reply with a
+mismatched sender. Evidence is saved as `arp-echo-resolved.txt` and
+`arp-echo-bad-sender.txt`.
 
 The typed-volume checks cover path traversal, generation recovery, scoped file
 mutations, clean export, interruption, and cold boot. A separate QEMU syscall

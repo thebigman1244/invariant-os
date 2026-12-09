@@ -18,9 +18,11 @@ The scheduler uses PIT interrupts to preempt CPL3 tasks and wake sleepers. Each 
 The guest calls the kernel with `int 0x80`. RAX holds the operation number and the result. Negative results denote errors. The initial interface covers task identity and exit, a fixed capability-checked FIFO, service spawn and wait, yield and timer sleep, file operations, and console input and output. The scheduled file calls check task authority, opaque handle ownership, and the whole user buffer before copying. See the [service dispatcher](../kernel/services.inc) and the [volume ABI](VOLUME.md).
 
 Native init supervises a built-in service catalog and can launch a validated IVX1 image from a mounted volume. A volume-launched child receives a separate address space and starts without the parent’s VFS or IPC grants. The [Invariant Language compiler](../language/README.md) runs under host Python and produces IVX1 for status-only tasks with checked integer arithmetic, Boolean comparisons, and structured conditionals. The [IVX1 assembler](../language/ASSEMBLER.md)
-runs on host Python and emits a complete IVX1 task directly from a bounded
-Intel-style x86-64 subset, without an external assembler or linker for that
-task. The same guest loader validates and runs both kinds of task.
+runs on host Python and emits IVX1 or relocatable IVXO objects from a
+bounded Intel-style x86-64 subset. The host linker resolves explicit
+imports to exports, patches relative branch displacements, and uses the
+single nominated entry to emit IVX1. The guest loader consumes the final
+executable.
 
 ## Storage and console
 
@@ -118,7 +120,7 @@ The pixel values carry 24-bit RGB in 32-bit words. The scene checks clipped
 draws, rejects cross-owner calls, and keeps the GOP aperture supervisor-only.
 Window interaction and pointer routing to applications are pending.
 
-## Isolated Ethernet and IPv4 tests
+## Isolated Ethernet, ARP, and IPv4 tests
 
 QEMU test profile 26 uses the legacy interface of a transitional Virtio PCI
 network device on q35. The guest uses separate transmit and receive split
@@ -134,7 +136,12 @@ peer. The guest accepts the fixture's unfragmented, option-free IPv4
 reply only after validating both checksums, the addresses, and the echoed
 identifier, sequence, and payload. [TEST-NET-1 reserved addresses](https://www.rfc-editor.org/rfc/rfc5737.html#section-3)
 
-The default QEMU launcher attaches no network device. ARP, routing, and
+Profile 28 first broadcasts an ARP request for the configured IPv4 peer.
+It validates the reply's sender and target fields, then uses the learned
+unicast MAC as the Ethernet destination of the echo request. The learned
+address is held only for that exchange. The profile has no neighbor cache.
+
+The default QEMU launcher attaches no network device. Routing and
 a guest-facing networking API remain pending.
 
 ## Trust boundaries and limits

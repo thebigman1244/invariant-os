@@ -1,6 +1,6 @@
-# Isolated IPv4/ICMP echo probe. Static link neighbors avoid any dependency
-# on address discovery or routing. Header and echo processing follow RFC 791
-# and RFC 792, with a deliberately bounded, option-free datagram subset.
+# Isolated IPv4/ICMP echo probe with a supplied link-layer peer.
+# Header and echo processing follow RFC 791 and RFC 792.
+.equ ECHO_MAC_BYTES, 6
 .equ ECHO_ETH_HEADER, 14
 .equ ECHO_IPV4_HEADER, 20
 .equ ECHO_ICMP_HEADER, 8
@@ -43,16 +43,30 @@ network_checksum:
     xor eax, 0xffff
     ret
 
+.if INVARIANT_TEST == 27
 ipv4_echo_test:
+    lea rdi, [rip + echo_static_peer_mac]
+    jmp ipv4_echo_with_peer
+echo_static_peer_mac: .byte 0x02, 0, 0, 0, 0, 1
+ipv4_echo_test_message: .asciz "INV net: verified isolated IPv4 ICMP echo reply\r\n"
+.endif
+
+# RDI points to the six-byte destination MAC and expected reply source.
+ipv4_echo_with_peer:
     push rbx
     push r13
     sub rsp, 2 * ECHO_BUFFER_BYTES + 8
     mov rbx, rsp
     lea r13, [rsp + ECHO_BUFFER_BYTES]
+    mov [rsp + 2 * ECHO_BUFFER_BYTES], rdi
     mov rdi, rbx
     lea rsi, [rip + echo_request]
     mov ecx, ECHO_ETH_BYTES
     cld
+    rep movsb
+    mov rsi, [rsp + 2 * ECHO_BUFFER_BYTES]
+    mov rdi, rbx
+    mov ecx, ECHO_MAC_BYTES
     rep movsb
 
     lea rdi, [rbx + ECHO_ETH_HEADER]
@@ -75,12 +89,18 @@ ipv4_echo_test:
     cmp rax, ECHO_ETH_HEADER + ECHO_IPV4_BYTES
     jb .Lecho_bad
 
-    lea rsi, [rip + echo_reply_ethernet]
+    lea rsi, [rip + echo_guest_mac]
     mov rdi, r13
-    mov ecx, ECHO_ETH_HEADER
+    mov ecx, ECHO_MAC_BYTES
     repe cmpsb
     jne .Lecho_bad
-    # RDI now points at the IPv4 header.
+    mov rsi, [rsp + 2 * ECHO_BUFFER_BYTES]
+    mov ecx, ECHO_MAC_BYTES
+    repe cmpsb
+    jne .Lecho_bad
+    cmp word ptr [rdi], 0x0008
+    jne .Lecho_bad
+    add rdi, 2  # Skip EtherType to reach the IPv4 header.
     cmp byte ptr [rdi], 0x45
     jne .Lecho_bad
     cmp byte ptr [rdi + 9], 1
@@ -128,9 +148,15 @@ ipv4_echo_test:
     pop rbx
     ret
 
-echo_request:
-    .byte 0x02, 0, 0, 0, 0, 1
+# The ARP probe and IPv4 request represent the same station.
+.macro echo_fixture_mac
     .byte 0x52, 0x54, 0, 0x12, 0x34, 0x77
+.endm
+
+echo_request:
+    .zero ECHO_MAC_BYTES
+echo_guest_mac:
+    echo_fixture_mac
     .byte 0x08, 0
     .byte 0x45, 0, 0, ECHO_IPV4_BYTES, 0x26, 0x31, 0x40, 0, 64, 1, 0, 0
     .long ECHO_GUEST_IP, ECHO_PEER_IP
@@ -142,8 +168,3 @@ echo_request_payload:
 .error "echo fixture payload length does not match its header"
 .endif
     .zero ECHO_ETH_BYTES - (. - echo_request)
-echo_reply_ethernet:
-    .byte 0x52, 0x54, 0, 0x12, 0x34, 0x77
-    .byte 0x02, 0, 0, 0, 0, 1
-    .byte 0x08, 0
-ipv4_echo_test_message: .asciz "INV net: verified isolated IPv4 ICMP echo reply\r\n"
