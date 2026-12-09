@@ -19,7 +19,7 @@ from time import monotonic, sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from build import ROOT, assemble, build
+from build import assemble_kernel, build
 from disk import write_disk
 from run_qemu import add_options, command, qemu_configuration
 
@@ -172,7 +172,8 @@ def verify_output(output, success):
             "firmware revision missing")
     for stage in (b"GDT/TSS/IDT ready", b"allocatable frames", b"owned paging", b"heap allocation checked",
                   b"PIT preempted two kernel threads", b"two CPL3 images used private pages and syscalls",
-                  b"CPL3 capability FIFO transfer and denials checked", b"allocator frames in use"):
+                  b"CPL3 capability FIFO transfer and denials checked",
+                  b"compiled IVX1 tasks returned 42 and overflow status 255", b"allocator frames in use"):
         require(b"INV kernel: " + stage in output, f"kernel stage missing: {stage.decode()}")
     ticks = re.search(rb"PIT preempted two kernel threads; ticks 0x([0-9a-f]{16})", output)
     require(ticks and int(ticks[1], 16) >= 9, "insufficient hardware timer interrupts")
@@ -214,12 +215,12 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     }
     for name, (mode, _, _, _) in faults.items():
         fixture = scratch / f"{name}.img"
-        fault_kernel = assemble(ROOT / "kernel" / "entry.s", clang, scratch, test_mode=mode)
+        fault_kernel = assemble_kernel(clang, scratch, test_mode=mode)
         write_disk(fixture, loader, fault_kernel)
         cases.append((name, fixture, 256, PANIC))
 
     synthetic = scratch / "allocator-synthetic.img"
-    payload = assemble(ROOT / "kernel" / "entry.s", clang, scratch, test_mode=7)
+    payload = assemble_kernel(clang, scratch, test_mode=7)
     write_disk(synthetic, loader, payload)
     cases.append(("allocator-synthetic", synthetic, 256, IDLE))
 

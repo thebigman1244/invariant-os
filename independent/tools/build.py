@@ -5,11 +5,16 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 
 from disk import write_disk
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from language.compiler import compile_source
+
 AMD64 = 0x8664
 FILE_ALIGNMENT = 512
 PAGE_ALIGNMENT = 4096
@@ -23,7 +28,7 @@ def assemble(source, clang, temporary, *, test_mode=0):
     obj = temporary / (source.stem + ".obj")
     subprocess.run(
         [clang, "--target=x86_64-pc-windows-msvc", f"-Wa,-defsym,INVARIANT_TEST={test_mode}",
-         "-c", str(source), "-o", str(obj)],
+         "-I", str(temporary), "-c", str(source), "-o", str(obj)],
         cwd=ROOT,
         check=True,
     )
@@ -87,11 +92,18 @@ def pe32_plus(code):
     return bytes(image)
 
 
+def assemble_kernel(clang, temporary, *, test_mode=0):
+    for name in ("status", "overflow"):
+        source = ROOT / "userland" / f"{name}.iv"
+        (temporary / f"{name}.ivx").write_bytes(compile_source(source.read_text(encoding="utf-8")))
+    return assemble(ROOT / "kernel" / "entry.s", clang, temporary, test_mode=test_mode)
+
+
 def build(output, clang):
     with tempfile.TemporaryDirectory(prefix="invariant-build-") as temp:
         temporary = Path(temp)
         loader = pe32_plus(assemble(ROOT / "boot" / "uefi.s", clang, temporary))
-        kernel = assemble(ROOT / "kernel" / "entry.s", clang, temporary)
+        kernel = assemble_kernel(clang, temporary)
     output.mkdir(parents=True, exist_ok=True)
     (output / "BOOTX64.EFI").write_bytes(loader)
     (output / "KERNEL.BIN").write_bytes(kernel)

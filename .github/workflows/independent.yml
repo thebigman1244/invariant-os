@@ -35,7 +35,8 @@ jobs:
             clang --version
             qemu-system-x86_64 --version
           } | tee build/evidence/toolchain.txt
-          python3 -m compileall -q tools tests
+          python3 -m compileall -q tools tests language
+          python3 -m unittest discover -s tests
           python3 tools/build.py
           python3 tests/check.py --jobs 2 --evidence-dir build/evidence | tee build/evidence/checks.log
           (cd build && sha256sum BOOTX64.EFI KERNEL.BIN invariant-os.img > SHA256SUMS)

@@ -1,0 +1,1 @@
+task status { 6 7 mul to_status exit }

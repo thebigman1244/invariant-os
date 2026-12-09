@@ -1,0 +1,51 @@
+# Invariant Language
+
+The first compiler targets one status-only task. A task declares its effect
+up front, and its type-checked operand stack contains only private values.
+The status effect permits exit with a byte-sized result. This subset has no
+pointers, shared memory, or ambient filesystem authority.
+
+```text
+task status {
+    6 7 mul
+    to_status exit
+}
+```
+
+Whitespace separates operations. Braces delimit the task and may touch other
+tokens. A `#` starts a comment to the end of the line. An integer is a
+base-10 signed 64-bit literal with an optional minus sign. Except for zero
+itself, literals use no leading zeros.
+
+| Operation | Stack inputs | Stack output |
+| --- | --- | --- |
+| Integer literal | | `i64` |
+| `add`, `sub`, `mul` | `i64 i64` | `i64` |
+| `to_status` | `i64` | `status` |
+| `exit` | Exactly one `status`, with no other operands | Terminates the task |
+
+Binary operators consume the right operand first and apply the operation to
+the preceding left operand. Overflow and conversion outside 0–255
+terminate with status 255. Programs can also explicitly exit with status 255,
+so that status alone cannot distinguish an arithmetic fault from a requested
+exit. The input is limited to one task, with at most 4096 bytes of operand
+stack and a one-page executable, including the header.
+
+## Compiler and format
+
+From `independent/`, run `python3 language/compiler.py task.iv task.ivx`.
+The compiler lexes and parses the task, validates operand types and depth,
+lowers to typed operations, and encodes position-independent native x86-64
+instructions. It has no compiler backend or guest language runtime
+dependency. It currently runs under Python on the development host.
+
+The IVX1 file starts with a 16-byte little-endian header. It contains the
+four-byte `IVX1` magic, unsigned 32-bit format version 1, unsigned 32-bit
+total file size, and unsigned 32-bit entry offset from the beginning of the
+file. The compiler writes 16 as the entry offset. Code expects a clean
+writable stack and terminates using interrupt `0x80`, syscall 1 in RAX,
+and the exit status in RDI.
+
+This stage defines task semantics and direct native emission. Functions,
+modules, allocation, a general assembler/linker, and compiler self-hosting
+remain future work.
