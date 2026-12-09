@@ -20,11 +20,12 @@ verified code commit and test evidence.
   copy, rename, or remove designated state files and export the committed
   changes. On typed volumes, it can browse by absolute path, create
   directories, and mutate regular files in one session-selected directory
-  before exporting. The default write scope is `/notes`. A separate QEMU test profile verifies two native
-  applications presenting isolated pixel surfaces.
+  before exporting. The default write scope is `/notes`. A separate QEMU
+  test profile verifies two native applications presenting isolated pixel
+  surfaces and receiving focused pointer input.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer and the graphical
-  console's PS/2 pointer. Click interactions and a desktop remain pending.
+  console's PS/2 pointer. General desktop interaction remains pending.
   Writable storage tests use disposable images and a scoped init policy.
   Separate QEMU profiles verify raw Ethernet, ARP resolution, IPv4 ICMP
   echo, and a one-use UDP grant for a native task on a loopback-only link.
@@ -96,25 +97,28 @@ to make and export a disposable copy. See the
 
 ## Native programming language
 
-The host compiler supports status-only tasks with checked signed 64-bit
-arithmetic, Boolean comparisons, typed `if`/`else` blocks, and immutable locals.
-`let name` stores the top operand, and `get name` pushes a copy with its type.
-Both branches must leave the same stack types, and the task ends with a
-top-level exit.
+The host compiler supports status tasks with checked integer arithmetic,
+Boolean comparisons, typed branches, immutable locals, and typed functions.
+`let name` stores a value, `get name` pushes a copy with its type, and
+`call name` consumes the function's declared inputs and pushes one result.
+The compiler rejects recursive call cycles and checks total stack use.
 
-From `independent/`, compile a branch that returns 73 and put it on a console
-volume:
+From `independent/`, compile a function call that returns 73 and put it
+on a console volume:
 
 ```sh
 python3 tools/build.py --console
-cat > build/branch.iv <<'IV'
+cat > build/functions.iv <<'IV'
+fn sum_pair i64 i64 -> i64 {
+    add return
+}
+
 task status {
-    73 let result
-    7 9 lt if { get result } else { 1 }
-    to_status exit
+    70 let base
+    get base 3 call sum_pair to_status exit
 }
 IV
-python3 language/compiler.py build/branch.iv build/app.ivx
+python3 language/compiler.py build/functions.iv build/app.ivx
 python3 tools/mkvolume.py build/sample.img build/app.ivx
 python3 tools/run_qemu.py --image build/console/invariant-os.img --display --volume build/sample.img
 ```

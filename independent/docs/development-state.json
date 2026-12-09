@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "8924d0e6453b5887a22a8b240e008a4ff414c4b0",
+  "latest_verified_code_commit": "4eb0349d5917292bb094c377d7137c17ecbea0b5",
   "status": "in_development",
-  "current_milestone": "one-use ring-3 UDP grant on the isolated QEMU profile",
+  "current_milestone": "bounded typed function calls and owner-scoped surface input",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -51,16 +51,17 @@
     "compiler emits immutable typed locals, executes both branch paths in QEMU, and preserves bytes for unchanged sources without locals",
     "profile 29 exchanges one IPv4 UDP datagram after ARP and rejects six invalid replies",
     "kernel denies valid volume IVX1 at startup and console run in the opt-in deny build while preserving file reads and the built-in editor",
-    "one native task in profile 30 receives an instance-bound UDP grant; malformed calls preserve it, an admitted exchange consumes it, and failed replies leave user memory unchanged"
+    "one native task in profile 30 receives an instance-bound UDP grant; malformed calls preserve it, an admitted exchange consumes it, and failed replies leave user memory unchanged",
+    "compiler supports typed nonrecursive functions, nested native calls, typed results and a whole-call-chain stack bound",
+    "profile 31 routes pointer input to the focused surface owner, pairs release after leaving the tile, and clears focus and queued events on release or task exit"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
     "explicit writable-directory delegation for untrusted applications",
     "directory management and general file permissions beyond the fixed state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting",
-    "trusted pointer routing and button actions through a display service",
     "expanded assembler coverage and native toolchain support for system builds",
-    "trusted surface focus, placement and input routing for graphical applications",
+    "trusted display service with ordinary application surface placement and scoped input routing",
     "stable executable identities, explicit trusted service roles, authenticated launch policy, and verified boot"
   ],
   "known_limits": [
@@ -75,9 +76,9 @@
     "cp can only create a new state.txt on a writable generation volume",
     "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes",
     "typed regular-file mutations and new copy destinations are restricted to direct children of one session-selected directory on a writable typed copy",
-    "mouse initializes in profile 24 and the graphical console when GOP and PS/2 are ready; click handling and desktop routing are pending",
+    "profile 24 initializes the PS/2 mouse for its input fixture; profile 31 and the graphical console require GOP and PS/2 readiness, and ordinary desktop routing is pending",
     "the assembler is a host tool for bounded IVX1 tasks; bootloader and kernel still require Clang",
-    "application surfaces are available only in QEMU test profile 25; the normal graphical console retains its pointer",
+    "application surfaces are available only in QEMU profiles 25 and 31; the ordinary graphical console keeps its separate text and pointer path",
     "Ethernet, ARP, IPv4 echo and UDP are confined to QEMU profiles 26\u201330; profile 30 uses a fixed peer and synchronous one-use grants, and ordinary boots expose no network device or socket API",
     "IVXO linking runs on host Python and targets the bounded IVX1 task format",
     "editor undo holds only one buffered edit and is available for writable documents",
@@ -85,7 +86,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 33,
+    "host_unit_tests": 66,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -203,7 +204,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 71,
+    "integrated_pass_markers": 74,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -417,6 +418,24 @@
         "reply beyond supplied capacity"
       ],
       "suite_marker": "ring-3 UDP capability ownership, spans, single use and checked reply bytes",
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
+    },
+    "host_compiler_function_unit_tests": 8,
+    "qemu_typed_functions": {
+      "exit_statuses": [
+        73,
+        50,
+        255
+      ],
+      "transcript": "native-typed-functions.txt",
+      "suite_marker": "native typed functions, nested calls, reuse, and overflow (73, 50, 255)"
+    },
+    "qemu_surface_input": {
+      "profile": 31,
+      "syscall": 37,
+      "framebuffer_marker": "QMP surface pointer focus, owner events and cleanup (1280x800)",
+      "headless_marker": "headless surface pointer denial",
+      "outside_release_marker": "INV surface input: outside release matched the press owner",
       "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },

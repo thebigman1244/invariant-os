@@ -22,7 +22,10 @@ mapping, and a separate development build can deny volume launches entirely.
 A volume-launched child receives a separate address space and starts without
 the parent’s VFS or IPC grants. See [owner-authorized execution](OWNER-AUTHORIZED-EXECUTION.md). The [Invariant Language compiler](../language/README.md) runs under host Python and produces IVX1 for status-only tasks with checked integer arithmetic, Boolean comparisons, and structured conditionals. Immutable `let` bindings and typed `get` reads use
 fixed slots on the task's private stack, which shares one page with the
-operand stack. The [IVX1 assembler](../language/ASSEMBLER.md)
+operand stack. Typed functions declare their inputs and one result. The
+compiler rejects recursive call cycles and checks the largest combined
+stack use, including argument copies, live operands, and return addresses.
+The [IVX1 assembler](../language/ASSEMBLER.md)
 runs on host Python and emits IVX1 or relocatable IVXO objects from a
 bounded Intel-style x86-64 subset. The host linker resolves explicit
 imports to exports, patches relative branch displacements, and uses the
@@ -80,9 +83,9 @@ Profile 24 enables the i8042 auxiliary port, resets a standard PS/2 mouse, and
 enables streaming with bounded waits and retries. The driver decodes
 three-byte packets. The keyboard and mouse polls leave bytes for the other
 device in the shared controller queue. The profile's init polls both before
-sleeping. The graphical console also initializes the mouse when GOP and the
-PS/2 keyboard are ready. Non-console builds outside profile 24 keep the
-auxiliary port disabled.
+sleeping. The graphical console and profile 31 also initialize the mouse
+when GOP and the PS/2 keyboard are ready. Non-console builds outside
+profiles 24 and 31 keep the auxiliary port disabled.
 
 In profile 24, syscall 29 takes no arguments. Trusted init receives zero for no event,
 `-19` when the mouse is unavailable, or a packed event in RAX. Ordinary
@@ -101,8 +104,8 @@ The signed fields use two’s complement. Outside profile 24, init receives
 during foreground character requests. The pointer appears on motion, saves
 and restores the pixels beneath its sprite, and clips the draw at framebuffer
 edges. Text output restores the underlying pixels before drawing and
-repaints the pointer afterward. Click handling and desktop pointer routing
-remain pending.
+repaints the pointer afterward. The ordinary console uses keyboard commands
+and keeps pointer display separate from the application test scene.
 
 ## Owned surfaces test scene
 
@@ -114,8 +117,8 @@ present draws the surface into a fixed clipped tile. Release or task exit
 clears the tile and frees the frame. The ordinary graphical console keeps
 its own text and pointer path.
 
-Profile 25 exposes these calls through `int 0x80`. Negative results are
-errors.
+Profiles 25 and 31 expose these surface calls through `int 0x80`.
+Negative results are errors.
 
 | RAX | Operation | Arguments | Success |
 | --- | --- | --- | --- |
@@ -126,7 +129,30 @@ errors.
 
 The pixel values carry 24-bit RGB in 32-bit words. The scene checks clipped
 draws, rejects cross-owner calls, and keeps the GOP aperture supervisor-only.
-Window interaction and pointer routing to applications are pending.
+Profile 31 adds a test-only pointer route. A left press focuses the
+presented tile under the hotspot. A press outside both tiles clears focus.
+Only the owner of the focused surface can receive its events. Event
+coordinates are relative to that surface. A release outside the tile goes
+back to the press owner with coordinates clamped to its nearest pixel.
+Outside motion is withheld. Focus changes discard unread events and the
+queue retains at most four. Releasing the handle or ending its task clears
+focus and pending input.
+
+Syscall 37 is available only in profile 31. RDI is the owned surface
+handle. A successful poll returns a packed RAX event, or zero when the
+surface has no pending event. A foreign or stale handle returns `-13`.
+An unavailable input scene returns `-19`.
+
+| Bits | Value |
+| --- | --- |
+| 0–15 | Surface-local x |
+| 16–31 | Surface-local y |
+| 32–34 | Left, right, and middle button state |
+| 35–37 | Motion, left press, and left release flags |
+| 38 | Event valid |
+
+The test scene uses fixed tiles. General window placement and desktop
+interaction remain pending.
 
 ## Isolated Ethernet, ARP, IPv4, and UDP tests
 
