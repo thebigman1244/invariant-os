@@ -12,6 +12,10 @@
 .equ VFS_RIGHT_TYPED_REPLACE, 3
 .equ VFS_ROOT_OBJECT, 1
 .equ VFS_PATH_BUFFER, VFS_HANDLE_TABLE + VFS_HANDLE_COUNT * VFS_HANDLE_STRIDE
+.equ VFS_WRITE_DIRECTORY_ID, VFS_PATH_BUFFER + VOLUME_NAME_BYTES
+.if VFS_WRITE_DIRECTORY_ID + 4 > KBD_WORKSPACE
+.error "VFS workspace overlaps keyboard state"
+.endif
 
 # PID 1 can open legacy root names and, on a mounted typed volume,
 # canonical absolute file paths. All granted handles remain read-only.

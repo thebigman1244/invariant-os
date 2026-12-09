@@ -19,12 +19,14 @@
 .equ CONSOLE_MKDIR, 27
 .equ CONSOLE_TOUCH, 28
 .equ CONSOLE_COPY_TYPED, 30
+.equ CONSOLE_GRANT_DIRECTORY, 35
 
 .equ CONSOLE_PATH_CAPACITY, 256
 .equ CONSOLE_LINE_CAPACITY, 2 * CONSOLE_PATH_CAPACITY + 32
 .equ CONSOLE_FILE_CAPACITY, 512
 .equ CONSOLE_FILE_BUFFER, CONSOLE_LINE_CAPACITY
-.equ CONSOLE_STACK_BYTES, CONSOLE_LINE_CAPACITY + CONSOLE_FILE_CAPACITY
+.equ CONSOLE_SCOPE_BUFFER, CONSOLE_FILE_BUFFER + CONSOLE_FILE_CAPACITY
+.equ CONSOLE_STACK_BYTES, CONSOLE_SCOPE_BUFFER + CONSOLE_PATH_CAPACITY + 8
 
 # Native init runs this console only in the explicit console boot profile.
 # R15 is its private scratch buffer, R14 the current line length, R13 the
@@ -32,6 +34,8 @@
 console_start:
     sub rsp, CONSOLE_STACK_BYTES
     mov r15, rsp
+    mov dword ptr [r15 + CONSOLE_SCOPE_BUFFER], 0x746f6e2f  # /not
+    mov dword ptr [r15 + CONSOLE_SCOPE_BUFFER + 4], 0x00007365  # es and NUL
     xor r13d, r13d
 
 .Lconsole_prompt:
@@ -158,6 +162,11 @@ console_start:
     cmp byte ptr [r15 + 4], 'h'
     je .Lconsole_touch_command
 .Lconsole_mkdir_match:
+    cmp dword ptr [r15], 0x6e617267   # gran
+    jne .Lconsole_mkdir_name
+    cmp byte ptr [r15 + 4], 't'
+    je .Lconsole_grant_command
+.Lconsole_mkdir_name:
     cmp dword ptr [r15], 0x69646b6d   # mkdi
     jne .Lconsole_create_prefix
     cmp byte ptr [r15 + 4], 'r'
@@ -227,6 +236,8 @@ console_start:
     cmp rsi, 31
     ja .Lconsole_usage
 .Lconsole_open_path:
+    cmp r12d, 7
+    je .Lconsole_grant_directory
     cmp r12d, 6
     je .Lconsole_touch_file
     cmp r12d, 5
@@ -261,6 +272,27 @@ console_start:
     jbe .Lconsole_prompt
     lea rsi, [rip + console_edit_stopped]
     jmp .Lconsole_report
+
+.Lconsole_grant_command:
+    mov r12d, 7
+    mov ecx, 5
+    jmp .Lconsole_parse_file
+.Lconsole_grant_directory:
+    mov eax, CONSOLE_GRANT_DIRECTORY
+    int 0x80
+    test rax, rax
+    jnz .Lconsole_grant_error
+    mov rcx, rsi
+    mov rsi, rdi
+    lea rdi, [r15 + CONSOLE_SCOPE_BUFFER]
+    rep movsb
+    mov byte ptr [rdi], 0
+    jmp .Lconsole_show_scope
+.Lconsole_grant_error:
+    lea rsi, [rip + console_grant_not_directory]
+    cmp rax, -20
+    je .Lconsole_report
+    jmp .Lconsole_mutation_result
 
 .Lconsole_touch_command:
     mov r12d, 6
@@ -571,8 +603,18 @@ console_start:
     je .Lconsole_report
     lea rsi, [rip + console_volume_typed_mkdir]
     cmp rax, 5
-    je .Lconsole_report
+    je .Lconsole_show_typed_writes
     lea rsi, [rip + console_volume_missing]
+    jmp .Lconsole_report
+
+.Lconsole_show_typed_writes:
+    call console_puts
+.Lconsole_show_scope:
+    lea rsi, [rip + console_scope_prefix]
+    call console_puts
+    lea rsi, [r15 + CONSOLE_SCOPE_BUFFER]
+    call console_puts
+    lea rsi, [rip + console_newline]
     jmp .Lconsole_report
 
 .Lconsole_help:
@@ -585,26 +627,21 @@ console_start:
     lea rsi, [rip + console_unknown_text]
     jmp .Lconsole_report
 .Lconsole_usage:
-    lea rsi, [rip + console_usage_text]
-    test r12d, r12d
-    jz .Lconsole_report
-    lea rsi, [rip + console_run_usage_text]
-    cmp r12d, 1
-    je .Lconsole_report
-    lea rsi, [rip + console_edit_usage_text]
-    cmp r12d, 2
-    je .Lconsole_report
-    lea rsi, [rip + console_remove_usage]
-    cmp r12d, 3
-    je .Lconsole_report
-    lea rsi, [rip + console_list_path_usage]
-    cmp r12d, 4
-    je .Lconsole_report
-    lea rsi, [rip + console_mkdir_usage]
-    cmp r12d, 5
-    je .Lconsole_report
-    lea rsi, [rip + console_touch_usage]
+    lea rdx, [rip + .Lconsole_usage_table]
+    movsxd rsi, dword ptr [rdx + r12 * 4]
+    add rsi, rdx
     jmp .Lconsole_report
+
+.Lconsole_usage_table:
+    .long console_usage_text - .Lconsole_usage_table
+    .long console_run_usage_text - .Lconsole_usage_table
+    .long console_edit_usage_text - .Lconsole_usage_table
+    .long console_remove_usage - .Lconsole_usage_table
+    .long console_list_path_usage - .Lconsole_usage_table
+    .long console_mkdir_usage - .Lconsole_usage_table
+    .long console_touch_usage - .Lconsole_usage_table
+    .long console_grant_usage - .Lconsole_usage_table
+
 .Lconsole_line_too_long:
     lea rsi, [rip + console_too_long_text]
 .Lconsole_report:
@@ -801,7 +838,7 @@ console_puts:
 console_prompt: .asciz "invariant> "
 console_newline: .asciz "\r\n"
 console_erase: .asciz "\b \b"
-console_help_text: .asciz "help  version  ls [/<dir>]  cat <path>  run <path>  edit <path>  fsinfo  rm <path>  exit\r\nwrite <path> <text>  create <text>  cp <src> <dst>  mv <src> <dst>  mkdir /path  touch <path>\r\n"
+console_help_text: .asciz "help version fsinfo exit  ls [/dir] cat run edit\r\ngrant /dir  mkdir touch create write cp mv rm\r\n"
 console_version_text: .asciz "Invariant OS 0.2.0\r\n"
 console_unknown_text: .asciz "Unknown command\r\n"
 console_usage_text: .asciz "Usage: cat <name>\r\n"
@@ -825,14 +862,17 @@ console_write_error: .asciz "Cannot save file\r\n"
 console_state_exists: .asciz "state.txt already exists\r\n"
 console_volume_full: .asciz "Volume is full\r\n"
 console_volume_typed_ro: .asciz "Typed volume (read-only)\r\n"
-console_volume_typed_mkdir: .asciz "Typed volume (directory creation and /notes file writes enabled)\r\n"
+console_scope_prefix: .asciz "Write scope: "
+console_grant_not_directory: .asciz "Expected a directory\r\n"
+console_grant_usage: .asciz "Usage: grant /directory\r\n"
+console_volume_typed_mkdir: .asciz "Typed volume (directory creation and scoped file writes enabled)\r\n"
 console_volume_missing: .asciz "No mounted volume\r\n"
 console_volume_v1: .asciz "V1 volume (read-only)\r\n"
 console_volume_generation_ro: .asciz "Generation volume (read-only)\r\n"
 console_volume_generation_rw: .asciz "Generation volume (writable)\r\n"
 console_list_path_usage: .asciz "Usage: ls /directory\r\n"
 console_list_path_error: .asciz "Cannot list directory\r\n"
-console_touch_usage: .asciz "Usage: touch /notes/name\r\n"
+console_touch_usage: .asciz "Usage: touch /path\r\n"
 console_file_created: .asciz "File created\r\n"
 console_mkdir_usage: .asciz "Usage: mkdir /path\r\n"
 console_parent_not_directory: .asciz "Parent path is not a directory\r\n"

@@ -22,6 +22,12 @@
 .equ ROOT_MKDIR_SYSCALL, 27
 .equ ROOT_TOUCH_NOTE_SYSCALL, 28
 .equ ROOT_COPY_NOTE_SYSCALL, 30
+.equ ROOT_SELECT_WRITE_DIRECTORY_SYSCALL, 35
+.equ SURFACE_CREATE_SYSCALL, 31
+.equ SURFACE_UPLOAD_SYSCALL, 32
+.equ SURFACE_PRESENT_SYSCALL, 33
+.equ SURFACE_RELEASE_SYSCALL, 34
+.equ SURFACE_TEST_SYNC_SYSCALL, 0x7ff0
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -69,6 +75,20 @@ task_service_dispatch:
     je vfs_touch_note
     cmp rax, ROOT_COPY_NOTE_SYSCALL
     je vfs_copy_note
+    cmp rax, ROOT_SELECT_WRITE_DIRECTORY_SYSCALL
+    je vfs_select_write_directory
+.if INVARIANT_TEST == 25
+    cmp rax, SURFACE_CREATE_SYSCALL
+    je surface_create
+    cmp rax, SURFACE_UPLOAD_SYSCALL
+    je surface_upload_row
+    cmp rax, SURFACE_PRESENT_SYSCALL
+    je surface_present
+    cmp rax, SURFACE_RELEASE_SYSCALL
+    je surface_release
+    cmp rax, SURFACE_TEST_SYNC_SYSCALL
+    je surface_fixture_sync
+.endif
     cmp rax, KEYBOARD_POLL_SYSCALL
     je keyboard_syscall_poll
     cmp rax, MOUSE_POLL_SYSCALL
@@ -94,8 +114,21 @@ task_service_dispatch:
     je .Lservice_sender
     cmp rdi, 3
     je .Lservice_fault
+.if INVARIANT_TEST == 25
+    cmp rdi, 4
+    je .Lservice_surface_peer
+.endif
     mov rax, SERVICE_NOT_FOUND
     ret
+.if INVARIANT_TEST == 25
+.Lservice_surface_peer:
+    cmp byte ptr [rbx + SURFACE_SCENE_ACTIVE], 1
+    jne .Lservice_denied
+    lea rdi, [rip + surface_fixture_peer]
+    lea rsi, [rip + surface_fixture_peer_end]
+    mov edx, SERVICE_VOLUME_PID
+    jmp .Lservice_launch
+.endif
 .Lservice_receiver:
     lea rdi, [rip + receiver_start]
     lea rsi, [rip + receiver_end]

@@ -145,24 +145,32 @@ new export destination:
 python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/dir.raw --export-volume build/dir-copy.raw
 ```
 
-At the console, `fsinfo` reports `Typed volume (directory creation and /notes file writes enabled)`.
+At the console, `fsinfo` reports `Typed volume (directory creation and scoped file writes enabled)`.
 Enter `mkdir /notes`, then `mkdir /notes/projects`. Use `ls /notes` to see
 `projects/`. The parent must already exist and be a directory. The command
 preserves any file or directory with the same name under that parent.
 To create an empty file, enter `touch /notes/draft.txt`. Then use
 `write /notes/draft.txt Hello` or `edit /notes/draft.txt`. The console can
 create, replace, rename, and remove direct regular-file children of
-`/notes` on a writable typed copy. For example, enter
-`mv /notes/draft.txt /notes/revised.txt` to rename when the destination
-is absent. Enter `rm /notes/revised.txt` to remove it. This scope
+its current writable directory on a writable typed copy. The default is
+`/notes`. For example, enter `mv /notes/draft.txt /notes/revised.txt` to rename
+when the destination is absent. Enter `rm /notes/revised.txt` to remove it.
+This scope
 excludes directories and files in nested folders. The editor can save
 files of 0–512 bytes in that scope. If a save fails, the editor keeps the
 text available to print or discard.
 
 Enter `cp /hello.txt /notes/hello-copy.txt` to copy a readable typed file
-into a new name directly under `/notes`. The source can be elsewhere in
-the typed volume. Copy preserves all bytes, including an empty file, and
+into a new name under the default directory. The source can be elsewhere
+in the typed volume. Copy preserves all bytes, including an empty file, and
 rejects an existing destination.
+
+Enter `grant /notes/projects` to select the existing `/notes/projects`
+directory for this session. Use `fsinfo` to see `Write scope: /notes/projects`.
+For example, you can now use `touch /notes/projects/plan.txt` or
+`edit /notes/projects/plan.txt`. Each successful grant replaces the previous
+scope and invalidates open file handles. A failed grant preserves the
+current scope. After reopening the guest, the default scope is `/notes`.
 
 Enter `exit` to export the committed image. The source image stays intact.
 For a fresh read-only check, boot with `--volume build/dir-copy.raw` and

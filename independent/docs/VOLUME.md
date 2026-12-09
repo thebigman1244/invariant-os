@@ -48,11 +48,17 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 25, remove file | RDI name or path pointer, RSI byte count | Zero or a negative error |
 | 26, typed directory entry | RDI absolute directory path pointer, RSI byte count from 1 to 256, RDX zero-based child index, R10 output pointer for 33 bytes | One for an entry, zero at end, or a negative error |
 | 27, create typed directory | RDI absolute path pointer, RSI byte count from 2 to 256 | Zero or a negative error |
-| 28, create empty typed file | RDI canonical absolute path pointer, RSI byte count | Zero for a new direct regular-file child of `/notes`, or a negative error |
+| 28, create empty typed file | RDI canonical absolute path pointer, RSI byte count | Zero for a new direct regular-file child of the writable directory, or a negative error |
 | 30, copy typed file | RDI owned source read handle, RSI destination path pointer, RDX destination byte count | Bytes committed (0–512), or a negative error |
+| 35, select typed writable directory | RDI canonical absolute directory path pointer, RSI byte count | Zero or a negative error |
 
-On typed volumes, syscall 16 grants console init a replacement handle only for
-a direct regular-file child of `/notes` on a writable attachment. Syscall 17
+On typed volumes, console init can select a writable directory with syscall
+35. The path must name an existing directory on a writable, flush-capable
+attachment. Selection stores the resolved directory ID for the current
+console session and revokes existing file handles. Rejected requests
+preserve the old selection and handles. The default scope on a fresh boot
+is `/notes`. Syscall 16 grants console init a replacement handle only for
+a direct regular-file child of the current scope. Syscall 17
 accepts 0–512 bytes with that typed handle and continues to require 1–512 bytes
 for legacy handles. The foreground editor receives only the read handle and
 the optional replacement handle for its selected file.
@@ -61,7 +67,7 @@ On format 2, `cp <source> state.txt` reads the source before passing its
 exact byte count to syscall 18. The destination remains fixed and must be
 absent. On format 3, `cp` passes the owned read handle to syscall 30.
 Console init can copy any readable typed regular file to a new canonical
-path directly under `/notes` on a writable, flush-capable attachment.
+path directly under the selected writable directory.
 The commit allocates a distinct object ID and preserves the source bytes.
 Empty copies have no data extent.
 
@@ -133,8 +139,8 @@ files to obtain handles for the current directory.
 Rename and removal require init authority and a writable generation volume.
 Format 2 confines both names to `state.txt` and `state-backup.txt`. On
 format 3, console init supplies canonical absolute paths and can rename
-or remove regular files directly under `/notes`. Directories and files in
-nested folders are outside this grant.
+or remove direct regular-file children of the writable directory. A
+rename must keep both paths within that directory.
 
 Rename rejects an existing destination and preserves the source file's
 contents. On format 3 it also preserves the object ID, parent ID, and

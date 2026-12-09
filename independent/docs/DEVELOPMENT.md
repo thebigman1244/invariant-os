@@ -18,9 +18,10 @@ The native text editor runs in its own ring-3 task with scoped terminal and
 file access. It can view files at absolute paths on typed volumes.
 The console lists typed children with `ls /` and `ls /path` and can create
 directories on a writable typed copy. Console init can create, replace,
-rename, and remove regular files directly under `/notes`. It can copy a
-readable typed file to a new name there and transfer a selected file's write
-handle to the foreground editor. The launcher validates and
+rename, and remove direct regular-file children of the session's writable
+directory. It can copy a readable typed file there and transfer a selected
+file's write handle to the foreground editor. `grant /directory` changes
+the scope from its default `/notes`. The launcher validates and
 exports the committed format-3 generation after clean exit.
 The host compiler supports signed 64-bit comparisons that yield Boolean
 conditions, and both branches of a conditional must leave matching stack

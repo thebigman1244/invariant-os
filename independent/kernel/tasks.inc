@@ -453,6 +453,11 @@ tasks_schedule:
 .Ltask_cleanup_next:
     mov rdi, [r13 + TASK_PID]
     call vfs_release_owner
+.if INVARIANT_TEST == 25
+    mov rdi, r13
+    call surface_release_owner
+    adc qword ptr [rbx + TASKS_FAILURE], 0
+.endif
     mov rdi, r13
     call tasks_release_resources
     adc qword ptr [rbx + TASKS_FAILURE], 0
@@ -671,6 +676,11 @@ task_terminate:
     mov rsp, [rbx + TASKS_RETURN_SP]
     mov rdi, [r13 + TASK_PID]
     call vfs_release_owner
+.if INVARIANT_TEST == 25
+    mov rdi, r13
+    call surface_release_owner
+    adc qword ptr [rbx + TASKS_FAILURE], 0
+.endif
     mov rdi, r13
     call tasks_release_resources
     adc qword ptr [rbx + TASKS_FAILURE], 0

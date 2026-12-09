@@ -454,7 +454,7 @@ def check_export(configuration, scratch, image, timeout, evidence):
     ), 4))
     typed_source.write_bytes(typed_volume)
     mkdir_log = session(typed_source, [
-        (b"fsinfo", b"Typed volume (directory creation and /notes file writes enabled)"),
+        (b"fsinfo", b"Typed volume (directory creation and scoped file writes enabled)"),
         (b"mkdir /", b"Invalid directory path"),
         (b"mkdir /state.txt", b"Destination already exists"),
         (b"mkdir /existing", b"Destination already exists"),
@@ -657,3 +657,58 @@ def check_export(configuration, scratch, image, timeout, evidence):
         (evidence / "console-typed-copy.txt").write_bytes(typed_copy_log + cold_typed_copy)
         shutil.copyfile(typed_copy_destination, evidence / "console-typed-copy.raw")
     print("PASS exact and empty typed copy, scope, no overwrite and cold reboot", flush=True)
+
+    grant_source = scratch / "typed-grant-source.raw"
+    grant_destination = scratch / "typed-grant-export.raw"
+    grant_reopened = scratch / "typed-grant-reopened.raw"
+    grant_volume = directory_volume.create_volume(directory_volume.Snapshot((
+        directory_volume.Entry(2, 1, directory_volume.EntryType.DIRECTORY, "notes"),
+        directory_volume.Entry(3, 1, directory_volume.EntryType.DIRECTORY, "project"),
+        directory_volume.Entry(4, 3, directory_volume.EntryType.DIRECTORY, "drafts"),
+        directory_volume.Entry(5, 2, directory_volume.EntryType.FILE, "seed", b"source bytes"),
+    ), 6))
+    grant_source.write_bytes(grant_volume)
+    grant_log = session(grant_source, [
+        (b"fsinfo", b"Write scope: /notes"),
+        (b"touch /project/drafts/draft.txt", b"Write denied"),
+        (b"grant /project/drafts", b"Write scope: /project/drafts"),
+        (b"write /notes/seed denied", b"Write denied"),
+        (b"touch /project/drafts/draft.txt", b"File created"),
+        (b"grant /notes/seed", b"Expected a directory"),
+        (b"fsinfo", b"Write scope: /project/drafts"),
+        (b"write /project/drafts/draft.txt first", b"Saved"),
+        (b"edit /project/drafts/draft.txt", b"Text editor", b"edit> "),
+        (b"a second", b"edit> ", b"edit> "),
+        (b"w", b"Saved"),
+        (b"cp /notes/seed /project/drafts/copied.txt", b"Copied"),
+        (b"mv /project/drafts/draft.txt /notes/escape", b"Write denied"),
+        (b"mv /project/drafts/draft.txt /project/drafts/final.txt", b"Renamed"),
+        (b"rm /project/drafts/copied.txt", b"Removed"),
+        (b"grant /notes", b"Write scope: /notes"),
+        (b"write /project/drafts/final.txt denied", b"Write denied"),
+        (b"write /notes/seed revised", b"Saved"),
+    ], export=grant_destination, generation=8)
+    granted_bytes = grant_destination.read_bytes()
+    _, granted_tree = directory_volume.recover_volume(granted_bytes)
+    final = granted_tree.lookup("/project/drafts/final.txt")
+    if (grant_source.read_bytes() != grant_volume
+            or final.data != b"first\nsecond\n" or final.object_id != 6
+            or final.parent_id != 4
+            or granted_tree.lookup("/notes/seed").data != b"revised"):
+        raise RuntimeError("directory grant lost data, changed identity, or modified its input")
+    cold_grant = session(grant_destination, [
+        (b"cat /project/drafts/final.txt", b"first\nsecond"),
+        (b"grant /project/drafts", b"Write denied"),
+        (b"touch /project/drafts/denied", b"Write denied"),
+    ])
+    reopened_grant = session(grant_destination, [
+        (b"fsinfo", b"Write scope: /notes"),
+        (b"write /project/drafts/final.txt denied", b"Write denied"),
+    ], export=grant_reopened, generation=8)
+    if grant_reopened.read_bytes() != granted_bytes:
+        raise RuntimeError("a prior session changed the new session's write grant")
+    if evidence:
+        (evidence / "console-typed-directory-grant.txt").write_bytes(
+            grant_log + cold_grant + reopened_grant)
+        shutil.copyfile(grant_destination, evidence / "console-typed-directory-grant.raw")
+    print("PASS scoped directory selection, mutation isolation, export and reboot reset", flush=True)

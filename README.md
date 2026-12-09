@@ -18,9 +18,10 @@ verified code commit and test evidence.
   The console can list files, run IVX1 programs, and open an isolated line
   editor. On a writable volume copy, it can create, copy, rename, or remove
   designated state files and export the committed changes. On typed volumes,
-  it can browse by absolute path, create directories, and create, edit,
-  rename, or remove regular files directly under `/notes`. It can also copy
-  a readable file into a new name in that directory before exporting.
+  it can browse by absolute path, create directories, and mutate regular
+  files in one session-selected directory before exporting. The default
+  write scope is `/notes`. A separate QEMU test profile verifies two native
+  applications presenting isolated pixel surfaces.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer and the graphical
   console's PS/2 pointer. Click interactions and a desktop remain pending.
