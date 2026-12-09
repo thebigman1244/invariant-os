@@ -1,0 +1,177 @@
+.equ INIT_SYS_IDENTITY, 0
+.equ INIT_SYS_EXIT, 1
+.equ INIT_SYS_SEND, 2
+.equ INIT_SYS_RECEIVE, 3
+.equ INIT_SYS_SPAWN, 4
+.equ INIT_SYS_WAIT, 5
+.equ INIT_SYS_YIELD, 6
+.equ INIT_TRIALS, 8
+.equ INIT_PIT_SPIN_CYCLES, 50000000
+.equ INIT_FAULT_STATUS, 256 + 6
+
+# PID 1 starts and supervises each group of services. The blocked receiver
+# waits while the sender and fault service run.
+init_start:
+    mov r10d, INIT_TRIALS
+    mov r9d, 10
+    mov eax, INIT_SYS_IDENTITY
+    int 0x80
+    cmp rax, 1
+    jne .Linit_exit_error
+
+.Linit_trial:
+    mov r9d, 11
+    mov eax, INIT_SYS_SPAWN
+    mov edi, 1
+    int 0x80
+    cmp rax, 2
+    jne .Linit_exit_error
+
+    mov r9d, 12
+    mov eax, INIT_SYS_YIELD
+    int 0x80
+    test rax, rax
+    js .Linit_exit_error
+
+    mov r9d, 13
+    mov eax, INIT_SYS_SPAWN
+    mov edi, 2
+    int 0x80
+    cmp rax, 3
+    jne .Linit_exit_error
+
+    mov r9d, 14
+    mov eax, INIT_SYS_SPAWN
+    mov edi, 3
+    int 0x80
+    cmp rax, 4
+    jne .Linit_exit_error
+
+    mov r9d, 15
+    mov eax, INIT_SYS_WAIT
+    mov edi, 2
+    int 0x80
+    cmp rax, 42
+    jne .Linit_exit_error
+
+    mov r9d, 16
+    mov eax, INIT_SYS_WAIT
+    mov edi, 3
+    int 0x80
+    test rax, rax
+    jne .Linit_exit_error
+
+    mov r9d, 17
+    mov eax, INIT_SYS_WAIT
+    mov edi, 4
+    int 0x80
+    cmp rax, INIT_FAULT_STATUS
+    jne .Linit_exit_error
+
+    mov r9d, 18
+    mov eax, INIT_SYS_WAIT
+    mov edi, 4
+    int 0x80
+    test rax, rax
+    jns .Linit_exit_error
+
+    dec r10d
+    jnz .Linit_trial
+    xor edi, edi
+    jmp .Linit_exit
+
+.Linit_exit_error:
+    mov edi, r9d
+.Linit_exit:
+    mov eax, INIT_SYS_EXIT
+    int 0x80
+    ud2
+init_end:
+
+receiver_start:
+    push 0x56434552
+    mov eax, INIT_SYS_IDENTITY
+    int 0x80
+    cmp rax, 2
+    jne .Lreceiver_fail
+
+    mov eax, INIT_SYS_SEND
+    mov edi, 1
+    mov esi, 99
+    int 0x80
+    cmp rax, -13
+    jne .Lreceiver_fail
+
+    mov eax, INIT_SYS_RECEIVE
+    mov edi, 1
+    int 0x80
+    cmp rax, 42
+    jne .Lreceiver_fail
+    cmp qword ptr [rsp], 0x56434552
+    jne .Lreceiver_fail
+    mov edi, eax
+    jmp .Lreceiver_exit
+
+.Lreceiver_fail:
+    mov edi, 31
+.Lreceiver_exit:
+    mov eax, INIT_SYS_EXIT
+    int 0x80
+    ud2
+receiver_end:
+
+# No syscalls occur inside the spin. A timer IRQ can switch away even when
+# the service has never yielded. Both service images include their own copy.
+.macro init_busy_service
+    rdtsc
+    shl rdx, 32
+    or rax, rdx
+    mov r10, rax
+.Lbusy_service_spin\@:
+    pause
+    rdtsc
+    shl rdx, 32
+    or rax, rdx
+    sub rax, r10
+    cmp rax, INIT_PIT_SPIN_CYCLES
+    jb .Lbusy_service_spin\@
+.endm
+
+sender_start:
+    push 0x31444e53
+    mov eax, INIT_SYS_IDENTITY
+    int 0x80
+    cmp rax, 3
+    jne .Lsender_fail
+
+    mov eax, INIT_SYS_RECEIVE
+    mov edi, 1
+    int 0x80
+    cmp rax, -13
+    jne .Lsender_fail
+
+    init_busy_service
+    cmp qword ptr [rsp], 0x31444e53
+    jne .Lsender_fail
+
+    mov eax, INIT_SYS_SEND
+    mov edi, 1
+    mov esi, 42
+    int 0x80
+    test rax, rax
+    jne .Lsender_fail
+    xor edi, edi
+    jmp .Lsender_exit
+
+.Lsender_fail:
+    mov edi, 21
+.Lsender_exit:
+    mov eax, INIT_SYS_EXIT
+    int 0x80
+    ud2
+sender_end:
+
+fault_service_start:
+    init_busy_service
+    ud2
+fault_service_end:

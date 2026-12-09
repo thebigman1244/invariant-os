@@ -1,0 +1,36 @@
+.macro task_counter title, field
+    lea rsi, [rip + \title]
+    call serial_string
+    mov rax, [rbx + \field]
+    call serial_hex64
+    call print_newline
+.endm
+
+task_validation_run:
+    push rbx
+    lea rdi, [rip + init_start]
+    lea rsi, [rip + init_end]
+    sub rsi, rdi
+    call tasks_run
+    jc .Ltask_validation_done
+    mov rbx, [r12 + CTX_WORKSPACE]
+    task_counter task_switches_message, TASKS_SWITCHES
+    task_counter task_timer_switches_message, TASKS_TIMER_SWITCHES
+    task_counter task_blocks_message, TASKS_IPC_BLOCKS
+    task_counter task_wakes_message, TASKS_IPC_WAKES
+    task_counter task_launches_message, TASKS_LAUNCHES
+    task_counter task_reaps_message, TASKS_REAPS
+    lea rsi, [rip + task_validation_message]
+    call serial_string
+    clc
+.Ltask_validation_done:
+    pop rbx
+    ret
+
+task_switches_message:       .asciz "INV sched: context switches 0x"
+task_timer_switches_message: .asciz "INV sched: PIT task switches 0x"
+task_blocks_message:         .asciz "INV sched: IPC blocks 0x"
+task_wakes_message:          .asciz "INV sched: IPC wakes 0x"
+task_launches_message:       .asciz "INV sched: launched 0x"
+task_reaps_message:          .asciz "INV sched: reaped 0x"
+task_validation_message:     .asciz "INV kernel: init supervised eight service cycles\r\n"

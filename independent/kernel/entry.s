@@ -142,6 +142,8 @@ next_descriptor:
     call serial_string
     lea rsi, [rip + ipc_message]
     call serial_string
+    call task_validation_run
+    jc init_failure
     call native_self_test
     jc init_failure
     lea rsi, [rip + native_message]
@@ -186,6 +188,10 @@ print_newline:
 .include "kernel/process.inc"
 .include "kernel/ipc.inc"
 .include "kernel/native.inc"
+.include "kernel/tasks.inc"
+.include "kernel/services.inc"
+.include "userland/init.inc"
+.include "tests/schedule.inc"
 
 boot_message:     .asciz "Invariant OS 0.2.0 development | original kernel | boot services exited\r\n"
 firmware_message: .asciz "INV kernel: firmware revision 0x"

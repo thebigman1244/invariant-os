@@ -179,6 +179,22 @@ def verify_output(output, success):
     require(ticks and int(ticks[1], 16) >= 9, "insufficient hardware timer interrupts")
     require(re.search(rb"INV kernel: CPU vendor [ -~]{12}\r\n", output),
             "CPUID vendor missing")
+    task_counts = {}
+    require(b"INV kernel: init supervised eight service cycles" in output,
+            "native init failed to supervise its service cycles")
+    for label in (b"context switches", b"PIT task switches", b"IPC blocks", b"IPC wakes",
+                  b"launched", b"reaped"):
+        match = re.search(rb"INV sched: " + label + rb" 0x([0-9a-f]{16})\r\n", output)
+        require(match, f"scheduler counter missing: {label.decode()}")
+        task_counts[label] = int(match[1], 16)
+    require(task_counts[b"launched"] == 25 and task_counts[b"reaped"] in (24, 25),
+            f"scheduler did not create and reap the expected tasks: {task_counts}")
+    require(task_counts[b"IPC blocks"] == task_counts[b"IPC wakes"] == 8,
+            f"blocking IPC did not wake the expected receiver every cycle: {task_counts}")
+    require(task_counts[b"PIT task switches"] >= 1 and task_counts[b"context switches"] >= 24,
+            f"the timer did not switch active tasks: {task_counts}")
+    require(output.count(b"INV process: terminated on vector=0x0000000000000006") == 8,
+            "init did not supervise all eight faulting services")
     counts = []
     for label in (b"memory descriptors", b"conventional 4 KiB pages"):
         match = re.search(rb"INV kernel: " + label + rb" 0x([0-9a-f]{16})\r\n", output)

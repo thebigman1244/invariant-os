@@ -1,0 +1,574 @@
+.equ TASKS_BASE, 106496
+.equ TASKS_WORKSPACE_BYTES, 8192
+.equ TASKS_ACTIVE, TASKS_BASE
+.equ TASKS_CURRENT, TASKS_BASE + 8
+.equ TASKS_RETURN_SP, TASKS_BASE + 16
+.equ TASKS_OLD_RSP0, TASKS_BASE + 24
+.equ TASKS_OLD_CR0, TASKS_BASE + 32
+.equ TASKS_RESULT, TASKS_BASE + 40
+.equ TASKS_FAILURE, TASKS_BASE + 48
+.equ TASKS_SWITCHES, TASKS_BASE + 56
+.equ TASKS_TIMER_SWITCHES, TASKS_BASE + 64
+.equ TASKS_IPC_BLOCKS, TASKS_BASE + 72
+.equ TASKS_IPC_WAKES, TASKS_BASE + 80
+.equ TASKS_LAUNCHES, TASKS_BASE + 88
+.equ TASKS_REAPS, TASKS_BASE + 96
+.equ TASKS_TICKS, TASKS_BASE + 104
+.equ TASKS_WATCHDOGS, TASKS_BASE + 112
+.equ TASKS_RECORDS, TASKS_BASE + 128
+.equ TASK_CAPACITY, 16
+.equ TASK_STRIDE, 128
+
+.equ TASK_PID, 0
+.equ TASK_STATE, 8
+.equ TASK_CONTEXT, 16
+.equ TASK_ROOT, 24
+.equ TASK_CODE, 32
+.equ TASK_USER_STACK, 40
+.equ TASK_KERNEL_STACK, 48
+.equ TASK_EXIT_STATUS, 56
+.equ TASK_WAIT_PID, 64
+.equ TASK_TICKS_LEFT, 72
+.equ TASK_PREEMPTIONS, 80
+
+.equ TASK_UNUSED, 0
+.equ TASK_RUNNABLE, 1
+.equ TASK_RUNNING, 2
+.equ TASK_BLOCKED_IPC, 3
+.equ TASK_BLOCKED_JOIN, 4
+.equ TASK_TERMINATED, 5
+.equ TASK_BUDGET_TICKS, 32
+.equ TASK_RECEIVER, 2
+.equ TASK_SENDER, 3
+
+# At a CPL3 transition, RSP0 points to two supervisor-only metadata words
+# above the five IA-32e hardware slots. All entry points clear IF by gate
+# or CPU exception; these UP paths have no lock held across IRETQ.
+.equ TASK_SAVE_RAX, 14 * 8
+.equ TASK_SAVE_RIP, 15 * 8
+.equ TASK_SAVE_CS, 16 * 8
+.equ TASK_SAVE_FLAGS, 17 * 8
+.equ TASK_SAVE_RSP, 18 * 8
+.equ TASK_SAVE_SS, 19 * 8
+.equ TASK_SAVE_WORKSPACE, 20 * 8
+.equ TASK_SAVE_HANDOFF, 21 * 8
+
+.macro task_save
+    push rax
+    push rbx
+    push rcx
+    push rdx
+    push rbp
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    push r12
+    push r13
+    push r14
+    push r15
+    cld
+    mov r14, rsp
+    mov rbx, [rsp + TASK_SAVE_WORKSPACE]
+    mov r12, [rsp + TASK_SAVE_HANDOFF]
+    mov r13, [rbx + TASKS_CURRENT]
+    mov [r13 + TASK_CONTEXT], rsp
+.endm
+
+# Install the scheduled ring-3 entry points and launch the kernel-owned
+# program in RDI (RSI length). Clear carry only if init exits successfully
+# and all tasks have been reclaimed. Preserve the boot caller's context.
+tasks_run:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 8
+    mov r14, rdi
+    mov r15, rsi
+    mov rbx, [r12 + CTX_WORKSPACE]
+    lea rdi, [rbx + TASKS_BASE]
+    xor eax, eax
+    mov ecx, TASKS_WORKSPACE_BYTES / 8
+    cld
+    rep stosq
+    mov [rbx + TASKS_RETURN_SP], rsp
+    mov qword ptr [rbx + TASKS_RESULT], -1
+    mov rax, [rbx + CPU_TSS + CPU_TSS_RSP0]
+    mov [rbx + TASKS_OLD_RSP0], rax
+    mov rax, cr0
+    mov [rbx + TASKS_OLD_CR0], rax
+    or eax, 8  # No user FPU state yet. #NM is contained as a task fault.
+    mov cr0, rax
+    xor eax, eax
+    xor edx, edx
+    mov ecx, 0xc0000100  # FS and GS state stay disabled for this bootstrap.
+    wrmsr
+    inc ecx
+    wrmsr
+    call ipc_reset
+
+    mov rdi, r14
+    mov rsi, r15
+    mov edx, 1
+    call tasks_spawn
+    test rax, rax
+    js .Ltasks_finish
+    call process_install_gate
+    jc .Ltasks_finish
+    lea rdi, [rbx + CPU_IDT + PROCESS_GATE * 16]
+    lea rsi, [rip + task_syscall]
+    xor edx, edx
+    call cpu_write_gate
+    mov byte ptr [rdi + 5], 0xee
+    mov edi, TIMER_VECTOR
+    lea rsi, [rip + task_timer_interrupt]
+    call cpu_install_irq
+    jc .Ltasks_finish
+    mov qword ptr [rbx + TASKS_ACTIVE], 1
+    call pic_timer_start
+    xor r13d, r13d
+    xor r15d, r15d
+    jmp tasks_schedule
+
+# Find a nonzero PID. Terminated records remain visible until collected.
+# Inputs: R12 handoff, RDI PID. Output: RAX record pointer or zero.
+tasks_find:
+    test rdi, rdi
+    jz .Ltask_find_missing
+    mov rax, [r12 + CTX_WORKSPACE]
+    add rax, TASKS_RECORDS
+    mov ecx, TASK_CAPACITY
+.Ltask_find_next:
+    cmp [rax + TASK_PID], rdi
+    je .Ltask_find_done
+    add rax, TASK_STRIDE
+    loop .Ltask_find_next
+.Ltask_find_missing:
+    xor eax, eax
+.Ltask_find_done:
+    ret
+
+# Retire an already-terminated record. Its allocations were freed when
+# it left the CPU. RDI record, RAX status or -11 if still live.
+tasks_collect:
+    cmp qword ptr [rdi + TASK_STATE], TASK_TERMINATED
+    jne .Ltask_collect_live
+    mov rax, [rdi + TASK_EXIT_STATUS]
+    mov qword ptr [rdi + TASK_PID], 0
+    mov qword ptr [rdi + TASK_STATE], TASK_UNUSED
+    ret
+.Ltask_collect_live:
+    mov rax, IPC_WOULD_BLOCK
+    ret
+
+# Trusted source pointer, length, PID in RDI/RSI/RDX respectively.
+# RAX is PID or negative errno. A record becomes visible only after all
+# page allocations and the initial IRETQ frame are ready.
+tasks_spawn:
+    test rsi, rsi
+    jz .Ltask_spawn_invalid
+    cmp rsi, PAGE_SIZE
+    ja .Ltask_spawn_invalid
+    test rdx, rdx
+    jz .Ltask_spawn_invalid
+    js .Ltask_spawn_invalid
+    push rbx
+    push rbp
+    push r13
+    push r14
+    push r15
+    mov r13, rdi
+    mov r14, rsi
+    mov r15, rdx
+    mov rdi, r15
+    call tasks_find
+    test rax, rax
+    jnz .Ltask_spawn_exists
+
+    mov rbx, [r12 + CTX_WORKSPACE]
+    lea rbp, [rbx + TASKS_RECORDS]
+    mov ecx, TASK_CAPACITY
+.Ltask_find_slot:
+    cmp qword ptr [rbp + TASK_STATE], TASK_UNUSED
+    je .Ltask_prepare_slot
+    add rbp, TASK_STRIDE
+    loop .Ltask_find_slot
+    mov rax, -28
+    jmp .Ltask_spawn_return
+.Ltask_prepare_slot:
+    mov rdi, rbp
+    xor eax, eax
+    mov ecx, TASK_STRIDE / 8
+    rep stosq
+    call vm_zero_frame
+    jc .Ltask_spawn_rollback
+    mov [rbp + TASK_CODE], rax
+    mov rdi, rax
+    mov rsi, r13
+    mov rcx, r14
+    rep movsb
+    call vm_zero_frame
+    jc .Ltask_spawn_rollback
+    mov [rbp + TASK_USER_STACK], rax
+    call vm_zero_frame
+    jc .Ltask_spawn_rollback
+    mov [rbp + TASK_KERNEL_STACK], rax
+    lea rdx, [rax + PAGE_SIZE - 16 - TASK_SAVE_WORKSPACE]
+    mov [rbp + TASK_CONTEXT], rdx
+    mov [rdx + TASK_SAVE_WORKSPACE], rbx
+    mov [rdx + TASK_SAVE_HANDOFF], r12
+    mov qword ptr [rdx + TASK_SAVE_SS], PROCESS_USER_DATA
+    mov qword ptr [rdx + TASK_SAVE_RSP], VM_USER_STACK_TOP
+    mov qword ptr [rdx + TASK_SAVE_FLAGS], 0x202
+    mov qword ptr [rdx + TASK_SAVE_CS], PROCESS_USER_CODE
+    mov qword ptr [rdx + TASK_SAVE_RIP], VM_USER_CODE
+    mov rdi, [rbp + TASK_CODE]
+    mov rsi, [rbp + TASK_USER_STACK]
+    call vm_create_user
+    test rax, rax
+    jz .Ltask_spawn_rollback
+    mov [rbp + TASK_ROOT], rax
+    mov qword ptr [rbp + TASK_TICKS_LEFT], TASK_BUDGET_TICKS
+    mov [rbp + TASK_PID], r15
+    mov qword ptr [rbp + TASK_STATE], TASK_RUNNABLE
+    inc qword ptr [rbx + TASKS_LAUNCHES]
+    mov rax, r15
+    jmp .Ltask_spawn_return
+.Ltask_spawn_rollback:
+    mov rdi, rbp
+    call tasks_release_resources
+    adc qword ptr [rbx + TASKS_FAILURE], 0
+    mov rax, -12
+    jmp .Ltask_spawn_return
+.Ltask_spawn_exists:
+    mov rax, -17
+.Ltask_spawn_return:
+    pop r15
+    pop r14
+    pop r13
+    pop rbp
+    pop rbx
+    ret
+.Ltask_spawn_invalid:
+    mov rax, PROCESS_BAD_ARGUMENT
+    ret
+
+# RDI record. The CPU must be on a different address space and stack.
+# Clear each allocation slot as it is released. CF denotes corruption.
+tasks_release_resources:
+    push rbp
+    push r13
+    push r14
+    mov r13, rdi
+    xor ebp, ebp
+    xor edi, edi
+    xchg rdi, [r13 + TASK_ROOT]
+    test rdi, rdi
+    jz .Ltask_release_frames
+    call vm_destroy_user
+    adc ebp, 0
+.Ltask_release_frames:
+    mov r14d, TASK_CODE
+.Ltask_release_next:
+    xor edi, edi
+    xchg rdi, [r13 + r14]
+    test rdi, rdi
+    jz .Ltask_release_skip
+    call frame_free
+    adc ebp, 0
+.Ltask_release_skip:
+    add r14d, 8
+    cmp r14d, TASK_KERNEL_STACK
+    jbe .Ltask_release_next
+    neg ebp
+    pop r14
+    pop r13
+    pop rbp
+    ret
+
+# Pick the next runnable slot after the previous task. R15 is nonzero
+# only for a timer-triggered scheduling attempt. Blocked tasks are skipped.
+tasks_schedule:
+    lea rdx, [rbx + TASKS_RECORDS]
+    mov ecx, TASK_CAPACITY - 1
+    test r13, r13
+    jz .Ltask_pick_next
+    mov rcx, r13
+    sub rcx, rdx
+    shr rcx, 7
+.Ltask_pick_next:
+    xor r8d, r8d
+.Ltask_pick_loop:
+    inc ecx
+    and ecx, TASK_CAPACITY - 1
+    mov rdi, rcx
+    shl rdi, 7
+    add rdi, rdx
+    cmp qword ptr [rdi + TASK_STATE], TASK_RUNNABLE
+    je .Ltask_pick_found
+    inc r8d
+    cmp r8d, TASK_CAPACITY
+    jb .Ltask_pick_loop
+    jmp .Ltask_no_runnable
+.Ltask_pick_found:
+    test r13, r13
+    jz .Ltask_dispatch
+    cmp r13, rdi
+    je .Ltask_dispatch
+    inc qword ptr [rbx + TASKS_SWITCHES]
+    test r15, r15
+    jz .Ltask_dispatch
+    inc qword ptr [rbx + TASKS_TIMER_SWITCHES]
+    inc qword ptr [r13 + TASK_PREEMPTIONS]
+
+.Ltask_dispatch:
+    mov qword ptr [rdi + TASK_STATE], TASK_RUNNING
+    mov [rbx + TASKS_CURRENT], rdi
+    mov rax, [rdi + TASK_ROOT]
+    mov cr3, rax
+    mov rsp, [rdi + TASK_CONTEXT]
+    lea rax, [rsp + TASK_SAVE_WORKSPACE]
+    mov [rbx + CPU_TSS + CPU_TSS_RSP0], rax
+.Ltask_restore:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rbp
+    pop rdx
+    pop rcx
+    pop rbx
+    pop rax
+    iretq
+
+.Ltask_no_runnable:
+    # This boot workload has no external wake sources. If any task stays
+    # blocked, report a deadlock instead of waiting forever inside HLT.
+    lea rdi, [rbx + TASKS_RECORDS]
+    mov ecx, TASK_CAPACITY
+.Ltask_check_blocked:
+    cmp qword ptr [rdi + TASK_STATE], TASK_BLOCKED_IPC
+    je .Ltask_deadlock
+    cmp qword ptr [rdi + TASK_STATE], TASK_BLOCKED_JOIN
+    je .Ltask_deadlock
+    add rdi, TASK_STRIDE
+    loop .Ltask_check_blocked
+    jmp .Ltasks_finish
+.Ltask_deadlock:
+    inc qword ptr [rbx + TASKS_FAILURE]
+    lea rsi, [rip + task_deadlock_message]
+    call serial_string
+
+.Ltasks_finish:
+    mov al, 0xff
+    out 0x21, al
+    mov rax, [rbx + VM_ROOT]
+    mov cr3, rax
+    mov rsp, [rbx + TASKS_RETURN_SP]
+    mov rax, [rbx + TASKS_OLD_CR0]
+    mov cr0, rax
+    mov rax, [rbx + TASKS_OLD_RSP0]
+    mov [rbx + CPU_TSS + CPU_TSS_RSP0], rax
+    mov qword ptr [rbx + TASKS_CURRENT], 0
+    mov qword ptr [rbx + TASKS_ACTIVE], 0
+    mov eax, CPU_DATA_SELECTOR
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+    call process_restore_gate
+    adc qword ptr [rbx + TASKS_FAILURE], 0
+    mov edi, TIMER_VECTOR
+    lea rsi, [rip + cpu_vector_table + TIMER_VECTOR * CPU_VECTOR_STRIDE]
+    call cpu_install_irq
+    adc qword ptr [rbx + TASKS_FAILURE], 0
+    lea r13, [rbx + TASKS_RECORDS]
+    mov ebp, TASK_CAPACITY
+.Ltask_cleanup_next:
+    mov rdi, r13
+    call tasks_release_resources
+    adc qword ptr [rbx + TASKS_FAILURE], 0
+    mov qword ptr [r13 + TASK_PID], 0
+    mov qword ptr [r13 + TASK_STATE], TASK_UNUSED
+    add r13, TASK_STRIDE
+    dec ebp
+    jnz .Ltask_cleanup_next
+    call ipc_reset
+    mov rax, [rbx + TASKS_RESULT]
+    or rax, [rbx + TASKS_FAILURE]
+    add rsp, 8
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    neg rax
+    ret
+
+# Timer IRQ and syscalls take the same saved frame. Interrupt gates leave
+# IF clear until the scheduler returns to a selected task.
+task_timer_interrupt:
+    task_save
+    mov al, 0x20
+    out 0x20, al
+    inc qword ptr [rbx + TASKS_TICKS]
+    dec qword ptr [r13 + TASK_TICKS_LEFT]
+    jz .Ltask_watchdog
+    mov qword ptr [r13 + TASK_STATE], TASK_RUNNABLE
+    mov r15d, 1
+    jmp tasks_schedule
+.Ltask_watchdog:
+    inc qword ptr [rbx + TASKS_WATCHDOGS]
+    mov eax, PROCESS_TIMEOUT
+    jmp task_terminate
+
+task_syscall:
+    task_save
+    mov rax, [r14 + TASK_SAVE_RAX]
+    test rax, rax
+    jz .Ltask_identity
+    cmp rax, PROCESS_CALL_EXIT
+    je .Ltask_exit
+    cmp rax, PROCESS_CALL_SEND
+    je .Ltask_send
+    cmp rax, PROCESS_CALL_RECEIVE
+    je .Ltask_receive
+    cmp rax, 6
+    je .Ltask_yield
+    cmp rax, 7
+    je .Ltask_preemptions
+    call task_service_dispatch
+    mov [r14 + TASK_SAVE_RAX], rax
+    cmp qword ptr [r13 + TASK_STATE], TASK_RUNNING
+    je .Ltask_restore
+    xor r15d, r15d
+    jmp tasks_schedule
+
+.Ltask_identity:
+    mov rax, [r13 + TASK_PID]
+    jmp .Ltask_syscall_return
+.Ltask_yield:
+    mov qword ptr [r14 + TASK_SAVE_RAX], 0
+    mov qword ptr [r13 + TASK_STATE], TASK_RUNNABLE
+    xor r15d, r15d
+    jmp tasks_schedule
+.Ltask_preemptions:
+    mov rax, [r13 + TASK_PREEMPTIONS]
+    jmp .Ltask_syscall_return
+
+.Ltask_exit:
+    cmp rdi, 255
+    ja .Ltask_bad_argument
+    mov rax, rdi
+    jmp task_terminate
+
+.Ltask_send:
+    cmp qword ptr [r13 + TASK_PID], TASK_SENDER
+    jne .Ltask_denied
+    mov rdx, rsi
+    mov rsi, rdi
+    mov edi, IPC_SEND_PID
+    call ipc_send
+    test rax, rax
+    jnz .Ltask_syscall_return
+    mov edi, TASK_RECEIVER
+    call tasks_find
+    test rax, rax
+    jz .Ltask_sent
+    cmp qword ptr [rax + TASK_STATE], TASK_BLOCKED_IPC
+    jne .Ltask_sent
+    mov rbp, rax
+    mov edi, IPC_RECEIVE_PID
+    mov esi, IPC_HANDLE
+    call ipc_receive
+    mov rdx, [rbp + TASK_CONTEXT]
+    mov [rdx + TASK_SAVE_RAX], rax
+    mov qword ptr [rbp + TASK_STATE], TASK_RUNNABLE
+    inc qword ptr [rbx + TASKS_IPC_WAKES]
+.Ltask_sent:
+    xor eax, eax
+    jmp .Ltask_syscall_return
+
+.Ltask_receive:
+    cmp qword ptr [r13 + TASK_PID], TASK_RECEIVER
+    jne .Ltask_denied
+    mov rsi, rdi
+    mov edi, IPC_RECEIVE_PID
+    call ipc_receive
+    cmp rax, IPC_WOULD_BLOCK
+    jne .Ltask_syscall_return
+    mov qword ptr [r13 + TASK_STATE], TASK_BLOCKED_IPC
+    inc qword ptr [rbx + TASKS_IPC_BLOCKS]
+    xor r15d, r15d
+    jmp tasks_schedule
+.Ltask_denied:
+    mov rax, IPC_DENIED
+    jmp .Ltask_syscall_return
+.Ltask_bad_argument:
+    mov rax, PROCESS_BAD_ARGUMENT
+.Ltask_syscall_return:
+    mov [r14 + TASK_SAVE_RAX], rax
+    jmp .Ltask_restore
+
+# Entered from the existing CPL3-only fault path with R12 pointing to
+# the normalized exception frame. Faulting code only terminates itself.
+task_fault:
+    lea rsi, [rip + process_fault_message]
+    call serial_string
+    call cpu_report_fault
+    mov eax, [r12]
+    add eax, 256
+    mov rbx, [r12 + 56]
+    mov r12, [r12 + 64]
+    mov r13, [rbx + TASKS_CURRENT]
+
+# Switch to the boot context before releasing the exiting task's pages.
+# A terminated record keeps just the exit status until a join consumes it.
+task_terminate:
+    mov [r13 + TASK_EXIT_STATUS], rax
+    mov qword ptr [r13 + TASK_STATE], TASK_TERMINATED
+    cmp qword ptr [r13 + TASK_PID], 1
+    jne .Ltask_reap
+    mov [rbx + TASKS_RESULT], rax
+.Ltask_reap:
+    mov rax, [rbx + VM_ROOT]
+    mov cr3, rax
+    mov rsp, [rbx + TASKS_RETURN_SP]
+    mov rdi, r13
+    call tasks_release_resources
+    adc qword ptr [rbx + TASKS_FAILURE], 0
+    inc qword ptr [rbx + TASKS_REAPS]
+    mov edi, 1
+    call tasks_find
+    test rax, rax
+    jz .Ltask_exit_dispatch
+    cmp qword ptr [rax + TASK_STATE], TASK_BLOCKED_JOIN
+    jne .Ltask_exit_dispatch
+    mov rcx, [r13 + TASK_PID]
+    cmp [rax + TASK_WAIT_PID], rcx
+    jne .Ltask_exit_dispatch
+    mov rbp, rax
+    mov rdi, r13
+    call tasks_collect
+    mov rdx, [rbp + TASK_CONTEXT]
+    mov [rdx + TASK_SAVE_RAX], rax
+    mov qword ptr [rbp + TASK_WAIT_PID], 0
+    mov qword ptr [rbp + TASK_STATE], TASK_RUNNABLE
+.Ltask_exit_dispatch:
+    xor r15d, r15d
+    jmp tasks_schedule
+
+task_deadlock_message: .asciz "INV tasks error: no runnable task can wake blocked services\r\n"
+
+.purgem task_save
