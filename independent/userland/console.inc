@@ -120,6 +120,10 @@ console_start:
     je .Lconsole_version
 
 .Lconsole_storage_command:
+    cmp r14d, 2
+    jb .Lconsole_cat_prefix
+    cmp word ptr [r15], 0x7063   # cp
+    je .Lconsole_copy_command
     cmp r14d, 4
     jb .Lconsole_cat_prefix
     cmp dword ptr [r15], 0x74696465   # edit
@@ -217,6 +221,86 @@ console_start:
     cmp rax, 1
     jbe .Lconsole_prompt
     lea rsi, [rip + console_edit_stopped]
+    jmp .Lconsole_report
+
+.Lconsole_copy_command:
+    cmp r14d, 2
+    je .Lconsole_copy_usage
+    cmp byte ptr [r15 + 2], ' '
+    jne .Lconsole_unknown
+    lea rdi, [r15 + 3]
+    lea rdx, [r14 - 3]
+.Lconsole_copy_skip_source:
+    test rdx, rdx
+    jz .Lconsole_copy_usage
+    cmp byte ptr [rdi], ' '
+    jne .Lconsole_copy_source
+    inc rdi
+    dec rdx
+    jmp .Lconsole_copy_skip_source
+.Lconsole_copy_source:
+    xor esi, esi
+.Lconsole_copy_find_source_end:
+    cmp rsi, rdx
+    jae .Lconsole_copy_usage
+    cmp byte ptr [rdi + rsi], ' '
+    je .Lconsole_copy_source_ready
+    inc esi
+    cmp esi, 31
+    jbe .Lconsole_copy_find_source_end
+    jmp .Lconsole_copy_usage
+.Lconsole_copy_source_ready:
+    lea rcx, [rdi + rsi]
+    sub rdx, rsi
+.Lconsole_copy_skip_destination:
+    test rdx, rdx
+    jz .Lconsole_copy_usage
+    cmp byte ptr [rcx], ' '
+    jne .Lconsole_copy_trim_destination
+    inc rcx
+    dec rdx
+    jmp .Lconsole_copy_skip_destination
+.Lconsole_copy_trim_destination:
+    cmp byte ptr [rcx + rdx - 1], ' '
+    jne .Lconsole_copy_check_destination
+    dec rdx
+    jmp .Lconsole_copy_trim_destination
+.Lconsole_copy_check_destination:
+    cmp rdx, 9
+    jne .Lconsole_copy_destination
+    movabs r8, 0x78742e6574617473   # state.tx
+    cmp [rcx], r8
+    jne .Lconsole_copy_destination
+    cmp byte ptr [rcx + 8], 't'
+    jne .Lconsole_copy_destination
+    call console_read_file
+    test rax, rax
+    js .Lconsole_report
+    lea rdi, [r15 + CONSOLE_FILE_BUFFER]
+    mov rsi, rax
+    mov eax, CONSOLE_CREATE_STATE
+    int 0x80
+    lea rsi, [rip + console_copied]
+    test rax, rax
+    jg .Lconsole_report
+    lea rsi, [rip + console_state_exists]
+    cmp rax, -17
+    je .Lconsole_report
+    lea rsi, [rip + console_volume_full]
+    cmp rax, -28
+    je .Lconsole_report
+    lea rsi, [rip + console_copy_denied]
+    cmp rax, -30
+    je .Lconsole_report
+    cmp rax, -13
+    je .Lconsole_report
+    lea rsi, [rip + console_copy_error]
+    jmp .Lconsole_report
+.Lconsole_copy_usage:
+    lea rsi, [rip + console_copy_usage]
+    jmp .Lconsole_report
+.Lconsole_copy_destination:
+    lea rsi, [rip + console_copy_destination]
     jmp .Lconsole_report
 
 .Lconsole_write_command:
@@ -377,14 +461,15 @@ console_list:
     pop rbx
     ret
 
-# Open and close one file with a single bounded bulk read. Leave accepted
-# file bytes unchanged. Other control bytes are outside the console ABI.
-console_cat:
+# Read one whole file into the shared file buffer. On failure RSI identifies
+# the step that failed. The source handle is closed before returning.
+console_read_file:
     push rbx
     mov eax, CONSOLE_OPEN
     int 0x80
+    lea rsi, [rip + console_open_error]
     test rax, rax
-    js .Lconsole_open_failed
+    js .Lconsole_read_file_done
     mov rbx, rax
     mov rdi, rbx
     xor esi, esi
@@ -396,8 +481,18 @@ console_cat:
     mov rdi, rbx
     mov eax, CONSOLE_CLOSE
     int 0x80
-    test r8, r8
-    js .Lconsole_read_failed
+    mov rax, r8
+    lea rsi, [rip + console_read_error]
+.Lconsole_read_file_done:
+    pop rbx
+    ret
+
+# Emit supported console characters without changing the file contents.
+console_cat:
+    call console_read_file
+    test rax, rax
+    js .Lconsole_cat_error
+    mov r8, rax
     lea r9, [r15 + CONSOLE_FILE_BUFFER]
 .Lconsole_file_byte:
     test r8, r8
@@ -419,15 +514,9 @@ console_cat:
     mov eax, CONSOLE_PUTCHAR
     int 0x80
     jmp .Lconsole_file_byte
-.Lconsole_open_failed:
-    lea rsi, [rip + console_open_error]
-    jmp .Lconsole_cat_error
-.Lconsole_read_failed:
-    lea rsi, [rip + console_read_error]
 .Lconsole_cat_error:
-    call console_puts
+    jmp console_puts
 .Lconsole_cat_done:
-    pop rbx
     ret
 
 # Launch a native child through an owned file handle and wait for its exit.
@@ -493,7 +582,7 @@ console_puts:
 console_prompt: .asciz "invariant> "
 console_newline: .asciz "\r\n"
 console_erase: .asciz "\b \b"
-console_help_text: .asciz "help  version  ls  cat <name>  run <name>  edit <name>  exit\r\nfsinfo  write <name> <text>  create <text> (state.txt)\r\n"
+console_help_text: .asciz "help  version  ls  cat <name>  run <name>  edit <name>  exit\r\nfsinfo  write <name> <text>  create <text> (state.txt)  cp <source> state.txt\r\n"
 console_version_text: .asciz "Invariant OS 0.2.0\r\n"
 console_unknown_text: .asciz "Unknown command\r\n"
 console_usage_text: .asciz "Usage: cat <name>\r\n"
@@ -520,4 +609,9 @@ console_volume_missing: .asciz "No mounted volume\r\n"
 console_volume_v1: .asciz "V1 volume (read-only)\r\n"
 console_volume_generation_ro: .asciz "Generation volume (read-only)\r\n"
 console_volume_generation_rw: .asciz "Generation volume (writable)\r\n"
+console_copy_usage: .asciz "Usage: cp <source> state.txt\r\n"
+console_copy_destination: .asciz "Copy destination must be state.txt\r\n"
+console_copied: .asciz "Copied\r\n"
+console_copy_denied: .asciz "Copy denied\r\n"
+console_copy_error: .asciz "Cannot copy file\r\n"
 console_end:
