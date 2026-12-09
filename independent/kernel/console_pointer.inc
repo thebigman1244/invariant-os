@@ -25,10 +25,19 @@ console_pointer_init:
 console_pointer_poll:
     cmp byte ptr [rbx + MOUSE_READY], 1
     jne .Lpointer_done
-    sub rsp, 24
+    sub rsp, 8
     call mouse_poll
-    test eax, eax
-    jz .Lpointer_poll_done
+    mov rdi, rax
+    call framebuffer_pointer_apply
+    add rsp, 8
+    ret
+
+# Apply the signed movement from a trusted PS/2 packet.
+framebuffer_pointer_apply:
+    test edi, edi
+    jz .Lpointer_done
+    sub rsp, 24
+    mov eax, edi
     movsx edi, ax
     sar eax, 16
     mov esi, [rbx + POINTER_STATE + POINTER_Y]
@@ -80,13 +89,16 @@ console_pointer_repaint:
     lea r9, [r8 + POINTER_STATE]
     cmp byte ptr [r9 + POINTER_VISIBLE], 1
     jne .Lpointer_done
-    mov rsi, [r8 + TEXT_SCREEN_STATE + TEXT_PITCH]
+    mov esi, [r12 + CTX_FB_STRIDE]
+    shl esi, 2
     mov eax, [r9 + POINTER_Y]
     mov ecx, [r9 + POINTER_X]
     mov r10d, [r12 + CTX_FB_WIDTH]
     sub r10d, ecx
+    jbe .Lpointer_done
     mov r11d, [r12 + CTX_FB_HEIGHT]
     sub r11d, eax
+    jbe .Lpointer_done
     imul rax, rsi
     lea rdx, [rax + rcx * 4]
     add rdx, [r8 + FB_VIRTUAL_ADDRESS]

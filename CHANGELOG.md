@@ -2,6 +2,9 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added typed function declarations, calls and results, with compile-time checking of the complete native call stack.
+- Added click focus and owner-scoped pointer events to the profile-31 surface scene. The focused press owner receives release even when the pointer leaves its tile.
+
 - Added a one-use UDP exchange grant for a specific ring-3 task in QEMU profile 30. The fixed peer and bounded buffers stay under kernel control.
 
 - Added a common kernel launch gate and a development build that denies volume executables at startup and in the console.

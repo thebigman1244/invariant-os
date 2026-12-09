@@ -27,6 +27,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | IVX1 assembler | Host encoding and validation tests, assembled program execution in both graphical and headless console fixtures, and separate native runs for selected assembly paths |
 | IVXO linking | Host symbol and relocation checks, failed-output preservation, and a native call across both independently assembled module orders |
 | Typed locals | Native execution of immutable local bindings in both branch paths and an overflowing branch |
+| Typed functions | Nested functions, branch selection, function reuse, typed results and overflow in native IVX1, plus host recursion and stack-limit checks |
 | Native editor | Foreground PS/2 input, one-step undo for append, replacement, and deletion, failed edits preserving undo, read-only denial, and ordinary IVX1 children lacking terminal access |
 | Binary copy | Exact 512-byte copy to a new `state.txt`, invalid arguments, denied writes, existing destination, unchanged source image, and readability after cold reboot |
 | State rename and remove | Read-only and protected-name denial, existing destination preservation, authorized rename and removal, and committed state after reboot |
@@ -44,14 +45,15 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Isolated UDP | Profile 29 resolves the peer by ARP and accepts a checked UDP reply. Six separate guests reject invalid replies. |
 | Ring-3 UDP grant | Profile 30 checks ownership, length and span rejection before I/O, single use, exact payload copy, and unchanged output on checksum or capacity failure |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
+| Surface pointer focus | Profile 31 verifies owner-only clicks and local motion, release beyond the tile, focus clearing, clipped pointer pixels and fault cleanup, and no-VGA denial |
 | Typed volume export | Launcher validation, byte-identical export, destination protection, and cold-reboot nested reads |
 
 For a manual graphical smoke test, build with `python3 tools/build.py --console`, then run `python3 tools/run_qemu.py --display --image build/console/invariant-os.img`. At the `invariant>` prompt, enter `help`, `version`, and `exit`. To exercise volume commands, follow the [console build and sample program](../README.md#native-console).
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 58 host unit tests
-and 71 verification pass markers at code commit `8924d0e`. The markers cover
+The [development tracker](development-state.json) records 66 host unit tests
+and 74 verification pass markers at code commit `4eb0349`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -68,6 +70,9 @@ executables in the headless console. Both return `0x0049`. The suite saves
 the transcript as `linked-ivx1.txt`. The compiled local fixtures return
 73, 42, and 255. Their transcript is `native-typed-locals.txt`. A separate
 byte comparison checked that old sources without locals emit identical IVX1.
+The typed function fixtures return 73, 50, and 255 through nested calls,
+reused functions, and an overflow path. Their transcript is
+`native-typed-functions.txt`.
 
 The editor suite checks undo after append, replacement, and deletion. A
 failed line command and a rejected empty-file save preserve the pending
@@ -89,6 +94,11 @@ pixels. The no-VGA guest runs the console through serial.
 In profile 25, two native tasks present their own surfaces. QMP captures
 verify exact RGB pixels before and after release or fault, plus clipping at
 the framebuffer edge. The no-VGA guest verifies surface-creation denial.
+Profile 31 adds real PS/2 pointer input through QMP. The regression covers
+the previously missed release beyond the pressed tile, delivery to the
+press owner, and focus clearing after an outside click. The graphical and
+headless cases save `surface-input-native.txt` and `surface-input-headless.txt`.
+
 A separate VFS probe confirmed that accepted directory selections revoke
 existing read and replacement handles, while rejected requests preserve them.
 

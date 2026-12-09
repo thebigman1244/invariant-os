@@ -43,10 +43,10 @@ non-fixed identities, permission grants, and general executable discovery.
 Additional architectural faults need a consistent containment policy before
 accepting external user executables.
 
-The graphical console draws a clipped PS/2 pointer. Profile 25 separately
-checks application-owned pixel surfaces and cleanup. Next, route pointer
-events and button actions through a trusted display service and define
-surface focus and placement. Later work includes a compositor,
+The graphical console draws a clipped PS/2 pointer. Test profiles verify
+application-owned surfaces, pointer focus, and cleanup. Next, carry that
+ownership and input policy into a trusted display service with ordinary
+application placement. Later work includes a compositor,
 native applications, package updates,
 installation and recovery.
 

@@ -21,9 +21,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from build import ROOT, assemble_kernel, build
 from console_qemu import check_console, check_denied_volume_launch, check_export
+from functions_qemu import check_functions_console
 from linker_qemu import check_linked_console
 from locals_qemu import check_locals_console
 from directory_qemu import check_directory_volumes
+from surface_input_qemu import check_surface_input
 from surface_qemu import check_surfaces
 from ethernet_qemu import check_arp_echo, check_ethernet, check_ipv4_echo, check_udp, check_udp_task
 from typed_export_qemu import check_typed_export
@@ -661,6 +663,8 @@ def main():
                                  args.evidence_dir, image=console_image)
             check_locals_console(configuration, scratch / "native-typed-locals", clang, args.timeout,
                                  args.evidence_dir, image=console_image)
+            check_functions_console(configuration, scratch / "native-typed-functions", clang, args.timeout,
+                                    args.evidence_dir, image=console_image)
             check_export(configuration, scratch / "console-export", console_image,
                          args.timeout, args.evidence_dir)
             check_directory_volumes(configuration, scratch / "typed-volume", console_image,
@@ -669,6 +673,8 @@ def main():
                                args.timeout, args.evidence_dir)
             check_surfaces(configuration, scratch / "owned-surfaces", clang,
                            args.timeout, args.evidence_dir)
+            check_surface_input(configuration, scratch / "surface-input", clang,
+                                args.timeout, args.evidence_dir)
 
 
 if __name__ == "__main__":
