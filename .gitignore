@@ -1,11 +1,1 @@
-out/
-.venv/
-__pycache__/
-*.pyc
-*.iso
-*.deb
-*.zip
-.env
-.env.*
 .DS_Store
-Thumbs.db

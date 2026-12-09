@@ -1,0 +1,111 @@
+# Invariant OS development build
+
+This is the x86-64 UEFI development build of Invariant OS 0.2.0. The independent system and its build live under `independent/`. The earlier
+Debian/KDE prototype is preserved in the
+[`archive/debian-kde-alpha8` branch](https://github.com/thebigman1244/invariant-os/tree/archive/debian-kde-alpha8).
+
+The guest boots from a GPT disk image. Original UEFI assembly loads
+`KERNEL.BIN`, validates the image, obtains the final firmware memory map, and
+exits boot services. The loader switches to a reserved stack and transfers
+control to the original x86-64 kernel. It installs its own CPU and memory
+tables, preempts two kernel threads, and runs isolated ring-3 programs.
+Those programs use register-only syscalls and a bounded capability FIFO.
+A native init supervises services, and the kernel can read a CRC-checked
+[Invariant volume](docs/VOLUME.md) from a secondary Virtio disk.
+Two tasks compiled from Invariant Language run as native IVX1 executables.
+The guest reports the results over COM1 and halts.
+
+See the [architecture and threat model](docs/ARCHITECTURE.md) and
+[current validation and known issues](docs/DEVELOPMENT.md), or the
+[historical first-boot record](docs/VALIDATION.md).
+
+## Host tools
+
+- Python 3.10 or newer, with its standard library.
+- Clang with the x86-64 integrated assembler reachable as `clang`. The build
+  accepts `--clang` with an alternative executable name or path.
+- For VM checks, `qemu-system-x86_64` with q35/TCG and a matched non-Secure-Boot
+  x64 OVMF code image and variable template. The runner copies the template
+  for each guest. It creates a temporary overlay for the raw disk by default
+  and disables networking.
+
+Python scripts run from macOS, Linux, or Windows with the same arguments.
+The milestone was tested on macOS. A native Windows test is still pending.
+
+## Build and boot
+
+From `independent/` on macOS or Linux:
+
+```sh
+python3 tools/build.py
+python3 tools/run_qemu.py
+python3 -m unittest discover -s tests
+python3 tests/check.py
+```
+
+The first command writes `build/BOOTX64.EFI`, `build/KERNEL.BIN`, and
+`build/invariant-os.img`. The VM shows the COM1 console in the terminal. At
+the idle marker it stays halted until you stop QEMU with Ctrl+C. Pass
+`--image` to boot a supplied image instead of the default build.
+
+On Windows 11 in PowerShell, put Python, Clang, and QEMU on PATH. Set the two
+firmware variables to the full paths for your matching firmware files. For
+a QEMU distribution with the same bundled image names:
+
+```powershell
+$env:INVARIANT_OVMF_CODE = 'C:\Program Files\qemu\share\edk2-x86_64-code.fd'
+$env:INVARIANT_OVMF_VARS = 'C:\Program Files\qemu\share\edk2-i386-vars.fd'
+py -3 tools/build.py
+py -3 tools/run_qemu.py
+py -3 -m unittest discover -s tests
+py -3 tests/check.py
+```
+
+The matching QEMU variable template can be named `edk2-i386-vars.fd` even
+when paired with x86-64 firmware. Adjust the example paths for your
+distribution. Both the runner and the tests accept
+`--firmware-code PATH --firmware-vars PATH` and `--qemu PATH`. On macOS they
+can locate Homebrew QEMU's bundled images automatically. On Linux they also
+check the common `/usr/share/OVMF` location for the 4 MiB pair.
+
+The test script rebuilds all three artifacts twice, checks the GPT
+headers and tables, boots two guest memory configurations, queries the CPU
+halt state, checks four invalid or missing kernel images, and runs
+guest variants for CPU exceptions, allocator limits, and user-page protections. Use
+`--build-only` for the build and image checks without a VM. Use
+`--evidence-dir PATH` to retain diagnostics and `--jobs 2` to run two guests
+at a time. These commands use regular virtual disk image files only.
+
+Use `python3 tools/run_qemu.py --display` to open the VM display and see the
+kernel's GOP calibration pattern. The kernel discovers the linear RGB or BGR
+aperture through UEFI and maps it supervisor-only. Serial output remains
+available through headless boots.
+
+## Native console
+
+Build the optional console image and boot it with the normal serial terminal:
+
+```sh
+python3 tools/build.py --console
+python3 tools/run_qemu.py --image build/console/invariant-os.img
+```
+
+The prompt is `invariant>`. Commands are `help`, `version`, `ls`,
+`cat <name>`, `run <name>`, and `exit`. Attach a root volume using `--volume` to
+enumerate files and read their text. The shell runs as native ring-3 init,
+uses a short fixed command line, and opens files through the VFS. It sleeps
+on the PIT between empty UART reads. Pass `--display` to open a QEMU window with the same console on the guest
+framebuffer. The emulated keyboard works in that window, and the UART stays
+available. Interactive file commands are read-only.
+
+`run` starts an IVX1 executable as an isolated child and prints its exit
+status in hexadecimal. For a sample executable:
+
+```sh
+python3 language/compiler.py userland/volume-status.iv build/app.ivx
+python3 tools/mkvolume.py build/console-sample.img build/app.ivx
+python3 tools/run_qemu.py --image build/console/invariant-os.img --display --volume build/console-sample.img
+```
+
+At the console prompt, enter `run app.ivx`. The sample exits with status
+73, displayed as `0x0049`.

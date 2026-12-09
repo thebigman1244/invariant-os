@@ -1,0 +1,30 @@
+# Testing Invariant OS
+
+Run these commands from `independent/` with Python 3.10 or newer and Clang's integrated x86-64 assembler available on `PATH`. VM checks also need `qemu-system-x86_64` and a matching pair of non-Secure-Boot x64 OVMF code and variable-template files.
+
+```sh
+python3 -m compileall -q tools tests language
+python3 -m unittest discover -s tests
+python3 tools/build.py
+python3 tests/check.py --jobs 2 --evidence-dir build/evidence
+```
+
+The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pair on Linux. To select a different pair, pass `--firmware-code PATH --firmware-vars PATH` or set `INVARIANT_OVMF_CODE` and `INVARIANT_OVMF_VARS`. Use `--qemu PATH` for an alternate QEMU executable and `--timeout SECONDS` on a slower host. `python3 tests/check.py --build-only` runs the deterministic build and disk structure checks without starting QEMU.
+
+## Coverage
+
+| Check | What it exercises |
+| --- | --- |
+| Host unit tests | Compiler semantics and error handling, generation volume selection, and malformed volume handling |
+| Clean builds | Byte equality for the EFI loader, kernel, and raw image. Protective MBR and both GPT copies. |
+| Boot and kernel | 256 MiB and 512 MiB boots, malformed or missing kernel rejection, exception handling, memory protection, scheduling, IPC, and resource reclamation |
+| Storage | Virtio I/O, CRC and capability checks, recovery from incomplete generations, and persistence after a fresh VM boot |
+| Console | UART commands, headless operation, PS/2 keyboard input, framebuffer output, and isolated IVX1 launch |
+
+For a manual graphical smoke test, build with `python3 tools/build.py --console`, then run `python3 tools/run_qemu.py --display --image build/console/invariant-os.img`. At the `invariant>` prompt, enter `help`, `version`, and `exit`. To exercise volume commands, follow the [console build and sample program](../README.md#native-console).
+
+## Verified checkpoint
+
+The [development tracker](development-state.json) records nine host unit tests and 45 QEMU cases for code commit `4134aef`. The recorded environment is Apple Silicon macOS 26.5.2, Apple Clang 17.0.0, Python 3.14.4, and QEMU 11.1.2 with a single q35 guest CPU under TCG and x64 EDK II. The [first-boot validation](VALIDATION.md) records the firmware hashes used on that host.
+
+GitHub Actions is disabled for the repository. Native Linux and Windows host runs and physical x86-64 hardware are pending verification.

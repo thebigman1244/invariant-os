@@ -1,0 +1,38 @@
+# Invariant OS architecture
+
+The current target is a single-vCPU x86-64 QEMU guest with q35 hardware and x64 UEFI. The bootloader, kernel, drivers, and console run native assembly. The guest image uses original Invariant code. The host supplies the build tools, emulator, and firmware.
+
+## Boot and memory
+
+1. UEFI starts `EFI/BOOT/BOOTX64.EFI` from the GPT disk's FAT32 system partition. The loader opens `KERNEL.BIN` from that same partition.
+2. The loader checks the kernel's 16-byte `IVK1` header, total size (at most 64 KiB), and entry offset. It reserves memory for the kernel, stack, memory map, and workspace. It refreshes the memory map and retries within a fixed limit if firmware rejects the map key.
+3. After `ExitBootServices`, the loader switches stacks and jumps to the kernel with the `IVH1` handoff pointer in RDI. The handoff carries the final firmware memory map and optional GOP framebuffer information. See the [boot ABI](../boot/abi.inc).
+4. The kernel installs its own GDT, TSS, IDT, and page tables. A dedicated IST stack handles double faults. A bitmap allocator tracks 4 KiB conventional-memory frames from 1 MiB to 1 GiB. The supervisor identity map protects kernel text from writes, marks writable pages non-executable, and leaves the null page and bootstrap stack guard unmapped.
+
+The primary boot image contains the loader and kernel. The guest uses a secondary Virtio disk for the native root volume.
+
+## Tasks and system calls
+
+The scheduler uses PIT interrupts to preempt CPL3 tasks and wake sleepers. Each task has private page tables, a read-only executable code page, a writable non-executable user stack, and a separate kernel stack. The kernel tracks runnable and blocked states, a per-task CPU budget, and exit status until init reaps it. Supported user faults terminate the faulting task. Kernel faults use the serial diagnostic and halt path.
+
+The guest calls the kernel with `int 0x80`. RAX holds the operation number and the result. Negative results denote errors. The initial interface covers task identity and exit, a fixed capability-checked FIFO, service spawn and wait, yield and timer sleep, file operations, and console input and output. The scheduled file calls check task authority, opaque handle ownership, and the whole user buffer before copying. See the [service dispatcher](../kernel/services.inc) and the [volume ABI](VOLUME.md).
+
+Native init supervises a built-in service catalog and can launch a validated IVX1 image from a mounted volume. A volume-launched child receives a separate address space and starts without the parent’s VFS or IPC grants. The [Invariant Language compiler](../language/README.md) runs under host Python and produces IVX1 for a small typed integer subset.
+
+## Storage and console
+
+The kernel drives a legacy Virtio block device and mounts the [Invariant root volume](VOLUME.md). Root enumeration and reads verify bounds and CRCs. The generation format keeps two copies of the flat root. A replacement writes and flushes the inactive payload, then writes and flushes its commit record. Mount chooses the highest complete and valid generation. On writable fixtures, init can replace `hello.txt` and `state.txt` or create `state.txt`. A disk commit attempt invalidates earlier file handles.
+
+The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its `ls`, `cat`, and `run` commands use root-volume system calls. The standard launcher copies any supplied volume into a temporary read-only disk and disables networking.
+
+## Trust boundaries and limits
+
+The development configuration trusts the host, emulator, firmware, and supplied boot artifacts. Boot images are unsigned. File and generation CRCs detect corruption. The guest checks executable structure, task identity, and user address ranges. Isolation still shares a privileged kernel, which includes the display, input, and block drivers. Fault containment has been tested for selected exceptions and does not cover every architectural fault. The current target has one CPU, integer-only task contexts, and a fixed capability and service policy.
+
+The [security policy](../../SECURITY.md) describes how to report problems. The [testing guide](TESTING.md) identifies the verified configuration and checks.
+
+## Build dependencies and roadmap
+
+Clang's integrated assembler emits x86-64 COFF on the host. Python extracts the position-independent payloads, packages the EFI executable and kernel, and builds the disk image. The guest payload contains no host OS libraries or Python runtime. QEMU with TCG and EDK II supplies the test platform.
+
+The [development roadmap](NEXT-STEPS.md) tracks general file permissions, service lifecycle and device boundaries, application UI, networking, packaging, and installation. Self-hosting still requires a native toolchain, build utilities, and an auditable bootstrap chain. The [language documentation](../language/README.md) describes the compiler subset available today.

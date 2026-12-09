@@ -1,0 +1,243 @@
+# The q35 i8042 translates device scan code set 2 into PC scan code set 1.
+# This bootstrap driver polls with IRQ1 and the auxiliary port disabled.
+.equ KBD_WORKSPACE, 106000
+.equ KBD_READY, KBD_WORKSPACE
+.equ KBD_SHIFT, KBD_WORKSPACE + 1
+.equ KBD_SKIP, KBD_WORKSPACE + 2
+.equ KBD_DATA, 0x60
+.equ KBD_STATUS, 0x64
+.equ KBD_OUTPUT_FULL, 1 << 0
+.equ KBD_INPUT_FULL, 1 << 1
+.equ KBD_OUTPUT_AUX, 1 << 5
+.equ KBD_OUTPUT_ERROR, (1 << 6) | (1 << 7)
+.equ KBD_WAIT_LIMIT, 8192
+.equ KBD_DRAIN_LIMIT, 32
+
+# R12 handoff. Clear carry once the first port and scanning are configured.
+keyboard_init:
+    sub rsp, 8
+    mov r8, [r12 + CTX_WORKSPACE]
+    mov dword ptr [r8 + KBD_WORKSPACE], 0
+    mov al, 0xad                       # Disable the first port.
+    call keyboard_controller_command
+    jc .Lkbd_init_failed
+    mov al, 0xa7                       # Disable the auxiliary port.
+    call keyboard_controller_command
+    jc .Lkbd_init_failed
+
+    mov ecx, KBD_DRAIN_LIMIT
+.Lkbd_init_drain:
+    in al, KBD_STATUS
+    test al, KBD_OUTPUT_FULL
+    jz .Lkbd_read_configuration
+    in al, KBD_DATA
+    loop .Lkbd_init_drain
+    jmp .Lkbd_init_failed
+
+.Lkbd_read_configuration:
+    mov al, 0x20
+    call keyboard_controller_command
+    jc .Lkbd_init_failed
+    call keyboard_wait_reply
+    jc .Lkbd_init_failed
+    # Clear both IRQ enables and translation. The port clocks are still off.
+    and al, 0xbc
+    mov r9b, al
+    call keyboard_write_configuration
+    jc .Lkbd_init_failed
+    mov al, 0xae
+    call keyboard_controller_command
+    jc .Lkbd_init_failed
+
+    mov al, 0xf5                       # Stop scanning while changing sets.
+    call keyboard_device_command
+    jc .Lkbd_init_failed
+    mov al, 0xf0
+    call keyboard_device_command
+    jc .Lkbd_init_failed
+    mov al, 2
+    call keyboard_device_command
+    jc .Lkbd_init_failed
+
+    and r9b, 0xef                      # Keep the first port enabled.
+    or r9b, 0x40                       # Translate set 2 into set 1.
+    call keyboard_write_configuration
+    jc .Lkbd_init_failed
+    mov al, 0xf4
+    call keyboard_device_command
+    jc .Lkbd_init_failed
+    mov byte ptr [r8 + KBD_READY], 1
+    add rsp, 8
+    clc
+    ret
+.Lkbd_init_failed:
+    add rsp, 8
+    stc
+    ret
+
+# R9B carries the new controller configuration.
+keyboard_write_configuration:
+    sub rsp, 8
+    mov al, 0x60
+    call keyboard_controller_command
+    lea rsp, [rsp + 8]
+    jc .Lkbd_io_failed
+    mov al, r9b
+    jmp keyboard_write_data
+
+keyboard_controller_command:
+    mov edx, KBD_STATUS
+    jmp keyboard_write_port
+keyboard_write_data:
+    mov edx, KBD_DATA
+keyboard_write_port:
+    mov ah, al
+    mov ecx, KBD_WAIT_LIMIT
+.Lkbd_wait_input:
+    in al, KBD_STATUS
+    test al, KBD_INPUT_FULL
+    jz .Lkbd_write
+    pause
+    loop .Lkbd_wait_input
+    jmp .Lkbd_io_failed
+.Lkbd_write:
+    mov al, ah
+    out dx, al
+    clc
+    ret
+
+# AL is a command or parameter. Retry device RESEND responses at most twice.
+keyboard_device_command:
+    sub rsp, 8
+    mov r10b, al
+    mov r11d, 3
+.Lkbd_device_send:
+    mov al, r10b
+    call keyboard_write_data
+    jc .Lkbd_device_failed
+    call keyboard_wait_reply
+    jc .Lkbd_device_failed
+    cmp al, 0xfa
+    je .Lkbd_device_done
+    cmp al, 0xfe
+    jne .Lkbd_device_failed
+    dec r11d
+    jnz .Lkbd_device_send
+.Lkbd_device_failed:
+    add rsp, 8
+    stc
+    ret
+.Lkbd_device_done:
+    add rsp, 8
+    clc
+    ret
+
+keyboard_wait_reply:
+    mov ecx, KBD_WAIT_LIMIT
+.Lkbd_wait_output:
+    in al, KBD_STATUS
+    test al, KBD_OUTPUT_FULL
+    jz .Lkbd_reply_next
+    mov ah, al
+    in al, KBD_DATA
+    test ah, KBD_OUTPUT_AUX | KBD_OUTPUT_ERROR
+    jz .Lkbd_reply_ok
+.Lkbd_reply_next:
+    pause
+    loop .Lkbd_wait_output
+.Lkbd_io_failed:
+    stc
+    ret
+.Lkbd_reply_ok:
+    clc
+    ret
+
+# Return one ASCII make event in EAX, or zero. Modifier presses/releases and
+# unsupported sequences are consumed up to the same bounded drain budget.
+keyboard_poll:
+    mov r8, [r12 + CTX_WORKSPACE]
+    cmp byte ptr [r8 + KBD_READY], 1
+    jne .Lkbd_no_key
+    mov ecx, KBD_DRAIN_LIMIT
+.Lkbd_poll_next:
+    in al, KBD_STATUS
+    test al, KBD_OUTPUT_FULL
+    jz .Lkbd_no_key
+    mov ah, al
+    in al, KBD_DATA
+    test ah, KBD_OUTPUT_AUX | KBD_OUTPUT_ERROR
+    jnz .Lkbd_poll_continue
+    cmp byte ptr [r8 + KBD_SKIP], 0
+    jne .Lkbd_skip_byte
+    cmp al, 0xe0
+    je .Lkbd_extended
+    cmp al, 0xe1
+    je .Lkbd_pause
+    cmp al, 0x2a
+    je .Lkbd_left_make
+    cmp al, 0xaa
+    je .Lkbd_left_break
+    cmp al, 0x36
+    je .Lkbd_right_make
+    cmp al, 0xb6
+    je .Lkbd_right_break
+    movzx edx, al
+    cmp edx, 0x39
+    ja .Lkbd_poll_continue
+    lea rax, [rip + keyboard_unshifted]
+    cmp byte ptr [r8 + KBD_SHIFT], 0
+    je .Lkbd_translate
+    lea rax, [rip + keyboard_shifted]
+.Lkbd_translate:
+    movzx eax, byte ptr [rax + rdx]
+    test eax, eax
+    jnz .Lkbd_event
+.Lkbd_poll_continue:
+    dec ecx
+    jnz .Lkbd_poll_next
+.Lkbd_no_key:
+    xor eax, eax
+.Lkbd_event:
+    ret
+
+.Lkbd_skip_byte:
+    dec byte ptr [r8 + KBD_SKIP]
+    jmp .Lkbd_poll_continue
+.Lkbd_extended:
+    mov byte ptr [r8 + KBD_SKIP], 1
+    jmp .Lkbd_poll_continue
+.Lkbd_pause:
+    mov byte ptr [r8 + KBD_SKIP], 5
+    jmp .Lkbd_poll_continue
+.Lkbd_left_make:
+    or byte ptr [r8 + KBD_SHIFT], 1
+    jmp .Lkbd_poll_continue
+.Lkbd_left_break:
+    and byte ptr [r8 + KBD_SHIFT], 0xfe
+    jmp .Lkbd_poll_continue
+.Lkbd_right_make:
+    or byte ptr [r8 + KBD_SHIFT], 2
+    jmp .Lkbd_poll_continue
+.Lkbd_right_break:
+    and byte ptr [r8 + KBD_SHIFT], 0xfd
+    jmp .Lkbd_poll_continue
+
+keyboard_unshifted:
+    .byte 0, 0, '1', '2', '3', '4', '5', '6'
+    .byte '7', '8', '9', '0', '-', '=', 8, 9
+    .byte 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i'
+    .byte 'o', 'p', '[', ']', 13, 0, 'a', 's'
+    .byte 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';'
+    .byte 39, 96, 0, 92, 'z', 'x', 'c', 'v'
+    .byte 'b', 'n', 'm', ',', '.', '/', 0, 0
+    .byte 0, ' '
+
+keyboard_shifted:
+    .byte 0, 0, '!', '@', '#', '$', '%', '^'
+    .byte '&', '*', '(', ')', '_', '+', 8, 9
+    .byte 'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I'
+    .byte 'O', 'P', '{', '}', 13, 0, 'A', 'S'
+    .byte 'D', 'F', 'G', 'H', 'J', 'K', 'L', ':'
+    .byte '"', '~', 0, '|', 'Z', 'X', 'C', 'V'
+    .byte 'B', 'N', 'M', '<', '>', '?', 0, 0
+    .byte 0, ' '

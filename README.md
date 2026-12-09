@@ -1,120 +1,132 @@
 # Invariant OS
 
-**0.1.0-alpha1 — live-only prototype**
+Invariant OS is an experimental x86-64 operating system with its own UEFI
+loader, assembly kernel, filesystem, and native executable format. It explores
+application isolation using ordinary processes with private address spaces and
+explicit capabilities. Its long-term goal is to build native applications and
+the operating system itself using an original, self-hosted toolchain.
 
-A Debian 13 / KDE Plasma desktop project with a custom native control center.
-The source archive is a starter project with a build recipe, **not a bootable ISO**.
-A successful ISO build and a real VM boot test are required before claiming
-that this release boots. See `docs/VALIDATION.md` for the checks actually run.
+## Development status
 
-Start with **[START-HERE.md](START-HERE.md)**.
+The current development build is **0.2.0**. The
+[development tracker](independent/docs/development-state.json) records the
+verified code commit and test evidence.
 
-## Implemented in this source
+- **Verified in QEMU.** Independent UEFI boot, preemptive ring-3 tasks,
+  capability-scoped IPC, recoverable storage commits, native executable
+  loading, and a console with PS/2 keyboard, framebuffer, and UART support.
+  The console can list and read files and run programs from a root volume.
+- **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
+  Graphics testing covers the emulated GOP framebuffer. Writable storage
+  tests use disposable images and a narrowly scoped init policy.
+- **In development.** Interactive persistent-volume operations and broader
+  filesystem permissions.
+- **Planned.** Graphical desktop, mouse input, networking, package management,
+  virtual-disk installation, native development tools, and self-hosting.
 
-- Debian live-build recipe targeting amd64 and including BIOS/UEFI boot components.
-- Invariant Center: Overview, curated searchable shortcuts, Hardware and About.
-- `invariant info`, `invariant doctor`, and `invariant center` commands.
-- KDE Breeze Dark defaults and a configurable welcome screen at sign-in.
-- A separate `invariant-desktop` Debian package, built without installing anything
-  into the developer's host OS.
-- Source checks, unit tests, GUI-construction smoke-test hook, package manifest,
-  image checksums and build logging.
-- A manually triggered GitHub Actions image build.
+## Architecture
 
-The first desktop uses KDE's existing panel, launcher, wallpaper and settings.
-Invariant Center is custom; the entire desktop shell has **not** been rewritten.
-The Launch page searches its eight curated shortcuts, not every installed app.
-Existing KDE applications still provide the terminal, file manager and settings.
+| Component | Implementation |
+| --- | --- |
+| Boot | An x64 UEFI application reads the separate kernel from a GPT/FAT32 image, obtains the firmware memory map, exits boot services, and passes control to the kernel. |
+| Kernel | The original assembly kernel owns CPU tables, exception handling, physical frames, page tables, interrupts, preemptive scheduling, and resource reclamation. |
+| Processes and IPC | Native init supervises ring-3 tasks. Each task has a private address space, and kernel checks enforce endpoint and handle permissions. |
+| Storage | A secondary Virtio block disk holds the original root-volume format. Its two-generation layout preserves a previous valid snapshot across an interrupted commit. |
+| Executables | The loader validates IVX1 headers and maps native x86-64 code and a private writable stack. |
+| Language | The host compiler parses and type-checks status-only tasks, then directly emits native machine code. |
 
-## Deliberately not implemented
+See the [architecture and threat model](independent/docs/ARCHITECTURE.md) and
+[volume format and system calls](independent/docs/VOLUME.md).
 
-No disk installer, unattended partitioning, NVIDIA-specific driver integration,
-gaming tuning, bespoke compositor, rollback system or Invariant update server.
-No bundled accounts, passwords, cloud tokens, AI service or remote shell server.
-The live user is a temporary convenience account, not a hardened login system.
+## Screenshot
 
-## Layout
+![Invariant OS native console in a running 1280 by 800 QEMU guest](assets/screenshots/native-console-qemu.png)
+
+The capture shows the native console listing and reading an Invariant volume,
+then running an isolated IVX1 program. The screenshot came from the guest
+framebuffer through QEMU, with the captured text checked in the local suite.
+The repository stores the PNG under `assets/screenshots/`.
+
+## Build and run
+
+The verified host is macOS. Install Python 3.10 or newer, Clang with its
+x86-64 integrated assembler, and `qemu-system-x86_64` with a matched x64
+OVMF firmware code image and variable template. The guest boots independently
+of the host OS. Python and Clang remain bootstrap dependencies.
+
+From the repository root:
+
+```sh
+cd independent
+python3 tools/build.py
+python3 tools/run_qemu.py
+```
+
+The default build writes `build/invariant-os.img`, `build/BOOTX64.EFI`, and
+`build/KERNEL.BIN`. It runs the development checks and reports results over
+the serial terminal. For the interactive graphical console:
+
+```sh
+python3 tools/build.py --console
+python3 tools/run_qemu.py --image build/console/invariant-os.img --display
+```
+
+The normal runner operates on virtual disk images. If firmware discovery fails,
+pass the matching pair with `--firmware-code` and `--firmware-vars`. See the
+[build guide and troubleshooting](independent/README.md).
+
+## Native programming language
+
+The first Invariant Language subset supports signed 64-bit literals, checked
+postfix arithmetic, conversion to a byte-sized exit status, and task exit.
+For example, the checked-in sample evaluates to 73:
 
 ```text
-.github/workflows/  Source checks and the manual ISO workflow
-app/               Native Qt Center, read-only backend, CLI and style sheet
-live/              Debian live-build configuration and image hooks
-packaging/root/    Invariant desktop integration and KDE defaults
-scripts/           Validation, .deb packaging and container build scripts
-tests/             Unit tests for parsing, launch catalog and project constraints
-docs/              Architecture, testing, validation and next milestones
-release.json       Project release metadata
-Dockerfile         Debian 13 build environment
+task status { 70 3 add to_status exit }
 ```
 
-## Local source and package checks
+Compile the sample, put it on a root volume, and attach the volume to the console:
 
-Inside a Debian/Linux development environment:
-
-```bash
-python3 scripts/check.py
-python3 scripts/make-deb.py --output /tmp/invariant-package-test
+```sh
+python3 language/compiler.py userland/volume-status.iv build/app.ivx
+python3 tools/mkvolume.py build/sample.img build/app.ivx
+python3 tools/run_qemu.py --image build/console/invariant-os.img --display --volume build/sample.img
 ```
 
-The second command creates a `.deb`; it does not install it. Use a new or empty
-output path when re-running it because it refuses to replace an existing package.
-For all optional source validators, install `python3-yaml`, `shellcheck` and
-`desktop-file-utils`, then run `python3 scripts/check.py --strict-tools`.
+Enter `run app.ivx`. The console reports `Exit status 0x0049`. See the
+[language and IVX1 reference](independent/language/README.md).
 
-To develop only the Center in an existing Debian 13 desktop, install Debian's
-`python3-pyside6.qtwidgets`, then run `/usr/bin/python3 app/center.py`. Programs
-missing from the host will report an error when their shortcuts are clicked.
+## Security and isolation
 
-## Local image build (optional, advanced)
+Tasks launch with private code and stack mappings and receive only their
+assigned capabilities. The kernel validates handle ownership, permissions,
+and user buffer ranges. The scheduler contains supported user faults,
+enforces a timer budget for ordinary tasks, and reclaims pages and handles at
+exit. Current coverage is single-CPU with a limited syscall and device surface.
+See [security scope](SECURITY.md).
 
-Use a **disposable amd64 Linux VM with Docker** and at least 40 GB free as a
-planning allowance. Do not run a privileged build container on a machine hosting
-sensitive workloads. These commands assume an empty project `out` directory:
+## Testing
 
-```bash
-docker build --pull -t invariant-builder .
-mkdir -p out
-docker run --rm --privileged \
-  --mount "type=bind,source=${PWD}/out,target=/out" \
-  invariant-builder
+From `independent/`:
+
+```sh
+python3 -m compileall -q tools tests language
+python3 -m unittest discover -s tests
+python3 tests/check.py --jobs 2 --evidence-dir build/evidence
 ```
 
-`live-build` needs privileges for chroot/mount operations; the container is a
-build tool, not a security boundary. Only `out` is explicitly bind-mounted.
-The recipe contains no host-disk installer or partitioning commands. Windows
-Docker/WSL building is not tested by this project; use GitHub or a disposable
-Linux builder instead of assuming it works identically.
+The local suite checks byte-identical builds, firmware boot, process
+isolation, volume recovery, cold-reboot persistence, framebuffer pixels, and
+interactive console behavior. Hosted GitHub Actions is currently disabled.
+See the [testing guide](independent/docs/TESTING.md).
 
-## Build and update model
+## Roadmap and contributions
 
-The Debian codename is fixed to `trixie`, but package versions and the Docker
-image digest are not snapshot-pinned. This is an automated, repeatable recipe,
-not a claim of bit-for-bit reproducible builds. Each completed build records its
-source commit and full package versions. GitHub action major-version tags are
-also mutable; pin reviewed commit hashes before treating the pipeline as a
-production release system.
+The [next-steps document](independent/docs/NEXT-STEPS.md) tracks work on
+storage, native applications, graphics, networking, installation, and the
+self-hosted toolchain. See the [changelog](CHANGELOG.md) and
+[contributing guide](CONTRIBUTING.md).
 
-Debian owns `/etc/os-release`; this prototype deliberately leaves it intact.
-Invariant metadata lives in `/etc/invariant-release` and the application's own
-`release.json`. Some system tools will therefore correctly identify Debian.
-
-Debian's normal repositories remain the source for base packages. The included
-`.deb` makes our custom layer replaceable, but there is no signed Invariant APT
-repository yet. Changes made inside a non-persistent live session are temporary.
-
-## License and distribution
-
-Original files use the MIT license in `LICENSE`; upstream packages keep their
-own licenses. Firmware may include non-free components. Retain upstream notices
-and review source-distribution obligations before a public binary release. Do
-not label this an official Debian, KDE or NVIDIA product. The working name has
-not received trademark clearance.
-
-## Primary references
-
-- Debian Live Manual: https://live-team.pages.debian.net/live-manual/
-- live-build configuration: https://manpages.debian.org/trixie/live-build/lb_config.1.en.html
-- KDE package: https://packages.debian.org/trixie/kde-plasma-desktop
-- Qt for Python: https://doc.qt.io/qtforpython-6/
-- Manual workflows: https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow
-- GitHub Actions billing: https://docs.github.com/en/actions/concepts/billing-and-usage
+Invariant OS is licensed under the [MIT License](LICENSE). The earlier
+Debian/KDE prototype is preserved in the
+[historical branch](https://github.com/thebigman1244/invariant-os/tree/archive/debian-kde-alpha8).

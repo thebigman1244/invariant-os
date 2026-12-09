@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/thebigman1244/invariant-os",
+  "branch": "independent/migration",
+  "latest_verified_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
+  "status": "in_development",
+  "current_milestone": "native graphical and serial console with isolated executable launch",
+  "verified": [
+    "UEFI boot and deterministic GPT/FAT32 image",
+    "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
+    "concurrent CPL3 scheduling, register context switches, timer deadlines, and idle wake",
+    "blocking capability-checked FIFO, process fault containment, and native init supervision",
+    "IVX1 execution and host-side Invariant Language compiler",
+    "Virtio block read, exact-LBA write, flush, and missing-device handling",
+    "CRC-checked root volume and opaque task-owned read-only handles",
+    "checked user-read spans in code and stack pages with guard-page and high-address rejection",
+    "init launches a CRC-checked IVX1 program from disk and reaps normal and fault exits",
+    "indexed root enumeration and whole-buffer bulk reads into writable user pages",
+    "verified dual-generation recovery and durable file replacement on a disposable Virtio disk across a fresh VM",
+    "task-owned writable handles and durable creation of designated state on writable generation volumes",
+    "supervisor-only GOP framebuffer, printable ASCII text rendering and PS/2 keyboard input",
+    "optional native console lists and reads volume files and launches isolated IVX1 children"
+  ],
+  "next_dependencies": [
+    "explicit writable-volume export from the disposable QEMU console and interactive writes to permitted objects",
+    "general file creation rights, directory nesting, and a durable permission policy",
+    "multiple application input and display contexts, networking, package management, installation, and self-hosting"
+  ],
+  "known_limits": [
+    "GitHub Actions disabled for the repository",
+    "single CPU and integer-only task contexts",
+    "static system-service catalog and initial capability grants",
+    "physical hardware and Windows unverified",
+    "writable application policy is limited to init replacing hello.txt or state.txt and creating state.txt",
+    "normal launcher attaches volume inputs read-only, and the interactive console exposes reads and launches",
+    "graphical text and keyboard verified in QEMU q35 at 1280x800"
+  ],
+  "verification": {
+    "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
+    "compiler_unit_tests": 6,
+    "qemu_cases": [
+      "allocator-synthetic",
+      "bad-entry",
+      "boot-256",
+      "boot-512",
+      "boot-no-vga",
+      "double-fault-ist",
+      "framebuffer-calibration",
+      "generation-duplicate",
+      "generation-invalid-inner",
+      "generation-latest",
+      "generation-reboot",
+      "generation-replaced",
+      "generation-torn-footer",
+      "generation-torn-payload",
+      "generation-write",
+      "keyboard-input",
+      "missing-kernel",
+      "native-headless-console",
+      "native-serial-console",
+      "null-page",
+      "oversized-kernel",
+      "read-only-kernel",
+      "truncated-header",
+      "undefined-instruction",
+      "user-execute-stack",
+      "user-framebuffer-read",
+      "user-supervisor-read",
+      "user-timeout",
+      "virtio-absent",
+      "virtio-block",
+      "volume-create-full",
+      "volume-create-readonly",
+      "volume-create-reboot",
+      "volume-directory-crc",
+      "volume-exec",
+      "volume-exec-fault",
+      "volume-exec-invalid",
+      "volume-file-crc",
+      "volume-init-capability",
+      "volume-read",
+      "volume-user-create",
+      "volume-user-readonly",
+      "volume-user-reboot",
+      "volume-user-v1",
+      "volume-user-write"
+    ],
+    "clean_build_artifact_sha256": {
+      "BOOTX64.EFI": "7639a2e07358bcc86c90e684c091bd213d1fc2030781551d25f6be790fe99cbd",
+      "KERNEL.BIN": "1f29d0cc2ce9a0a815e035c43194442ebc62024e6a9b763043ac3a95e692f4f0",
+      "invariant-os.img": "1873cfa6643586663c13e37ae1f352adb4f046aae2cbff4668bbd623e8fd715a"
+    },
+    "qemu_launch_to_idle_seconds": {
+      "boot-256": 2.33,
+      "boot-512": 2.36
+    },
+    "scheduler_event_counts": {
+      "boot-256": {
+        "context switches": 99,
+        "PIT task switches": 43,
+        "IPC blocks": 8,
+        "IPC wakes": 8,
+        "launched": 25,
+        "reaped": 25,
+        "idle PIT ticks": 3
+      },
+      "boot-512": {
+        "context switches": 100,
+        "PIT task switches": 43,
+        "IPC blocks": 8,
+        "IPC wakes": 8,
+        "launched": 25,
+        "reaped": 25,
+        "idle PIT ticks": 3
+      }
+    },
+    "allocator_frames_retained_at_idle": {
+      "boot-512": 9,
+      "boot-256": 9
+    },
+    "measurements_pending": [
+      "scheduler latency",
+      "context-switch overhead",
+      "process creation",
+      "IPC latency",
+      "application startup",
+      "isolation overhead"
+    ],
+    "storage_unit_tests": 3,
+    "display_qemu": {
+      "width_pixels": 1280,
+      "height_pixels": 800,
+      "measured_text_contrast_ratio": 14.34
+    }
+  },
+  "work_directory": "independent",
+  "build_and_test": [
+    "python3 -m compileall -q tools tests language",
+    "python3 -m unittest discover -s tests",
+    "python3 tools/build.py",
+    "python3 tests/check.py --jobs 2 --evidence-dir build/evidence"
+  ],
+  "bootstrap_dependencies": [
+    "host filesystem and OS",
+    "Python 3",
+    "Clang integrated assembler",
+    "QEMU TCG",
+    "x64 EDK II firmware",
+    "Git and authenticated GitHub access"
+  ]
+}

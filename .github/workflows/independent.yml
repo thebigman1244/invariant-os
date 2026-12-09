@@ -1,0 +1,48 @@
+name: Independent OS
+
+on:
+  push:
+    branches: [main, 'independent/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: independent
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y clang ovmf qemu-system-x86
+      - name: Build and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/evidence
+          {
+            python3 --version
+            clang --version
+            qemu-system-x86_64 --version
+          } | tee build/evidence/toolchain.txt
+          python3 -m compileall -q tools tests language
+          python3 -m unittest discover -s tests
+          python3 tools/build.py
+          python3 tests/check.py --jobs 2 --evidence-dir build/evidence | tee build/evidence/checks.log
+          (cd build && sha256sum BOOTX64.EFI KERNEL.BIN invariant-os.img > SHA256SUMS)
+      - name: Upload boot image and verification evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: invariant-os-x86-64
+          path: independent/build/
+          if-no-files-found: error

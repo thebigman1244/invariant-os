@@ -1,0 +1,148 @@
+.equ SERVICE_SPAWN, 4
+.equ SERVICE_WAIT, 5
+.equ ROOT_READ_SYSCALL, 9
+.equ ROOT_OPEN_SYSCALL, 10
+.equ ROOT_CLOSE_SYSCALL, 11
+.equ ROOT_OPEN_PATH_SYSCALL, 12
+.equ ROOT_BULK_READ_SYSCALL, 13
+.equ ROOT_READ_DIR_SYSCALL, 14
+.equ ROOT_LAUNCH_SYSCALL, 15
+.equ ROOT_OPEN_WRITE_SYSCALL, 16
+.equ ROOT_REPLACE_SYSCALL, 17
+.equ ROOT_CREATE_STATE_SYSCALL, 18
+.equ KEYBOARD_POLL_SYSCALL, 19
+.equ CONSOLE_PUTCHAR_SYSCALL, 20
+.equ CONSOLE_GETCHAR_SYSCALL, 21
+.equ SERVICE_INIT_PID, 1
+.equ SERVICE_RECEIVER_PID, 2
+.equ SERVICE_SENDER_PID, 3
+.equ SERVICE_FAULT_PID, 4
+.equ SERVICE_BAD_CALL, -38
+.equ SERVICE_DENIED, -13
+.equ SERVICE_NO_CHILD, -10
+.equ SERVICE_NOT_FOUND, -2
+
+# Init can launch and join the built-in services and one volume program.
+task_service_dispatch:
+    cmp rax, SERVICE_SPAWN
+    je .Lservice_spawn
+    cmp rax, SERVICE_WAIT
+    je .Lservice_wait
+    cmp rax, ROOT_READ_SYSCALL
+    je vfs_read_byte
+    cmp rax, ROOT_OPEN_SYSCALL
+    je vfs_open_root
+    cmp rax, ROOT_CLOSE_SYSCALL
+    je vfs_close
+    cmp rax, ROOT_OPEN_PATH_SYSCALL
+    je vfs_open_path
+    cmp rax, ROOT_BULK_READ_SYSCALL
+    je vfs_read_bulk
+    cmp rax, ROOT_READ_DIR_SYSCALL
+    je vfs_read_dir
+    cmp rax, ROOT_LAUNCH_SYSCALL
+    je .Lservice_launch_volume
+    cmp rax, ROOT_OPEN_WRITE_SYSCALL
+    je vfs_open_write
+    cmp rax, ROOT_REPLACE_SYSCALL
+    je vfs_replace_file
+    cmp rax, ROOT_CREATE_STATE_SYSCALL
+    je vfs_create_state
+    cmp rax, KEYBOARD_POLL_SYSCALL
+    je keyboard_syscall_poll
+.if INVARIANT_CONSOLE
+    cmp rax, CONSOLE_PUTCHAR_SYSCALL
+    je console_putchar
+    cmp rax, CONSOLE_GETCHAR_SYSCALL
+    je console_getchar
+.endif
+    mov rax, SERVICE_BAD_CALL
+    ret
+.Lservice_spawn:
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lservice_denied
+    cmp rdi, 1
+    je .Lservice_receiver
+    cmp rdi, 2
+    je .Lservice_sender
+    cmp rdi, 3
+    je .Lservice_fault
+    mov rax, SERVICE_NOT_FOUND
+    ret
+.Lservice_receiver:
+    lea rdi, [rip + receiver_start]
+    lea rsi, [rip + receiver_end]
+    mov edx, SERVICE_RECEIVER_PID
+    jmp .Lservice_launch
+.Lservice_sender:
+    lea rdi, [rip + sender_start]
+    lea rsi, [rip + sender_end]
+    mov edx, SERVICE_SENDER_PID
+    jmp .Lservice_launch
+.Lservice_fault:
+    lea rdi, [rip + fault_service_start]
+    lea rsi, [rip + fault_service_end]
+    mov edx, SERVICE_FAULT_PID
+.Lservice_launch:
+    sub rsi, rdi
+    jmp tasks_spawn
+
+.Lservice_wait:
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lservice_denied
+    cmp rdi, SERVICE_RECEIVER_PID
+    jb .Lservice_no_child
+    cmp rdi, SERVICE_VOLUME_PID
+    ja .Lservice_no_child
+    sub rsp, 8
+    call tasks_find
+    add rsp, 8
+    test rax, rax
+    jz .Lservice_no_child
+    cmp qword ptr [rax + TASK_STATE], TASK_TERMINATED
+    jne .Lservice_wait_running
+    mov rdi, rax
+    jmp tasks_collect
+.Lservice_wait_running:
+    mov rdi, [rax + TASK_PID]
+    mov [r13 + TASK_WAIT_PID], rdi
+    mov qword ptr [r13 + TASK_STATE], TASK_BLOCKED_JOIN
+    xor eax, eax
+    ret
+
+.Lservice_denied:
+    mov rax, SERVICE_DENIED
+    ret
+.Lservice_no_child:
+    mov rax, SERVICE_NO_CHILD
+    ret
+
+# Copy the CRC-verified executable into kernel scratch. tasks_spawn_at
+# copies it to a private code page before the handle can be closed.
+.Lservice_launch_volume:
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lservice_denied
+    sub rsp, 520
+    mov rsi, rsp
+    call vfs_load_handle
+    test rax, rax
+    js .Lservice_volume_done
+    mov rsi, rsp
+    mov rcx, rax
+    call native_validate
+    jc .Lservice_volume_bad_image
+    mov rdi, rsp
+    mov rsi, rcx
+    mov ecx, edx
+    mov edx, SERVICE_VOLUME_PID
+    call tasks_spawn_at
+    jmp .Lservice_volume_done
+.Lservice_volume_bad_image:
+    lea rsi, [rip + service_bad_image_message]
+    call serial_string
+    mov rax, -8
+.Lservice_volume_done:
+    add rsp, 520
+    ret
+
+service_bad_image_message: .asciz "INV kernel: rejected invalid volume executable\r\n"

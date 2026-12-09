@@ -1,0 +1,315 @@
+.equ VOLUME_STATE, 103424
+.equ VOLUME_DIRECTORY, VOLUME_STATE + 8
+.equ VOLUME_BUFFER, VOLUME_DIRECTORY + 512
+.equ VOLUME_BASE, VOLUME_BUFFER + 512
+.equ VOLUME_GENERATION, VOLUME_BASE + 8
+.equ VOLUME_SECTOR_BYTES, 512
+.equ VOLUME_ENTRIES, 8
+.equ VOLUME_ENTRY_BYTES, 64
+.equ VOLUME_NAME_BYTES, 32
+.equ VOLUME_LBA_FIELD, 32
+.equ VOLUME_LENGTH_FIELD, 40
+.equ VOLUME_CRC_FIELD, 44
+.equ VOLUME_RESERVED_FIELD, 48
+.equ VOLUME_MAGIC, 0x3130305346564e49  # INVFS001
+
+.include "fs/generations.inc"
+
+# R12 is the boot context and RDI is the initialized disk's physical sector
+# count. LBA 0 identifies either a direct v1 volume or two v1 generations.
+volume_mount:
+    push rbx
+    push rbp
+    sub rsp, 8
+    mov rbx, [r12 + CTX_WORKSPACE]
+    call volume_unpublish
+    mov rbp, rdi
+    cmp rbp, 2
+    jb .Lvolume_discover_bad
+    xor edi, edi
+    lea rsi, [rbx + VOLUME_BUFFER]
+    call virtio_block_read
+    jc .Lvolume_discover_bad
+    movabs rax, VOLUME_SLOT_MAGIC
+    cmp qword ptr [rbx + VOLUME_BUFFER], rax
+    mov rdi, rbp
+    jne .Lvolume_discover_v1
+    call volume_mount_generations
+    jmp .Lvolume_discover_done
+.Lvolume_discover_v1:
+    xor esi, esi
+    call volume_mount_inner
+    jmp .Lvolume_discover_done
+.Lvolume_discover_bad:
+    stc
+.Lvolume_discover_done:
+    lea rsp, [rsp + 8]
+    pop rbp
+    pop rbx
+    ret
+
+# RDI is the inner v1 sector count and RSI is its physical start sector.
+# At base zero, volume_mount has already read the header into VOLUME_BUFFER.
+volume_mount_inner:
+    push rbx
+    push rbp
+    push r13
+    push r14
+    push r15
+    cld
+    mov rbx, [r12 + CTX_WORKSPACE]
+    call volume_unpublish
+    mov rbp, rdi
+    mov [rbx + VOLUME_BASE], rsi
+    lea r13, [rbx + VOLUME_BUFFER]
+    test rsi, rsi
+    jz .Lvolume_mount_header
+    mov rdi, rsi
+    mov rsi, r13
+    call virtio_block_read
+    jc .Lvolume_mount_bad
+.Lvolume_mount_header:
+    movabs rax, VOLUME_MAGIC
+    cmp qword ptr [r13], rax
+    jne .Lvolume_mount_bad
+    cmp dword ptr [r13 + 8], 1
+    jne .Lvolume_mount_bad
+    mov r14d, [r13 + 12]
+    cmp r14d, VOLUME_ENTRIES
+    ja .Lvolume_mount_bad
+    mov r15d, [r13 + 16]
+    lea rdi, [r13 + 20]
+    mov ecx, VOLUME_SECTOR_BYTES - 20
+    xor eax, eax
+    repe scasb
+    jne .Lvolume_mount_bad
+
+    lea r13, [rbx + VOLUME_DIRECTORY]
+    mov rdi, [rbx + VOLUME_BASE]
+    inc rdi
+    mov rsi, r13
+    call virtio_block_read
+    jc .Lvolume_mount_bad
+    mov rdi, r13
+    mov esi, VOLUME_SECTOR_BYTES
+    call volume_crc32
+    cmp eax, r15d
+    jne .Lvolume_mount_bad
+
+    xor r15d, r15d
+.Lvolume_directory_entry:
+    cmp r15d, r14d
+    jae .Lvolume_check_padding
+    mov rdi, r13
+    call volume_validate_name
+    jc .Lvolume_mount_bad
+    mov rax, [r13 + VOLUME_LBA_FIELD]
+    cmp rax, 2
+    jb .Lvolume_mount_bad
+    cmp rax, rbp
+    jae .Lvolume_mount_bad
+    mov edx, [r13 + VOLUME_LENGTH_FIELD]
+    dec edx
+    cmp edx, VOLUME_SECTOR_BYTES - 1
+    ja .Lvolume_mount_bad
+    mov rdx, [r13 + VOLUME_RESERVED_FIELD]
+    or rdx, [r13 + VOLUME_RESERVED_FIELD + 8]
+    jne .Lvolume_mount_bad
+
+    lea r9, [rbx + VOLUME_DIRECTORY]
+.Lvolume_check_duplicate:
+    cmp r9, r13
+    jae .Lvolume_next_entry
+    cmp rax, [r9 + VOLUME_LBA_FIELD]
+    je .Lvolume_mount_bad
+    mov rdi, r13
+    mov rsi, r9
+    mov ecx, VOLUME_NAME_BYTES / 8
+    repe cmpsq
+    je .Lvolume_mount_bad
+    add r9, VOLUME_ENTRY_BYTES
+    jmp .Lvolume_check_duplicate
+.Lvolume_next_entry:
+    inc r15d
+    add r13, VOLUME_ENTRY_BYTES
+    jmp .Lvolume_directory_entry
+
+.Lvolume_check_padding:
+    mov ecx, VOLUME_ENTRIES
+    sub ecx, r14d
+    shl ecx, 6
+    jz .Lvolume_publish
+    mov rdi, r13
+    xor eax, eax
+    repe scasb
+    jne .Lvolume_mount_bad
+.Lvolume_publish:
+    lea rax, [r14 + 1]  # Count + 1 leaves zero as the unmounted state.
+    mov [rbx + VOLUME_STATE], rax
+    clc
+    jmp .Lvolume_mount_done
+.Lvolume_mount_bad:
+    call volume_unpublish
+    stc
+.Lvolume_mount_done:
+    pop r15
+    pop r14
+    pop r13
+    pop rbp
+    pop rbx
+    ret
+
+# RBX addresses the filesystem workspace.
+volume_unpublish:
+    mov qword ptr [rbx + VOLUME_STATE], 0
+    mov qword ptr [rbx + VOLUME_BASE], 0
+    mov qword ptr [rbx + VOLUME_GENERATION], 0
+    ret
+
+# RDI addresses one directory entry. Reject empty and reserved path names,
+# whitespace/control bytes, slash and backslash, and nonzero NUL padding.
+volume_validate_name:
+    cmp word ptr [rdi], 0x002e
+    je .Lvolume_bad_name
+    cmp word ptr [rdi], 0x2e2e
+    jne .Lvolume_name_begin
+    cmp byte ptr [rdi + 2], 0
+    je .Lvolume_bad_name
+.Lvolume_name_begin:
+    cmp byte ptr [rdi], 0
+    je .Lvolume_bad_name
+    mov ecx, VOLUME_NAME_BYTES
+.Lvolume_name_byte:
+    mov al, [rdi]
+    test al, al
+    jz .Lvolume_name_padding
+    cmp al, 0x21
+    jb .Lvolume_bad_name
+    cmp al, 0x7e
+    ja .Lvolume_bad_name
+    cmp al, '/'
+    je .Lvolume_bad_name
+    cmp al, 0x5c
+    je .Lvolume_bad_name
+    inc rdi
+    dec ecx
+    jnz .Lvolume_name_byte
+.Lvolume_bad_name:
+    stc
+    ret
+.Lvolume_name_padding:
+    repe scasb
+    jne .Lvolume_bad_name
+    clc
+    ret
+
+# RDI is a trusted NUL-padded name. Return its zero-based index in RAX
+# with carry clear, or carry set when the volume or name is absent.
+volume_find:
+    mov rdx, [r12 + CTX_WORKSPACE]
+    mov r9, rdi
+    mov r8, [rdx + VOLUME_STATE]
+    lea rdx, [rdx + VOLUME_DIRECTORY]
+    xor eax, eax
+.Lvolume_find_next:
+    cmp r8, 1
+    jbe .Lvolume_not_found
+    dec r8
+    mov rdi, r9
+    mov rsi, rdx
+    mov ecx, VOLUME_NAME_BYTES / 8
+    repe cmpsq
+    je .Lvolume_find_done
+    inc eax
+    add rdx, VOLUME_ENTRY_BYTES
+    jmp .Lvolume_find_next
+.Lvolume_find_done:
+    clc
+    ret
+.Lvolume_not_found:
+    stc
+    ret
+
+# RDI is a trusted NUL-padded name, RSI a kernel buffer of at least one sector.
+# The boot checks use this interface. VFS resolves the name only at open time.
+volume_read:
+    push rsi
+    call volume_find
+    pop rsi
+    jc .Lvolume_read_missing
+    mov rdi, rax
+    jmp volume_read_index
+.Lvolume_read_missing:
+    xor eax, eax
+    stc
+    ret
+
+# RDI is a directory index and RSI points to a kernel buffer of one sector.
+# A miss leaves the mount valid. Any I/O or CRC failure invalidates it.
+volume_read_index:
+    push rbx
+    push r13
+    push r14
+    cld
+    mov rbx, [r12 + CTX_WORKSPACE]
+    mov r13, rsi
+    mov rax, [rbx + VOLUME_STATE]
+    test rax, rax
+    jz .Lvolume_read_bad
+    dec rax
+    cmp rdi, rax
+    jae .Lvolume_read_bad
+    shl rdi, 6
+    lea r14, [rbx + VOLUME_DIRECTORY + rdi]
+
+    mov rdi, [r14 + VOLUME_LBA_FIELD]
+    add rdi, [rbx + VOLUME_BASE]
+    lea rsi, [rbx + VOLUME_BUFFER]
+    call virtio_block_read
+    jc .Lvolume_read_invalidate
+    lea rdi, [rbx + VOLUME_BUFFER]
+    mov esi, [r14 + VOLUME_LENGTH_FIELD]
+    call volume_crc32
+    cmp eax, [r14 + VOLUME_CRC_FIELD]
+    jne .Lvolume_read_invalidate
+    mov eax, [r14 + VOLUME_LENGTH_FIELD]
+    mov ecx, eax
+    mov rdi, r13
+    lea rsi, [rbx + VOLUME_BUFFER]
+    rep movsb
+    clc
+    jmp .Lvolume_read_done
+
+.Lvolume_read_invalidate:
+    call volume_unpublish
+.Lvolume_read_bad:
+    xor eax, eax
+    stc
+.Lvolume_read_done:
+    pop r14
+    pop r13
+    pop rbx
+    ret
+
+# Reflected IEEE CRC-32. RDI bytes, RSI length, EAX result.
+volume_crc32:
+    mov eax, -1
+    test rsi, rsi
+    jz .Lvolume_crc_done
+.Lvolume_crc_byte:
+    movzx edx, byte ptr [rdi]
+    xor eax, edx
+    mov ecx, 8
+.Lvolume_crc_bit:
+    shr eax, 1
+    jnc .Lvolume_crc_next_bit
+    xor eax, 0xedb88320
+.Lvolume_crc_next_bit:
+    dec ecx
+    jnz .Lvolume_crc_bit
+    inc rdi
+    dec rsi
+    jnz .Lvolume_crc_byte
+.Lvolume_crc_done:
+    not eax
+    ret
