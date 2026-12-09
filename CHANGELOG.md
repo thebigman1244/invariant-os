@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added host-side provisioning of a fixed-layout virtual disk with UEFI boot files and an Invariant root partition. The native console can commit changes on a private writable copy and export that disk after a clean exit.
+
 - Added typed function declarations, calls and results, with compile-time checking of the complete native call stack.
 - Added click focus and owner-scoped pointer events to the profile-31 surface scene. The focused press owner receives release even when the pointer leaves its tile.
 

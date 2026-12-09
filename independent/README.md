@@ -29,8 +29,9 @@ See the [architecture and threat model](docs/ARCHITECTURE.md) and
   for each guest. It creates a temporary overlay for the raw disk by default
   and disables networking.
 
-Python scripts run from macOS, Linux, or Windows with the same arguments.
-The milestone was tested on macOS. A native Windows test is still pending.
+The split-media commands below have the same arguments on macOS, Linux,
+and Windows. The development build was tested on macOS. The virtual disk
+installer and its source checks use POSIX file operations.
 
 ## Build and boot
 
@@ -57,10 +58,9 @@ $env:INVARIANT_OVMF_CODE = 'C:\Program Files\qemu\share\edk2-x86_64-code.fd'
 $env:INVARIANT_OVMF_VARS = 'C:\Program Files\qemu\share\edk2-i386-vars.fd'
 py -3 tools/build.py
 py -3 tools/run_qemu.py
-py -3 -m unittest discover -s tests
-py -3 tests/check.py
 ```
 
+Run the full suite on macOS to exercise the virtual disk installation tests.
 The matching QEMU variable template can be named `edk2-i386-vars.fd` even
 when paired with x86-64 firmware. Adjust the example paths for your
 distribution. Both the runner and the tests accept
@@ -80,6 +80,12 @@ Use `python3 tools/run_qemu.py --display` to open the VM display and see the
 kernel's GOP calibration pattern. The kernel discovers the linear RGB or BGR
 aperture through UEFI and maps it supervisor-only. Serial output remains
 available through headless boots.
+
+## Virtual disk installation
+
+The host installer creates a raw QEMU disk with its own UEFI boot files and
+Invariant root partition. Follow the setup, read-only boot, and export
+commands in the [installation guide](docs/INSTALLATION.md).
 
 ## Native console
 

@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "4eb0349d5917292bb094c377d7137c17ecbea0b5",
+  "latest_verified_code_commit": "765de3fcfbf7b0c331920c872334cb7cb4ed5ef7",
   "status": "in_development",
-  "current_milestone": "bounded typed function calls and owner-scoped surface input",
+  "current_milestone": "single-disk virtual installation, durable root export, and recovery",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -53,7 +53,10 @@
     "kernel denies valid volume IVX1 at startup and console run in the opt-in deny build while preserving file reads and the built-in editor",
     "one native task in profile 30 receives an instance-bound UDP grant; malformed calls preserve it, an admitted exchange consumes it, and failed replies leave user memory unchanged",
     "compiler supports typed nonrecursive functions, nested native calls, typed results and a whole-call-chain stack bound",
-    "profile 31 routes pointer input to the focused surface owner, pairs release after leaving the tile, and clears focus and queued events on release or task exit"
+    "profile 31 routes pointer input to the focused surface owner, pairs release after leaving the tile, and clears focus and queued events on release or task exit",
+    "host tool provisions one bootable 64 MiB Virtio disk with EFI files and a fixed 23-sector Invariant root partition",
+    "native editor saves and IVX1 copies survive a clean installed-disk export and cold boot; interruption and destination collisions leave the source unchanged",
+    "installed root mounting rejects a checksummed layout conflict in either GPT copy; the host repairs one damaged copy privately and the guest falls back from an incomplete volume generation"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -62,7 +65,8 @@
     "multiple application input and display contexts, networking, package management, installation, and self-hosting",
     "expanded assembler coverage and native toolchain support for system builds",
     "trusted display service with ordinary application surface placement and scoped input routing",
-    "stable executable identities, explicit trusted service roles, authenticated launch policy, and verified boot"
+    "stable executable identities, explicit trusted service roles, authenticated launch policy, and verified boot",
+    "in-guest provisioning and a bootable update and recovery path before physical installation"
   ],
   "known_limits": [
     "GitHub Actions disabled for the repository",
@@ -82,11 +86,12 @@
     "Ethernet, ARP, IPv4 echo and UDP are confined to QEMU profiles 26\u201330; profile 30 uses a fixed peer and synchronous one-use grants, and ordinary boots expose no network device or socket API",
     "IVXO linking runs on host Python and targets the bounded IVX1 task format",
     "editor undo holds only one buffered edit and is available for writable documents",
-    "volume denial is a kernel build policy; owner approvals, cryptographic verification, and fresh launch grants remain planned"
+    "volume denial is a kernel build policy; owner approvals, cryptographic verification, and fresh launch grants remain planned",
+    "virtual installation provisions regular image files on the host for one fixed QEMU layout; in-guest installation and physical devices are pending"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 66,
+    "host_unit_tests": 74,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -204,7 +209,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 74,
+    "integrated_pass_markers": 75,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -436,6 +441,19 @@
       "framebuffer_marker": "QMP surface pointer focus, owner events and cleanup (1280x800)",
       "headless_marker": "headless surface pointer denial",
       "outside_release_marker": "INV surface input: outside release matched the press owner",
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
+    },
+    "host_installed_disk_unit_tests": 8,
+    "qemu_installed_disk": {
+      "disk_bytes": 67108864,
+      "root_partition_lbas_inclusive": [
+        129024,
+        129046
+      ],
+      "clean_export_generation": 3,
+      "transcript": "installed-disk.txt",
+      "exported_image": "installed-disk-saved.raw",
+      "suite_marker": "single installed disk cold boot, durable files and apps, and partition recovery and denial",
       "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },

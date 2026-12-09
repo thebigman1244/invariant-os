@@ -22,7 +22,9 @@ verified code commit and test evidence.
   directories, and mutate regular files in one session-selected directory
   before exporting. The default write scope is `/notes`. A separate QEMU
   test profile verifies two native applications presenting isolated pixel
-  surfaces and receiving focused pointer input.
+  surfaces and receiving focused pointer input. A host tool provisions one
+  virtual disk with the loader, kernel, and root volume. Saved edits and
+  copied programs persist across a cold reboot.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer and the graphical
   console's PS/2 pointer. General desktop interaction remains pending.
@@ -32,7 +34,7 @@ verified code commit and test evidence.
   Ordinary boots leave networking disabled.
 - **In development.** File management commands and broader filesystem permissions.
 - **Planned.** Graphical desktop, general IP networking, package management,
-  virtual-disk installation, native development tools, and self-hosting.
+  in-guest installation, native development tools, and self-hosting.
 
 ## Architecture
 
@@ -41,7 +43,7 @@ verified code commit and test evidence.
 | Boot | An x64 UEFI application reads the separate kernel from a GPT/FAT32 image, obtains the firmware memory map, exits boot services, and passes control to the kernel. |
 | Kernel | The original assembly kernel owns CPU tables, exception handling, physical frames, page tables, interrupts, preemptive scheduling, and resource reclamation. |
 | Processes and IPC | Native init supervises ring-3 tasks. Each task has a private address space, and kernel checks enforce endpoint and handle permissions. |
-| Storage | A secondary Virtio block disk holds the original root-volume format. Its two-generation layout preserves a previous valid snapshot across an interrupted commit. |
+| Storage | A separate Virtio disk or the root partition on a provisioned Virtio boot disk holds the Invariant volume. Its two-generation layout preserves a previous valid snapshot across an interrupted commit. |
 | Executables | The loader validates IVX1 headers and maps native x86-64 code and a private writable stack. |
 | Tools | The host compiler emits IVX1 from typed status tasks. The host assembler emits IVX1 or relocatable IVXO objects, and the host linker combines those objects into IVX1. |
 
@@ -94,6 +96,9 @@ pass the matching pair with `--firmware-code` and `--firmware-vars`. See the
 are read-only. Use the [writable console workflow](independent/README.md#save-console-changes)
 to make and export a disposable copy. See the
 [native text editor](independent/README.md#native-text-editor) for editing commands.
+
+Provision one bootable raw image and export native console changes with
+the [virtual disk installation workflow](independent/docs/INSTALLATION.md).
 
 ## Native programming language
 
