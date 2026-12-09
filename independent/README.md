@@ -80,3 +80,19 @@ Use `python3 tools/run_qemu.py --display` to open the VM display and see the
 kernel's GOP calibration pattern. The kernel discovers the linear RGB or BGR
 aperture through UEFI and maps it supervisor-only. Serial output remains
 available through headless boots.
+
+## Native serial console
+
+Build the optional console image and boot it with the normal serial terminal:
+
+```sh
+python3 tools/build.py --console
+python3 tools/run_qemu.py --image build/console/invariant-os.img
+```
+
+The prompt is `invariant>`. Commands are `help`, `version`, `ls`,
+`cat <name>`, and `exit`. Attach a root volume using `--volume` to
+enumerate files and read their text. The shell runs as native ring-3 init,
+uses a short fixed command line, and opens files through the VFS. It sleeps
+on the PIT between empty UART reads. The optional console has no interactive
+write commands.

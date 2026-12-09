@@ -1,0 +1,277 @@
+.equ CONSOLE_EXIT, 1
+.equ CONSOLE_SLEEP, 8
+.equ CONSOLE_CLOSE, 11
+.equ CONSOLE_OPEN, 12
+.equ CONSOLE_BULK, 13
+.equ CONSOLE_DIRECTORY, 14
+.equ CONSOLE_PUTCHAR, 20
+.equ CONSOLE_GETCHAR, 21
+
+.equ CONSOLE_LINE_CAPACITY, 64
+.equ CONSOLE_FILE_CAPACITY, 512
+.equ CONSOLE_FILE_BUFFER, CONSOLE_LINE_CAPACITY
+.equ CONSOLE_STACK_BYTES, CONSOLE_LINE_CAPACITY + CONSOLE_FILE_CAPACITY
+
+# Native init runs this console only in the explicit console boot profile.
+# R15 is its private scratch buffer, R14 the current line length, R13 the
+# pending CRLF state and RBP marks input exceeding the line capacity.
+console_start:
+    sub rsp, CONSOLE_STACK_BYTES
+    mov r15, rsp
+    xor r13d, r13d
+
+.Lconsole_prompt:
+    xor r14d, r14d
+    xor ebp, ebp
+    lea rsi, [rip + console_prompt]
+    call console_puts
+
+.Lconsole_read:
+    mov eax, CONSOLE_GETCHAR
+    int 0x80
+    test eax, eax
+    jg .Lconsole_character
+    mov eax, CONSOLE_SLEEP
+    mov edi, 1
+    int 0x80
+    jmp .Lconsole_read
+
+.Lconsole_character:
+    test r13d, r13d
+    jz .Lconsole_classify
+    xor r13d, r13d
+    cmp al, 10
+    je .Lconsole_read
+.Lconsole_classify:
+    cmp al, 13
+    je .Lconsole_return
+    cmp al, 10
+    je .Lconsole_submit
+    cmp al, 8
+    je .Lconsole_erase
+    cmp al, 127
+    je .Lconsole_erase
+    cmp al, 32
+    jb .Lconsole_read
+    cmp al, 126
+    ja .Lconsole_read
+    cmp r14d, CONSOLE_LINE_CAPACITY
+    jae .Lconsole_overflow
+    mov [r15 + r14], al
+    inc r14d
+    movzx edi, al
+    mov eax, CONSOLE_PUTCHAR
+    int 0x80
+    jmp .Lconsole_read
+
+.Lconsole_overflow:
+    mov ebp, 1
+    jmp .Lconsole_read
+
+.Lconsole_erase:
+    test ebp, ebp
+    jnz .Lconsole_read
+    test r14d, r14d
+    jz .Lconsole_read
+    dec r14d
+    lea rsi, [rip + console_erase]
+    call console_puts
+    jmp .Lconsole_read
+
+.Lconsole_return:
+    mov r13d, 1
+.Lconsole_submit:
+    lea rsi, [rip + console_newline]
+    call console_puts
+    test ebp, ebp
+    jnz .Lconsole_line_too_long
+    test r14d, r14d
+    jz .Lconsole_prompt
+
+    cmp r14d, 2
+    jne .Lconsole_four_chars
+    cmp word ptr [r15], 0x736c   # ls
+    je .Lconsole_list
+    jmp .Lconsole_unknown
+
+.Lconsole_four_chars:
+    cmp r14d, 4
+    jne .Lconsole_seven_chars
+    cmp dword ptr [r15], 0x706c6568   # help
+    je .Lconsole_help
+    cmp dword ptr [r15], 0x74697865   # exit
+    je .Lconsole_exit
+
+.Lconsole_seven_chars:
+    cmp r14d, 7
+    jne .Lconsole_cat_prefix
+    cmp dword ptr [r15], 0x73726576   # vers
+    jne .Lconsole_cat_prefix
+    cmp word ptr [r15 + 4], 0x6f69   # io
+    jne .Lconsole_cat_prefix
+    cmp byte ptr [r15 + 6], 'n'
+    je .Lconsole_version
+
+.Lconsole_cat_prefix:
+    cmp r14d, 3
+    jb .Lconsole_unknown
+    cmp word ptr [r15], 0x6163   # ca
+    jne .Lconsole_unknown
+    cmp byte ptr [r15 + 2], 't'
+    jne .Lconsole_unknown
+    cmp r14d, 3
+    je .Lconsole_usage
+    cmp byte ptr [r15 + 3], ' '
+    jne .Lconsole_unknown
+
+    lea rdi, [r15 + 4]
+    lea rsi, [r14 - 4]
+.Lconsole_cat_skip_space:
+    test rsi, rsi
+    jz .Lconsole_usage
+    cmp byte ptr [rdi], ' '
+    jne .Lconsole_cat_trim_space
+    inc rdi
+    dec rsi
+    jmp .Lconsole_cat_skip_space
+.Lconsole_cat_trim_space:
+    cmp byte ptr [rdi + rsi - 1], ' '
+    jne .Lconsole_cat_open
+    dec rsi
+    jmp .Lconsole_cat_trim_space
+.Lconsole_cat_open:
+    cmp rsi, 31
+    ja .Lconsole_usage
+    call console_cat
+    jmp .Lconsole_prompt
+
+.Lconsole_help:
+    lea rsi, [rip + console_help_text]
+    jmp .Lconsole_report
+.Lconsole_version:
+    lea rsi, [rip + console_version_text]
+    jmp .Lconsole_report
+.Lconsole_unknown:
+    lea rsi, [rip + console_unknown_text]
+    jmp .Lconsole_report
+.Lconsole_usage:
+    lea rsi, [rip + console_usage_text]
+    jmp .Lconsole_report
+.Lconsole_line_too_long:
+    lea rsi, [rip + console_too_long_text]
+.Lconsole_report:
+    call console_puts
+    jmp .Lconsole_prompt
+.Lconsole_list:
+    call console_list
+    jmp .Lconsole_prompt
+.Lconsole_exit:
+    lea rsi, [rip + console_exit_text]
+    call console_puts
+    mov eax, CONSOLE_EXIT
+    xor edi, edi
+    int 0x80
+    ud2
+
+# Enumerate bounded root names through the existing init-only VFS operation.
+console_list:
+    push rbx
+    xor ebx, ebx
+.Lconsole_directory_next:
+    mov eax, CONSOLE_DIRECTORY
+    mov edi, ebx
+    lea rsi, [r15 + CONSOLE_FILE_BUFFER]
+    int 0x80
+    test rax, rax
+    js .Lconsole_directory_failed
+    jz .Lconsole_directory_done
+    call console_puts
+    lea rsi, [rip + console_newline]
+    call console_puts
+    inc ebx
+    jmp .Lconsole_directory_next
+.Lconsole_directory_failed:
+    lea rsi, [rip + console_directory_error]
+    call console_puts
+.Lconsole_directory_done:
+    pop rbx
+    ret
+
+# Open and close one file with a single bounded bulk read. Leave accepted
+# file bytes unchanged. Other control bytes are outside the console ABI.
+console_cat:
+    push rbx
+    mov eax, CONSOLE_OPEN
+    int 0x80
+    test rax, rax
+    js .Lconsole_open_failed
+    mov rbx, rax
+    mov rdi, rbx
+    xor esi, esi
+    lea rdx, [r15 + CONSOLE_FILE_BUFFER]
+    mov r10d, CONSOLE_FILE_CAPACITY
+    mov eax, CONSOLE_BULK
+    int 0x80
+    mov r8, rax
+    mov rdi, rbx
+    mov eax, CONSOLE_CLOSE
+    int 0x80
+    test r8, r8
+    js .Lconsole_read_failed
+    lea r9, [r15 + CONSOLE_FILE_BUFFER]
+.Lconsole_file_byte:
+    test r8, r8
+    jz .Lconsole_cat_done
+    movzx edi, byte ptr [r9]
+    inc r9
+    dec r8
+    cmp edi, 32
+    jae .Lconsole_file_printable
+    cmp edi, 10
+    je .Lconsole_file_emit
+    cmp edi, 13
+    je .Lconsole_file_emit
+    jmp .Lconsole_file_byte
+.Lconsole_file_printable:
+    cmp edi, 126
+    ja .Lconsole_file_byte
+.Lconsole_file_emit:
+    mov eax, CONSOLE_PUTCHAR
+    int 0x80
+    jmp .Lconsole_file_byte
+.Lconsole_open_failed:
+    lea rsi, [rip + console_open_error]
+    jmp .Lconsole_cat_error
+.Lconsole_read_failed:
+    lea rsi, [rip + console_read_error]
+.Lconsole_cat_error:
+    call console_puts
+.Lconsole_cat_done:
+    pop rbx
+    ret
+
+# RSI points to a trusted in-image string or a validated directory name.
+console_puts:
+    movzx edi, byte ptr [rsi]
+    test edi, edi
+    jz .Lconsole_puts_done
+    mov eax, CONSOLE_PUTCHAR
+    int 0x80
+    inc rsi
+    jmp console_puts
+.Lconsole_puts_done:
+    ret
+
+console_prompt: .asciz "invariant> "
+console_newline: .asciz "\r\n"
+console_erase: .asciz "\b \b"
+console_help_text: .asciz "help  version  ls  cat <name>  exit\r\n"
+console_version_text: .asciz "Invariant OS 0.2.0\r\n"
+console_unknown_text: .asciz "Unknown command\r\n"
+console_usage_text: .asciz "Usage: cat <name>\r\n"
+console_too_long_text: .asciz "Input too long\r\n"
+console_directory_error: .asciz "Cannot list volume\r\n"
+console_open_error: .asciz "Cannot open file\r\n"
+console_read_error: .asciz "Cannot read file\r\n"
+console_exit_text: .asciz "Bye\r\n"
+console_end:

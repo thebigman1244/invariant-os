@@ -1,6 +1,7 @@
 .intel_syntax noprefix
 .text
 .include "boot/abi.inc"
+.equ CONSOLE_ACTIVE, 106016
 
 image_start:
     .long IMAGE_MAGIC, IMAGE_VERSION
@@ -171,6 +172,10 @@ next_descriptor:
     call generation_commit_test
     jc init_failure
 .endif
+.if INVARIANT_CONSOLE
+    call console_boot
+    jc init_failure
+.endif
     call frame_owned
     cmp r15, rax
     jne init_failure
@@ -227,6 +232,10 @@ print_newline:
 .include "kernel/services.inc"
 .include "kernel/keyboard.inc"
 .include "kernel/input.inc"
+.if INVARIANT_CONSOLE
+.include "kernel/console.inc"
+.include "userland/console.inc"
+.endif
 .include "fs/root.inc"
 .include "fs/handles.inc"
 .include "fs/write.inc"

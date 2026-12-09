@@ -20,6 +20,7 @@ from time import monotonic, sleep
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from build import ROOT, assemble_kernel, build
+from console_qemu import check_console
 from disk import write_disk
 from mkvolume import volume_image
 from generations import SLOT_SIZE, SLOT_STARTS, create_volume, replace_volume, replacement_writes, slot_footer
@@ -601,6 +602,7 @@ def main():
         if not args.build_only:
             configuration = qemu_configuration(args)
             check_guests(configuration, scratch, first, clang, args.timeout, args.evidence_dir, args.jobs)
+            check_console(configuration, scratch / "console", clang, args.timeout, args.evidence_dir)
 
 
 if __name__ == "__main__":

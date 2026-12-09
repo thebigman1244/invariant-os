@@ -508,8 +508,16 @@ task_timer_interrupt:
     out 0x20, al
     inc qword ptr [rbx + TASKS_TICKS]
     call tasks_wake_sleepers
+.if INVARIANT_CONSOLE
+    cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
+    jne .Ltask_charge_tick
+    cmp qword ptr [r13 + TASK_PID], 1
+    je .Ltask_timer_reschedule
+.Ltask_charge_tick:
+.endif
     dec qword ptr [r13 + TASK_TICKS_LEFT]
     jz .Ltask_watchdog
+.Ltask_timer_reschedule:
     mov qword ptr [r13 + TASK_STATE], TASK_RUNNABLE
     mov r15d, 1
     jmp tasks_schedule
