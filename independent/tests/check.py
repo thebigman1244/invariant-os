@@ -22,9 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from build import ROOT, assemble_kernel, build
 from console_qemu import check_console, check_export
 from linker_qemu import check_linked_console
+from locals_qemu import check_locals_console
 from directory_qemu import check_directory_volumes
 from surface_qemu import check_surfaces
-from ethernet_qemu import check_arp_echo, check_ethernet, check_ipv4_echo
+from ethernet_qemu import check_arp_echo, check_ethernet, check_ipv4_echo, check_udp
 from typed_export_qemu import check_typed_export
 from disk import write_disk
 from mkvolume import volume_image
@@ -642,14 +643,19 @@ def main():
             check_console(configuration, scratch / "console", clang, args.timeout, args.evidence_dir)
             check_console(configuration, scratch / "headless-console", clang, args.timeout, args.evidence_dir,
                           no_vga=True)
-            check_ethernet(configuration, scratch / "ethernet", (first / "BOOTX64.EFI").read_bytes(),
-                           clang, args.timeout, args.evidence_dir)
-            check_ipv4_echo(configuration, scratch / "ipv4-echo", (first / "BOOTX64.EFI").read_bytes(),
-                            clang, args.timeout, args.evidence_dir)
-            check_arp_echo(configuration, scratch / "arp-echo", (first / "BOOTX64.EFI").read_bytes(),
-                           clang, args.timeout, args.evidence_dir)
+            loader = (first / "BOOTX64.EFI").read_bytes()
+            check_ethernet(configuration, scratch / "ethernet", loader, clang,
+                           args.timeout, args.evidence_dir)
+            check_ipv4_echo(configuration, scratch / "ipv4-echo", loader, clang,
+                            args.timeout, args.evidence_dir)
+            check_arp_echo(configuration, scratch / "arp-echo", loader, clang,
+                           args.timeout, args.evidence_dir)
+            check_udp(configuration, scratch / "ipv4-udp", loader, clang,
+                      args.timeout, args.evidence_dir)
             console_image = scratch / "console" / "boot" / "invariant-os.img"
             check_linked_console(configuration, scratch / "linked-ivx1", clang, args.timeout,
+                                 args.evidence_dir, image=console_image)
+            check_locals_console(configuration, scratch / "native-typed-locals", clang, args.timeout,
                                  args.evidence_dir, image=console_image)
             check_export(configuration, scratch / "console-export", console_image,
                          args.timeout, args.evidence_dir)
