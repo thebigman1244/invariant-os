@@ -5,6 +5,7 @@
 .equ VOLUME_GENERATION, VOLUME_BASE + 8
 .equ VOLUME_FORMAT, VOLUME_GENERATION + 8
 .equ VOLUME_NEXT_OBJECT_ID, VOLUME_FORMAT + 4
+.equ VOLUME_INSTALLED_LBA, VOLUME_NEXT_OBJECT_ID + 4
 .equ VOLUME_TYPED, 3
 .equ VOLUME_SECTOR_BYTES, 512
 .equ VOLUME_ENTRIES, 8
@@ -19,8 +20,41 @@
 .include "fs/generations.inc"
 .include "fs/directory.inc"
 
-# R12 is the boot context and RDI is the initialized disk's physical sector
-# count. LBA 0 identifies a direct v1 volume or a generation wrapper.
+.if INVARIANT_INSTALLED_DISK
+.include "fs/install_gpt.inc"
+
+# The installed build operates solely on the validated root partition. GPT
+# and ESP sectors are unreachable through volume reads or commit writes.
+volume_write_sector:
+    test rdi, rdi
+    jz .Lvolume_sector_denied
+    mov rax, [r12 + CTX_WORKSPACE]
+    mov rax, [rax + VOLUME_INSTALLED_LBA]
+    cmp rdi, VOLUME_DISK_SECTORS
+    jae .Lvolume_sector_denied
+    test rax, rax
+    jz .Lvolume_sector_denied
+    add rdi, rax
+    jmp virtio_block_write
+volume_read_sector:
+    mov rax, [r12 + CTX_WORKSPACE]
+    mov rax, [rax + VOLUME_INSTALLED_LBA]
+    cmp rdi, VOLUME_DISK_SECTORS
+    jae .Lvolume_sector_denied
+    test rax, rax
+    jz .Lvolume_sector_denied
+    add rdi, rax
+    jmp virtio_block_read
+.Lvolume_sector_denied:
+    stc
+    ret
+.else
+.set volume_read_sector, virtio_block_read
+.set volume_write_sector, virtio_block_write
+.endif
+
+# R12 is the boot context. RDI is physical capacity for a direct volume.
+# A validated installed root uses a 23-sector partition instead.
 volume_mount:
     push rbx
     push rbp
@@ -28,11 +62,14 @@ volume_mount:
     mov rbx, [r12 + CTX_WORKSPACE]
     call volume_unpublish
     mov rbp, rdi
+.if INVARIANT_INSTALLED_DISK
+    mov ebp, VOLUME_DISK_SECTORS
+.endif
     cmp rbp, 2
     jb .Lvolume_discover_bad
     xor edi, edi
     lea rsi, [rbx + VOLUME_BUFFER]
-    call virtio_block_read
+    call volume_read_sector
     jc .Lvolume_discover_bad
     mov rdi, rbp
     xor esi, esi
@@ -49,8 +86,10 @@ volume_mount:
     call volume_mount_generations
     jmp .Lvolume_discover_done
 .Lvolume_discover_v1:
+.if !INVARIANT_INSTALLED_DISK
     call volume_mount_inner
     jmp .Lvolume_discover_done
+.endif
 .Lvolume_discover_bad:
     stc
 .Lvolume_discover_done:
@@ -77,7 +116,7 @@ volume_mount_inner:
     jz .Lvolume_mount_header
     mov rdi, rsi
     mov rsi, r13
-    call virtio_block_read
+    call volume_read_sector
     jc .Lvolume_mount_bad
 .Lvolume_mount_header:
     movabs rax, VOLUME_MAGIC
@@ -99,7 +138,7 @@ volume_mount_inner:
     mov rdi, [rbx + VOLUME_BASE]
     inc rdi
     mov rsi, r13
-    call virtio_block_read
+    call volume_read_sector
     jc .Lvolume_mount_bad
     mov rdi, r13
     mov esi, VOLUME_SECTOR_BYTES
@@ -296,7 +335,7 @@ volume_read_index:
     mov rdi, [r14 + VOLUME_LBA_FIELD]
     add rdi, [rbx + VOLUME_BASE]
     lea rsi, [rbx + VOLUME_BUFFER]
-    call virtio_block_read
+    call volume_read_sector
     jc .Lvolume_read_invalidate
     lea rdi, [rbx + VOLUME_BUFFER]
     mov esi, [r14 + VOLUME_LENGTH_FIELD]

@@ -24,12 +24,14 @@ def align(value, boundary):
     return (value + boundary - 1) // boundary * boundary
 
 
-def assemble(source, clang, temporary, *, test_mode=0, console=False, deny_volume_exec=False):
+def assemble(source, clang, temporary, *, test_mode=0, console=False, deny_volume_exec=False,
+             installed_disk=False):
     obj = temporary / (source.stem + ".obj")
     subprocess.run(
         [clang, "--target=x86_64-pc-windows-msvc", f"-Wa,-defsym,INVARIANT_TEST={test_mode}",
          f"-Wa,-defsym,INVARIANT_CONSOLE={int(console)}",
          f"-Wa,-defsym,INVARIANT_DENY_VOLUME_EXEC={int(deny_volume_exec)}",
+         f"-Wa,-defsym,INVARIANT_INSTALLED_DISK={int(installed_disk)}",
          "-I", str(temporary), "-c", str(source), "-o", str(obj)],
         cwd=ROOT,
         check=True,
@@ -94,12 +96,13 @@ def pe32_plus(code):
     return bytes(image)
 
 
-def assemble_kernel(clang, temporary, *, test_mode=0, console=False, deny_volume_exec=False):
+def assemble_kernel(clang, temporary, *, test_mode=0, console=False, deny_volume_exec=False,
+                    installed_disk=False):
     for name in ("status", "overflow"):
         source = ROOT / "userland" / f"{name}.iv"
         (temporary / f"{name}.ivx").write_bytes(compile_source(source.read_text(encoding="utf-8")))
     return assemble(ROOT / "kernel" / "entry.s", clang, temporary, test_mode=test_mode,
-                    console=console, deny_volume_exec=deny_volume_exec)
+                    console=console, deny_volume_exec=deny_volume_exec, installed_disk=installed_disk)
 
 
 def build(output, clang, *, console=False, deny_volume_exec=False):

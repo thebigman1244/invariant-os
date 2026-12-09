@@ -27,7 +27,7 @@ volume_mount_typed:
     mov rdi, rsi
     lea r13, [rbx + VOLUME_BUFFER]
     mov rsi, r13
-    call virtio_block_read
+    call volume_read_sector
     jc .Ltyped_bad
 
     movabs rax, VOLUME_TYPED_MAGIC
@@ -54,7 +54,7 @@ volume_mount_typed:
     mov rdi, [rbx + VOLUME_BASE]
     inc rdi
     mov rsi, r13
-    call virtio_block_read
+    call volume_read_sector
     jc .Ltyped_bad
     mov rdi, r13
     mov esi, VOLUME_SECTOR_BYTES
