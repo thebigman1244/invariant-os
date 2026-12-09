@@ -33,7 +33,9 @@ listings to init. Plain names and bare `ls` still expose regular root files
 through the existing VFS calls. On an explicitly writable typed volume,
 console init can resolve a parent by absolute path, append a new directory
 record under that parent ID, and advance the object-ID high-water mark
-using the shared inactive-slot commit writer.
+using the shared inactive-slot commit writer. Console init can also create
+and replace direct regular-file children of `/notes`. Replacement preserves
+the file’s object ID, parent, and name.
 
 The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its file commands use root-volume system calls under init's authority.
 The copy command reads the source into the console's private buffer, then
