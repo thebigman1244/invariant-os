@@ -3,8 +3,9 @@
 The guest mounts a root volume from the disposable secondary
 Virtio block disk. The primary GPT/FAT32 UEFI image serves the bootloader.
 Every volume sector is 512 bytes. This document covers the flat formats.
-The guest also mounts [typed directory volumes](DIRECTORY-VOLUME.md) read-only.
-Format 3 adds absolute file paths and typed directory enumeration.
+The guest also mounts [typed directory volumes](DIRECTORY-VOLUME.md).
+Format 3 adds absolute file paths, typed directory enumeration, and
+root directory creation on a writable volume.
 
 | Sector | Format |
 | --- | --- |
@@ -41,11 +42,12 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 16, open for replacement | RDI filename pointer, RSI filename length | Write-only handle for init's `hello.txt` or `state.txt`, or a negative error |
 | 17, replace | RDI write handle, RSI source pointer, RDX byte count from 1 to 512 | Bytes committed, or a negative error |
 | 18, create state file | RDI source pointer, RSI byte count from 1 to 512 | Bytes committed to a new `state.txt`, or a negative error |
-| 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for a read-only generation volume, or 3 for a writable generation volume. Other callers receive a negative error. |
+| 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for read-only format 2, 3 for writable format 2, 4 for read-only format 3, or 5 for format 3 with root directory creation enabled. Other callers receive a negative error. |
 | 23, launch console editor | RDI path pointer, RSI byte count, as in syscall 12 | Child PID for console init to wait on, or a negative error |
 | 24, rename state file | RDI source name pointer, RSI source length, RDX destination name pointer, R10 destination length | Zero or a negative error |
 | 25, remove state file | RDI name pointer, RSI name length | Zero or a negative error |
 | 26, typed directory entry | RDI absolute directory path pointer, RSI byte count from 1 to 256, RDX zero-based child index, R10 output pointer for 33 bytes | One for an entry, zero at end, or a negative error |
+| 27, create typed root directory | RDI absolute root child path pointer, RSI byte count from 2 to 32 | Zero or a negative error |
 
 The console's `cp <source> state.txt` command calls open, bulk read, and
 close before passing the exact byte count to syscall 18. It inherits the
@@ -122,11 +124,19 @@ an existing destination and preserves the source file's bytes. Removal
 compacts the directory and zeros the released data sector in the new
 generation. The previous generation can retain the removed file.
 
+Syscall 27 is reserved for console init on writable, flush-capable format-3
+volumes. It accepts a counted `/name` path with one canonical component.
+An existing sibling of either type produces `-17`. An unmounted root produces
+`-2`, and a format or attachment without directory creation produces `-30`.
+Invalid path syntax returns `-22`, an invalid buffer returns `-14`, and a
+full directory table or exhausted object IDs return `-28`. Unauthorized
+callers receive `-13`. Commit or generation exhaustion errors return `-5`.
+
 Ordinary QEMU attachments are read-only. The [console export workflow](../README.md#save-console-changes)
 attaches a writable temporary copy of a format-2 or format-3 generation volume.
 The launcher checks the slot footer, payload checksums, and inner volume
-before selecting a valid generation. Format 3 uses the typed decoder and
-the guest still mounts it read-only. After clean console exit, the launcher
+before selecting a valid generation. Format 3 uses the typed decoder,
+and a writable typed guest can create root directories. After clean console exit, the launcher
 checks the result again, enforces format preservation, and publishes to a new
 destination while preserving the source. It permits the same generation only
 for a byte-identical copy. The checks reopen exports in a fresh read-only VM.

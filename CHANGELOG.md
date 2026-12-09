@@ -13,6 +13,7 @@
 - Added atomic rename between `state.txt` and `state-backup.txt` and removal of either name. Rename requires a new destination.
 - Added a host tree formatter and a guest read-only mount for typed directory volumes.
 - Added typed directory listing through `ls /` and `ls /path`, and absolute paths for reading files and viewing them in the native editor. Plain filenames and bare `ls` still address regular files at the root.
-- Added typed-volume export after a clean console exit. The runner checks both candidate snapshots, preserves the source image and format, and publishes only to a new destination. The guest mounts typed images read-only.
+- Added typed-volume export after a clean console exit. The runner checks both candidate snapshots, preserves the source image and format, and publishes only to a new destination. Ordinary typed attachments are read-only.
+- Added atomic root directory creation on explicitly writable typed volumes. The console can create a directory with `mkdir /name` and export the committed generation after a clean exit.
 
 The [testing guide](independent/docs/TESTING.md) records the verified development target. The [migration record](independent/docs/MIGRATION.md) identifies the previous Debian/KDE prototype and its preserved history.

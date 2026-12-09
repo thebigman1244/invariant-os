@@ -131,10 +131,26 @@ to read the file, or `edit /examples/nested.txt` to open it read-only in the edi
 Absolute paths are case-sensitive and can contain up to eight components and
 256 bytes, including the leading slash. Use `ls /examples` when passing a
 listed directory back to a command. Bare `ls` and `cat hello.txt` still address
-regular files at the root. Format 3 mounts read-only. To export a verified
-copy after a clean exit, add `--export-volume build/dir-copy.raw` to the launch
-command. Choose a new destination. The exported image matches the source
-byte for byte while typed guest writes are pending. See the [typed volume spec](docs/DIRECTORY-VOLUME.md).
+regular files at the root. Ordinary attachments are read-only. See the
+[typed volume spec](docs/DIRECTORY-VOLUME.md).
+
+### Create a directory on a typed volume
+
+Start a writable private copy of the typed volume created above. Choose a
+new export destination:
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/dir.raw --export-volume build/dir-copy.raw
+```
+
+At the console, use `fsinfo` to check directory creation is enabled. Enter
+`mkdir /notes`, then `ls /` to see `notes/`. Each name must be a single
+root component. An existing file or directory with that name is preserved.
+Nested directory creation and typed file writes are pending.
+
+Enter `exit` to export the committed image. The source image stays intact.
+For a fresh read-only check, boot with `--volume build/dir-copy.raw` and
+enter `ls /` again.
 
 ### Save console changes
 
