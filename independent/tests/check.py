@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from build import ROOT, assemble_kernel, build
 from console_qemu import check_console, check_denied_volume_launch, check_export
+from editor_large_qemu import check_large_editor
 from functions_qemu import check_functions_console
 from installed_qemu import check_installed_disk
 from large_volume_qemu import check_large_volume
@@ -32,6 +33,7 @@ from surface_input_qemu import check_surface_input
 from surface_qemu import check_surfaces
 from ethernet_qemu import check_arp_echo, check_ethernet, check_ipv4_echo, check_udp, check_udp_task
 from typed_export_qemu import check_typed_export
+from task_data_qemu import check_task_data
 from disk import write_disk
 from mkvolume import volume_image
 from generations import SLOT_SIZE, SLOT_STARTS, create_volume, replace_volume, replacement_writes, slot_footer
@@ -326,6 +328,9 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     launch_catalog = scratch / "launch-catalog.img"
     write_disk(launch_catalog, loader, assemble_kernel(clang, scratch, test_mode=32))
     cases.append(("launch-catalog", launch_catalog, 256, IDLE))
+    user_data = scratch / "user-data.img"
+    write_disk(user_data, loader, assemble_kernel(clang, scratch, test_mode=33))
+    cases.append(("user-data", user_data, 256, IDLE))
 
     synthetic = scratch / "allocator-synthetic.img"
     payload = assemble_kernel(clang, scratch, test_mode=7)
@@ -601,6 +606,9 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
             if name == "launch-catalog":
                 require(b"INV launch: exact images and catalog roles checked" in output,
                         "the kernel did not verify catalog admission")
+            if name == "user-data":
+                require(b"INV task: private NX data pages checked" in output,
+                        "the kernel did not exercise frame ownership and usercopy")
             if name == "allocator-synthetic":
                 require(b"INV kernel: synthetic frame allocator edge tests passed" in output,
                         "synthetic allocator cases did not run")
@@ -681,6 +689,10 @@ def main():
                                     args.timeout, args.evidence_dir)
             check_large_volume(configuration, scratch / "large-volume", console_image, clang,
                                args.timeout, args.evidence_dir)
+            check_large_editor(configuration, scratch / "large-editor", console_image, clang,
+                               args.timeout, args.evidence_dir)
+            check_task_data(configuration, scratch / "task-data", console_image,
+                            args.timeout, args.evidence_dir)
             check_typed_export(configuration, scratch / "typed-export", console_image,
                                args.timeout, args.evidence_dir)
             check_installed_disk(configuration, scratch / "installed-disk", clang,

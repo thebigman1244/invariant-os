@@ -186,6 +186,9 @@ next_descriptor:
 .if INVARIANT_TEST == 32
     call launch_catalog_test
     jc init_failure
+.elseif INVARIANT_TEST == 33
+    call user_data_test
+    jc init_failure
 .endif
     lea rsi, [rip + native_message]
     call serial_string
@@ -297,6 +300,9 @@ print_newline:
 .include "tests/launch.inc"
 .endif
 .include "kernel/tasks.inc"
+.if INVARIANT_TEST == 33
+.include "tests/user_data.inc"
+.endif
 .if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
 .include "kernel/surface.inc"
 .endif

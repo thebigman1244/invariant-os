@@ -187,6 +187,7 @@ process_exec:
     mov [rbx + PROCESS_STACK], rax
     mov rdi, [rbx + PROCESS_CODE]
     mov rsi, rax
+    xor edx, edx
     call vm_create_user
     test rax, rax
     jz .Lprocess_exec_cleanup
@@ -279,6 +280,7 @@ process_create:
     mov [rax + PAGE_SIZE - 4], edx
     mov rdi, [rbx + PROCESS_CODE]
     mov rsi, rax
+    xor edx, edx
     call vm_create_user
     test rax, rax
     jz .Lprocess_create_failed
