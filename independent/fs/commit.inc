@@ -66,7 +66,7 @@ volume_commit_file:
     jz .Lcommit_invalid
     cmp rdx, COMMIT_SECTOR
     ja .Lcommit_invalid
-    jmp .Lcommit_prepare
+    jmp .Lcommit_legacy_prepare
 
 # Replace a console-authorized typed file in place in the directory.
 # RDI is the record index, RSI is trusted content and RDX is its length.
@@ -74,19 +74,19 @@ volume_commit_typed_file:
     cmp rdx, COMMIT_SECTOR
     ja .Lcommit_invalid
     mov r8d, COMMIT_TYPED_REPLACE
-    jmp .Lcommit_prepare
+    jmp .Lcommit_typed_prepare
 
 # RDI is a preflighted padded name, ESI its parent ID, and EDX its kind.
 # Append either a directory or an empty regular file.
 volume_commit_typed_node:
     mov rcx, rdi
     mov r8d, COMMIT_TYPED_NODE
-    jmp .Lcommit_prepare
+    jmp .Lcommit_typed_prepare
 
 # RDI directory index. Rename also takes a trusted padded name in RSI.
 volume_commit_remove:
     mov r8d, COMMIT_REMOVE
-    jmp .Lcommit_prepare
+    jmp .Lcommit_legacy_prepare
 volume_commit_rename:
     test rsi, rsi
     jz .Lcommit_invalid
@@ -101,9 +101,27 @@ volume_commit_rename:
     pop rdi
     jc .Lcommit_invalid
     mov r8d, COMMIT_RENAME
+    jmp .Lcommit_legacy_prepare
+
+# Typed paths and sibling collisions have been resolved by the VFS.
+# RDI is the regular file's index. Rename also takes a padded name in RSI.
+volume_commit_typed_remove:
+    mov r8d, COMMIT_REMOVE
+    jmp .Lcommit_typed_prepare
+volume_commit_typed_rename:
+    mov rcx, rsi
+    mov r8d, COMMIT_RENAME
+    jmp .Lcommit_typed_prepare
+
+.Lcommit_legacy_prepare:
+    xor r9d, r9d
+    jmp .Lcommit_prepare
+.Lcommit_typed_prepare:
+    mov r9d, VOLUME_TYPED
 
 # Operations share one inactive-slot writer and footer publication.
-# RCX holds the new name when creating or renaming. R8D identifies the operation.
+# RCX holds the new name when creating or renaming. R8D identifies the
+# operation and R9D is the required mount format.
 .Lcommit_prepare:
     push rbp
     push rbx
@@ -117,19 +135,12 @@ volume_commit_rename:
     mov rbp, rdx
     mov r15, rsi
     mov r14, [r12 + CTX_WORKSPACE]
+    cmp [r14 + VOLUME_FORMAT], r9d
+    jne .Lcommit_no_page
     cmp r8d, COMMIT_TYPED_NODE
-    je .Lcommit_typed_new_id
-    cmp r8d, COMMIT_TYPED_REPLACE
-    je .Lcommit_require_typed
-    cmp dword ptr [r14 + VOLUME_FORMAT], VOLUME_TYPED
-    je .Lcommit_no_page
-    jmp .Lcommit_device
-.Lcommit_typed_new_id:
+    jne .Lcommit_device
     cmp dword ptr [r14 + VOLUME_NEXT_OBJECT_ID], VOLUME_MAX_NEXT_ID
     jae .Lcommit_no_page
-.Lcommit_require_typed:
-    cmp dword ptr [r14 + VOLUME_FORMAT], VOLUME_TYPED
-    jne .Lcommit_no_page
 .Lcommit_device:
     mov eax, [r14 + VB_WORKSPACE + VB_NEGOTIATED]
     and eax, VB_FEATURE_RO | VB_FEATURE_FLUSH
@@ -174,6 +185,13 @@ volume_commit_rename:
     rep movsq
     shl rbx, 6
     lea rdi, [r13 + COMMIT_DIRECTORY + rbx]
+    cmp dword ptr [r14 + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lcommit_entry_operation
+    cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_TYPED_NODE
+    je .Lcommit_entry_operation
+    cmp byte ptr [rdi + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
+    jne .Lcommit_write_failed
+.Lcommit_entry_operation:
     cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_REPLACE
     je .Lcommit_file_slot_ready
     cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_TYPED_REPLACE
@@ -188,8 +206,6 @@ volume_commit_rename:
 
     jmp .Lcommit_allocate_extent
 .Lcommit_typed_extent:
-    cmp byte ptr [rdi + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
-    jne .Lcommit_write_failed
     test rbp, rbp
     jz .Lcommit_clear_extent
     cmp qword ptr [rdi + VOLUME_LBA_FIELD], 0
@@ -260,6 +276,9 @@ volume_commit_rename:
     jmp .Lcommit_directory_checksum
 .Lcommit_remove_entry:
     mov rax, [rdi + VOLUME_LBA_FIELD]
+    mov rdx, -1
+    test rax, rax
+    cmovz rax, rdx  # An empty typed file has no extent.
     mov [rsp + COMMIT_FILE_SECTOR], rax
     # Shift the remaining entries forward and zero the final vacant entry.
     lea rsi, [rdi + VOLUME_ENTRY_BYTES]

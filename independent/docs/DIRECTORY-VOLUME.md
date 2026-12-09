@@ -4,8 +4,8 @@ Format 3 stores typed file and directory records with stable object IDs.
 The guest validates these volumes before init enumerates directories or
 opens regular files by absolute path, including empty files. Ordinary
 attachments are read-only. Console init can create directories when an
-explicitly writable typed copy is attached and can create or replace direct
-regular-file children of `/notes`. The launcher can export the
+explicitly writable typed copy is attached and can create, replace, rename,
+or remove direct regular-file children of `/notes`. The launcher can export the
 committed image after a clean console exit.
 
 ## Volume and commit records
@@ -122,9 +122,11 @@ use a writable temporary copy. Enter `mkdir /notes` and then
 Enter `exit` to publish the verified image. The original stays intact,
 and the launcher rejects an existing destination. On a writable copy, use
 `touch /notes/draft.txt` to create an empty regular file and `edit /notes/draft.txt`
-to modify it. A replacement preserves the file's name, parent, and object
-ID. Clearing a file zeros the released sector in the new generation. The
-previous generation can retain earlier bytes.
+to modify it. Use `mv /notes/draft.txt /notes/revised.txt` to rename to an
+absent destination or `rm /notes/revised.txt` to remove the file. Rename
+changes only the name. Removal preserves the ID high-water mark and clears
+any released data sector in the new generation. The previous generation
+can retain the file and its data. Typed copy is pending.
 
 For fixtures that assign object IDs explicitly, use the Python codec:
 

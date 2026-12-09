@@ -217,8 +217,6 @@ console_start:
     dec rsi
     jmp .Lconsole_cat_trim_space
 .Lconsole_cat_open:
-    cmp r12d, 3
-    je .Lconsole_plain_name
     cmp byte ptr [rdi], '/'
     jne .Lconsole_plain_name
     cmp rsi, CONSOLE_PATH_CAPACITY
@@ -325,6 +323,11 @@ console_start:
     dec rdx
     jmp .Lconsole_copy_skip_source
 .Lconsole_copy_source:
+    mov r8d, 31
+    cmp byte ptr [rdi], '/'
+    jne .Lconsole_copy_name_start
+    mov r8d, CONSOLE_PATH_CAPACITY
+.Lconsole_copy_name_start:
     xor esi, esi
 .Lconsole_copy_find_source_end:
     cmp rsi, rdx
@@ -332,7 +335,7 @@ console_start:
     cmp byte ptr [rdi + rsi], ' '
     je .Lconsole_copy_source_ready
     inc esi
-    cmp esi, 31
+    cmp esi, r8d
     jbe .Lconsole_copy_find_source_end
     jmp .Lconsole_copy_usage
 .Lconsole_copy_source_ready:
@@ -385,7 +388,12 @@ console_start:
     lea rsi, [rip + console_copy_error]
     jmp .Lconsole_report
 .Lconsole_rename_file:
-    cmp rdx, 31
+    mov r8d, 31
+    cmp byte ptr [rcx], '/'
+    jne .Lconsole_rename_check_length
+    mov r8d, CONSOLE_PATH_CAPACITY
+.Lconsole_rename_check_length:
+    cmp rdx, r8
     ja .Lconsole_copy_usage
     mov r10, rdx
     mov rdx, rcx
@@ -395,6 +403,12 @@ console_start:
 .Lconsole_mutation_result:
     test rax, rax
     jz .Lconsole_report
+    lea rsi, [rip + console_regular_file_expected]
+    cmp rax, -21
+    je .Lconsole_report
+    lea rsi, [rip + console_invalid_path]
+    cmp rax, -22
+    je .Lconsole_report
     lea rsi, [rip + console_write_missing]
     cmp rax, -2
     je .Lconsole_report
@@ -758,7 +772,7 @@ console_puts:
 console_prompt: .asciz "invariant> "
 console_newline: .asciz "\r\n"
 console_erase: .asciz "\b \b"
-console_help_text: .asciz "help  version  ls [/<dir>]  cat <path>  run <path>  edit <path>  fsinfo  rm <name>  exit\r\nwrite <path> <text>  create <text>  cp <src> state.txt  mv <src> <dst>  mkdir /path  touch <path>\r\n"
+console_help_text: .asciz "help  version  ls [/<dir>]  cat <path>  run <path>  edit <path>  fsinfo  rm <path>  exit\r\nwrite <path> <text>  create <text>  cp <src> state.txt  mv <src> <dst>  mkdir /path  touch <path>\r\n"
 console_version_text: .asciz "Invariant OS 0.2.0\r\n"
 console_unknown_text: .asciz "Unknown command\r\n"
 console_usage_text: .asciz "Usage: cat <name>\r\n"
@@ -795,11 +809,13 @@ console_mkdir_usage: .asciz "Usage: mkdir /path\r\n"
 console_parent_not_directory: .asciz "Parent path is not a directory\r\n"
 console_directory_created: .asciz "Directory created\r\n"
 console_directory_path_error: .asciz "Invalid directory path\r\n"
-console_remove_usage: .asciz "Usage: rm <name>\r\n"
+console_remove_usage: .asciz "Usage: rm <path>\r\n"
 console_rename_usage: .asciz "Usage: mv <source> <destination>\r\n"
 console_removed: .asciz "Removed\r\n"
 console_renamed: .asciz "Renamed\r\n"
 console_destination_exists: .asciz "Destination already exists\r\n"
+console_regular_file_expected: .asciz "Expected a regular file\r\n"
+console_invalid_path: .asciz "Invalid path\r\n"
 console_mutation_error: .asciz "File change could not be confirmed\r\n"
 console_copy_usage: .asciz "Usage: cp <source> state.txt\r\n"
 console_copy_destination: .asciz "Copy destination must be state.txt\r\n"
