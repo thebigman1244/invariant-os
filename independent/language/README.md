@@ -21,15 +21,36 @@ itself, literals use no leading zeros.
 | --- | --- | --- |
 | Integer literal | | `i64` |
 | `add`, `sub`, `mul` | `i64 i64` | `i64` |
+| `eq`, `ne`, `lt`, `le`, `gt`, `ge` | `i64 i64` | `bool` |
+| `if { ... } else { ... }` | `bool` | The stack shared by both branches |
 | `to_status` | `i64` | `status` |
 | `exit` | Exactly one `status`, with no other operands | Terminates the task |
 
 Binary operators consume the right operand first and apply the operation to
-the preceding left operand. Overflow and conversion outside 0–255
+the preceding left operand. Ordering comparisons use signed i64 order.
+A comparison produces a Boolean condition. `if` consumes it and evaluates
+only the selected block. Both blocks start with the same remaining stack and
+must leave the same stack depth and types in the same order. The blocks may
+be empty and may contain nested conditionals. A task ends with a single
+top-level `exit`.
+
+```text
+task status {
+    7 9 lt if {
+        73
+    } else {
+        1
+    }
+    to_status exit
+}
+```
+
+Overflow and conversion outside 0–255
 terminate with status 255. Programs can also explicitly exit with status 255,
 so that status alone cannot distinguish an arithmetic fault from a requested
-exit. The input is limited to one task, with at most 4096 bytes of operand
-stack and a one-page executable, including the header.
+exit. Source is limited to 65,536 characters and 64 nested conditionals.
+The operand stack has at most 4096 bytes, and the executable including its
+header fits in one page.
 
 ## Compiler and format
 
