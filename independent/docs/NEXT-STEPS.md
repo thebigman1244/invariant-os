@@ -37,8 +37,9 @@ rules before untrusted applications can receive write access.
 Preserve flat-volume reads and writes. Verify authorization, bounds,
 rollback, and cold-reboot persistence with each new mutation.
 
-Typed files can span the eight-sector data area and reach one full IVX1
-page. Larger volumes, editor buffers, and general file permissions remain
+Typed files can span the eight-sector data area. Both IVX1 images and
+editor documents can now reach 4 KiB on typed volumes. Larger volumes,
+general file permissions, and expanded process memory management remain
 future work.
 
 The native UEFI installer writes a prepared system image to a fresh 64 MiB

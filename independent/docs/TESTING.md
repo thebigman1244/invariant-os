@@ -32,6 +32,9 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Typed locals | Native execution of immutable local bindings in both branch paths and an overflowing branch |
 | Typed functions | Nested functions, branch selection, function reuse, typed results and overflow in native IVX1, plus host recursion and stack-limit checks |
 | Native editor | Foreground PS/2 input, one-step undo for append, replacement, and deletion, failed edits preserving undo, read-only denial, and ordinary IVX1 children lacking terminal access |
+| Full-page editor | Exact 4,096-byte CRLF document, replacement, undo and cold-boot persistence on one installed disk, with rejected oversized edits, a save without enough sectors, and the flat 512-byte limit |
+| Private IVX1 data | Writes at both ends of the data page, zero initialization across launches, an NX instruction-fetch fault, and a clean relaunch after the fault |
+| Data page validation | Profile 33 checks exact-page copies, NX page-table entries, independent task frames, complete rejection of invalid spans, and allocation rollback |
 | Binary copy | Exact 512-byte copy to a new `state.txt`, invalid arguments, denied writes, existing destination, unchanged source image, and readability after cold reboot |
 | State rename and remove | Read-only and protected-name denial, existing destination preservation, authorized rename and removal, and committed state after reboot |
 | Typed directory volume | Latest valid generation, fallback from invalid typed metadata, duplicate-generation rejection, legacy root-file visibility, empty file EOF, and denied writes |
@@ -57,7 +60,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 82 host unit tests
-and 78 verification pass markers at code commit `21859e1`. The markers cover
+and 81 verification pass markers at code commit `15c804b`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -136,9 +139,10 @@ bounds.
 The multi-sector fixture reads through the end of a second sector, runs a
 compiled 824-byte IVX1, and verifies a 4,096-byte IVX1 whose entry is at
 the end of the mapped page on an installed disk. It checks copy, rename,
-replacement, removal, the shared sector budget, a read-only cold boot,
-and editor refusal above 512 bytes. A newer generation with overlapping
-extents or an invalid logical file CRC falls back to the previous valid
+replacement, removal, the shared sector budget, and a read-only cold boot.
+The native editor reads past the first sector on a read-only typed volume.
+A newer generation with overlapping extents or an invalid logical file
+CRC falls back to the previous valid
 generation. Evidence includes `large-typed-volume.txt` and
 `large-typed-volume.raw`. A separate QEMU probe confirmed that
 `--deny-volume-exec` rejects the full 4,096-byte IVX1 before execution.
@@ -151,6 +155,26 @@ keyboard input, state creation, and service spawn. The transcripts are
 `launch-catalog.txt`, `native-serial-console.txt`, and
 `native-headless-console.txt`. A separate QEMU run also exercised profile 32
 with the console and volume-deny policy enabled together.
+
+The full-page editor fixture replaces and restores a complete CRLF line
+at the 4,096-byte limit on a standalone installed disk. A clean save
+preserves the exact line endings and persists on a read-only cold boot.
+An out-of-space save on a separate attached volume preserves the
+pending text and undo snapshot and leaves the disk unchanged. A flat
+volume rejects growth beyond 512 bytes. The evidence includes
+`large-native-editor.txt` and the extracted typed volume
+`large-native-editor.raw`.
+
+The volume-task data fixture checks that successive launches start with
+zeroes, that the first and last bytes are writable, and that an instruction
+fetch from the data mapping faults. A subsequent launch succeeds. The
+transcript is `task-data-nx.txt`.
+
+Profile 33 checks simultaneous task mappings, full-page copies in both
+directions, and no partial copy when a span crosses a page boundary or
+targets an unmapped slot. It checks that a launch under allocator pressure
+releases its partial backing frames and page tables. The transcript is
+`user-data.txt`.
 
 The installed-disk test boots with one Virtio disk. It saves a file with
 the native editor, copies and runs an IVX1 program, and checks both after a

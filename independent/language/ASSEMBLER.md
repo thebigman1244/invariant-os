@@ -130,3 +130,8 @@ from the start of the file. A typed volume can hold the full 4,096-byte
 image. Flat volumes hold files up to 512 bytes. Failed assembly or linking
 leaves an existing output file intact. The guest loader and syscall checks
 enforce the usual IVX1 process and capability boundaries.
+
+Programs launched from a volume have a zeroed 4,096-byte data page at
+`0x40004000`. Assembly can use it for writable storage. Its mapping is
+private and non-executable. Compiler-generated operand stacks and locals
+continue to use the separate stack page.

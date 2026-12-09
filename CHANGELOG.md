@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added private writable, non-executable data pages for volume programs and the native editor. The editor can open, edit, undo, and save documents up to 4,096 bytes on typed volumes.
+
 - Added stable internal catalog slots for kernel-embedded executable spans. Admission resolves the built-in role before task allocation, and volume programs start without a built-in role.
 
 - Added contiguous multi-sector typed files and full-page IVX1 launch. Typed copy and replacement use the existing inactive-slot commit, and the editor reports files above its 512-byte limit.

@@ -35,6 +35,14 @@ with the reference. [UEFI 2.11 Block I/O specification](https://uefi.org/specs/U
 
 The scheduler uses PIT interrupts to preempt CPL3 tasks and wake sleepers. Each task has private page tables, a read-only executable code page, a writable non-executable user stack, and a separate kernel stack. The kernel tracks runnable and blocked states, a per-task CPU budget, and exit status until init reaps it. Supported user faults terminate the faulting task. Kernel faults use the serial diagnostic and halt path.
 
+The kernel gives a volume-launched task one data page at `0x40004000` and
+the embedded editor five data pages starting there. The frames are zeroed,
+private, writable and non-executable. The task owns them until exit or
+launch rollback. Syscall input may read from code, the user stack, or
+owned data. Output may use the writable stack or owned data. Each
+nonempty syscall buffer must fit in one page even when its neighboring
+virtual page is mapped. These pages add no capabilities.
+
 The guest calls the kernel with `int 0x80`. RAX holds the operation number and the result. Negative results denote errors. The initial interface covers task identity and exit, a fixed capability-checked FIFO, service spawn and wait, yield and timer sleep, file operations, and console input and output. The scheduled file calls check task authority, opaque handle ownership, and the whole user buffer before copying. See the [service dispatcher](../kernel/services.inc) and the [volume ABI](VOLUME.md).
 
 Native init supervises built-in services and can launch IVX1 from a
@@ -118,13 +126,15 @@ uses the existing fixed-name creation syscall for `state.txt`. The launcher disa
 `edit` starts a built-in assembly editor as a separate CPL3 task. Console init
 waits while the editor holds exclusive terminal access. The kernel transfers
 a read handle for the selected file and, when authorized, a replacement
-handle for that same file. The editor uses its private stack for the text
-buffer and saves through the ordinary generation commit path. Its buffer
-holds up to 512 bytes and larger files are declined on open. The editor
-takes one private byte snapshot before each successful append, replacement,
-or deletion. `u` restores that snapshot, including line endings. Rejected
-commands preserve the pending snapshot. Exit releases its handles and
-returns terminal control to console init.
+handle for that same file. The editor keeps the document, command, scratch,
+and single undo buffer in private data pages. The document occupies one
+page and can be read or saved in one checked syscall. The limit is 4,096
+bytes on typed volumes and 512 bytes on flat volumes. Saves use the
+ordinary generation commit path. The editor takes one byte snapshot before
+each successful append, replacement, or deletion. `u` restores that
+snapshot, including line endings. Rejected commands and failed saves keep
+the pending snapshot. Exit releases the editor's handles and returns
+terminal control to console init.
 
 ## PS/2 input and console pointer
 

@@ -166,9 +166,9 @@ This scope excludes directories and files in nested folders. Typed
 regular files can use up to eight contiguous sectors within the shared
 4,096-byte data area. `cat` streams supported text beyond the first
 sector. The `write` command is limited by the console's command-line
-length. The editor opens and saves files of at most 512 bytes and
-explicitly declines larger files. If a save fails, the editor keeps the
-text available to print or discard.
+length. The editor opens and saves typed text files up to 4,096 bytes.
+A save still needs enough contiguous space in the volume. If it fails,
+the editor keeps the text available to print, undo, or discard.
 
 Enter `cp /hello.txt /notes/hello-copy.txt` to copy a readable typed file
 into a new name under the default directory. The source can be elsewhere
@@ -239,7 +239,8 @@ for recovery.
 
 Enter `edit state.txt` at the `invariant>` prompt to open the file. File names
 must already exist. The editor accepts printable ASCII with LF or CRLF line
-endings, up to 512 bytes. On an explicitly writable generation volume, it can
+endings, up to 512 bytes on flat volumes and 4,096 bytes on typed volumes.
+On an explicitly writable generation volume, it can
 save changes to `hello.txt` or `state.txt` on a flat volume, or to an
 existing direct file child of the selected writable directory on a typed
 volume. Other readable ASCII files open in view-only mode.
@@ -258,5 +259,5 @@ volume. Other readable ASCII files open in view-only mode.
 For the writable console example above, enter `edit state.txt`, then
 `r 1 first revision`, `a second line`, and `w`. The save commits a
 generation within the guest's temporary copy. Enter `exit` from the console
-to export that copy. The volume format requires at least one byte per file,
-so the editor declines to save an empty buffer.
+to export that copy. Empty buffers can be saved on writable typed volumes.
+Flat volumes require at least one byte per file.

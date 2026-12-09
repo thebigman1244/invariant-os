@@ -16,8 +16,9 @@ verified code commit and test evidence.
   capability-scoped IPC, recoverable storage commits, native executable
   loading, and a console with PS/2 keyboard, framebuffer, and UART support.
   The console can list files, run IVX1 programs, and open an isolated line
-  editor with single-step undo. On a writable volume copy, it can create,
-  copy, rename, or remove designated state files and export the committed
+  editor with single-step undo and support for 4,096-byte typed files. On
+  a writable volume copy, it can create, copy, rename, or remove
+  designated state files and export the committed
   changes. On typed volumes, it can browse by absolute path, create
   directories, and mutate regular files in one session-selected directory
   before exporting. Typed files and IVX1 programs can span up to eight
@@ -157,10 +158,11 @@ function in another module and returns 73 in either input order. See the
 
 ## Security and isolation
 
-Tasks launch with private code and stack mappings and receive only their
-assigned capabilities. A fixed kernel catalog ties trusted built-in roles
-to exact executable spans. Programs loaded from a volume enter without a
-trusted role. The kernel validates handle ownership, permissions,
+Tasks launch with private code and stack mappings. Volume programs also
+receive a zeroed, writable, non-executable data page. A fixed kernel
+catalog ties trusted built-in roles to exact executable spans. Programs
+loaded from a volume enter without a trusted role. The kernel validates
+handle ownership, permissions,
 and user buffer ranges. The scheduler contains supported user faults,
 enforces a timer budget for ordinary tasks, and reclaims pages and handles at
 exit. Current coverage is single-CPU with a limited syscall and device surface.
