@@ -1,18 +1,21 @@
-# Invariant OS independent bootstrap
+# Invariant OS development build
 
-This is the x86-64 UEFI bootstrap for Invariant OS 0.1.0. The default repository
+This is the x86-64 UEFI development build of Invariant OS 0.2.0. The default repository
 branch contains the earlier Debian/KDE prototype. This branch preserves that
 history and keeps the independent system and its build under `independent/`.
 
 The guest boots from a GPT disk image. Original UEFI assembly loads
 `KERNEL.BIN`, validates the image, obtains the final firmware memory map, and
 exits boot services. The loader switches to a reserved stack and transfers
-control to the original x86-64 kernel, which writes machine information to
-COM1 and halts. The guest
-payload uses no third-party kernel, userland, runtime, or graphics stack.
+control to the original x86-64 kernel. It installs its own CPU and memory
+tables, preempts two kernel threads, and runs isolated ring-3 programs.
+Those programs use register-only syscalls and a bounded capability FIFO.
+Two tasks compiled from Invariant Language run as native IVX1 executables.
+The guest reports the results over COM1 and halts.
 
 See the [architecture and threat model](docs/ARCHITECTURE.md) and
-[validation record](docs/VALIDATION.md).
+[current validation and known issues](docs/DEVELOPMENT.md), or the
+[historical first-boot record](docs/VALIDATION.md).
 
 ## Host tools
 
@@ -34,6 +37,7 @@ From `independent/` on macOS or Linux:
 ```sh
 python3 tools/build.py
 python3 tools/run_qemu.py
+python3 -m unittest discover -s tests
 python3 tests/check.py
 ```
 
@@ -51,6 +55,7 @@ $env:INVARIANT_OVMF_CODE = 'C:\Program Files\qemu\share\edk2-x86_64-code.fd'
 $env:INVARIANT_OVMF_VARS = 'C:\Program Files\qemu\share\edk2-i386-vars.fd'
 py -3 tools/build.py
 py -3 tools/run_qemu.py
+py -3 -m unittest discover -s tests
 py -3 tests/check.py
 ```
 
@@ -63,7 +68,8 @@ check the common `/usr/share/OVMF` location for the 4 MiB pair.
 
 The test script rebuilds all three artifacts twice, checks the GPT
 headers and tables, boots two guest memory configurations, queries the CPU
-halt state, and checks four invalid or missing kernel images. Use
+halt state, checks four invalid or missing kernel images, and runs
+guest variants for CPU exceptions, allocator limits, and user-page protections. Use
 `--build-only` for the build and image checks without a VM. Use
 `--evidence-dir PATH` to retain diagnostics and `--jobs 2` to run two guests
 at a time. These commands use regular virtual disk image files only.

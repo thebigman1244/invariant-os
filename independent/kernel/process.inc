@@ -24,14 +24,6 @@
 # Identical instructions are copied to each private code frame. The identity
 # word and the stack cookie are patched separately for each address space.
 process_guest_start:
-.if INVARIANT_TEST == 4
-    xor eax, eax
-    mov eax, [rax + 0x100000]
-.endif
-.if INVARIANT_TEST == 6
-    lea rax, [rsp - 8]
-    jmp rax
-.endif
     mov r8d, [rip + process_guest_id]
     mov r9d, [rsp - 4]
     cmp r9d, r8d
@@ -61,6 +53,14 @@ process_guest_start:
     int PROCESS_GATE
     test rax, rax
     jnz .Lprocess_guest_failed
+.if INVARIANT_TEST == 4
+    xor eax, eax
+    mov eax, [rax + 0x100000]
+.endif
+.if INVARIANT_TEST == 6
+    lea rax, [rsp - 8]
+    jmp rax
+.endif
     jmp .Lprocess_guest_ok
 .Lprocess_guest_receive:
     mov eax, PROCESS_CALL_SEND
@@ -117,8 +117,12 @@ process_smoke:
     je .Lprocess_smoke_failed
     lea rdi, [rbx + PROCESS_FIRST]
     call process_enter
+.if INVARIANT_TEST == 4 || INVARIANT_TEST == 6
+    cmp eax, 256 + 14
+.else
     test eax, eax
-    jnz .Lprocess_smoke_failed
+.endif
+    jne .Lprocess_smoke_failed
     lea rdi, [rbx + PROCESS_SECOND]
     call process_enter
     test eax, eax
@@ -417,6 +421,20 @@ process_syscall:
 .Lprocess_exit:
     cld
     mov r12, [rsp + 56]
+    jmp process_resume_kernel
+
+# R12 is the normalized frame, and this vector arrived through the active
+# task's ring-0 stack. Complete the process with an internal fault status.
+process_fault:
+    lea rsi, [rip + process_fault_message]
+    call serial_string
+    call cpu_report_fault
+    mov edi, [r12]
+    add edi, 256
+    mov rcx, [r12 + 56]
+    mov r12, [r12 + 64]
+
+process_resume_kernel:
     mov rax, [rcx + VM_ROOT]
     mov cr3, rax
     mov rax, [rcx + PROCESS_OLD_CR0]
@@ -437,3 +455,5 @@ process_syscall:
     pop rbp
     pop rbx
     ret
+
+process_fault_message: .asciz "INV process: terminated on vector=0x"

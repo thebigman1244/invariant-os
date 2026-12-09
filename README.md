@@ -6,7 +6,7 @@ boot image targets QEMU with x64 UEFI.
 
 - [Build, boot, and test](independent/README.md)
 - [Architecture and threat model](independent/docs/ARCHITECTURE.md)
-- [Validation and known limits](independent/docs/VALIDATION.md)
+- [Development changelog, validation, and known limits](independent/docs/DEVELOPMENT.md)
 - [Migration and recovery](independent/docs/MIGRATION.md)
 
 The active source, test commands, and toolchain live under `independent/`.

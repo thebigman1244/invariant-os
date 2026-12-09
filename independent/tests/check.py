@@ -217,7 +217,7 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
         fixture = scratch / f"{name}.img"
         fault_kernel = assemble_kernel(clang, scratch, test_mode=mode)
         write_disk(fixture, loader, fault_kernel)
-        cases.append((name, fixture, 256, PANIC))
+        cases.append((name, fixture, 256, IDLE if name.startswith("user-") else PANIC))
 
     synthetic = scratch / "allocator-synthetic.img"
     payload = assemble_kernel(clang, scratch, test_mode=7)
@@ -227,16 +227,17 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     def check_case(case):
         name, image, memory, marker = case
         output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker, timeout)
-        if marker == PANIC:
+        if name in faults:
             _, vector, error, address = faults[name]
-            report = f"INV panic: vector=0x{vector:016x} error=0x{error:016x} rip=0x".encode()
-            require(report in output and KERNEL in output and IDLE not in output,
+            prefix = "INV panic: vector" if marker == PANIC else "INV process: terminated on vector"
+            report = f"{prefix}=0x{vector:016x} error=0x{error:016x} rip=0x".encode()
+            require(report in output and KERNEL in output and (IDLE in output) == (marker == IDLE),
                     f"{name}: unexpected exception report\n{output!r}")
             if address is not None:
                 require(f"cr2=0x{address:016x}".encode() in output,
                         f"{name}: incorrect fault address")
-            pages = None
-        else:
+        pages = None
+        if marker != PANIC:
             pages = verify_output(output, marker == IDLE)
             if name == "allocator-synthetic":
                 require(b"INV kernel: synthetic frame allocator edge tests passed" in output,
