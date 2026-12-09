@@ -10,6 +10,9 @@
 .equ PROCESS_OLD_RSP0, PROCESS_RETURN_SP + 8
 .equ PROCESS_OLD_CR0, PROCESS_OLD_RSP0 + 8
 .equ PROCESS_ACTIVE_ID, PROCESS_OLD_CR0 + 8
+.equ PROCESS_TICKS_LEFT, PROCESS_ACTIVE_ID + 8
+.equ PROCESS_TICK_BUDGET, 8
+.equ PROCESS_TIMEOUT, 512
 .equ PROCESS_TSS_SP, 102400 - 16
 .equ PROCESS_USER_DATA, 0x1b
 .equ PROCESS_USER_CODE, 0x23
@@ -60,6 +63,11 @@ process_guest_start:
 .if INVARIANT_TEST == 6
     lea rax, [rsp - 8]
     jmp rax
+.endif
+.if INVARIANT_TEST == 8
+    std  # Interrupted user flags must not affect kernel diagnostics.
+.Lprocess_guest_spin:
+    jmp .Lprocess_guest_spin
 .endif
     jmp .Lprocess_guest_ok
 .Lprocess_guest_receive:
@@ -119,6 +127,8 @@ process_smoke:
     call process_enter
 .if INVARIANT_TEST == 4 || INVARIANT_TEST == 6
     cmp eax, 256 + 14
+.elseif INVARIANT_TEST == 8
+    cmp eax, PROCESS_TIMEOUT
 .else
     test eax, eax
 .endif
@@ -231,7 +241,9 @@ process_install_gate:
     call cpu_write_gate
     mov byte ptr [rdi + 5], 0xee  # User-callable interrupt gate
     pop rbx
-    ret
+    mov edi, TIMER_VECTOR
+    lea rsi, [rip + process_timer_interrupt]
+    jmp cpu_install_irq
 
 # RDI points to an empty record, RSI gives its identity. Records own their
 # backing frames immediately, so the caller can unwind partial construction.
@@ -322,6 +334,7 @@ process_enter:
     mov [rbx + CPU_TSS + CPU_TSS_RSP0], rax
     mov rax, [rdi + PROCESS_ID]
     mov [rbx + PROCESS_ACTIVE_ID], rax
+    mov qword ptr [rbx + PROCESS_TICKS_LEFT], PROCESS_TICK_BUDGET
 
     mov rax, cr0
     mov [rbx + PROCESS_OLD_CR0], rax
@@ -338,11 +351,13 @@ process_enter:
     mov cr3, rax
     push PROCESS_USER_DATA
     push VM_USER_STACK_TOP
-    push 2  # IF=0 and IOPL=0 during the finite bootstrap programs.
+    push 0x202  # Permit IRQ0, with I/O privileges still disabled.
     push PROCESS_USER_CODE
     mov rdx, [rdi + PROCESS_ENTRY]
     add rdx, VM_USER_CODE
     push rdx
+    mov al, 0xfe
+    out 0x21, al
     mov eax, PROCESS_USER_DATA
     mov ds, ax
     mov es, ax
@@ -433,8 +448,36 @@ process_fault:
     add edi, 256
     mov rcx, [r12 + 56]
     mov r12, [r12 + 64]
+    jmp process_resume_kernel
+
+# IRQ0 runs with IF clear on the task's trusted TSS stack.
+process_timer_interrupt:
+    push rax
+    push rcx
+    mov al, 0x20
+    out 0x20, al
+    mov rcx, [rsp + 56]
+    dec qword ptr [rcx + PROCESS_TICKS_LEFT]
+    jz .Lprocess_timed_out
+    pop rcx
+    pop rax
+    iretq
+.Lprocess_timed_out:
+    cld
+    mov r12, [rsp + 64]
+    mov edi, PROCESS_TIMEOUT
+    push rcx
+    push rdi
+    sub rsp, 8
+    lea rsi, [rip + process_timeout_message]
+    call serial_string
+    add rsp, 8
+    pop rdi
+    pop rcx
 
 process_resume_kernel:
+    mov al, 0xff
+    out 0x21, al
     mov rax, [rcx + VM_ROOT]
     mov cr3, rax
     mov rax, [rcx + PROCESS_OLD_CR0]
@@ -457,3 +500,4 @@ process_resume_kernel:
     ret
 
 process_fault_message: .asciz "INV process: terminated on vector=0x"
+process_timeout_message: .asciz "INV process: terminated at PIT tick budget\r\n"

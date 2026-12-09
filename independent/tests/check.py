@@ -224,6 +224,11 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
     write_disk(synthetic, loader, payload)
     cases.append(("allocator-synthetic", synthetic, 256, IDLE))
 
+    timeout_image = scratch / "user-timeout.img"
+    timeout_kernel = assemble_kernel(clang, scratch, test_mode=8)
+    write_disk(timeout_image, loader, timeout_kernel)
+    cases.append(("user-timeout", timeout_image, 256, IDLE))
+
     def check_case(case):
         name, image, memory, marker = case
         output, elapsed, idle = run_guest(configuration, image, scratch / name, memory, marker, timeout)
@@ -239,6 +244,9 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
         pages = None
         if marker != PANIC:
             pages = verify_output(output, marker == IDLE)
+            if name == "user-timeout":
+                require(b"INV process: terminated at PIT tick budget" in output,
+                        "non-yielding user task was not stopped by a timer interrupt")
             if name == "allocator-synthetic":
                 require(b"INV kernel: synthetic frame allocator edge tests passed" in output,
                         "synthetic allocator cases did not run")

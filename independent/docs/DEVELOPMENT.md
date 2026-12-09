@@ -24,6 +24,8 @@ firmware provide the verification platform.
   virtual addresses. The user program page is RX, the stack page is RW/NX,
   and the page between them is unmapped. Faulting CPL3 tasks terminate on
   supported architectural exceptions. Kernel faults retain the panic path.
+- Enforced an eight-tick PIT budget on each bootstrap task. A non-yielding
+  user task is stopped by hardware interrupt and its frames are reclaimed.
 - Added a one-endpoint FIFO with distinct transmit and receive capabilities.
   The kernel checks trusted identity, handle and direction before touching
   queue state. The two tasks exchange a value and exercise denied calls.
@@ -68,7 +70,7 @@ python3 tests/check.py --jobs 3 --timeout 15 --evidence-dir build/evidence
 
 Six compiler unit tests passed. Two fresh builds produced matching loader,
 kernel and disk hashes. The protective MBR and both GPTs passed validation.
-All 13 VM cases passed:
+All 14 VM cases passed:
 
 - Production boots at 256 and 512 MiB, and the synthetic allocator fixture.
 - Missing, truncated, oversized, and out-of-bounds-entry kernel input.
@@ -77,7 +79,7 @@ All 13 VM cases passed:
   terminated the first task, continued through the second task and compiler
   smoke tests, reclaimed frames, and reached idle.
 
-The two production boots reached the serial idle marker in about 1.9 seconds
+The two production boots reached the serial idle marker in about 1.8 seconds
 from QEMU launch in the recorded run. Both received nine PIT interrupts
 during the scheduler check and retained seven 4 KiB frames in the kernel
 allocator at idle. The loader also reserved 87 pages for the bootstrap,
@@ -87,10 +89,10 @@ memory. These are development measurements, without a comparison baseline.
 
 ## Known issues and next dependencies
 
-Current process execution is sequential with interrupts masked. User code
-has no general time or memory-quota enforcement. An infinite user program
-would stall this development build. The fixed FIFO is an initial capability
-mechanism. General capability transfer, user-thread preemption, arbitrary
+Current process execution is sequential with an eight-tick watchdog.
+The fixed page footprint and PIT tick budget apply to the bootstrap
+programs. General resource policies and independently schedulable user
+threads are pending. The fixed FIFO is an initial capability mechanism. General capability transfer, user-thread preemption, arbitrary
 native process creation, and persistent data are pending. The executable
 loader currently runs images embedded at build time.
 
@@ -98,7 +100,7 @@ CI is configured on the migration branch. Repository-wide GitHub Actions
 is disabled, so hosted execution is pending. Windows and physical hardware
 remain unverified.
 
-The next kernel step is to preempt user-mode execution and make process
-lifetime independently schedulable. That enables a native init process and
+The next kernel step is to make user processes independently schedulable
+and allow them to block and wake. That enables a native init process and
 service launch. Storage work starts with a virtual block driver and VFS,
 using a dedicated disposable secondary disk for persistence tests.
