@@ -240,3 +240,36 @@ def check_udp(configuration, scratch, loader, clang, timeout, evidence):
         if evidence:
             shutil.copyfile(serial, evidence / f"ipv4-udp-{name}.txt")
     print("PASS isolated QEMU ARP resolution, UDP datagram and invalid-reply rejection", flush=True)
+
+
+def check_udp_task(configuration, scratch, loader, clang, timeout, evidence):
+    scratch.mkdir()
+    image = scratch / "invariant-os.img"
+    write_disk(image, loader, assemble_kernel(clang, scratch, test_mode=30))
+    learned = bytes.fromhex("02 69 35 b1 b9 cd")
+    query = arp_frame(b"\xff" * 6, GUEST, GUEST_IP, b"\0" * 6, PEER_IP, 1)
+    answer = arp_frame(GUEST, learned, PEER_IP, GUEST, GUEST_IP, 2)
+    data = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!?"
+    outbound = udp_segment(GUEST_IP, PEER_IP, UDP_GUEST_PORT, UDP_PEER_PORT, data)
+    request = ipv4_frame(GUEST, learned, GUEST_IP, PEER_IP, outbound, 17,
+                         identification=0x2931, ttl=64, padding=b"\0")
+
+    def reply(segment):
+        return ipv4_frame(learned, GUEST, PEER_IP, GUEST_IP, segment, 17,
+                          identification=0x9030, ttl=61, padding=b"\xa5")
+
+    success = b"INV net: task capability delivered checked UDP payload"
+    rejected = b"INV net: task capability rejected UDP reply without changing output"
+    valid = udp_segment(PEER_IP, GUEST_IP, UDP_PEER_PORT, UDP_GUEST_PORT, b"UDP to task")
+    bad_checksum = valid.copy()
+    bad_checksum[7] ^= 1
+    too_long = udp_segment(PEER_IP, GUEST_IP, UDP_PEER_PORT, UDP_GUEST_PORT, b"x" * 20)
+    for name, response, marker in (("valid", valid, success), ("checksum", bad_checksum, rejected),
+                                   ("capacity", too_long, rejected)):
+        vm = scratch / name
+        vm.mkdir()
+        serial = run_exchanges(configuration, vm, image, timeout,
+                               ((query, answer), (request, reply(response))), marker)
+        if evidence:
+            shutil.copyfile(serial, evidence / f"udp-task-{name}.txt")
+    print("PASS ring-3 UDP capability ownership, spans, single use and checked reply bytes", flush=True)

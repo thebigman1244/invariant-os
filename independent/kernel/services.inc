@@ -89,6 +89,10 @@ task_service_dispatch:
     cmp rax, SURFACE_TEST_SYNC_SYSCALL
     je surface_fixture_sync
 .endif
+.if INVARIANT_TEST == 30
+    cmp rax, NET_EXCHANGE_SYSCALL
+    je net_task_exchange
+.endif
     cmp rax, KEYBOARD_POLL_SYSCALL
     je keyboard_syscall_poll
     cmp rax, MOUSE_POLL_SYSCALL
@@ -117,6 +121,9 @@ task_service_dispatch:
 .if INVARIANT_TEST == 25
     cmp rdi, 4
     je .Lservice_surface_peer
+.elseif INVARIANT_TEST == 30
+    cmp rdi, NET_TASK_SPAWN
+    je net_task_spawn
 .endif
     mov rax, SERVICE_NOT_FOUND
     ret

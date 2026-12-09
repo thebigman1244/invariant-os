@@ -208,6 +208,9 @@ next_descriptor:
     jc init_failure
     lea rsi, [rip + udp_test_message]
     call serial_string
+.elseif INVARIANT_TEST == 30
+    call net_task_fixture_run
+    jc init_failure
 .endif
 .if INVARIANT_CONSOLE
     call console_boot
@@ -268,20 +271,23 @@ print_newline:
 .include "kernel/surface.inc"
 .endif
 .include "kernel/virtio_blk.inc"
-.if INVARIANT_TEST >= 26 && INVARIANT_TEST <= 29
+.if INVARIANT_TEST >= 26 && INVARIANT_TEST <= 30
 .include "kernel/virtio_net.inc"
 .endif
-.if INVARIANT_TEST >= 27 && INVARIANT_TEST <= 29
+.if INVARIANT_TEST >= 27 && INVARIANT_TEST <= 30
 .include "kernel/ipv4.inc"
 .endif
 .if INVARIANT_TEST == 27 || INVARIANT_TEST == 28
 .include "kernel/ipv4_echo.inc"
 .endif
-.if INVARIANT_TEST == 28 || INVARIANT_TEST == 29
+.if INVARIANT_TEST >= 28 && INVARIANT_TEST <= 30
 .include "kernel/arp.inc"
 .endif
-.if INVARIANT_TEST == 29
+.if INVARIANT_TEST == 29 || INVARIANT_TEST == 30
 .include "kernel/udp.inc"
+.endif
+.if INVARIANT_TEST == 30
+.include "kernel/net_task.inc"
 .endif
 .include "fs/volume.inc"
 .include "fs/commit.inc"
@@ -310,6 +316,9 @@ print_newline:
 .include "kernel/usercopy.inc"
 .include "userland/init.inc"
 .include "tests/schedule.inc"
+.if INVARIANT_TEST == 30
+.include "tests/net_task.inc"
+.endif
 .if INVARIANT_TEST == 25
 .include "tests/surface.inc"
 .endif
