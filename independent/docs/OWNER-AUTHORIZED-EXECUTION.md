@@ -1,0 +1,184 @@
+# Owner-authorized execution
+
+This is the design for a planned Invariant OS security mode. The current
+experimental image runs a structurally valid IVX1 file when console init
+requests it. It implements no owner approval, fresh launch authorization,
+installation signing identity, or verified boot chain.
+
+## Security invariant and threat model
+
+Access to executable bytes confers no authority to launch them. In an
+enforcing configuration, the operating system admits only the exact
+approved program and dependencies, under the current launch policy, with
+capabilities granted to that instance. The same install may trust several
+owners or signing devices only through explicit policy. A second install
+must make its own approval decision.
+
+Assume an attacker can provide a package, change writable disk contents,
+operate an ordinary app, request a launch, replay an observed decision,
+or spoof ordinary desktop UI. The design aims to reject modified or
+revoked artifacts, foreign-install approvals, reused strict-mode grants,
+unauthorized executable mappings, and capabilities that exceed the
+instance grant. Offline rollback of policy and revocations is in scope
+once the installation can rely on a protected version anchor.
+
+Trust starts with the platform, firmware and boot policy. The bootloader,
+kernel, memory manager, scheduler, drivers with privileged device access,
+package verifier, execution policy state, and trusted approval path are
+part of the trusted computing base. The signing device or key store and
+recovery environment join that base when enabled. The compiler, assembler,
+linker, and build environment affect the meaning of the bytes the owner
+reviews. A compiler or owner approval can accept vulnerable or malicious
+code. Disk signatures leave kernel and firmware bugs, compromised owner
+credentials, hardware attacks, side channels, supply-chain compromises,
+and social engineering as separate risks. QEMU evidence does not establish
+hardware or hypervisor integrity.
+
+## Execution routes in the current system
+
+| Route | Current behavior | Enforcement boundary |
+| --- | --- | --- |
+| UEFI to kernel | `BOOTX64.EFI` reads `KERNEL.BIN`, checks the IVK1 header and bounds, and jumps to its entry after leaving boot services. | Verify the exact kernel and any policy-bearing boot configuration before their use. Firmware authentication of the EFI loader alone cannot establish trust in the separately loaded kernel. |
+| Console `run` and volume launches | Init's syscall 15 reads an owned volume handle, verifies its CRC and IVX1 structure, then calls `tasks_spawn_at` to copy it and create an address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
+| Built-in init, services, and editor | `tasks_run`, the service catalog, and `console_launch_editor` start kernel-embedded code through `tasks_spawn`. The editor gets scoped terminal and file handles. | Attribute every embedded program to an explicit boot-verified system role. Self-tests stay in development builds or have explicit development identities. A built-in role cannot be asserted by external input. |
+| Bootstrap process probes | `native_exec` and other boot probes enter CPL3 through `process_exec` or the early `process_enter` path. These do not use the scheduled loader. | Account for these routes separately before enabling enforcement. A raw process entry helper must never become an alternate launch API. |
+| Executable page creation | `vm_create_user` maps private code user read/execute and the stack user read/write with NX. Kernel code populates the backing frame before activation. | Keep executable pages immutable after admission, including through writable aliases and DMA. Keep data and writable memory NX. Treat any future new executable mapping as an explicit policy boundary. |
+
+Review the [bootloader](../boot/uefi.s), [service dispatcher](../kernel/services.inc),
+[console](../kernel/console.inc), [native loader](../kernel/native.inc),
+[early process path](../kernel/process.inc), [task launcher](../kernel/tasks.inc), and
+[user mappings](../kernel/paging.inc) when adding or changing an execution route.
+
+## Approval, launch, and isolation
+
+**Approval** records the installation and signing-key identity, exact executable
+bytes, executable format and architecture, dependency digests, requested
+capabilities and their resource scopes, and a policy version. A candidate
+signed manifest format should use bounded, deterministic encoding with a
+version and a domain identifier. The verifier must reject ambiguous or
+noncanonical metadata, duplicate fields, unknown mandatory fields, and
+unsupported versions. Paths and filenames can help display an artifact to the
+owner. Identity comes from the authenticated contents and metadata. The loader
+must verify the same immutable snapshot that it maps, including dynamic
+dependencies if they are supported later. A fresh decision is needed for a
+changed executable, dependency, or capability request.
+
+**Launch** evaluates a verified approval against the active installation
+policy and revocation state. The kernel or a protected policy service must
+bind any fresh decision to the requesting principal and session, artifact
+identity, chosen capabilities, boot epoch, purpose, and expiry. Strict launch
+authorization should be opaque to ordinary apps and consumed atomically once
+before a task can run. Duplicate submissions, reboot, policy changes, and
+failed launches require explicit invalidation rules. An enforcing install fails
+closed if policy or required trust state cannot be read. It cannot silently
+fall back to the development loader.
+
+| Mode | Launch decision |
+| --- | --- |
+| Standard | Apply the stored policy for the approved artifact and instance. |
+| Strict | Require fresh owner authorization for each launch of an approved artifact. |
+| Maintenance | Require an explicit, time-limited administrative session for defined actions and software. End the session by revoking its transient authority. |
+
+**Isolation** still grants resources separately per instance. The effective
+capabilities are the intersection of the approved request, active policy, and
+the authority granted for this launch. Map them to kernel-owned objects and
+check them at each operation. File, device, graphics, network, storage, and IPC
+handles must be scoped to the instance. Children need independently evaluated
+launch and delegation, with no ambient inheritance. Exit or failure releases
+transient resources, while explicitly authorized persistent state can survive.
+
+Keep shared libraries, scripts, plugins, JIT, debugging writes, and runtime
+code generation unavailable in strict configurations until their admission
+rules exist. An approved interpreter that accepts arbitrary programs defeats
+per-script approval through that runtime. A native process can perform
+computation on input bytes, including interpreting them internally. The
+initial guarantee covers controlled execution interfaces and limits the
+capabilities of such computation. It cannot establish the meaning of every
+instruction or distinguish general computation from interpretation.
+
+## Installation identity, signing, and encryption
+
+Generate keys locally after the installer can obtain cryptographically secure
+entropy from a supported platform source. Fail provisioning when trustworthy
+entropy is unavailable. Evaluate UEFI RNG and hardware-backed entropy where
+supported, including behavior under VM cloning and snapshot restore. Public
+boot images may contain distribution verification keys and bootstrap code.
+Installation private keys and recovery secrets must be generated or enrolled
+separately. [UEFI secure technologies](https://uefi.org/specs/UEFI/2.11/37_Secure_Technologies.html)
+
+Use separate key roles for software approval, package confidentiality, system
+identity, firmware or system updates, and recovery. Evaluate Ed25519 for
+manifest signatures and AES-256-GCM for optional package confidentiality.
+Authenticated encryption requires unique nonces per key and authenticated
+metadata. In particular, a VM snapshot must not lead to nonce reuse after
+restore. If package encryption is enabled, verify the authentication tag
+early enough that unauthenticated plaintext never becomes executable. A
+signature supplies approval, launch policy authorizes the current attempt,
+and isolation grants resource access. Compare maintained, independently
+reviewed libraries that can run within the trusted build and guest constraints.
+Document any exception to the project's from-scratch implementation policy.
+[RFC 8032](https://www.rfc-editor.org/rfc/rfc8032.html) · [NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final)
+
+Store signing keys behind an authenticated, narrowly scoped signing interface.
+Evaluate offline keys, a hardware token, or TPM-backed storage. Plan for
+protected backup, authenticated rotation and revocation, and independent
+recovery credentials. Recovery should verify a current or explicitly approved
+recovery policy and establish a new trust epoch when replacing compromised
+keys. Migration to other hardware requires an authenticated transfer or a
+new identity and explicit reapproval. An owner who loses every valid key and
+all recovery material may lose the ability to unlock encrypted data or
+administer the installation. Universal passwords or shared recovery keys would
+undermine per-install ownership.
+
+## Trusted boot and owner interaction
+
+Use disposable QEMU firmware variables and virtual TPMs to test owner-enrolled
+Secure Boot policy, the loader's verification of the kernel and subsequent
+trusted components, and authenticated updates and recovery. The boot chain
+must enforce a policy version floor to resist rollback, including rollback
+of storage snapshots. Measured boot records what loaded and can support
+attestation or key sealing. Verified boot enforces which components may load.
+Platform capabilities, firmware ownership, and the trust and recovery model
+must be documented for each supported configuration. Development does not
+change the host firmware. [UEFI Secure Boot](https://uefi.org/specs/UEFI/2.11/32_Secure_Boot_and_Driver_Signing.html) · [TCG EFI protocol](https://www.trustedcomputinggroup.org/resources/documents/tcg-efi-protocol-specification)
+
+Invariant Authority is the planned native owner interface. It needs a trusted
+entry gesture or separate approval device, exclusive input and a display path
+ordinary desktop components cannot impersonate. The owner authenticates there
+and reviews the exact verified artifact, build or import provenance, and
+capability scopes. The review, signature, and launch decision must bind to the
+same bytes and context. Ordinary apps receive neither raw private keys nor an
+unrestricted signing endpoint. Test fake dialogs, input interception, swapped
+artifacts, and requests that overlap or outlive the approval session.
+
+## Implementation sequence and verification gates
+
+1. **Architecture now.** Maintain the route inventory, preserve W^X and
+   owner-scoped capabilities, and identify every path to a runnable task or
+   executable mapping as the kernel, networking, desktop, and toolchain evolve.
+2. **Execution policy foundation.** Once scheduled and early execution routes
+   have explicit roles, route each launch through a kernel decision over an
+   immutable image snapshot. Add isolated QEMU allow and deny cases for every
+   reachable route, failed allocation, and cleanup. Verify existing IVX1 tools
+   and ordinary development tests remain usable during bring-up.
+3. **Cryptographic approval.** After installer entropy, durable policy storage,
+   and a reliable loader and toolchain are available, provision per-install
+   identities and verify signed manifests with an independently reviewed
+   crypto implementation. Test known-answer vectors, malformed manifests,
+   dependency and capability tampering, altered bytes, wrong-install signatures,
+   revocation, and interrupted key or policy updates.
+4. **Fresh launch authorization.** Implement the strict decision independently
+   of signature validation. Prove an approved package cannot run without the
+   current applicable grant. Exercise expiry, replay, concurrent consumption,
+   revocation, reboot, and restricted maintenance exit.
+5. **Boot and key protection.** Enable an enforcing installation only once the
+   boot chain verifies its kernel and policy. Test unauthorized components,
+   reboot and rollback, VM snapshot restore, controlled recovery, and key loss.
+6. **Native owner approval.** Build and test Invariant Authority once trusted
+   input and display, authentication, and protected key use can enforce the
+   workflow. Review both the genuine approval and spoofing paths in the guest.
+7. **Hardening.** Measure signature verification, decryption, and owner
+   authorization separately from process launch. Measure CPU and memory cost,
+   concurrent isolated workloads, and cleanup. Publish the tested threat model,
+   platform and hardware assumptions, coverage gaps, and independent review
+   before describing an enforcing configuration as production-ready.

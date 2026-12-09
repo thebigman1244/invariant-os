@@ -60,6 +60,13 @@ Clang still assembles the system loader and kernel. Expand
 assembly coverage and build the native toolchain and build utilities needed
 for self-hosting.
 
+Maintain the [owner-authorized execution design](OWNER-AUTHORIZED-EXECUTION.md)
+when adding process or executable-memory entry points. The next security
+milestone is a common launch decision over immutable executable bytes and
+explicit system roles. Installation keys, signed package approvals, fresh
+strict-mode grants, and Invariant Authority depend on the boot, storage,
+loader, and trusted input and display work described in that design.
+
 Only commit and push changes after their relevant checks have run. Record
 the code commit verified by the tests in the tracker. The following
 documentation-only commit can reference that exact SHA.
