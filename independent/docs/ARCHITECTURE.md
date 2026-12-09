@@ -23,7 +23,9 @@ Native init supervises a built-in service catalog and can launch a validated IVX
 
 The kernel drives a legacy Virtio block device and mounts the [Invariant root volume](VOLUME.md). Root enumeration and reads verify bounds and CRCs. The generation format keeps two copies of the flat root. A replacement writes and flushes the inactive payload, then writes and flushes its commit record. Mount chooses the highest complete and valid generation. On writable generation volumes, init can replace `hello.txt` and `state.txt` or create `state.txt`. A disk commit attempt invalidates earlier file handles.
 
-The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its file commands use root-volume system calls under init's authority. The launcher disables networking and attaches temporary copies of volumes read-only by default. Explicit export mode opens the copy for permitted writes, then validates the committed generation after a clean guest exit before publishing a new host image.
+The optional ring-3 console starts after the boot-time init and native execution checks. It writes to COM1 and a supervisor-mapped GOP framebuffer, and accepts serial input or PS/2 keyboard input. Its file commands use root-volume system calls under init's authority.
+The copy command reads the source into the console's private buffer, then
+uses the existing fixed-name creation syscall for `state.txt`. The launcher disables networking and attaches temporary copies of volumes read-only by default. Explicit export mode opens the copy for permitted writes, then validates the committed generation after a clean guest exit before publishing a new host image.
 
 `edit` starts a built-in assembly editor as a separate CPL3 task. Console init
 waits while the editor holds exclusive terminal access. The kernel transfers

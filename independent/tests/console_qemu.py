@@ -15,7 +15,7 @@ from time import monotonic, sleep
 
 from build import build
 from language.compiler import compile_source
-from generations import create_volume
+from generations import create_volume, replace_volume
 from mkvolume import volume_image
 from run_qemu import ROOT, command, export_generation
 
@@ -213,7 +213,7 @@ def check_export(configuration, scratch, image, timeout, evidence):
                 "--qemu", str(qemu), "--firmware-code", str(firmware_code),
                 "--firmware-vars", str(firmware_vars)]
 
-    def session(volume, commands, *, export=None, interrupt=False):
+    def session(volume, commands, *, export=None, generation=5, interrupt=False):
         args = launcher + ["--volume", str(volume)]
         if export is not None:
             args.extend(["--export-volume", str(export)])
@@ -233,7 +233,7 @@ def check_export(configuration, scratch, image, timeout, evidence):
                     os.killpg(process.pid, signal.SIGINT)
                     process.wait(timeout=timeout)
                 elif export is not None:
-                    enter(b"exit\r", marker=b"Exported generation 5",
+                    enter(b"exit\r", marker=f"Exported generation {generation}".encode(),
                           expected=(b"INV console: closed", b"INV kernel: idle"))
                     if process.wait(timeout=timeout) != 0:
                         raise RuntimeError("launcher reported a failed export")
@@ -284,3 +284,30 @@ def check_export(configuration, scratch, image, timeout, evidence):
         (evidence / "console-volume-export.txt").write_bytes(export_log + reboot_log)
         shutil.copyfile(destination, evidence / "console-volume-export.raw")
     print("PASS console editing, volume export, cold reboot, read-only mode, interruption and collision", flush=True)
+
+    copy_source = scratch / "copy-source.raw"
+    copy_destination = scratch / "copy-export.raw"
+    witness = b"Native cold copy witness\n"
+    blob = (witness + bytes(range(256)) * 2)[:512]
+    copy_files = {"archive.bin": blob, "other.bin": b"collision must preserve the original copy"}
+    copy_volume = create_volume(copy_files)
+    copy_source.write_bytes(copy_volume)
+    readonly_log = session(copy_source, [(b"cp archive.bin state.txt", b"Copy denied")])
+    copy_log = session(copy_source, [
+        (b"cp archive.bin", b"Usage: cp <source> state.txt"),
+        (b"cp missing.bin state.txt", b"Cannot open file"),
+        (b"cp archive.bin hello.txt", b"Copy destination must be state.txt"),
+        (b"cp   archive.bin   state.txt  ", b"Copied"),
+        (b"cp other.bin state.txt", b"state.txt already exists"),
+    ], export=copy_destination, generation=2)
+    expected = replace_volume(copy_volume, {**copy_files, "state.txt": blob})
+    if copy_source.read_bytes() != copy_volume or copy_destination.read_bytes() != expected:
+        raise RuntimeError("cp changed its source, lost binary bytes, or committed an overwrite")
+    cold_copy_log = session(copy_destination, [
+        (b"cat state.txt", witness.strip()),
+        (b"cat other.bin", b"collision must preserve the original copy"),
+    ])
+    if evidence:
+        (evidence / "console-binary-copy.txt").write_bytes(readonly_log + copy_log + cold_copy_log)
+        shutil.copyfile(copy_destination, evidence / "console-binary-copy.raw")
+    print("PASS console cp exact binary copy, denial, collision and cold reboot", flush=True)

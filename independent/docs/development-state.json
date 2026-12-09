@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "b84f4bc4c7a7ea6234889a056838d4a958576ccc",
+  "latest_verified_code_commit": "945de8307b11bb844c83b8839f8a638f5c736d36",
   "status": "in_development",
-  "current_milestone": "isolated native text editor with recoverable volume export",
+  "current_milestone": "native text editor and binary-safe copy into persistent state",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -24,10 +24,11 @@
     "clean console exit publishes a verified export which persists across a fresh read-only VM",
     "interrupting the guest preserves the source and produces no export",
     "export ranks fully validated generations and preserves existing destinations",
-    "native CPL3 line editor receives foreground terminal access and scoped file handles, and its saves survive a fresh read-only VM"
+    "native CPL3 line editor receives foreground terminal access and scoped file handles, and its saves survive a fresh read-only VM",
+    "native cp copies all 512 binary bytes into an absent state.txt using existing read and create rights, with exact export and cold reboot verification"
   ],
   "next_dependencies": [
-    "scoped root file management on generation volumes",
+    "atomic rename and safe remove for explicitly authorized state files on generation volumes",
     "general file creation rights, directory nesting, and a durable permission policy",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting"
   ],
@@ -39,7 +40,8 @@
     "writable policy allows console init to create state.txt and console init or its foreground editor to replace authorized hello.txt or state.txt",
     "ordinary volume attachments are read-only and export requires an explicit destination that does not exist",
     "graphical text and keyboard verified in QEMU q35 at 1280x800",
-    "editor opens existing printable ASCII files with LF or CRLF line endings and saves 1 to 512 bytes"
+    "editor opens existing printable ASCII files with LF or CRLF line endings and saves 1 to 512 bytes",
+    "cp can only create a new state.txt on a writable generation volume"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -144,7 +146,13 @@
       "fresh read-only guest reads the edited file and denies changes from both the editor and the console",
       "interrupted console session preserves the input and publishes nothing"
     ],
-    "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5"
+    "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
+    "integrated_pass_markers": 50,
+    "qemu_copy_sessions": [
+      "read-only guest denies the copy",
+      "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
+      "fresh guest reads the exported state file and the unchanged second source file"
+    ]
   },
   "work_directory": "independent",
   "build_and_test": [
