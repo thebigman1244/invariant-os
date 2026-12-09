@@ -9,6 +9,7 @@ import shutil
 import socket
 from queue import Empty, Queue
 import subprocess
+import struct
 from threading import Thread
 from time import monotonic, sleep
 
@@ -86,9 +87,9 @@ def capture_console(monitor, scratch, evidence):
     foreground = b"\xe4\xed\xf1"
     # The first two cells hold the 'in' in the opening prompt.
     prompt_i = (4, 0, 12, 4, 4, 4, 14)
-    # Row 11 begins immediately after cat prints a file with a bare LF.
+    # Row 12 begins immediately after cat prints a file with a bare LF.
     for line, column, expected in ((0, 0, prompt_i), (0, 1, (0, 0, 22, 25, 17, 17, 17)),
-                                   (11, 0, prompt_i)):
+                                   (12, 0, prompt_i)):
         glyph = []
         for row in range(7):
             start = ((16 + line * 18 + row * 2) * width + 16 + column * 12) * 3
@@ -104,6 +105,19 @@ def capture_console(monitor, scratch, evidence):
     print(f"PASS QMP graphical console pixels ({width}x{height}, {lit} glyph pixels)", flush=True)
 
 
+def terminal_permission_probe():
+    code = (
+        b"\xb8\x14\x00\x00\x00"  # mov eax, CONSOLE_PUTCHAR
+        b"\xbf\x41\x00\x00\x00"  # mov edi, 'A'
+        b"\xcd\x80"              # int 0x80
+        b"\x48\x83\xf8\xf3"      # cmp rax, -13
+        b"\x40\x0f\x94\xc7"      # sete dil
+        b"\xb8\x01\x00\x00\x00"  # mov eax, EXIT
+        b"\xcd\x80"              # int 0x80
+    )
+    return struct.pack("<4sIII", b"IVX1", 1, 16 + len(code), 16) + code
+
+
 def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=False):
     scratch.mkdir()
     build(scratch / "boot", clang, console=True)
@@ -112,6 +126,7 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
                        "app.ivx": compile_source("task status { 70 3 add to_status exit }"),
                        "hello.txt": b"Hello from an Invariant volume.\n",
                        "readme.txt": b"The kernel opened this persistent file.\n",
+                       "terminal.ivx": terminal_permission_probe(),
                    }), data_readonly=True, no_vga=no_vga)
     transcript = bytearray()
     with socket.socket() as listener, (scratch / "qemu-error.log").open("wb") as errors:
@@ -153,6 +168,18 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
                     enter(b"bogus\r", expected=(b"Unknown command",))
                     if not no_vga:
                         capture_console(monitor, scratch, evidence)
+                    enter(b"edit hello.txt\r", marker=b"edit> ", expected=(b"Text editor (read-only)",))
+                    start = len(transcript)
+                    for key in ("p", "ret"):
+                        qmp_call(monitor, "send-key",
+                                 {"keys": [{"type": "qcode", "data": key}], "hold-time": 20})
+                        sleep(0.07)
+                    output = read_until(b"edit> ", start)
+                    if b"1  Hello from an Invariant volume." not in output:
+                        raise RuntimeError("PS/2 input did not reach the foreground editor")
+                    enter(b"q\r", expected=(b"Canceled",))
+                    enter(b"edit terminal.ivx\r", expected=(b"Not an ASCII text file",))
+                    enter(b"run terminal.ivx\r", expected=(b"Exit status 0x0001",))
                     enter(b"fsinfo\r", expected=(b"V1 volume (read-only)",))
                     enter(b"write hello.txt no\r", expected=(b"Write denied",))
                 enter(b"exit\r", marker=b"INV kernel: idle (CLI/HLT)",
@@ -199,13 +226,14 @@ def check_export(configuration, scratch, image, timeout, evidence):
             read_until, enter = serial_commands(process, chunks, transcript, timeout)
             try:
                 read_until(PROMPT, 0)
-                for line, expected in commands:
-                    enter(line + b"\r", expected=(expected,))
+                for line, expected, *markers in commands:
+                    enter(line + b"\r", marker=markers[0] if markers else PROMPT,
+                          expected=(expected,))
                 if interrupt:
                     os.killpg(process.pid, signal.SIGINT)
                     process.wait(timeout=timeout)
                 elif export is not None:
-                    enter(b"exit\r", marker=b"Exported generation 4",
+                    enter(b"exit\r", marker=b"Exported generation 5",
                           expected=(b"INV console: closed", b"INV kernel: idle"))
                     if process.wait(timeout=timeout) != 0:
                         raise RuntimeError("launcher reported a failed export")
@@ -226,13 +254,22 @@ def check_export(configuration, scratch, image, timeout, evidence):
         (b"create  with spaces  ", b"Saved"),
         (b"create duplicate", b"state.txt already exists"),
         (b"write state.txt persistent state", b"Saved"),
+        (b"edit state.txt", b"Text editor", b"edit> "),
+        (b"p", b"1  persistent state", b"edit> "),
+        (b"r 1 revised state", b"edit> ", b"edit> "),
+        (b"a new line", b"edit> ", b"edit> "),
+        (b"p", b"1  revised state\r\n2  new line", b"edit> "),
+        (b"w", b"Saved"),
     ], export=destination)
-    if source.read_bytes() != original or export_generation(destination.read_bytes()) != 4:
-        raise RuntimeError("export did not preserve its source and all three committed writes")
+    if source.read_bytes() != original or export_generation(destination.read_bytes()) != 5:
+        raise RuntimeError("export did not preserve its source and all four committed writes")
     reboot_log = session(destination, [
         (b"fsinfo", b"Generation volume (read-only)"),
         (b"cat hello.txt", b"changed"),
-        (b"cat state.txt", b"persistent state"),
+        (b"cat state.txt", b"revised state\nnew line"),
+        (b"edit state.txt", b"Text editor (read-only)", b"edit> "),
+        (b"a denied", b"Read-only file", b"edit> "),
+        (b"q", b"Canceled"),
         (b"cat readme.txt", b"protected"),
         (b"write state.txt denied", b"Write denied"),
     ])
@@ -246,4 +283,4 @@ def check_export(configuration, scratch, image, timeout, evidence):
     if evidence:
         (evidence / "console-volume-export.txt").write_bytes(export_log + reboot_log)
         shutil.copyfile(destination, evidence / "console-volume-export.raw")
-    print("PASS console volume export, cold reboot, read-only mode, interruption and collision", flush=True)
+    print("PASS console editing, volume export, cold reboot, read-only mode, interruption and collision", flush=True)
