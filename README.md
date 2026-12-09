@@ -150,7 +150,8 @@ assigned capabilities. The kernel validates handle ownership, permissions,
 and user buffer ranges. The scheduler contains supported user faults,
 enforces a timer budget for ordinary tasks, and reclaims pages and handles at
 exit. Current coverage is single-CPU with a limited syscall and device surface.
-See [security scope](SECURITY.md). The planned owner-authorized execution mode
+See [security scope](SECURITY.md). A separate development image can deny
+all volume-based launches in the kernel. The planned owner-authorized mode
 will keep package approval, per-launch authorization, and application
 capabilities separate. See the [owner-authorized execution design](independent/docs/OWNER-AUTHORIZED-EXECUTION.md).
 

@@ -1,6 +1,11 @@
 .intel_syntax noprefix
 .text
 .include "boot/abi.inc"
+.equ LAUNCH_BUILTIN, 1
+.equ LAUNCH_VOLUME_IVX, 2
+.equ LAUNCH_SELF_TEST_IVX, 3
+.equ LAUNCH_MALFORMED, -8
+.equ LAUNCH_DENIED, -13
 .equ CONSOLE_ACTIVE, 106016
 .if INVARIANT_TEST == 25 && INVARIANT_CONSOLE
 .error "the surface scene and the native console are separate boot profiles"
@@ -257,6 +262,7 @@ print_newline:
 .include "kernel/process.inc"
 .include "kernel/ipc.inc"
 .include "kernel/native.inc"
+.include "kernel/launch.inc"
 .include "kernel/tasks.inc"
 .if INVARIANT_TEST == 25
 .include "kernel/surface.inc"

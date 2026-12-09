@@ -293,6 +293,51 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
     print(f"PASS {name} (interactive commands and VFS reads)", flush=True)
 
 
+
+def check_denied_volume_launch(configuration, scratch, clang, timeout, evidence):
+    scratch.mkdir()
+    build(scratch / "boot", clang, console=True, deny_volume_exec=True)
+    executable = compile_source("task status { 73 to_status exit }")
+    fixture = volume_image({"service.ivx": executable, "application.ivx": executable,
+                            "hello.txt": b"Readable with volume execution disabled.\n"})
+    args = command(configuration, scratch / "boot" / "invariant-os.img", scratch,
+                   data_fixture=fixture, data_readonly=True, no_vga=True)
+    transcript = bytearray()
+    denied = b"INV launch: volume executable denied by build policy"
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT) as process:
+        chunks = Queue()
+        reader = Thread(target=copy_output, args=(process.stdout, chunks), daemon=True)
+        reader.start()
+        read_until, enter = serial_commands(process, chunks, transcript, timeout)
+        try:
+            boot = read_until(PROMPT, 0)
+            if denied not in boot or b"INV sched: volume executable exit" in boot:
+                raise RuntimeError("the startup volume executable did not fail closed")
+            enter(b"run application.ivx\r", expected=(denied, b"Cannot run file"))
+            enter(b"cat hello.txt\r", expected=(b"Readable with volume execution disabled.",))
+            enter(b"edit hello.txt\r", marker=b"edit> ", expected=(b"Text editor (read-only)",))
+            enter(b"p\r", marker=b"edit> ", expected=(b"1  Readable with volume execution disabled.",))
+            enter(b"q\r", expected=(b"Canceled",))
+            enter(b"exit\r", marker=b"INV kernel: idle (CLI/HLT)", expected=(b"INV console: closed",))
+            if transcript.count(denied) != 2 or b"Exit status 0x0049" in transcript:
+                raise RuntimeError("denied launches ran or left the expected policy path")
+        except RuntimeError as error:
+            raise RuntimeError(f"{error}\n{transcript.decode('ascii', errors='replace')}") from error
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            reader.join(timeout=5)
+    if evidence:
+        (evidence / "native-volume-launch-denied.txt").write_bytes(transcript)
+    print("PASS kernel volume launch denial at startup and console with built-in editor intact", flush=True)
+
+
 def check_export(configuration, scratch, image, timeout, evidence):
     scratch.mkdir()
     source = scratch / "source.raw"

@@ -20,6 +20,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Boot and kernel | 256 MiB and 512 MiB boots, malformed or missing kernel rejection, exception handling, memory protection, scheduling, IPC, and resource reclamation |
 | Storage | Virtio I/O, CRC and capability checks, recovery from incomplete generations, and persistence after a fresh VM boot |
 | Console | UART commands, headless operation, PS/2 keyboard input, framebuffer output, and isolated IVX1 launch |
+| Volume launch policy | Separate build denies valid IVX1 at startup and at `run`, retains file reads and the built-in editor, and reaches clean idle |
 | PS/2 input | Profile 22 verifies keyboard events. Profile 24 verifies relative mouse movement, button press and release, interleaved keyboard input, and ordinary-task denial. |
 | Graphical pointer | QMP movement, corner clipping, exact pixel restoration over console output, keyboard input, and a no-VGA regression |
 | Compiled conditionals | Native IVX1 execution of a nested conditional from the serial and headless console fixtures, including an unselected overflow path |

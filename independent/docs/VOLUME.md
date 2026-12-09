@@ -38,7 +38,7 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 12, open file path | RDI path pointer, RSI byte count. Use 1–31 bytes for a flat name or up to 256 bytes for a format-3 absolute path. | Owned read handle, or a negative error |
 | 13, bulk read | RDI handle, RSI offset, RDX output pointer, R10 capacity | Bytes copied through EOF, or a negative error |
 | 14, root entry | RDI zero-based index, RSI writable buffer for a 32-byte name | One for an entry, zero at end, or a negative error |
-| 15, launch | RDI executable file handle | Child PID 5, or a negative error |
+| 15, launch | RDI executable file handle | Child PID 5, or a negative error. The volume-deny build returns `-13` for a readable executable snapshot. |
 | 16, open for replacement | RDI filename pointer, RSI filename length | Write-only handle for init's `hello.txt` or `state.txt`, or a negative error |
 | 17, replace | RDI write handle, RSI source pointer, RDX byte count up to 512, including zero for typed files | Bytes committed, or a negative error |
 | 18, create state file | RDI source pointer, RSI byte count from 1 to 512 | Bytes committed to a new `state.txt`, or a negative error |

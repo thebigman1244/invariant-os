@@ -176,19 +176,22 @@ tasks_collect:
     mov rax, IPC_WOULD_BLOCK
     ret
 
-# Trusted source, length and PID in RDI/RSI/RDX. Image entry offset in RCX.
-# RAX is PID or negative errno. On success RDX points to the task record.
-# A record becomes visible only after all
-# page allocations and the initial IRETQ frame are ready.
+# Supervisor-owned source, length and PID in RDI/RSI/RDX. The caller
+# selects the entry point for the source's provenance. RAX is PID or
+# negative errno; RDX points to the task record only on success.
+# Admission precedes allocation and publication as a runnable task.
 tasks_spawn:
-    xor ecx, ecx
-tasks_spawn_at:
-    cmp rcx, rsi
-    jae .Ltask_spawn_invalid
-    test rsi, rsi
-    jz .Ltask_spawn_invalid
-    cmp rsi, PAGE_SIZE
-    ja .Ltask_spawn_invalid
+    mov r8d, LAUNCH_BUILTIN
+    jmp .Ltask_spawn_admit
+tasks_spawn_volume:
+    mov r8d, LAUNCH_VOLUME_IVX
+.Ltask_spawn_admit:
+    sub rsp, 8
+    call launch_admit
+    lea rsp, [rsp + 8]
+    test rax, rax
+    js .Ltask_admit_rejected
+    mov rcx, rax
     test rdx, rdx
     jz .Ltask_spawn_invalid
     js .Ltask_spawn_invalid
@@ -277,6 +280,7 @@ tasks_spawn_at:
     ret
 .Ltask_spawn_invalid:
     mov rax, PROCESS_BAD_ARGUMENT
+.Ltask_admit_rejected:
     ret
 
 # RDI record. The CPU must be on a different address space and stack.

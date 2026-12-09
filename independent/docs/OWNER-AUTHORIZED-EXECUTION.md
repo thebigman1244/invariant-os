@@ -1,9 +1,11 @@
 # Owner-authorized execution
 
 This is the design for a planned Invariant OS security mode. The current
-experimental image runs a structurally valid IVX1 file when console init
-requests it. It implements no owner approval, fresh launch authorization,
-installation signing identity, or verified boot chain.
+experimental image normally runs a structurally valid IVX1 file when
+console init requests it. A development build option denies every volume
+launch while keeping embedded programs available. Installation signing
+identity, owner approval, fresh launch authorization, and verified boot
+remain future work.
 
 ## Security invariant and threat model
 
@@ -39,15 +41,33 @@ hardware or hypervisor integrity.
 | Route | Current behavior | Enforcement boundary |
 | --- | --- | --- |
 | UEFI to kernel | `BOOTX64.EFI` reads `KERNEL.BIN`, checks the IVK1 header and bounds, and jumps to its entry after leaving boot services. | Verify the exact kernel and any policy-bearing boot configuration before their use. Firmware authentication of the EFI loader alone cannot establish trust in the separately loaded kernel. |
-| Console `run` and volume launches | Init's syscall 15 reads an owned volume handle, verifies its CRC and IVX1 structure, then calls `tasks_spawn_at` to copy it and create an address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
-| Built-in init, services, and editor | `tasks_run`, the service catalog, and `console_launch_editor` start kernel-embedded code through `tasks_spawn`. The editor gets scoped terminal and file handles. | Attribute every embedded program to an explicit boot-verified system role. Self-tests stay in development builds or have explicit development identities. A built-in role cannot be asserted by external input. |
-| Bootstrap process probes | `native_exec` and other boot probes enter CPL3 through `process_exec` or the early `process_enter` path. These do not use the scheduled loader. | Account for these routes separately before enabling enforcement. A raw process entry helper must never become an alternate launch API. |
+| Console `run` and volume launches | Init's syscall 15 reads a CRC-verified snapshot from an owned handle. `tasks_spawn_volume` admits the volume source class, checks the IVX1 structure when permitted, then copies the same snapshot to a private address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
+| Built-in init, services, and editor | `tasks_run`, the service catalog, and `console_launch_editor` start kernel-embedded code through `tasks_spawn`; admission checks the whole image span against the kernel image. The editor gets scoped terminal and file handles. | Attribute every embedded program to an explicit boot-verified system role. Self-tests stay in development builds or have explicit development identities. A built-in role cannot be asserted by external input. |
+| Bootstrap process probes | `native_exec` and the early process smoke test check embedded image provenance through the same gate before the separate early-process mapper. The smoke test patches a fixed identity field from kernel-selected probe values. | Account for these routes separately before enabling enforcement. A raw process entry helper must never become an alternate launch API. |
 | Executable page creation | `vm_create_user` maps private code user read/execute and the stack user read/write with NX. Kernel code populates the backing frame before activation. | Keep executable pages immutable after admission, including through writable aliases and DMA. Keep data and writable memory NX. Treat any future new executable mapping as an explicit policy boundary. |
 
 Review the [bootloader](../boot/uefi.s), [service dispatcher](../kernel/services.inc),
 [console](../kernel/console.inc), [native loader](../kernel/native.inc),
 [early process path](../kernel/process.inc), [task launcher](../kernel/tasks.inc), and
 [user mappings](../kernel/paging.inc) when adding or changing an execution route.
+
+## Try the volume-deny build
+
+After creating `build/sample.img` from the [README example](../../README.md#native-programming-language),
+run these commands from `independent/`. The build flag applies to both startup
+`service.ivx` and interactive `run`. File reads and the embedded editor are
+still available, with their existing capability checks.
+
+```sh
+python3 tools/build.py --console --deny-volume-exec
+python3 tools/run_qemu.py --image build/console/deny-volume-exec/invariant-os.img --volume build/sample.img
+```
+
+Enter `run app.ivx`. The kernel reports `INV launch: volume executable denied by build policy`.
+
+The current gate classifies snapshots by kernel-selected provenance. It
+still needs authenticated artifact identities, policy storage, and trusted
+boot before an installation can make owner-authorization guarantees.
 
 ## Approval, launch, and isolation
 

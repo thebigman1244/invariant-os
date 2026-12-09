@@ -3,10 +3,8 @@
 .equ NATIVE_HEADER, 16
 .equ NATIVE_TEST_ID, 3         # No capability handles granted.
 
-# RSI: kernel-owned image bytes. RCX: byte length. Returns user exit status
-# in RAX, with carry set for image rejection, failed setup, or cleanup error.
-# All image bytes fit in one new executable page. The data page stays NX.
-# RSI/RCX describe an image. Returns its in-range entry offset in EDX.
+# RSI/RCX describe an image. Return its in-range entry offset in EDX,
+# or set carry for an invalid image.
 native_validate:
     cmp rcx, NATIVE_HEADER
     jbe .Lnative_reject
@@ -26,11 +24,20 @@ native_validate:
     clc
     ret
 
+# Enter the early self-test process with a kernel-embedded IVX image in
+# RSI/RCX. Return its exit status, or set carry if admission or setup fails.
 native_exec:
+    mov rdi, rsi
+    mov rsi, rcx
+    mov r8d, LAUNCH_SELF_TEST_IVX
     sub rsp, 8
-    call native_validate
+    call launch_admit
     lea rsp, [rsp + 8]
-    jc .Lnative_reject
+    test rax, rax
+    js .Lnative_reject
+    mov edx, eax
+    mov rcx, rsi
+    mov rsi, rdi
 
     push rbx
     push r13

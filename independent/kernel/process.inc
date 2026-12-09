@@ -256,6 +256,12 @@ process_create:
     mov rbx, rdi
     mov [rbx + PROCESS_ID], rsi
     mov qword ptr [rbx + PROCESS_ENTRY], 0
+    lea rdi, [rip + process_guest_start]
+    mov esi, offset PROCESS_GUEST_SIZE
+    mov r8d, LAUNCH_BUILTIN
+    call launch_admit
+    test rax, rax
+    js .Lprocess_create_failed
     call vm_zero_frame
     jc .Lprocess_create_failed
     mov [rbx + PROCESS_CODE], rax

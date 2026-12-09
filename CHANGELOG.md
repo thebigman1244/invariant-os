@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added a common kernel launch gate and a development build that denies volume executables at startup and in the console.
+
 - Added one-step undo for buffered append, replace, and delete in the native editor.
 - Added immutable typed local bindings through `let` and `get`. Tasks without locals keep their previous IVX1 bytes.
 - Added an isolated IPv4 UDP exchange after ARP, with six separate malformed or mismatched reply checks.

@@ -61,9 +61,10 @@ assembly coverage and build the native toolchain and build utilities needed
 for self-hosting.
 
 Maintain the [owner-authorized execution design](OWNER-AUTHORIZED-EXECUTION.md)
-when adding process or executable-memory entry points. The next security
-milestone is a common launch decision over immutable executable bytes and
-explicit system roles. Installation keys, signed package approvals, fresh
+when adding process or executable-memory entry points. The current kernel
+gate distinguishes volume programs from embedded code. The next security
+milestone is stable executable identities and explicit roles for trusted
+services. Installation keys, signed package approvals, fresh
 strict-mode grants, and Invariant Authority depend on the boot, storage,
 loader, and trusted input and display work described in that design.
 
