@@ -11,5 +11,6 @@
 - Added a native line editor that runs in a separate ring-3 task with foreground terminal access and handles scoped to the selected file.
 - Added `cp <source> state.txt` for exact binary copies into a new state file on a writable generation volume.
 - Added atomic rename between `state.txt` and `state-backup.txt` and removal of either name. Rename requires a new destination.
+- Added a host tree formatter and a guest read-only mount for typed directory volumes. The console can list and open regular files at the root, including empty files.
 
 The [testing guide](independent/docs/TESTING.md) records the verified development target. The [migration record](independent/docs/MIGRATION.md) identifies the previous Debian/KDE prototype and its preserved history.

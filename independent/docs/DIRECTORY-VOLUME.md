@@ -1,8 +1,10 @@
-# Typed directory volume prototype
+# Typed directory volume format
 
-Format 3 is a host codec and a proposed guest storage layout. Current guest
-mounts and export workflows continue to use formats 1 and 2. The separate
-format-3 marker reserves the new structure for a future guest reader.
+Format 3 stores typed file and directory records with stable object IDs.
+The guest validates and mounts these volumes read-only. The existing console
+can list and open regular files at the root, including empty files. Guest
+nested-path lookup and directory creation are pending. The writable export
+workflow uses format 2.
 
 ## Volume and commit records
 
@@ -23,7 +25,7 @@ before ranking a slot. Choose the highest valid generation from 1 through
 2⁶³−1. Two valid slots with the same generation make the volume ambiguous.
 A torn or invalid newer slot leaves the older committed snapshot mountable.
 
-A writer selects the inactive slot and writes all ten payload sectors,
+A host fixture writer selects the inactive slot and writes all ten payload sectors,
 flushes, writes the new footer, then flushes again. Object IDs in each
 committed slot must remain meaningful when mounted alone. The writer
 keeps an issued object's ID and type across renames or changes to data.
@@ -78,7 +80,7 @@ the previous mark and advances it beyond all allocated IDs. Deletion keeps
 the mark so a future allocation cannot reuse an old ID. The value 65,536
 means the u16 ID space is exhausted.
 
-Lookup starts at root. The canonical spelling is an absolute path with a
+In the host codec, lookup starts at root. The canonical spelling is an absolute path with a
 single slash between components. Each component uses printable, non-space
 ASCII with slash and backslash excluded and can contain 1–31 bytes.
 Components consisting of `.` or `..` are invalid. An empty component is valid
@@ -92,14 +94,17 @@ From `independent/`, format a directory tree as a typed volume:
 
 ```sh
 mkdir -p build/tree/examples
-printf 'Hello from a typed volume.\n' > build/tree/examples/hello.txt
+printf 'Visible at the volume root.\n' > build/tree/hello.txt
+printf 'Stored below the root.\n' > build/tree/examples/nested.txt
 python3 tools/mkvolume.py build/directory-v3.raw --tree build/tree
 ```
 
 The tool includes empty directories and empty regular files. The whole tree
 has room for eight records. Files can hold up to 512 bytes. Symbolic links
 and other special files are rejected. Keep the disk image outside its input
-tree.
+tree. Boot with `--volume build/directory-v3.raw` and use `ls` or
+`cat hello.txt` to inspect the root from the console. The formatter stores
+the nested example, which is available to the host codec.
 
 For fixtures that assign object IDs explicitly, use the Python codec:
 
@@ -122,5 +127,6 @@ snapshot. `create_volume` emits the initial full image, `recover_volume`
 returns its highest valid commit and decoded snapshot, and
 `replacement_writes` returns the two ordered writes for an inactive slot.
 These APIs support deterministic fixtures for path validation, malformed
-trees, CRC errors, and interrupted writes. Guest mounting, VFS lookup,
-and console commands for this format remain future integration work.
+trees, CRC errors, and interrupted writes. QEMU checks cover selecting the
+latest valid slot, falling back from invalid typed metadata, rejecting
+duplicate valid generations, and preserving the image during guest reads.

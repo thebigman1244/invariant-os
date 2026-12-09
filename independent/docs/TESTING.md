@@ -23,12 +23,13 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Native editor | PS/2 input reaches the foreground editor, writes on read-only volumes and binary file opens are rejected, and ordinary IVX1 children lack terminal access |
 | Binary copy | Exact 512-byte copy to a new `state.txt`, invalid arguments, denied writes, existing destination, unchanged source image, and readability after cold reboot |
 | State rename and remove | Read-only and protected-name denial, existing destination preservation, authorized rename and removal, and committed state after reboot |
+| Typed directory volume | Latest valid generation, fallback from invalid typed metadata, duplicate-generation rejection, root-file visibility, empty file EOF, and denied writes |
 | Volume export | Console writes and editor saves survive a fresh read-only guest boot. The test also checks read-only denial, interruption without publication, and destination collisions. |
 
 For a manual graphical smoke test, build with `python3 tools/build.py --console`, then run `python3 tools/run_qemu.py --display --image build/console/invariant-os.img`. At the `invariant>` prompt, enter `help`, `version`, and `exit`. To exercise volume commands, follow the [console build and sample program](../README.md#native-console).
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 11 host unit tests and 51 verification pass markers at code commit `59b1a08`. The markers span build and disk checks, QEMU regressions, editor export, binary copy, and scoped rename and removal. The host tests also cover rejecting an invalid slot before generation ranking and preserving an existing export destination. The recorded environment is Apple Silicon macOS 26.5.2, Apple Clang 17.0.0, Python 3.14.4, and QEMU 11.1.2 with a single q35 guest CPU under TCG and x64 EDK II. The [first-boot validation](VALIDATION.md) records the firmware hashes used on that host.
+The [development tracker](development-state.json) records 23 host unit tests and 52 verification pass markers at code commit `5bbe3f8`. The markers span build and disk checks and the QEMU regression suite. The typed-volume marker covers three guest sessions for latest selection, fallback, and ambiguous generations. The host tests also cover rejecting an invalid slot before generation ranking and preserving an existing export destination. The recorded environment is Apple Silicon macOS 26.5.2, Apple Clang 17.0.0, Python 3.14.4, and QEMU 11.1.2 with a single q35 guest CPU under TCG and x64 EDK II. The [first-boot validation](VALIDATION.md) records the firmware hashes used on that host.
 
 GitHub Actions is disabled for the repository. Native Linux and Windows host runs and physical x86-64 hardware are pending verification.
