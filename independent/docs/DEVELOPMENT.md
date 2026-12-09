@@ -19,7 +19,7 @@ The section below preserves the earlier bootstrap checkpoint for comparison.
 ## Changes through the sequential process checkpoint
 
 - Retired the Debian/KDE source and build recipes from this branch. Preserved
-  prototype history through `main` and `archive/debian-kde-alpha8`.
+  prototype history in Git and on `archive/debian-kde-alpha8`.
 - Installed a kernel-owned GDT, TSS, and IDT. The double-fault handler runs
   on a dedicated IST stack. Kernel faults report the vector, error code,
   instruction pointer, and page-fault address before halting.
@@ -99,22 +99,14 @@ memory. These are development measurements, without a comparison baseline.
 
 ## Limits at the sequential process checkpoint
 
-Current process execution is sequential with an eight-tick watchdog.
+At that checkpoint, process execution was sequential with an eight-tick watchdog.
 The fixed page footprint and PIT tick budget apply to the bootstrap
 programs. General resource policies and independently schedulable user
 threads are pending. The fixed FIFO is an initial capability mechanism. General capability transfer, user-thread preemption, arbitrary
 native process creation, and persistent data are pending. The executable
 loader currently runs images embedded at build time.
 
-CI is configured on the migration branch. Repository-wide GitHub Actions
-is disabled, so hosted execution is pending. Windows and physical hardware
-remain unverified.
-
-The next kernel step is to make user processes independently schedulable
-and allow them to block and wake. That enables a native init process and
-service launch. Storage work starts with a virtual block driver and VFS,
-using a dedicated disposable secondary disk for persistence tests.
-
+## Subsequent native process and storage work
 
 The current scheduler uses per-task kernel and user stacks, private CR3 roots,
 PIT preemption, blocking receives, wait/reap, a bounded CPU budget, and timer

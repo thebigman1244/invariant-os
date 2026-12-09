@@ -1,0 +1,11 @@
+# Changelog
+
+## Invariant OS 0.2.0 development
+
+- Added an independent x86-64 UEFI boot path, original assembly kernel, and reproducible GPT/FAT32 boot image.
+- Added kernel-owned paging and CPU tables, timer-preempted ring-3 tasks, capability-checked IPC, and native init with a fixed service catalog.
+- Added the IVX1 executable format and a host-side compiler for the initial Invariant Language subset.
+- Added a Virtio block driver, root volume enumeration and reads, and a recoverable two-generation volume format. Disposable guest fixtures verify replacement and creation of permitted state across a fresh boot.
+- Added an optional native console with serial and graphical output, PS/2 keyboard input in QEMU, and commands to list files, view text, and run IVX1 programs.
+
+The [testing guide](independent/docs/TESTING.md) records the verified development target. The [migration record](independent/docs/MIGRATION.md) identifies the previous Debian/KDE prototype and its preserved history.

@@ -1,8 +1,8 @@
 # Invariant OS development build
 
-This is the x86-64 UEFI development build of Invariant OS 0.2.0. The default repository
-branch contains the earlier Debian/KDE prototype. This branch preserves that
-history and keeps the independent system and its build under `independent/`.
+This is the x86-64 UEFI development build of Invariant OS 0.2.0. The independent system and its build live under `independent/`. The earlier
+Debian/KDE prototype is preserved in the
+[`archive/debian-kde-alpha8` branch](https://github.com/thebigman1244/invariant-os/tree/archive/debian-kde-alpha8).
 
 The guest boots from a GPT disk image. Original UEFI assembly loads
 `KERNEL.BIN`, validates the image, obtains the final firmware memory map, and
