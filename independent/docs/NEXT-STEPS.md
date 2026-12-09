@@ -70,9 +70,10 @@ for self-hosting.
 
 Maintain the [owner-authorized execution design](OWNER-AUTHORIZED-EXECUTION.md)
 when adding process or executable-memory entry points. The current kernel
-gate distinguishes volume programs from embedded code. The next security
-milestone is stable executable identities and explicit roles for trusted
-services. Installation keys, signed package approvals, fresh
+gate resolves embedded spans to stable internal catalog slots and roles.
+Volume programs start without a trusted role. Next, bind executable
+contents and launch policy to authenticated identities and the boot chain.
+Installation keys, signed package approvals, fresh
 strict-mode grants, and Invariant Authority depend on the boot, storage,
 loader, and trusted input and display work described in that design.
 

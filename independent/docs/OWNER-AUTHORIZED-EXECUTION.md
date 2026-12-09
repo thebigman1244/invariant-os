@@ -3,7 +3,7 @@
 This is the design for a planned Invariant OS security mode. The current
 experimental image normally runs a structurally valid IVX1 file when
 console init requests it. A development build option denies every volume
-launch while keeping embedded programs available. Installation signing
+launch while keeping cataloged embedded programs available. Installation signing
 identity, owner approval, fresh launch authorization, and verified boot
 remain future work.
 
@@ -41,15 +41,31 @@ hardware or hypervisor integrity.
 | Route | Current behavior | Enforcement boundary |
 | --- | --- | --- |
 | UEFI to kernel | `BOOTX64.EFI` reads `KERNEL.BIN`, checks the IVK1 header and bounds, and jumps to its entry after leaving boot services. | Verify the exact kernel and any policy-bearing boot configuration before their use. Firmware authentication of the EFI loader alone cannot establish trust in the separately loaded kernel. |
-| Console `run` and volume launches | Init's syscall 15 reads a CRC-verified snapshot from an owned handle. `tasks_spawn_volume` admits the volume source class, checks the IVX1 structure when permitted, then copies the same snapshot to a private address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
-| Built-in init, services, and editor | `tasks_run`, the service catalog, and `console_launch_editor` start kernel-embedded code through `tasks_spawn`; admission checks the whole image span against the kernel image. The editor gets scoped terminal and file handles. | Attribute every embedded program to an explicit boot-verified system role. Self-tests stay in development builds or have explicit development identities. A built-in role cannot be asserted by external input. |
-| Bootstrap process probes | `native_exec` and the early process smoke test check embedded image provenance through the same gate before the separate early-process mapper. The smoke test patches a fixed identity field from kernel-selected probe values. | Account for these routes separately before enabling enforcement. A raw process entry helper must never become an alternate launch API. |
+| Console `run` and volume launches | Init's syscall 15 reads a CRC-verified snapshot from an owned handle. `tasks_spawn_volume` admits the volume class without a trusted built-in role, checks the IVX1 structure when permitted, then maps the same snapshot in a private address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
+| Built-in init, services, and editor | `tasks_spawn` checks the exact pointer and length for the kernel-selected catalog slot, then uses its role before allocating or publishing the task. The editor receives scoped terminal and file handles through separate grants. | Bind the embedded catalog and its role definitions to a verified boot chain. Keep test code scoped to development configurations. |
+| Bootstrap process probes | `native_exec` and the early process smoke test use catalog checks before the separate early-process mapper. The smoke test patches a fixed field in the admitted template's private copy using a kernel-selected value. | Account for sealed image contents and generated probe variations before an enforcing build uses either early route. |
 | Executable page creation | `vm_create_user` maps private code user read/execute and the stack user read/write with NX. Kernel code populates the backing frame before activation. | Keep executable pages immutable after admission, including through writable aliases and DMA. Keep data and writable memory NX. Treat any future new executable mapping as an explicit policy boundary. |
 
 Review the [bootloader](../boot/uefi.s), [service dispatcher](../kernel/services.inc),
 [console](../kernel/console.inc), [native loader](../kernel/native.inc),
 [early process path](../kernel/process.inc), [task launcher](../kernel/tasks.inc), and
 [user mappings](../kernel/paging.inc) when adding or changing an execution route.
+
+## Built-in catalog and roles
+
+Executable IDs are stable internal slots across builds. A profile that
+omits a program leaves its slot empty. The kernel supplies the ID and
+checks its exact embedded pointer and byte count. The catalog assigns
+init, receiver, sender, or no trusted role. The scheduled-task record
+tracks the image slot and assigned role. Its PID identifies the task
+instance for scheduling and collection. The init role also requires
+the scheduler's reserved init PID.
+
+Role checks control entry to selected kernel services. Existing handle
+ownership, terminal foreground grants, and writable-directory scopes
+still govern the resources those services expose. Catalog admission binds
+embedded spans and roles. Owner approval and verified boot will require
+authenticated image contents and durable policy.
 
 ## Try the volume-deny build
 
@@ -64,10 +80,6 @@ python3 tools/run_qemu.py --image build/console/deny-volume-exec/invariant-os.im
 ```
 
 Enter `run app.ivx`. The kernel reports `INV launch: volume executable denied by build policy`.
-
-The current gate classifies snapshots by kernel-selected provenance. It
-still needs authenticated artifact identities, policy storage, and trusted
-boot before an installation can make owner-authorization guarantees.
 
 ## Approval, launch, and isolation
 
@@ -176,11 +188,11 @@ artifacts, and requests that overlap or outlive the approval session.
 1. **Architecture now.** Maintain the route inventory, preserve W^X and
    owner-scoped capabilities, and identify every path to a runnable task or
    executable mapping as the kernel, networking, desktop, and toolchain evolve.
-2. **Execution policy foundation.** Once scheduled and early execution routes
-   have explicit roles, route each launch through a kernel decision over an
-   immutable image snapshot. Add isolated QEMU allow and deny cases for every
-   reachable route, failed allocation, and cleanup. Verify existing IVX1 tools
-   and ordinary development tests remain usable during bring-up.
+2. **Execution policy foundation.** Scheduled and early execution routes now
+   use catalog admission. Volume launches map the snapshot checked by the
+   gate. Extend the isolated allow and deny cases across every route, failed
+   allocation, and cleanup. Define how an enforcing build seals and verifies
+   embedded contents, including any retained early probes.
 3. **Cryptographic approval.** After installer entropy, durable policy storage,
    and a reliable loader and toolchain are available, provision per-install
    identities and verify signed manifests with an independently reviewed

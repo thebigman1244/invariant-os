@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added stable internal catalog slots for kernel-embedded executable spans. Admission resolves the built-in role before task allocation, and volume programs start without a built-in role.
+
 - Added contiguous multi-sector typed files and full-page IVX1 launch. Typed copy and replacement use the existing inactive-slot commit, and the editor reports files above its 512-byte limit.
 
 - Added a native UEFI installer for a fresh, marked QEMU disk. The host publishes the installed disk after a clean guest exit and a full byte comparison with the prepared image.

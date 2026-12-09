@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "ba3acb7808b435b2371ba6dcdd0e5efe4e7b5d78",
+  "latest_verified_code_commit": "21859e1e7464c0b3b57a6d9d234c0a8638dbf52b",
   "status": "in_development",
-  "current_milestone": "contiguous multi-sector typed files and full-page IVX1 launch",
+  "current_milestone": "kernel launch catalog binds exact embedded spans to trusted roles",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -62,7 +62,9 @@
     "native installation rejects malformed payloads, dirty targets, ambiguous marked targets, and unmarked targets without changing any target bytes",
     "V3 mounts contiguous file extents up to 4096 bytes within an eight-sector data budget, validating ownership, logical CRC and all padding",
     "typed copy, replace, rename and remove operate on full extents; previous generations and other file data remain intact",
-    "native console streams typed text beyond one sector and launches full-page IVX1; the editor explicitly rejects files above 512 bytes"
+    "native console streams typed text beyond one sector and launches full-page IVX1; the editor explicitly rejects files above 512 bytes",
+    "stable internal executable slots bind exact embedded start and length to a role before scheduled-task allocation",
+    "volume IVX1 has no trusted role and lacks terminal output, keyboard input, state creation and service spawn authority"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -71,7 +73,7 @@
     "multiple application input and display contexts, networking, package management, installation, and self-hosting",
     "expanded assembler coverage and native toolchain support for system builds",
     "trusted display service with ordinary application surface placement and scoped input routing",
-    "stable executable identities, explicit trusted service roles, authenticated launch policy, and verified boot",
+    "authenticated artifact identities, authenticated launch policy, and verified boot for the catalog and other execution routes",
     "system updates and recovery, existing-disk partitioning, and physical installation"
   ],
   "known_limits": [
@@ -94,7 +96,8 @@
     "editor undo holds only one buffered edit and is available for writable documents",
     "volume denial is a kernel build policy; owner approvals, cryptographic verification, and fresh launch grants remain planned",
     "native installer writes a prebuilt image to a fresh marked QEMU disk; physical hardware, repartitioning existing disks, and Secure Boot are pending",
-    "typed files share eight data sectors per generation, each file uses a contiguous run, and IVX1 images fit in one code page"
+    "typed files share eight data sectors per generation, each file uses a contiguous run, and IVX1 images fit in one code page",
+    "catalog IDs designate internal executable spans; authenticated artifact identities, signed approvals, and boot verification are pending"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -131,6 +134,7 @@
       "generation-torn-payload",
       "generation-write",
       "keyboard-input",
+      "launch-catalog",
       "missing-kernel",
       "mouse-input",
       "native-headless-console",
@@ -164,8 +168,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "8966ea491b3775cc550a99ade0d659357a4830e405790bc2e2a1918bc00e71b6",
-      "KERNEL.BIN": "a54871fc51b074061ec37bcc881df7c8e0733f593b26c6d56809e7600a3df417",
-      "invariant-os.img": "88e498a2f6673c69cab69cb3cdfa26021d2e670ec5bf487d7500921db906e601"
+      "KERNEL.BIN": "aecd05a398cd09355a1b1f2e3f3f838f97682e465b1355bdaa285850d9e7d58a",
+      "invariant-os.img": "b4a3f83de6a5bb7f090a4a8150652333e8ab8cb0cf5adfa79db4a60c9dc5c667"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -216,7 +220,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 77,
+    "integrated_pass_markers": 78,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -489,6 +493,23 @@
       "suite_marker": "multi-sector typed volume copy, cold boot, full-page native launch and invalid-extent recovery",
       "previous_single_sector_typed_images_encode_identically": true,
       "separate_full_page_volume_launch_denial": true
+    },
+    "qemu_launch_catalog": {
+      "profile": 32,
+      "marker": "INV launch: exact images and catalog roles checked",
+      "transcript": "launch-catalog.txt",
+      "ordinary_volume_probe_denials": [
+        "terminal output",
+        "keyboard input",
+        "state creation",
+        "service spawn"
+      ],
+      "ordinary_volume_probe_success_status": 1,
+      "console_transcripts": [
+        "native-serial-console.txt",
+        "native-headless-console.txt"
+      ],
+      "separate_profile_32_console_with_volume_denial": true
     }
   },
   "work_directory": "independent",

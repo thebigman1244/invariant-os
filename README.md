@@ -158,7 +158,9 @@ function in another module and returns 73 in either input order. See the
 ## Security and isolation
 
 Tasks launch with private code and stack mappings and receive only their
-assigned capabilities. The kernel validates handle ownership, permissions,
+assigned capabilities. A fixed kernel catalog ties trusted built-in roles
+to exact executable spans. Programs loaded from a volume enter without a
+trusted role. The kernel validates handle ownership, permissions,
 and user buffer ranges. The scheduler contains supported user faults,
 enforces a timer budget for ordinary tasks, and reclaims pages and handles at
 exit. Current coverage is single-CPU with a limited syscall and device surface.
