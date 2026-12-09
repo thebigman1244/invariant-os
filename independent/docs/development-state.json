@@ -2,7 +2,7 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "df79de755a1e16866143d2af0322db6422593878",
+  "latest_verified_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
   "status": "in_development",
   "current_milestone": "native graphical and serial console with isolated executable launch",
   "verified": [
@@ -91,21 +91,21 @@
       "invariant-os.img": "1873cfa6643586663c13e37ae1f352adb4f046aae2cbff4668bbd623e8fd715a"
     },
     "qemu_launch_to_idle_seconds": {
-      "boot-512": 2.26,
-      "boot-256": 2.32
+      "boot-256": 2.33,
+      "boot-512": 2.36
     },
     "scheduler_event_counts": {
-      "boot-512": {
-        "context switches": 97,
-        "PIT task switches": 42,
+      "boot-256": {
+        "context switches": 99,
+        "PIT task switches": 43,
         "IPC blocks": 8,
         "IPC wakes": 8,
         "launched": 25,
         "reaped": 25,
         "idle PIT ticks": 3
       },
-      "boot-256": {
-        "context switches": 99,
+      "boot-512": {
+        "context switches": 100,
         "PIT task switches": 43,
         "IPC blocks": 8,
         "IPC wakes": 8,
