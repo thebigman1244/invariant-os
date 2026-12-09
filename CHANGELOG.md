@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added a native UEFI installer for a fresh, marked QEMU disk. The host publishes the installed disk after a clean guest exit and a full byte comparison with the prepared image.
+
 - Added host-side provisioning of a fixed-layout virtual disk with UEFI boot files and an Invariant root partition. The native console can commit changes on a private writable copy and export that disk after a clean exit.
 
 - Added typed function declarations, calls and results, with compile-time checking of the complete native call stack.

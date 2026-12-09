@@ -22,9 +22,10 @@ verified code commit and test evidence.
   directories, and mutate regular files in one session-selected directory
   before exporting. The default write scope is `/notes`. A separate QEMU
   test profile verifies two native applications presenting isolated pixel
-  surfaces and receiving focused pointer input. A host tool provisions one
-  virtual disk with the loader, kernel, and root volume. Saved edits and
-  copied programs persist across a cold reboot.
+  surfaces and receiving focused pointer input. Invariant OS's UEFI installer
+  writes a prepared system image to a blank virtual disk. The installed
+  system boots from that disk, and saved edits and copied programs persist
+  across a cold reboot.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer and the graphical
   console's PS/2 pointer. General desktop interaction remains pending.
@@ -34,7 +35,7 @@ verified code commit and test evidence.
   Ordinary boots leave networking disabled.
 - **In development.** File management commands and broader filesystem permissions.
 - **Planned.** Graphical desktop, general IP networking, package management,
-  in-guest installation, native development tools, and self-hosting.
+  installation on physical hardware, native development tools, and self-hosting.
 
 ## Architecture
 
@@ -97,7 +98,7 @@ are read-only. Use the [writable console workflow](independent/README.md#save-co
 to make and export a disposable copy. See the
 [native text editor](independent/README.md#native-text-editor) for editing commands.
 
-Provision one bootable raw image and export native console changes with
+Install to one bootable raw image and export native console changes with
 the [virtual disk installation workflow](independent/docs/INSTALLATION.md).
 
 ## Native programming language

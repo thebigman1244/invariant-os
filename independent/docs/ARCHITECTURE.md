@@ -14,6 +14,23 @@ accepts a secondary Virtio disk for the native root volume. The installed
 build boots from one Virtio disk and mounts its Invariant root partition.
 See the [installation guide](INSTALLATION.md).
 
+## Native UEFI installation
+
+The host packages a validated 64 MiB reference disk into `INSTALL.BIN`.
+Its sparse records encode up to 1,024 nonzero sectors, ordered by LBA.
+The native installer validates the full record stream's length, CRC,
+sector bounds, and required disk markers before it attempts writes. The
+CRC checks integrity against corruption.
+
+Through UEFI Block I/O, the installer selects one writable whole disk
+with the expected geometry and opt-in marker, excluding its own boot
+media. It checks that every sector beyond the marker is zero and
+rechecks the marker and media ID before writing. It reads back each
+written sector. It flushes the other records before writing and verifying
+the protective MBR at LBA 0, then flushes again. The host publishes the
+temporary disk to a new path after guest success and an exact comparison
+with the reference. [UEFI 2.11 Block I/O specification](https://uefi.org/specs/UEFI/2.11/13_Protocols_Media_Access.html#block-i-o-protocol).
+
 ## Tasks and system calls
 
 The scheduler uses PIT interrupts to preempt CPL3 tasks and wake sleepers. Each task has private page tables, a read-only executable code page, a writable non-executable user stack, and a separate kernel stack. The kernel tracks runnable and blocked states, a per-task CPU budget, and exit status until init reaps it. Supported user faults terminate the faulting task. Kernel faults use the serial diagnostic and halt path.
