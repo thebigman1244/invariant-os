@@ -288,6 +288,23 @@ volume_typed_resolve:
     pop rbp
     ret
 
+# Convert a resolved record to its directory ID. Preserve lookup errors.
+volume_typed_directory_id:
+    test rax, rax
+    js .Ltyped_directory_return
+    jz .Ltyped_directory_root
+    cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_DIRECTORY
+    jne .Ltyped_directory_required
+    movzx eax, word ptr [rax + VOLUME_TYPED_ID]
+.Ltyped_directory_return:
+    ret
+.Ltyped_directory_root:
+    mov eax, VOLUME_ROOT_ID
+    ret
+.Ltyped_directory_required:
+    mov rax, -20
+    ret
+
 # RDI addresses a padded name and SI is the parent ID. Search both kinds.
 # Return the matching record or zero.
 volume_typed_find_child:

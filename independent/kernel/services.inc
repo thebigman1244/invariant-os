@@ -19,6 +19,7 @@
 .equ ROOT_REMOVE_STATE_SYSCALL, 25
 .equ ROOT_READ_TYPED_DIR_SYSCALL, 26
 .equ ROOT_MKDIR_SYSCALL, 27
+.equ ROOT_TOUCH_NOTE_SYSCALL, 28
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -62,6 +63,8 @@ task_service_dispatch:
     je vfs_read_typed_dir
     cmp rax, ROOT_MKDIR_SYSCALL
     je vfs_mkdir
+    cmp rax, ROOT_TOUCH_NOTE_SYSCALL
+    je vfs_touch_note
     cmp rax, KEYBOARD_POLL_SYSCALL
     je keyboard_syscall_poll
 .if INVARIANT_CONSOLE

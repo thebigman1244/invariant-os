@@ -62,7 +62,7 @@ def check_directory_volumes(configuration, scratch, image, timeout, evidence):
                 if expected_text is None:
                     enter(b"fsinfo\r", expected=(b"No mounted volume",))
                 else:
-                    enter(b"fsinfo\r", expected=(b"Typed volume (directory creation enabled)",))
+                    enter(b"fsinfo\r", expected=(b"Typed volume (directory creation and /notes file writes enabled)",))
                     start = len(log)
                     enter(b"ls\r", expected=(b"state.txt", b"empty.txt"))
                     if b"folder" in log[start:] or b"nested.txt" in log[start:]:

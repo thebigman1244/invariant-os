@@ -16,7 +16,9 @@ from time import monotonic, sleep
 import directory_volume
 from build import build
 from language.compiler import compile_source
-from generations import create_volume, replace_volume
+from generations import (
+    MAX_GENERATION, SLOT_SIZE, SLOT_STARTS, create_volume, replace_volume, slot_footer,
+)
 from mkvolume import SECTOR, volume_image
 from run_qemu import ROOT, command, export_generation
 
@@ -257,6 +259,9 @@ def check_export(configuration, scratch, image, timeout, evidence):
         (b"write state.txt persistent state", b"Saved"),
         (b"edit state.txt", b"Text editor", b"edit> "),
         (b"p", b"1  persistent state", b"edit> "),
+        (b"d 1", b"edit> ", b"edit> "),
+        (b"w", b"Cannot save an empty file", b"edit> "),
+        (b"a persistent state", b"edit> ", b"edit> "),
         (b"r 1 revised state", b"edit> ", b"edit> "),
         (b"a new line", b"edit> ", b"edit> "),
         (b"p", b"1  revised state\r\n2  new line", b"edit> "),
@@ -360,7 +365,7 @@ def check_export(configuration, scratch, image, timeout, evidence):
     ), 4))
     typed_source.write_bytes(typed_volume)
     mkdir_log = session(typed_source, [
-        (b"fsinfo", b"Typed volume (directory creation enabled)"),
+        (b"fsinfo", b"Typed volume (directory creation and /notes file writes enabled)"),
         (b"mkdir /", b"Invalid directory path"),
         (b"mkdir /state.txt", b"Destination already exists"),
         (b"mkdir /existing", b"Destination already exists"),
@@ -420,3 +425,69 @@ def check_export(configuration, scratch, image, timeout, evidence):
         (evidence / "console-typed-nested-mkdir.txt").write_bytes(nested_log + cold_nested_log)
         shutil.copyfile(nested_destination, evidence / "console-typed-nested-mkdir.raw")
     print("PASS nested typed mkdir parent scoping, persistence and read-only cold boot", flush=True)
+
+
+    notes_destination = scratch / "typed-notes-export.raw"
+    name = b"report-" + b"x" * 20 + b".txt"
+    notes_path = b"/notes/" + name
+    notes_log = session(typed_destination, [
+        (b"touch /protected.txt", b"Write denied"),
+        (b"touch /Notes/wrong-case", b"Write denied"),
+        (b"touch /notes/nested/denied", b"Write denied"),
+        (b"touch " + notes_path, b"File created"),
+        (b"touch " + notes_path, b"Destination already exists"),
+        (b"write /state.txt denied", b"Write denied"),
+        (b"write " + notes_path + b" first", b"Saved"),
+        (b"edit " + notes_path, b"Text editor", b"edit> "),
+        (b"p", b"1  first", b"edit> "),
+        (b"d 1", b"edit> ", b"edit> "),
+        (b"w", b"Saved"),
+        (b"edit " + notes_path, b"Text editor", b"edit> "),
+        (b"p", b"Empty buffer", b"edit> "),
+        (b"a final text", b"edit> ", b"edit> "),
+        (b"w", b"Saved"),
+    ], export=notes_destination, generation=6)
+    notes_export = notes_destination.read_bytes()
+    current_slot, notes_snapshot = directory_volume.recover_volume(notes_export)
+    previous_offset = next(offset for offset in SLOT_STARTS if offset != current_slot.offset)
+    empty_snapshot = directory_volume.decode_payload(notes_export[previous_offset:previous_offset + SLOT_SIZE])
+    empty = empty_snapshot.lookup(notes_path.decode())
+    saved = notes_snapshot.lookup(notes_path.decode())
+    notes = notes_snapshot.lookup("/notes")
+    if (typed_destination.read_bytes() != exported or saved.data != b"final text\n"
+            or empty.data or saved.object_id != empty.object_id
+            or saved.parent_id != notes.object_id
+            or notes_snapshot.next_object_id != empty_snapshot.next_object_id
+            or len(notes_snapshot.entries) != len(empty_snapshot.entries)):
+        raise RuntimeError("notes write did not preserve its object ID, parent, or prior empty snapshot")
+    cold_notes_log = session(notes_destination, [
+        (b"cat " + notes_path, b"final text"),
+        (b"write " + notes_path + b" denied", b"Write denied"),
+        (b"touch /notes/denied", b"Write denied"),
+        (b"edit " + notes_path, b"Text editor (read-only)", b"edit> "),
+        (b"a denied", b"Read-only file", b"edit> "),
+        (b"q", b"Canceled"),
+    ])
+    if evidence:
+        (evidence / "console-typed-notes.txt").write_bytes(notes_log + cold_notes_log)
+        shutil.copyfile(notes_destination, evidence / "console-typed-notes.raw")
+    exhausted_source = scratch / "typed-notes-exhausted.raw"
+    exhausted_destination = scratch / "typed-notes-exhausted-export.raw"
+    exhausted = bytearray(notes_export)
+    footer_offset = current_slot.offset + SLOT_SIZE
+    exhausted[footer_offset:footer_offset + SECTOR] = slot_footer(
+        MAX_GENERATION, notes_export[current_slot.offset:footer_offset])
+    exhausted_source.write_bytes(exhausted)
+    failure_log = session(exhausted_source, [
+        (b"edit " + notes_path, b"Text editor", b"edit> "),
+        (b"r 1 unsaved buffer", b"edit> ", b"edit> "),
+        (b"w", b"Save failed. Buffer kept.", b"edit> "),
+        (b"p", b"1  unsaved buffer", b"edit> "),
+        (b"q", b"Canceled"),
+    ], export=exhausted_destination, generation=MAX_GENERATION)
+    if exhausted_destination.read_bytes() != exhausted:
+        raise RuntimeError("a failed editor save altered the last committed generation")
+    if evidence:
+        (evidence / "console-typed-notes-failed-save.txt").write_bytes(failure_log)
+    print("PASS scoped typed file creation, writes, empty and failed saves, export and cold boot",
+          flush=True)

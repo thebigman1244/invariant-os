@@ -5,7 +5,7 @@ Virtio block disk. The primary GPT/FAT32 UEFI image serves the bootloader.
 Every volume sector is 512 bytes. This document covers the flat formats.
 The guest also mounts [typed directory volumes](DIRECTORY-VOLUME.md).
 Format 3 adds absolute file paths, typed directory enumeration, and
-directory creation on a writable volume.
+directory creation and scoped regular-file writes on a writable volume.
 
 | Sector | Format |
 | --- | --- |
@@ -40,14 +40,21 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 14, root entry | RDI zero-based index, RSI writable buffer for a 32-byte name | One for an entry, zero at end, or a negative error |
 | 15, launch | RDI executable file handle | Child PID 5, or a negative error |
 | 16, open for replacement | RDI filename pointer, RSI filename length | Write-only handle for init's `hello.txt` or `state.txt`, or a negative error |
-| 17, replace | RDI write handle, RSI source pointer, RDX byte count from 1 to 512 | Bytes committed, or a negative error |
+| 17, replace | RDI write handle, RSI source pointer, RDX byte count up to 512, including zero for typed files | Bytes committed, or a negative error |
 | 18, create state file | RDI source pointer, RSI byte count from 1 to 512 | Bytes committed to a new `state.txt`, or a negative error |
-| 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for read-only format 2, 3 for writable format 2, 4 for read-only format 3, or 5 for format 3 with directory creation enabled. Other callers receive a negative error. |
+| 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for read-only format 2, 3 for writable format 2, 4 for read-only format 3, or 5 for format 3 with directory creation and scoped regular-file writes enabled. Other callers receive a negative error. |
 | 23, launch console editor | RDI path pointer, RSI byte count, as in syscall 12 | Child PID for console init to wait on, or a negative error |
 | 24, rename state file | RDI source name pointer, RSI source length, RDX destination name pointer, R10 destination length | Zero or a negative error |
 | 25, remove state file | RDI name pointer, RSI name length | Zero or a negative error |
 | 26, typed directory entry | RDI absolute directory path pointer, RSI byte count from 1 to 256, RDX zero-based child index, R10 output pointer for 33 bytes | One for an entry, zero at end, or a negative error |
 | 27, create typed directory | RDI absolute path pointer, RSI byte count from 2 to 256 | Zero or a negative error |
+| 28, create empty typed file | RDI canonical absolute path pointer, RSI byte count | Zero for a new direct regular-file child of `/notes`, or a negative error |
+
+On typed volumes, syscall 16 grants console init a replacement handle only for
+a direct regular-file child of `/notes` on a writable attachment. Syscall 17
+accepts 0–512 bytes with that typed handle and continues to require 1–512 bytes
+for legacy handles. The foreground editor receives only the read handle and
+the optional replacement handle for its selected file.
 
 The console's `cp <source> state.txt` command calls open, bulk read, and
 close before passing the exact byte count to syscall 18. It inherits the

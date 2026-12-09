@@ -9,6 +9,7 @@
 .equ VFS_HANDLE_STRIDE, 32
 .equ VFS_RIGHT_READ, 1
 .equ VFS_RIGHT_REPLACE, 2
+.equ VFS_RIGHT_TYPED_REPLACE, 3
 .equ VFS_ROOT_OBJECT, 1
 .equ VFS_PATH_BUFFER, VFS_HANDLE_TABLE + VFS_HANDLE_COUNT * VFS_HANDLE_STRIDE
 
@@ -30,22 +31,14 @@ vfs_open_path:
     cmp rsi, VOLUME_TYPED_PATH_BYTES
     ja .Lvfs_bounds
 
-    # Inspect one safely copied byte before choosing the counted path ABI.
-    push rdi
-    push rsi
     sub rsp, 8
-    mov rsi, rdi
-    mov rdi, rsp
-    mov edx, 1
-    call copy_from_user
-    jc .Lvfs_open_typed_fault
-    cmp byte ptr [rsp], '/'
-    lea rsp, [rsp + 8]
-    pop rsi
-    pop rdi
-    jne .Lvfs_open_flat
-    sub rsp, 8
+    call vfs_read_path_prefix
+    test rax, rax
+    js .Lvfs_open_typed_result
+    cmp al, '/'
+    jne .Lvfs_open_typed_flat
     call vfs_resolve_typed_path
+.Lvfs_open_typed_result:
     add rsp, 8
     test rax, rax
     js .Lvfs_open_return
@@ -56,11 +49,32 @@ vfs_open_path:
     sub rax, rcx
     shr rax, 6
     jmp .Lvfs_open_read_index
-.Lvfs_open_typed_fault:
-    add rsp, 24
-    jmp .Lvfs_user_fault
+.Lvfs_open_typed_flat:
+    add rsp, 8
+    jmp .Lvfs_open_flat
 .Lvfs_is_directory:
     mov rax, -21
+    ret
+
+# Safely read one byte without consuming the user's path pointer or length.
+# The caller checks length before calling.
+vfs_read_path_prefix:
+    push rdi
+    push rsi
+    sub rsp, 8
+    mov rsi, rdi
+    mov rdi, rsp
+    mov edx, 1
+    call copy_from_user
+    jc .Lvfs_path_prefix_fault
+    movzx eax, byte ptr [rsp]
+    jmp .Lvfs_path_prefix_return
+.Lvfs_path_prefix_fault:
+    mov rax, -14
+.Lvfs_path_prefix_return:
+    add rsp, 8
+    pop rsi
+    pop rdi
     ret
 
 # Resolve a counted absolute path. Callers have checked the mount format
