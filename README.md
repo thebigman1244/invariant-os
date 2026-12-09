@@ -26,9 +26,9 @@ verified code commit and test evidence.
   Graphics testing covers the emulated GOP framebuffer and the graphical
   console's PS/2 pointer. Click interactions and a desktop remain pending.
   Writable storage tests use disposable images and a scoped init policy.
-  Separate QEMU profiles verify raw Ethernet, ARP resolution, IPv4 ICMP echo,
-  and an IPv4 UDP datagram exchange over a loopback-only peer. Ordinary
-  boots leave networking disabled.
+  Separate QEMU profiles verify raw Ethernet, ARP resolution, IPv4 ICMP
+  echo, and a one-use UDP grant for a native task on a loopback-only link.
+  Ordinary boots leave networking disabled.
 - **In development.** File management commands and broader filesystem permissions.
 - **Planned.** Graphical desktop, general IP networking, package management,
   virtual-disk installation, native development tools, and self-hosting.

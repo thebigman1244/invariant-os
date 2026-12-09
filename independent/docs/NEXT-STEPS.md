@@ -50,10 +50,10 @@ surface focus and placement. Later work includes a compositor,
 native applications, package updates,
 installation and recovery.
 
-The isolated fixtures verify raw Ethernet, one ARP resolution, and an IPv4
-ICMP echo exchange on a loopback-only link. Further work includes bounded
-neighbor state, address configuration, and transport before exposing guest
-networking interfaces.
+The isolated fixtures verify Ethernet, ARP, ICMP echo, and UDP against a
+loopback-only peer. Profile 30 grants one bounded UDP exchange to a native
+task. Further work includes bounded neighbor state, address configuration,
+and asynchronous operation before offering a general guest networking API.
 
 The compiler, bounded x86-64 assembler, and IVXO linker run on the host.
 Clang still assembles the system loader and kernel. Expand
