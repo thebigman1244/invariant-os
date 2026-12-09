@@ -162,6 +162,8 @@ vfs_remount_transaction:
 vfs_check_writable:
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
     je .Lvfs_write_unavailable
+
+vfs_check_generation_writer:
     cmp qword ptr [rbx + VOLUME_GENERATION], 0
     jle .Lvfs_write_unavailable
     cmp byte ptr [rbx + VB_WORKSPACE + VB_INITIALIZED], 1
@@ -306,3 +308,122 @@ vfs_state_name:
 state_backup_file_name: .asciz "state-backup.txt"
 .equ STATE_BACKUP_NAME_LENGTH, . - state_backup_file_name - 1
     .zero VOLUME_NAME_BYTES - STATE_BACKUP_NAME_LENGTH - 1
+
+# RDI/RSI is a counted absolute path to one new directory at the typed root.
+vfs_mkdir_root:
+    cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
+    jne .Lvfs_mkdir_denied
+    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    jne .Lvfs_mkdir_denied
+    push rbp
+    push r14
+    push r15
+    sub rsp, 48
+    cmp rsi, 2
+    jb .Lvfs_mkdir_invalid
+    cmp rsi, VOLUME_NAME_BYTES
+    ja .Lvfs_mkdir_invalid
+
+    # Copy the complete counted path, then validate one padded component.
+    cld
+    mov rbp, rsi
+    mov rsi, rdi
+    mov rdi, rsp
+    xor eax, eax
+    mov ecx, 5
+    rep stosq
+    mov rdi, rsp
+    mov rdx, rbp
+    call copy_from_user
+    jc .Lvfs_mkdir_fault
+    cmp byte ptr [rsp], '/'
+    jne .Lvfs_mkdir_invalid
+    lea r15, [rsp + 1]
+    mov rdi, r15
+    lea rcx, [rbp - 1]
+    xor eax, eax
+    repne scasb
+    je .Lvfs_mkdir_invalid
+    mov rdi, r15
+    call volume_validate_name
+    jc .Lvfs_mkdir_invalid
+
+    cmp qword ptr [rbx + VOLUME_STATE], 0
+    je .Lvfs_mkdir_unmounted
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lvfs_mkdir_readonly
+    call vfs_check_generation_writer
+    jc .Lvfs_mkdir_readonly
+
+    # The flat lookup hides typed directories. Check every actual root sibling.
+    mov r8, [rbx + VOLUME_STATE]
+    dec r8
+    lea r9, [rbx + VOLUME_DIRECTORY]
+.Lvfs_mkdir_sibling:
+    test r8, r8
+    jz .Lvfs_mkdir_capacity
+    cmp word ptr [r9 + VOLUME_TYPED_PARENT], VOLUME_ROOT_ID
+    jne .Lvfs_mkdir_next_sibling
+    mov rdi, r15
+    mov rsi, r9
+    mov ecx, VOLUME_NAME_BYTES / 8
+    repe cmpsq
+    je .Lvfs_mkdir_exists
+.Lvfs_mkdir_next_sibling:
+    add r9, VOLUME_ENTRY_BYTES
+    dec r8
+    jmp .Lvfs_mkdir_sibling
+.Lvfs_mkdir_capacity:
+    cmp qword ptr [rbx + VOLUME_STATE], VOLUME_ENTRIES + 1
+    jae .Lvfs_mkdir_full
+    cmp dword ptr [rbx + VOLUME_NEXT_OBJECT_ID], VOLUME_MAX_NEXT_ID
+    jae .Lvfs_mkdir_full
+    mov r14, [rbx + VOLUME_GENERATION]
+    inc r14
+    js .Lvfs_mkdir_io
+
+    mov eax, [rbx + VOLUME_NEXT_OBJECT_ID]
+    inc eax
+    mov [rsp + 40], eax
+    call vfs_revoke_handles
+    mov rdi, r15
+    xor ebp, ebp
+    call volume_commit_mkdir
+    call vfs_remount_transaction
+    test rax, rax
+    jnz .Lvfs_mkdir_return
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lvfs_mkdir_io
+    mov ecx, [rsp + 40]
+    cmp [rbx + VOLUME_NEXT_OBJECT_ID], ecx
+    jne .Lvfs_mkdir_io
+    jmp .Lvfs_mkdir_return
+.Lvfs_mkdir_invalid:
+    mov rax, -22
+    jmp .Lvfs_mkdir_return
+.Lvfs_mkdir_fault:
+    mov rax, -14
+    jmp .Lvfs_mkdir_return
+.Lvfs_mkdir_unmounted:
+    mov rax, -2
+    jmp .Lvfs_mkdir_return
+.Lvfs_mkdir_readonly:
+    mov rax, -30
+    jmp .Lvfs_mkdir_return
+.Lvfs_mkdir_exists:
+    mov rax, -17
+    jmp .Lvfs_mkdir_return
+.Lvfs_mkdir_full:
+    mov rax, -28
+    jmp .Lvfs_mkdir_return
+.Lvfs_mkdir_io:
+    mov rax, -5
+.Lvfs_mkdir_return:
+    add rsp, 48
+    pop r15
+    pop r14
+    pop rbp
+    ret
+.Lvfs_mkdir_denied:
+    mov rax, -13
+    ret
