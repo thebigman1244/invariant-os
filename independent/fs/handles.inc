@@ -31,7 +31,7 @@ vfs_open_path:
     add rsp, 8
     jmp .Lvfs_open_read_index
 .Lvfs_open_typed:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lvfs_denied
     test rsi, rsi
     jz .Lvfs_bounds
@@ -125,7 +125,7 @@ vfs_read_typed_path:
     ret
 
 vfs_resolve_path:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lvfs_denied
     test rsi, rsi
     jz .Lvfs_bounds
@@ -157,7 +157,7 @@ vfs_resolve_path:
 
 # The legacy fixed object remains bound to hello.txt.
 vfs_open_root:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lvfs_denied
     cmp rdi, VFS_ROOT_OBJECT
     jne .Lvfs_missing
@@ -304,7 +304,7 @@ vfs_read_bulk:
 
 # RDI zero-based directory index, RSI user destination for a 32-byte name.
 vfs_read_dir:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lvfs_denied
     mov rax, [rbx + VOLUME_STATE]
     test rax, rax
@@ -340,7 +340,7 @@ vfs_read_dir:
 # RDI/RSI: absolute directory path. RDX: child ordinal. R10: output for
 # a padded 32-byte name and one kind byte. No output is touched at EOF.
 vfs_read_typed_dir:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lvfs_denied
     cmp qword ptr [rbx + VOLUME_STATE], 0
     je .Lvfs_missing

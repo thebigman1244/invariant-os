@@ -39,7 +39,7 @@ vfs_open_write:
 vfs_open_typed_write:
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
     jne .Lvfs_write_open_denied_direct
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lvfs_write_open_denied_direct
     test rsi, rsi
     jz .Lvfs_write_open_invalid
@@ -97,7 +97,7 @@ vfs_open_typed_write:
 vfs_select_write_directory:
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
     jne .Lvfs_write_grant_denied
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lvfs_write_grant_denied
     cmp qword ptr [rbx + VOLUME_STATE], 0
     je .Lvfs_write_grant_missing
@@ -247,7 +247,7 @@ vfs_create_state:
     push rbp
     push r14
     push r15
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lvfs_replace_denied
     test rsi, rsi
     jz .Lvfs_replace_bounds
@@ -353,7 +353,7 @@ vfs_rename_state:
 vfs_remove_state:
     xor r8d, r8d
 .Lvfs_state_mutation:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lvfs_state_denied
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
     je vfs_note_mutation
@@ -667,7 +667,7 @@ vfs_copy_note:
 .Lvfs_create_typed_node:
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
     jne .Lvfs_node_denied
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lvfs_node_denied
     push rbp
     push r14

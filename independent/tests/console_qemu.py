@@ -9,7 +9,6 @@ import shutil
 import socket
 from queue import Empty, Queue
 import subprocess
-import struct
 from threading import Thread
 from time import monotonic, sleep
 
@@ -190,17 +189,38 @@ def capture_console(monitor, scratch, evidence):
     print(f"PASS QMP graphical console pixels ({width}x{height}, {lit} glyph pixels)", flush=True)
 
 
-def terminal_permission_probe():
-    code = (
-        b"\xb8\x14\x00\x00\x00"  # mov eax, CONSOLE_PUTCHAR
-        b"\xbf\x41\x00\x00\x00"  # mov edi, 'A'
-        b"\xcd\x80"              # int 0x80
-        b"\x48\x83\xf8\xf3"      # cmp rax, -13
-        b"\x40\x0f\x94\xc7"      # sete dil
-        b"\xb8\x01\x00\x00\x00"  # mov eax, EXIT
-        b"\xcd\x80"              # int 0x80
-    )
-    return struct.pack("<4sIII", b"IVX1", 1, 16 + len(code), 16) + code
+def builtin_authority_probe():
+    # Terminal output, keyboard, VFS creation, and service spawn all require authority.
+    return assemble_source("""
+        .entry start
+        start:
+            mov rbx, -13
+            mov edi, 65
+            mov eax, 20
+            int 0x80
+            cmp rax, rbx
+            jne fail
+            mov eax, 19
+            int 0x80
+            cmp rax, rbx
+            jne fail
+            mov eax, 18
+            int 0x80
+            cmp rax, rbx
+            jne fail
+            mov edi, 1
+            mov eax, 4
+            int 0x80
+            cmp rax, rbx
+            jne fail
+            jmp exit
+        fail:
+            mov edi, 2
+        exit:
+            mov eax, 1
+            int 0x80
+            ud2
+    """)
 
 
 def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=False):
@@ -215,7 +235,7 @@ def check_console(configuration, scratch, clang, timeout, evidence, *, no_vga=Fa
                            (ROOT / "language" / "examples" / "status.asm").read_text(encoding="utf-8")),
                        "hello.txt": b"Hello from an Invariant volume.\n",
                        "readme.txt": b"The kernel opened this persistent file.\n",
-                       "terminal.ivx": terminal_permission_probe(),
+                       "terminal.ivx": builtin_authority_probe(),
                    }), data_readonly=True, no_vga=no_vga)
     transcript = bytearray()
     with socket.socket() as listener, (scratch / "qemu-error.log").open("wb") as errors:

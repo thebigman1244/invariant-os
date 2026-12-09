@@ -14,6 +14,7 @@ console_boot:
     lea rdi, [rip + console_start]
     lea rsi, [rip + console_end]
     sub rsi, rdi
+    mov r8d, IMAGE_CONSOLE
     call tasks_run
     mov byte ptr [rbx + CONSOLE_ACTIVE], 0
     mov dword ptr [rbx + VFS_WRITE_DIRECTORY_ID], 0
@@ -34,7 +35,7 @@ console_boot:
 console_volume_info:
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
     jne .Lconsole_denied
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lconsole_denied
     xor eax, eax
     cmp qword ptr [rbx + VOLUME_STATE], 0
@@ -62,7 +63,7 @@ console_volume_info:
 console_launch_editor:
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
     jne .Lconsole_denied
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lconsole_denied
     cmp qword ptr [rbx + TASKS_CONSOLE_FOREGROUND], 0
     jne .Lconsole_denied
@@ -111,6 +112,7 @@ console_launch_editor:
     lea rsi, [rip + editor_end]
     sub rsi, rdi
     mov edx, SERVICE_VOLUME_PID
+    mov r8d, IMAGE_EDITOR
     call tasks_spawn
     test rax, rax
     js .Lconsole_editor_close
@@ -159,7 +161,7 @@ console_check_terminal:
     clc
     ret
 .Lconsole_terminal_init:
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lconsole_terminal_denied
     clc
     ret

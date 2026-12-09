@@ -20,6 +20,7 @@ net_task_spawn:
     sub rsi, rdi
     mov edx, SERVICE_VOLUME_PID
     sub rsp, 8
+    mov r8d, IMAGE_NET_PEER
     call tasks_spawn
     lea rsp, [rsp + 8]
     test rax, rax

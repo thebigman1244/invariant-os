@@ -9,6 +9,7 @@ net_task_fixture_run:
     lea rdi, [rip + net_task_init]
     lea rsi, [rip + net_task_init_end]
     sub rsi, rdi
+    mov r8d, IMAGE_NET_INIT
     call tasks_run
     mov byte ptr [rbx + NET_FIXTURE_ACTIVE], 0
     jc .Lnet_fixture_return

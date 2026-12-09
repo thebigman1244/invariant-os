@@ -323,6 +323,10 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
         write_disk(fixture, loader, fault_kernel)
         cases.append((name, fixture, 256, IDLE if name.startswith("user-") else PANIC))
 
+    launch_catalog = scratch / "launch-catalog.img"
+    write_disk(launch_catalog, loader, assemble_kernel(clang, scratch, test_mode=32))
+    cases.append(("launch-catalog", launch_catalog, 256, IDLE))
+
     synthetic = scratch / "allocator-synthetic.img"
     payload = assemble_kernel(clang, scratch, test_mode=7)
     write_disk(synthetic, loader, payload)
@@ -594,6 +598,9 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
             if name == "user-timeout":
                 require(b"INV process: terminated at PIT tick budget" in output,
                         "non-yielding user task was not stopped by a timer interrupt")
+            if name == "launch-catalog":
+                require(b"INV launch: exact images and catalog roles checked" in output,
+                        "the kernel did not verify catalog admission")
             if name == "allocator-synthetic":
                 require(b"INV kernel: synthetic frame allocator edge tests passed" in output,
                         "synthetic allocator cases did not run")

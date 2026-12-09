@@ -10,6 +10,7 @@ surface_fixture_run:
     lea rdi, [rip + surface_fixture_init]
     lea rsi, [rip + surface_fixture_init_end]
     sub rsi, rdi
+    mov r8d, IMAGE_SURFACE_INIT
     call tasks_run
     jc .Lsurface_fixture_return
     lea rsi, [rip + surface_fixture_ready]
@@ -27,14 +28,14 @@ surface_fixture_run:
 surface_fixture_sync:
     cmp edi, SURFACE_TEST_DISPLAYED
     jne .Lsurface_sync_reaped
-    cmp qword ptr [r13 + TASK_PID], SERVICE_VOLUME_PID
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_SURFACE_PEER
     jne .Lsurface_sync_denied
     lea rsi, [rip + surface_fixture_displayed]
     jmp .Lsurface_sync_enter
 .Lsurface_sync_reaped:
     cmp edi, SURFACE_TEST_REAPED
     jne .Lsurface_sync_denied
-    cmp qword ptr [r13 + TASK_PID], SERVICE_INIT_PID
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_SURFACE_INIT
     jne .Lsurface_sync_denied
     lea rsi, [rip + surface_fixture_reaped]
 .Lsurface_sync_enter:
