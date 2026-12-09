@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "f6d7f0e698d30403c64b39ef3dc0e0ac5397991d",
+  "latest_verified_code_commit": "4ac4df280cf35cf750f56593b38d6d6ba9e308bb",
   "status": "in_development",
-  "current_milestone": "isolated Virtio Ethernet round trip on the QEMU q35 test profile",
+  "current_milestone": "isolated static-neighbor IPv4 ICMP echo and checksum rejection",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -43,10 +43,11 @@
     "host Python assembles a bounded x86-64 subset to IVX1, and graphical and headless console fixtures run both assembled and compiled tasks",
     "console init selects one existing typed writable directory for the session; operations are direct-child scoped and committed remounts preserve the grant",
     "profile 25 native applications own separate pixel surfaces with bounded row uploads, clipped presentation and task-exit cleanup",
-    "profile 26 transmits and receives exact 60-byte Ethernet frames using legacy Virtio split queues and a loopback-only QEMU peer"
+    "profile 26 transmits and receives exact 60-byte Ethernet frames using legacy Virtio split queues and a loopback-only QEMU peer",
+    "profile 27 verifies one IPv4 ICMP echo with static TEST-NET-1 peers and rejects separate IPv4 and ICMP checksum faults"
   ],
   "next_dependencies": [
-    "bounded ARP and IPv4 validation over the isolated Virtio link",
+    "bounded ARP address resolution over the isolated Virtio link",
     "explicit writable-directory delegation for untrusted applications",
     "directory management and general file permissions beyond the fixed state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting",
@@ -69,7 +70,7 @@
     "mouse initializes in profile 24 and the graphical console when GOP and PS/2 are ready; click handling and desktop routing are pending",
     "the assembler is a host tool for bounded IVX1 tasks; bootloader and kernel still require Clang",
     "application surfaces are available only in QEMU test profile 25; the normal graphical console retains its pointer",
-    "Ethernet runs only in test profile 26, with no default network device, guest network API, ARP or IP stack"
+    "Ethernet and IPv4 echo are limited to isolated profiles 26 and 27; ordinary boots have no network device, and ARP, routing and the guest network API are pending"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
@@ -191,7 +192,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 64,
+    "integrated_pass_markers": 65,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -297,6 +298,19 @@
       "host_peer_address": "127.0.0.1",
       "guest_marker": "INV net: verified isolated Ethernet exchange",
       "suite_marker": "isolated QEMU Virtio Ethernet transmit and receive",
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
+    },
+    "qemu_isolated_ipv4_echo": {
+      "profile": 27,
+      "guest_ipv4": "192.0.2.10",
+      "peer_ipv4": "192.0.2.20",
+      "host_peer_address": "127.0.0.1",
+      "guest_marker": "INV net: verified isolated IPv4 ICMP echo reply",
+      "suite_marker": "isolated QEMU IPv4 ICMP echo and invalid-checksum rejection",
+      "rejected": [
+        "invalid IPv4 header checksum",
+        "invalid ICMP checksum"
+      ],
       "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },

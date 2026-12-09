@@ -25,12 +25,11 @@ verified code commit and test evidence.
 - **Limited coverage.** Verification runs on macOS with QEMU q35 and OVMF.
   Graphics testing covers the emulated GOP framebuffer and the graphical
   console's PS/2 pointer. Click interactions and a desktop remain pending.
-  Writable storage
-  tests use disposable images and a narrowly scoped init policy. A
-  separate Virtio Ethernet test exchanges raw frames with a local QEMU peer.
-  Ordinary boots leave networking disabled.
+  Writable storage tests use disposable images and a scoped init policy.
+  Separate QEMU profiles verify raw Ethernet and an IPv4 ICMP echo
+  exchange over a loopback-only peer. Ordinary boots leave networking disabled.
 - **In development.** File management commands and broader filesystem permissions.
-- **Planned.** Graphical desktop, IP networking, package management,
+- **Planned.** Graphical desktop, general IP networking, package management,
   virtual-disk installation, native development tools, and self-hosting.
 
 ## Architecture

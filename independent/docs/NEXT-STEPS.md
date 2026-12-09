@@ -50,9 +50,9 @@ surface focus and placement. Later work includes a compositor,
 native applications, package updates,
 installation and recovery.
 
-The isolated Ethernet fixture verifies one frame in each direction. Add
-bounded ARP and IPv4 handling on the same loopback-only test link before
-exposing guest networking interfaces.
+The isolated fixtures verify raw Ethernet and an IPv4 ICMP echo exchange
+with static neighbors. Add bounded ARP resolution on the same loopback-only
+link before exposing guest networking interfaces.
 
 The compiler and bounded IVX1 assembler run
 on the host. Clang still assembles the system loader and kernel. Expand
