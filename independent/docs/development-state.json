@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "21501140828d01c55fdc515e790504c450096d3d",
+  "latest_verified_code_commit": "51c599f6ba12b06ae24c35358ba485608746759f",
   "status": "in_development",
-  "current_milestone": "byte and word memory-destination assembly and linking",
+  "current_milestone": "byte and word register assembly and linking",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -141,7 +141,10 @@
     "QEMU executes the original VFS handle-clear instructions, matches hosted IVX2 and IVXO bytes including 12-byte instructions, and preserves output on invalid input",
     "hosted and guest toolchains assemble and validate byte and word memory-immediate stores, ALU operations, and tests",
     "1120 narrow memory-immediate encodings from both assemblers match Clang, including prefix order, extended registers, and signed word shortening",
-    "QEMU runs original Virtio ring stores with neighboring bytes intact, matches IVX2 and IVXO output, and preserves prior bytes on malformed input"
+    "QEMU runs original Virtio ring stores with neighboring bytes intact, matches IVX2 and IVXO output, and preserves prior bytes on malformed input",
+    "hosted and native toolchains support 36 byte and word register names, including high-byte restrictions and canonical REX-only low bytes",
+    "2476 checked byte and word register encodings agree across Clang, hosted assembly, and guest disk exports",
+    "QEMU runs the original console byte classifier and append instruction and links narrow RIP-relative loads through IVXO with cold-boot execution"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -178,7 +181,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 130,
+    "host_unit_tests": 132,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -298,7 +301,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 105,
+    "integrated_pass_markers": 106,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -775,13 +778,13 @@
       "instruction_form_transcript": "native-assembler-forms.txt",
       "suite_marker": "native assembly matches hosted IVX1 bytes, preserves output on errors, and runs after cold boot",
       "ordinary_boot_artifacts_match_previous_checkpoint": true,
-      "native_tool_ivx2_bytes": 5820,
-      "native_tool_ivx2_sha256": "3874c87a4780740d00f0850e810d22d06a00463127081d71187fd1af0d33bae5",
+      "native_tool_ivx2_bytes": 6186,
+      "native_tool_ivx2_sha256": "991a1e19dc9b62ec85eaf1d54001f6634c838ca8e43e935572ac484415ac309d",
       "native_tool_data_pages": 5
     },
     "qemu_native_linker": {
-      "native_tool_ivx1_bytes": 2500,
-      "native_tool_ivx1_sha256": "340af825b38f7293a67b7f443b5ff63b86ec6203e130698f8cb011368312eaa1",
+      "native_tool_ivx1_bytes": 2984,
+      "native_tool_ivx1_sha256": "d6b4897956b275b5cfb69822120dd40da53f24c2dd118c7b41f4c78a093d2b8d",
       "module_limit": 2,
       "maximum_object_bytes": 2048,
       "maximum_output_bytes": 2048,
@@ -993,6 +996,22 @@
       "transcript": "native-assembler-narrow-memory.txt",
       "clang_comparison_transcript": "assembler-clang-narrow-alu.txt",
       "suite_marker": "byte and word memory immediates match hosted IVX2 and IVXO, retain prior output, and run after cold boot"
+    },
+    "qemu_native_narrow_register": {
+      "added_register_names": 36,
+      "ivx2_fixture_bytes": 1270,
+      "ivxo_fixture_bytes": [
+        130,
+        126
+      ],
+      "linked_ivx1_fixture_bytes": 122,
+      "cold_boot_exit_status": 73,
+      "clang_encoding_cases": 2476,
+      "clang_encoding_bytes": 10248,
+      "all_clang_encoding_cases_verified_in_guest_exports": true,
+      "transcript": "native-assembler-narrow-register.txt",
+      "clang_comparison_transcript": "assembler-clang-narrow-reg.txt",
+      "suite_marker": "byte and word guest registers match hosted IVX2 and IVXO, retain prior output, and run after cold boot"
     }
   },
   "work_directory": "independent",
