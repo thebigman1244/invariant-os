@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "dc0071fab2212e1027f3f65587426a16d584b597",
+  "latest_verified_code_commit": "3cd1ad3803126cd134f8bc97bfc5b28a7b7339ca",
   "status": "in_development",
-  "current_milestone": "scoped console launch-denial coverage and execution architecture review",
+  "current_milestone": "host and guest named assembly constants",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -123,7 +123,11 @@
     "host and guest assemble RIP-relative loads, comparison, stores and address calculation for local and external symbols",
     "both guest link orders match hosted bytes with exact rel32 fields, reject malformed targets and relocations, and execute saved output after cold boot",
     "QEMU confirms RIP-relative stores still fault on read-execute code pages",
-    "the kernel denies all three scoped console launch variants nine times each without a child exit, handle exhaustion, or any byte change to the exported V4 volume"
+    "the kernel denies all three scoped console launch variants nine times each without a child exit, handle exhaustion, or any byte change to the exported V4 volume",
+    "host and guest resolve named constants and checked signed expressions for immediate moves, syscall vectors and base-index memory displacements",
+    "QEMU verifies 56 constants, a 63-character name, byte-identical hosted IVX2 and IVXO, preserved output on rejection, and execution after cold boot",
+    "a guest-assembled task runs the existing console_file_close routine and confirms that its scoped file handle is revoked",
+    "the guest builds and runs the bundled page-copy and record-sum sources with named ABI and address constants"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -148,7 +152,7 @@
     "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes",
     "typed regular-file mutations and new copy destinations are restricted to direct children of one session-selected directory on a writable typed copy",
     "profile 24 initializes the PS/2 mouse for its input fixture; profile 31, the desktop and the graphical console require GOP and PS/2 readiness",
-    "the assembler is a host tool for bounded IVX1 tasks; bootloader and kernel still require Clang",
+    "the hosted and guest assemblers cover bounded IVX1, IVX2 and IVXO sources; the bootloader and kernel still require Clang",
     "application surfaces are available in QEMU profiles 25 and 31 and in desktop mode, which has fixed tiles for a launcher and two apps",
     "Ethernet, ARP, IPv4 echo and UDP are confined to QEMU profiles 26\u201330; profile 30 uses a fixed peer and synchronous one-use grants, and ordinary boots expose no network device or socket API",
     "IVXO linking runs on host Python and targets the bounded IVX1 task format",
@@ -160,7 +164,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 119,
+    "host_unit_tests": 122,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -280,7 +284,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 101,
+    "integrated_pass_markers": 102,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -757,8 +761,8 @@
       "instruction_form_transcript": "native-assembler-forms.txt",
       "suite_marker": "native assembly matches hosted IVX1 bytes, preserves output on errors, and runs after cold boot",
       "ordinary_boot_artifacts_match_previous_checkpoint": true,
-      "native_tool_ivx2_bytes": 4386,
-      "native_tool_ivx2_sha256": "d26b0879d974e6e8d61eae5b36e9127e986f9a9cedfa58dd4a471fbdc764f059",
+      "native_tool_ivx2_bytes": 4974,
+      "native_tool_ivx2_sha256": "02e8bcf9d2b1f8b8e00be5f7be554223177cfbf91b8a7dc21a8ba633a3211da0",
       "native_tool_data_pages": 5
     },
     "qemu_native_linker": {
@@ -856,7 +860,11 @@
       "maximum_v4_replacement_bytes": 8192,
       "maximum_slice_bytes": 4096,
       "expected_published_generations": 1,
-      "scoped_launch_denial_syscalls": [39, 40, 41],
+      "scoped_launch_denial_syscalls": [
+        39,
+        40,
+        41
+      ],
       "denials_per_scoped_launch_variant": 9,
       "denied_v4_export_byte_identical": true,
       "transcript": "atomic-output.txt",
@@ -903,6 +911,16 @@
       "transcript": "native-assembler-rip.txt",
       "two_module_example_transcript": "native-rip-link-example.txt",
       "suite_marker": "RIP-relative assembly and both IVXO orders match hosted bytes, preserve RX and old output, and run after cold boot"
+    },
+    "qemu_native_constants": {
+      "maximum_definitions": 56,
+      "maximum_name_bytes": 63,
+      "standalone_fixture_ivx2_bytes": 252,
+      "linked_fixture_ivx1_bytes": 74,
+      "cold_boot_exit_status": 73,
+      "uses_original_console_file_close": true,
+      "transcript": "native-assembler-constants.txt",
+      "suite_marker": "named constants match hosted IVX2 and IVXO, preserve output on rejection, and run after cold boot"
     }
   },
   "work_directory": "independent",

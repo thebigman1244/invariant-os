@@ -72,7 +72,10 @@ transaction. V4 accepts two slices per replacement. A native assembler
 produces standalone IVX1 or IVX2, or relocatable IVXO. It accepts
 base registers, optional scaled indexes, and integer displacements
 for loads, stores, comparisons, and address calculation. It can also
-address a local label or an external IVXO symbol relative to RIP.
+address a local label or an external IVXO symbol relative to RIP. Both
+assemblers use named constants for immediate operands, syscall vectors,
+and address displacements. Boot and kernel sources still require further
+expression operations, data directives, and privileged instructions.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4

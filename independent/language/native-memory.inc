@@ -93,10 +93,13 @@ native_memory:
     mov al, [rdi]
     sub al, '0'
     cmp al, 9
-    ja .Lmemory_index
+    ja .Lmemory_plus_name
     mov r13d, '+'
-    jmp .Lmemory_magnitude
+    jmp .Lmemory_numeric
 
+.Lmemory_plus_name:
+    call native_find_constant
+    jnc .Lmemory_named_plus
 .Lmemory_index:
     call native_address_register
     jc .Lmemory_bad
@@ -144,10 +147,13 @@ native_memory:
 .Lmemory_magnitude:
     cmp rdi, rsi
     jae .Lmemory_bad
+    call native_find_constant
+    jnc .Lmemory_named_disp
     mov al, [rdi]
     sub al, '0'
     cmp al, 9
     ja .Lmemory_bad
+.Lmemory_numeric:
     call native_immediate
     jc .Lmemory_bad
     mov ecx, 0x7fffffff
@@ -162,6 +168,17 @@ native_memory:
     neg eax
 .Lmemory_displacement:
     mov edx, eax
+    jmp .Lmemory_ok
+
+.Lmemory_named_disp:
+    cmp r13b, '-'
+    jne .Lmemory_named_plus
+    neg rax
+    jo .Lmemory_bad
+.Lmemory_named_plus:
+    movsxd rdx, eax
+    cmp rax, rdx
+    jne .Lmemory_bad
     jmp .Lmemory_ok
 
 .Lmemory_rip:

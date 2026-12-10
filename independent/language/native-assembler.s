@@ -41,9 +41,15 @@
 .equ NAS_RELOC_COUNT, 76
 .equ NAS_OUTPUT_LIMIT, 80
 .equ NAS_TARGET_PAGES, 84
+.equ NAS_CONST_END, 88
 .equ NAS_LABELS, 96
 .equ NAS_DECLARATIONS, NAS_LABELS + NAS_LABEL_LIMIT * NAS_LABEL_STRIDE
-.equ NAS_METADATA_BYTES, NAS_DECLARATIONS + NAS_DECL_LIMIT * NAS_DECL_STRIDE
+.equ NAS_CONSTANTS, NAS_DECLARATIONS + NAS_DECL_LIMIT * NAS_DECL_STRIDE
+.equ NAS_CONST_LIMIT, 56
+.equ NAS_CONST_STRIDE, 16
+.equ NAS_CONST_NAME_LEN, 4
+.equ NAS_CONST_VALUE, 8
+.equ NAS_METADATA_BYTES, NAS_CONSTANTS + NAS_CONST_LIMIT * NAS_CONST_STRIDE
 .equ NAS_METADATA, NAS_OUTPUT_END
 .if NAS_METADATA_BYTES > NAS_PAGE_BYTES
     .error "native assembler metadata exceeds its data page"
@@ -228,6 +234,7 @@ native_pass:
     push r14
     push r15
     sub rsp, 8
+    mov dword ptr [r12 + NAS_CONST_END], NAS_METADATA + NAS_CONSTANTS
     mov r13d, [r12 + NAS_SOURCE_START]
     mov r14, [r12 + NAS_SOURCE_END]
     mov r15d, [r12 + NAS_CODE_START]
@@ -328,6 +335,8 @@ native_pass:
 .Lparse_directive:
     mov rax, rsi
     sub rax, rdi
+    cmp eax, 4
+    je .Lconstant_directive
     cmp eax, 6
     je .Lentry_directive
     cmp eax, 7
@@ -356,6 +365,21 @@ native_pass:
     mov rdi, rdx
     mov rsi, rcx
     call native_record_declaration
+    jc .Lpass_error
+    jmp .Lnext_line
+
+.Lconstant_directive:
+    movzx eax, word ptr [rdi + 1]
+    or ax, 0x2020
+    cmp ax, 0x7165  # eq
+    jne .Lpass_error
+    mov al, [rdi + 3]
+    or al, 0x20
+    cmp al, 'u'
+    jne .Lpass_error
+    mov rdi, rdx
+    mov rsi, rcx
+    call native_record_constant
     jc .Lpass_error
     jmp .Lnext_line
 
@@ -504,7 +528,7 @@ native_record_declaration:
     call native_find_declaration
     jnc .Ldeclaration_bad
     mov r10d, [r12 + NAS_DECL_END]
-    cmp r10d, NAS_METADATA + NAS_METADATA_BYTES
+    cmp r10d, NAS_METADATA + NAS_CONSTANTS
     jae .Ldeclaration_bad
     mov r8d, [rsp]
     mov [r10 + NAS_DECL_NAME], edi
@@ -554,6 +578,68 @@ native_find_declaration:
 .Ldecl_find_done:
     pop rsi
     pop rdi
+    ret
+
+# Read a complete NAME, expression directive. Publish a definition only
+# after validating the name and evaluating against preceding definitions.
+native_record_constant:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    mov rbx, rsi
+    mov rdx, rdi
+.Lconst_find_comma:
+    cmp rdx, rsi
+    jae .Lconst_record_bad
+    cmp byte ptr [rdx], ','
+    je .Lconst_name
+    inc rdx
+    jmp .Lconst_find_comma
+.Lconst_name:
+    lea rbp, [rdx + 1]
+    mov rsi, rdx
+    call native_trim
+    call native_identifier
+    jc .Lconst_record_bad
+    cmp rax, rsi
+    jne .Lconst_record_bad
+    mov r12d, edi
+    mov r13d, esi
+    sub r13d, edi
+    cmp r13d, NAS_SYMBOL_BYTES
+    ja .Lconst_record_bad
+    call native_register
+    jnc .Lconst_record_bad
+    cmp r13d, 3
+    jne .Lconst_find_existing
+    call native_word_key
+    cmp eax, 0x706972  # rip
+    je .Lconst_record_bad
+.Lconst_find_existing:
+    call native_find_constant
+    jnc .Lconst_record_bad
+    cmp dword ptr [NAS_METADATA + NAS_CONST_END], NAS_METADATA + NAS_METADATA_BYTES
+    jae .Lconst_record_bad
+    mov rdi, rbp
+    mov rsi, rbx
+    call native_eval_constant
+    jc .Lconst_record_bad
+    mov r10d, [NAS_METADATA + NAS_CONST_END]
+    mov [r10], r12d
+    mov [r10 + NAS_CONST_NAME_LEN], r13d
+    mov [r10 + NAS_CONST_VALUE], rax
+    add r10d, NAS_CONST_STRIDE
+    mov [NAS_METADATA + NAS_CONST_END], r10d
+    clc
+    jmp .Lconst_record_done
+.Lconst_record_bad:
+    stc
+.Lconst_record_done:
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
     ret
 
 # Serialize exports followed by imports after reserving the precise code span.

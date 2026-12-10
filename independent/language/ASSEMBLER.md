@@ -111,13 +111,13 @@ the same width.
 
 | Instructions | Operands |
 | --- | --- |
-| `mov` | Two registers of the same width, a register and an integer literal, or a register and a memory operand in either order |
+| `mov` | Two registers of the same width, a register and an integer literal or named constant, or a register and a memory operand in either order |
 | `cmp` | Two registers of the same width, or a register and a memory operand in either order |
 | `lea` | A 32-bit or 64-bit destination register and a memory operand |
 | `add`, `sub`, `xor`, `test` | Two registers of the same width |
 | `push`, `pop` | One 64-bit register |
 | `jmp`, `call`, `je`, `jne`, `jl`, `jle`, `jg`, `jge`, `jb`, `jbe`, `ja`, `jae`, `jo`, `jno` | A direct label |
-| `int` | The IVX1 syscall vector `0x80` |
+| `int` | The syscall vector `0x80` as a literal or named constant |
 | `ret`, `nop`, `ud2` | None |
 
 `jl`, `jle`, `jg`, and `jge` test signed order. `jb`, `jbe`, `ja`, and
@@ -129,15 +129,48 @@ An N-bit destination accepts values from `-(2**(N - 1))` through `2**N - 1`.
 Negative values are stored in two's complement. Arithmetic and stack use
 follow x86-64 behavior and are the assembly programmer's responsibility.
 
-The assembler supports register operands, literals, and direct label
-branches in a single code section. Memory operands and data directives are
-outside the supported instruction subset.
+### Named constants
+
+Use `.equ NAME, expression` before referencing a constant. Both assemblers
+accept up to 56 definitions per source file. Names are case-sensitive, use
+up to 63 ASCII letters, digits, or underscores, and start with a letter or
+underscore. Supported register names and `rip` are reserved. Constants
+occupy a separate namespace from instruction labels and IVXO symbols.
+
+The first term is a signed decimal or hexadecimal literal or an earlier
+constant. Further terms use `+` or `-` with a nonnegative literal or
+an earlier constant. The assembler evaluates from left to right and checks
+that every term and intermediate result fits a signed 64-bit integer.
+Profiles declared with `.ivx2` or `.object` still begin with that directive.
+
+```asm
+.equ PAGE_BYTES, 4096
+.equ FIRST_PAGE, 0x40004000
+.equ SECOND_PAGE, FIRST_PAGE + PAGE_BYTES
+.equ EXIT_TASK, 1
+.equ SYSCALL_VECTOR, 0x80
+.entry start
+start:
+    mov r12, FIRST_PAGE
+    lea r13, [r12 + PAGE_BYTES]
+    mov r14, SECOND_PAGE
+    mov edi, 73
+    mov eax, EXIT_TASK
+    int SYSCALL_VECTOR
+    ud2
+```
+
+A named value uses the same operand bounds as a literal. Names can replace
+the immediate in `mov` or `int` and the final displacement in a
+base-register address. RIP-relative operands still reference instruction
+labels or IVXO imports.
 
 ### Memory operands
 
 Write a 64-bit base register in brackets. You can add a 64-bit index
 register with scale 1, 2, 4, or 8. Omit the scale for 1. A final plus or
-minus displacement must fit a signed 32-bit integer. The register operand
+minus displacement can use a literal or an earlier constant and must fit
+a signed 32-bit integer. The register operand
 determines the operation's width. An explicit `dword ptr` or `qword ptr`
 must match it. R12 can be an index. RSP can serve only as a base. Every
 general register address needs a base. The separate `[rip + label]` form
