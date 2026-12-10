@@ -63,6 +63,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest named constants | Exact hosted IVX2 and IVXO bytes, checked arithmetic and grouping bounds, kernel declarations, the console's original file-close routine, preserved output on rejection, and cold boot |
 | Guest register-immediate ALU | Short and full immediates, both register widths, the console's character filter, exact IVX2 and IVXO bytes, and preserved output when assembly or linking rejects input |
 | Guest memory-immediate instructions | Dword and qword stores and ALU operations, 12-byte indexed instructions, the VFS handle-clear routine, exact IVX2 and IVXO bytes, and preserved output on rejection |
+| Guest byte and word memory immediates | Virtio ring initialization stores, neighboring bytes, 16-bit prefix order, short and full word immediates, linked execution, and rejection preserving output |
 | Guest assembler indexed operands | All four scales, SIB and REX.X restrictions, hosted parity, linked execution, and cold boot |
 | Guest assembler memory operands | Scoped binary load/store and comparison, exact hosted standalone and linked bytes, malformed SIB rejection, and cold boot |
 | Guest IVX2 assembler | Exact 8,192-byte source and output, hosted byte parity, invalid profile and output rejection, and execution from the second code page after reboot |
@@ -211,6 +212,14 @@ executables run again after cold boot. The linker rejects unsupported
 addresses, invalid opcode extensions, and incomplete or noncanonical
 encodings while preserving the previous output. The transcript is
 `native-assembler-memory-alu.txt`.
+
+The byte and word fixture runs the original Virtio ring initialization
+stores on private data and checks the adjacent bytes. It verifies short
+and full word immediates with extended indexed addresses and compares
+the exported standalone and linked images with hosted bytes. Both images
+run again after cold boot. Invalid operand widths, prefixes, encodings,
+and incomplete instructions preserve the prior output. The transcript
+is `native-assembler-narrow-memory.txt`.
 
 The bundled page copy separately verifies exact short and full-page binary
 copies, refusal of an oversized source, and use of the saved executable

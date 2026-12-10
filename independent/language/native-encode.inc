@@ -206,14 +206,19 @@ native_encode:
     jne .Lencode_memory_prepare_literal
     or r12d, 16
 .Lencode_memory_prepare_literal:
-    call .Lencode_prepare_imm32
+    call .Lencode_prepare_immediate
     jc .Lencode_bad
+    cmp dword ptr [rsp + NAS_INSTRUCTION_BYTES + 8], 16
+    jne .Lencode_memory_immediate
+    mov byte ptr [rbx], 0x66
+    inc rbx
+.Lencode_memory_immediate:
     mov eax, [rsp + NAS_INSTRUCTION_BYTES]
     mov edx, [rsp + NAS_INSTRUCTION_BYTES + 4]
-    mov ecx, [rsp + NAS_INSTRUCTION_BYTES + 8]
+    xor ecx, ecx  # The explicit width already set the prefix and REX.W.
     call native_emit_memory
     jc .Lencode_bad
-    jmp .Lencode_store_imm32
+    jmp .Lencode_store_immediate
 
 .Lencode_right_nonregister:
     cmp r13b, 0x89
@@ -282,7 +287,10 @@ native_encode:
 .Lencode_alu_literal:
     test r13d, 0xff00
     jz .Lencode_bad
-    call .Lencode_prepare_imm32
+    mov ecx, r12d
+    and ecx, 16
+    lea ecx, [rcx * 2 + 32]
+    call .Lencode_prepare_immediate
     jc .Lencode_bad
     mov edi, r12d
     xor esi, esi
@@ -294,15 +302,21 @@ native_encode:
     mov [rbx], r13b
     mov [rbx + 1], al
     add rbx, 2
-.Lencode_store_imm32:
-    cmp r13b, 0x83
-    jne .Lencode_store_imm32_full
+.Lencode_store_immediate:
+    cmp r15d, 1
+    je .Lencode_store_imm8
+    cmp r15d, 2
+    je .Lencode_store_imm16
+    mov [rbx], r14d
+    add rbx, 4
+    jmp .Lencode_done
+.Lencode_store_imm8:
     mov [rbx], r14b
     inc rbx
     jmp .Lencode_done
-.Lencode_store_imm32_full:
-    mov [rbx], r14d
-    add rbx, 4
+.Lencode_store_imm16:
+    mov [rbx], r14w
+    add rbx, 2
 .Lencode_done:
     mov rax, rbx
     sub rax, rsp
@@ -330,48 +344,70 @@ native_encode:
     pop rbx
     ret
 
-# Read and validate an immediate with R12 bit 4 selecting a qword.
-# Preserve the opcode extension while selecting the opcode in R13B.
-# On success, R14D holds the bits to emit after the ModRM/address.
-.Lencode_prepare_imm32:
+# ECX is the operand width. R13B selects the opcode while the upper
+# byte retains its extension. Return the bits in R14D and size in R15D.
+.Lencode_prepare_immediate:
+    push rcx
     call native_operand_value
-    jc .Lencode_imm32_bad
+    pop rcx
+    jc .Lencode_immediate_bad
+    mov r9d, ecx
+    cmp ecx, 64
+    jne .Lencode_immediate_width
+    mov ecx, 32
+.Lencode_immediate_width:
+    mov r8d, 1
+    shl r8, cl
     test edx, edx
-    jz .Lencode_imm32_positive
-    mov r8d, 0x80000000
+    jz .Lencode_immediate_positive
+    shr r8, 1
     cmp rax, r8
-    ja .Lencode_imm32_bad
+    ja .Lencode_immediate_bad
     neg eax
-    jmp .Lencode_imm32_opcode
-.Lencode_imm32_positive:
-    mov r8d, 0xffffffff
-    test r12d, 16
-    jz .Lencode_imm32_limit
-    shr r8d, 1
-.Lencode_imm32_limit:
+    jmp .Lencode_immediate_opcode
+.Lencode_immediate_positive:
+    cmp r9d, 64
+    jne .Lencode_immediate_maximum
+    shr r8, 1  # Qword forms sign-extend the encoded dword.
+.Lencode_immediate_maximum:
+    dec r8
     cmp rax, r8
-    ja .Lencode_imm32_bad
-.Lencode_imm32_opcode:
+    ja .Lencode_immediate_bad
+.Lencode_immediate_opcode:
     mov r14d, eax
+    mov r15d, ecx
+    shr r15d, 3
     cmp r13b, 0x89
-    je .Lencode_imm32_mov
+    je .Lencode_immediate_mov
     cmp r13b, 0x85
-    je .Lencode_imm32_test
+    je .Lencode_immediate_test
+    mov r13b, 0x80
+    cmp ecx, 8
+    je .Lencode_immediate_ok
     mov r13b, 0x81
     movsx eax, r14b
+    cmp ecx, 16
+    jne .Lencode_immediate_sign_check
+    movsx r14d, r14w
+.Lencode_immediate_sign_check:
     cmp eax, r14d
-    jne .Lencode_imm32_ok
+    jne .Lencode_immediate_ok
     mov r13b, 0x83
-    jmp .Lencode_imm32_ok
-.Lencode_imm32_mov:
+    mov r15d, 1
+    jmp .Lencode_immediate_ok
+.Lencode_immediate_mov:
     mov r13b, 0xc7
-    jmp .Lencode_imm32_ok
-.Lencode_imm32_test:
+    jmp .Lencode_immediate_byte_variant
+.Lencode_immediate_test:
     mov r13b, 0xf7
-.Lencode_imm32_ok:
+.Lencode_immediate_byte_variant:
+    cmp ecx, 8
+    jne .Lencode_immediate_ok
+    dec r13b
+.Lencode_immediate_ok:
     clc
     ret
-.Lencode_imm32_bad:
+.Lencode_immediate_bad:
     stc
     ret
 
