@@ -60,15 +60,16 @@ initializing policy.
 
 ### Build and boot artifact handoff
 
-The guest assembler and linker now produce an IVK1 boot probe containing
-the real native executable validator. The guest packager also prepares that
-probe for the development installer. The installer and the bootloader
+The guest toolchain now assembles the original native executable validator
+and serial routines separately, builds an archive, and links an IVK1 boot
+probe. The guest packager prepares that probe for the development installer. The installer and the bootloader
 currently rely on format and integrity checks. In an enforcing profile, the
 same outputs must remain build artifacts until the system-update authority
 approves the final boot artifacts.
 
-Record source, toolchain, and final executable digests after linking and
-UEFI wrapping. Authenticate the final boot artifacts after image assembly.
+Record the ordered input objects and their digests alongside the source,
+toolchain, and final executable digests. Authenticate the final boot
+artifacts after linking, UEFI wrapping, and image assembly.
 The installer must verify the authorized release before writing it. The
 bootloader must separately authenticate the kernel bytes it transfers
 control to. Ordinary application approval keys grant authority only within

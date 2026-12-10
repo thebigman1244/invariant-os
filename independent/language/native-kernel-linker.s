@@ -13,16 +13,21 @@
 .equ KL_OUTPUT, 0x40005000
 .equ KL_META, 0x40006000
 .equ KL_FIRST, KL_META
-.equ KL_SECOND, KL_META + 64
-.equ KL_DESTINATION, KL_META + 128
-.equ KL_TOKEN, KL_META + 136
-.equ KL_SIZE, KL_META + 144
-.equ KL_ERROR, KL_META + 148
-.equ KL_FIRST_SYMBOLS, 0x40007000
-.equ KL_SECOND_SYMBOLS, KL_FIRST_SYMBOLS + 2048
-.equ KL_FIRST_FIXUPS, 0x40008000
-.equ KL_SECOND_FIXUPS, KL_FIRST_FIXUPS + 2048
-.equ KL_DATA_PAGES, 5
+.equ KL_MODULE_BYTES, 64
+.equ KL_MODULE_LIMIT, 6
+.equ KL_SECOND, KL_FIRST + KL_MODULE_BYTES
+.equ KL_SCALARS, KL_FIRST + KL_MODULE_LIMIT * KL_MODULE_BYTES
+.equ KL_DESTINATION, KL_SCALARS
+.equ KL_TOKEN, KL_SCALARS + 8
+.equ KL_SIZE, KL_SCALARS + 16
+.equ KL_ERROR, KL_SCALARS + 20
+.equ KL_MODULE_COUNT, KL_SCALARS + 24
+.equ KL_BUNDLED, KL_SCALARS + 28
+.equ KL_READER, KL_SCALARS + 32
+.equ KL_TABLES, 0x40007000
+.equ KL_DATA_PAGES, 3 + KL_MODULE_LIMIT
+.equ KL_BUNDLE_HEADER, 16
+.equ KL_BUNDLE_RECORD, 8
 .equ M_HANDLE, 0
 .equ M_CODELEN, 8
 .equ M_EXPORTS, 12
@@ -33,10 +38,18 @@
 .equ M_IMAGE_BASE, 32
 .equ M_SYM_BASE, 36
 .equ M_FIX_BASE, 40
+.equ M_FILE_START, 44
+.equ M_EXTENT_SIZE, 48
 .equ S_LENGTH, 64
 .equ S_VALUE, 68
 .equ S_BYTES, 72
 .equ NL_REGISTER_COUNT, 68
+.if KL_SYMBOL_LIMIT * S_BYTES > 2048 || KL_FIX_LIMIT * 8 > 2048
+    .error "IVKO metadata exceeds its private module page"
+.endif
+.if KL_READER + KL_MODULE_BYTES > KL_TABLES || KL_DATA_PAGES > 9
+    .error "IVKO bundle exceeds the volume task's private pages"
+.endif
 
 image:
     .long 0x32585649, 2, image_end - image, entry - image, KL_DATA_PAGES
@@ -52,33 +65,46 @@ entry:
     jz .Lio
     mov [KL_FIRST + M_HANDLE], rdi
     mov [KL_SECOND + M_HANDLE], rdx
+    mov [KL_READER + M_HANDLE], rdx
     mov [KL_DESTINATION], rsi
     mov qword ptr [KL_TOKEN], 0
-    mov dword ptr [KL_FIRST + M_SYM_BASE], KL_FIRST_SYMBOLS
-    mov dword ptr [KL_SECOND + M_SYM_BASE], KL_SECOND_SYMBOLS
-    mov dword ptr [KL_FIRST + M_FIX_BASE], KL_FIRST_FIXUPS
-    mov dword ptr [KL_SECOND + M_FIX_BASE], KL_SECOND_FIXUPS
-    mov dword ptr [KL_FIRST + M_IMAGE_BASE], 0
+    mov dword ptr [KL_MODULE_COUNT], 2
+    mov dword ptr [KL_SIZE], 0
+    mov dword ptr [KL_BUNDLED], 0
+    call kl_second_input
+    jc .Lexit
 
+    xor r14d, r14d
     mov r12d, KL_FIRST
+.Lparse_module:
+    mov eax, r14d
+    shl eax, 12
+    add eax, KL_TABLES
+    mov [r12 + M_SYM_BASE], eax
+    add eax, 2048
+    mov [r12 + M_FIX_BASE], eax
+    mov eax, [KL_SIZE]
+    mov [r12 + M_IMAGE_BASE], eax
     call kl_parse
     jc .Lexit
-    mov r12d, KL_SECOND
-    call kl_parse
-    jc .Lexit
-    mov eax, [KL_FIRST + M_CODELEN]
-    mov [KL_SECOND + M_IMAGE_BASE], eax
-    add eax, [KL_SECOND + M_CODELEN]
+    mov eax, [KL_SIZE]
+    add eax, [r12 + M_CODELEN]
     cmp eax, KL_MAX
     ja .Lexit
     mov [KL_SIZE], eax
+    add r12d, KL_MODULE_BYTES
+    inc r14d
+    cmp r14d, [KL_MODULE_COUNT]
+    jb .Lparse_module
 
-    mov r13d, KL_FIRST
+    mov r12d, KL_FIRST
+    mov r13d, [KL_MODULE_COUNT]
+.Lresolve_module:
     call kl_resolve
     jc .Lexit
-    xchg r12, r13
-    call kl_resolve
-    jc .Lexit
+    add r12d, KL_MODULE_BYTES
+    dec r13d
+    jnz .Lresolve_module
 
     mov rdi, [KL_DESTINATION]
     mov esi, [KL_SIZE]
@@ -94,6 +120,8 @@ entry:
     mov [KL_TOKEN], rax
     jmp .Lemit_start
 .Llegacy:
+    cmp dword ptr [KL_BUNDLED], 0
+    jne .Lexit
     cmp dword ptr [KL_FIRST + M_FILESZ], KL_OLD_OBJECT_MAX
     ja .Lexit
     cmp dword ptr [KL_SECOND + M_FILESZ], KL_OLD_OBJECT_MAX
@@ -166,11 +194,102 @@ entry:
     int 0x80
     ud2
 
+# The second handle can hold a single IVKO or the checked IVKB envelope.
+# Keep the envelope reader separate from its bounded member records.
+kl_second_input:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12d, KL_READER
+    xor ebx, ebx
+    mov r10d, 4
+    call kl_read_field
+    jc .Lbundle_done
+    cmp dword ptr [KL_INPUT], 0x4f4b5649  # IVKO
+    je .Lbundle_ok
+    cmp dword ptr [KL_INPUT], 0x424b5649  # IVKB
+    jne .Lbundle_bad
+    xor ebx, ebx
+    mov r10d, KL_BUNDLE_HEADER
+    call kl_read_field
+    jc .Lbundle_done
+    cmp dword ptr [KL_INPUT + 4], 1
+    jne .Lbundle_bad
+    mov r15d, [KL_INPUT + 8]
+    lea eax, [r15 - 1]
+    cmp eax, KL_MODULE_LIMIT - 2
+    ja .Lbundle_bad
+    mov r14d, [KL_INPUT + 12]
+    cmp r14d, KL_MAX
+    ja .Lbundle_bad
+    lea ebp, [r15 * KL_BUNDLE_RECORD + KL_BUNDLE_HEADER]
+    cmp ebp, r14d
+    ja .Lbundle_bad
+    mov ebx, r14d
+    mov r10d, 1
+    call kl_probe
+    test rax, rax
+    jnz .Lbundle_probe_error
+    lea eax, [r15 + 1]
+    mov [KL_MODULE_COUNT], eax
+    mov dword ptr [KL_BUNDLED], 1
+
+    mov ebx, KL_BUNDLE_HEADER
+    mov r13d, KL_SECOND
+.Lbundle_member:
+    mov r10d, KL_BUNDLE_RECORD
+    call kl_read_field
+    jc .Lbundle_done
+    cmp [KL_INPUT], ebp
+    jne .Lbundle_bad
+    mov edx, [KL_INPUT + 4]
+    cmp edx, KL_OBJECT_HEADER
+    jbe .Lbundle_bad
+    mov eax, r14d
+    sub eax, ebp
+    cmp edx, eax
+    ja .Lbundle_bad
+    mov [r13 + M_FILE_START], ebp
+    mov [r13 + M_EXTENT_SIZE], edx
+    mov rax, [r12 + M_HANDLE]
+    mov [r13 + M_HANDLE], rax
+    add ebp, edx
+    add r13d, KL_MODULE_BYTES
+    dec r15d
+    jnz .Lbundle_member
+    cmp ebp, r14d
+    jne .Lbundle_bad
+.Lbundle_ok:
+    clc
+    jmp .Lbundle_done
+.Lbundle_probe_error:
+    test rax, rax
+    jns .Lbundle_bad
+    cmp rax, -22
+    je .Lbundle_bad
+    mov dword ptr [KL_ERROR], 2
+.Lbundle_bad:
+    stc
+.Lbundle_done:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
 # Read exactly R10 bytes at EBX into the input page. Advance EBX on success.
 kl_read_field:
-    cmp ebx, KL_MAX
+    mov eax, [r12 + M_EXTENT_SIZE]
+    mov edx, KL_MAX
+    test eax, eax
+    cmovz eax, edx
+    cmp ebx, eax
     ja .Lfield_invalid
-    mov eax, KL_MAX
     sub eax, ebx
     cmp r10d, eax
     ja .Lfield_invalid
@@ -193,6 +312,7 @@ kl_read_field:
 kl_probe:
     mov rdi, [r12 + M_HANDLE]
     mov esi, ebx
+    add esi, [r12 + M_FILE_START]
     mov edx, KL_INPUT
     mov eax, 13
     int 0x80
@@ -342,10 +462,18 @@ kl_parse:
     dec r15d
     jmp .Lparse_fixup
 .Lparse_eof:
+    mov eax, [r12 + M_EXTENT_SIZE]
+    test eax, eax
+    jz .Lparse_probe_eof
+    cmp ebx, eax
+    jne .Lparse_bad
+    jmp .Lparse_exact
+.Lparse_probe_eof:
     mov r10d, 1
     call kl_probe
     test rax, rax
     jnz .Lfield_mismatch_parse
+.Lparse_exact:
     mov [r12 + M_FILESZ], ebx
     clc
     jmp .Lparse_done
@@ -365,7 +493,7 @@ kl_parse:
     pop rbx
     ret
 
-# R12 current module, R13 peer. Resolve imports and replace the fixup
+# R12 current module. Resolve imports and replace the fixup
 # records with final global offsets and displacements.
 kl_resolve:
     push rbx
@@ -375,8 +503,6 @@ kl_resolve:
     mov ebx, [r12 + M_SYM_BASE]
     imul r14d, [r12 + M_SYMBOLS], S_BYTES
     add r14d, ebx
-    imul r15d, [r13 + M_EXPORTS], S_BYTES
-    add r15d, [r13 + M_SYM_BASE]
     xor ebp, ebp
 .Lresolve_symbol:
     cmp rbx, r14
@@ -388,21 +514,20 @@ kl_resolve:
     call kl_find
     cmp rax, rbx
     jne .Lresolve_bad
-    mov edi, [r13 + M_SYM_BASE]
-    mov rcx, r15
     mov rsi, rbx
     mov edx, [rbx + S_LENGTH]
-    call kl_find
+    call kl_global_export
+    jc .Lresolve_bad
     cmp ebp, [r12 + M_EXPORTS]
     jae .Lresolve_import
-    test rax, rax
-    jnz .Lresolve_bad
+    cmp rax, rbx
+    jne .Lresolve_bad
     jmp .Lresolve_advance
 .Lresolve_import:
     test rax, rax
     jz .Lresolve_bad
     mov eax, [rax + S_VALUE]
-    add eax, [r13 + M_IMAGE_BASE]
+    add eax, [r11 + M_IMAGE_BASE]
     mov [rbx + S_VALUE], eax
 .Lresolve_advance:
     add rbx, S_BYTES
@@ -441,8 +566,44 @@ kl_resolve:
     pop rbx
     ret
 
+# RSI/EDX is one checked name. Return the unique global record in RAX
+# and its module in R11, zero when absent, or carry for duplicates.
+kl_global_export:
+    push rbx
+    push rbp
+    push r14
+    mov ebx, KL_FIRST
+    mov ebp, [KL_MODULE_COUNT]
+    xor r14d, r14d
+.Lglobal_module:
+    mov edi, [rbx + M_SYM_BASE]
+    imul ecx, [rbx + M_EXPORTS], S_BYTES
+    add ecx, edi
+    call kl_find
+    test rax, rax
+    jz .Lglobal_next
+    test r14, r14
+    jnz .Lglobal_duplicate
+    mov r14, rax
+    mov r11, rbx
+.Lglobal_next:
+    add ebx, KL_MODULE_BYTES
+    dec ebp
+    jnz .Lglobal_module
+    mov rax, r14
+    clc
+    jmp .Lglobal_done
+.Lglobal_duplicate:
+    stc
+.Lglobal_done:
+    pop r14
+    pop rbp
+    pop rbx
+    ret
+
 # Search checked fixed-length symbol records RDI..RCX for RSI/EDX.
 kl_find:
+    push rsi
     mov r8, rdi
     mov r9, rcx
     mov r10, rsi
@@ -461,12 +622,14 @@ kl_find:
     jmp .Lfind_record
 .Lfind_hit:
     mov rax, r8
+    pop rsi
     ret
 .Lfind_none:
     xor eax, eax
+    pop rsi
     ret
 
-# Fill output from the logical concatenation of the two code spans.
+# Fill output from the logical concatenation of the module code spans.
 # R14 is the output byte offset and R15 is the length of this page.
 kl_fill_output:
     push rbx
@@ -479,16 +642,19 @@ kl_fill_output:
 .Lfill_read:
     mov esi, r13d
     mov r12d, KL_FIRST
-    cmp esi, [KL_FIRST + M_CODELEN]
+.Lfill_module:
+    cmp esi, [r12 + M_CODELEN]
     jb .Lfill_pick
-    sub esi, [KL_FIRST + M_CODELEN]
-    mov r12d, KL_SECOND
+    sub esi, [r12 + M_CODELEN]
+    add r12d, KL_MODULE_BYTES
+    jmp .Lfill_module
 .Lfill_pick:
     mov r10d, [r12 + M_CODELEN]
     sub r10d, esi
     cmp r10d, ebx
     cmova r10d, ebx
     add esi, KL_OBJECT_HEADER
+    add esi, [r12 + M_FILE_START]
     mov rdi, [r12 + M_HANDLE]
     mov edx, ebp
     mov eax, 13
@@ -513,11 +679,20 @@ kl_fill_output:
 # Apply just the bytes overlapping this output page. A fixup straddling
 # a seam is applied in both slices without crossing a user page.
 kl_patch_page:
-    mov edi, KL_FIRST_FIXUPS
-    mov esi, [KL_FIRST + M_FIX_COUNT]
+    push rbx
+    push rbp
+    mov ebx, KL_FIRST
+    mov ebp, [KL_MODULE_COUNT]
+.Lpatch_module:
+    mov edi, [rbx + M_FIX_BASE]
+    mov esi, [rbx + M_FIX_COUNT]
     call kl_patch_records
-    mov edi, KL_SECOND_FIXUPS
-    mov esi, [KL_SECOND + M_FIX_COUNT]
+    add ebx, KL_MODULE_BYTES
+    dec ebp
+    jnz .Lpatch_module
+    pop rbp
+    pop rbx
+    ret
 kl_patch_records:
     test esi, esi
     jz .Lpatch_done

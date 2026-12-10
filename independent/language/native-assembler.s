@@ -2631,7 +2631,10 @@ native_read_line:
     cmp al, 39  # apostrophe
     jne .Lscan_comment_delimiter
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    je .Lscan_character
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
     jne .Lscan_comment_delimiter
+.Lscan_character:
     lea rcx, [rsi + 3]
     cmp rcx, r14
     ja .Lscan_comment_delimiter

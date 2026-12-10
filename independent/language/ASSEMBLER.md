@@ -290,16 +290,19 @@ The bundle also contains an installed copy built from the guest-linked
 probe. Run `python3 tools/run_qemu.py --installed-disk build/installed/native-ivko-probe.raw`
 to boot it without installer media.
 
-The first object must contain a 16-byte IVK1 header template followed by
-the entry at byte 16. The second object has no entry. On V6 each input can
-hold up to 65,536 bytes, 16 declared imports and exports combined, and 256
-call relocations. The linked image limit is 65,536 bytes. The V5 path
-keeps inputs within 2,048 bytes each and the output within 4,096 bytes.
-The linker
-resolves external near calls from the other object's exports and fills the
-IVK1 image length and entry offset. It rejects duplicate symbols, unresolved
-imports, and invalid relocation records before publication. The hosted
-reference is `python3 language/kernel_linker.py FIRST SECOND -o KERNEL.BIN`.
+The first object must contain a 16-byte IVK1 header template with the
+entry at byte 16. The second input can be one entryless IVKO or an IVKB
+archive of up to five entryless modules on V6. Each object supports 16
+declared imports and exports combined and 256 near-call relocations.
+Each input and the linked image can be up to 65,536 bytes. The V5
+direct-pair path keeps inputs within 2,048 bytes each and the output
+within 4,096 bytes.
+
+The linker resolves external calls against unique exports across the
+module set and fills the IVK1 image length and entry offset. It rejects
+duplicate symbols, unresolved imports, and invalid relocation records
+before publication. The hosted reference is
+`python3 language/kernel_linker.py FIRST SECOND -o KERNEL.BIN`.
 Choose an output file distinct from both inputs.
 
 An IVKO version 1 stores a 28-byte little-endian header, then the payload,
@@ -312,6 +315,52 @@ payload offset and four-byte import index. Relocations are ordered and refer
 to zero-filled signed relative displacements of near `call` instructions.
 The producer supplies instruction boundaries and callable target addresses.
 IVX and IVXO loaders retain their existing formats.
+
+### Link a kernel module bundle in the guest
+
+The V6 bundle workflow assembles the original `kernel/native.inc` and
+`boot/serial.inc` as separate objects. A third module supplies the IVK1
+header and probe entry. A support module supplies fail-closed definitions
+for the validator unit's process and memory imports. QEMU exercises all
+four original serial exports and calls the original executable validator.
+
+Use the bundled `build/examples/native-ivkb-seed.raw` with the console and
+a new export path. To prepare tools for another volume, build the
+include-enabled assembler and kernel linker as above, then run
+`python3 tools/mkkernelpack.py --full-serial build/kernel.pack` and
+`python3 tools/build_native_kernel_bundler.py build/bundler.ivx`.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-ivkb-seed.raw --export-volume build/kernel-linked.raw
+```
+
+```text
+grant /notes
+run assembler.ivx head.asm /notes/head.ivko kernel.pack
+run assembler.ivx unit.asm /notes/native.ivko kernel.pack
+run assembler.ivx serial.asm /notes/serial.ivko kernel.pack
+run assembler.ivx support.asm /notes/support.ivko kernel.pack
+run bundler.ivx /notes/native.ivko /notes/pair.ivkb /notes/serial.ivko
+run bundler.ivx /notes/pair.ivkb /notes/modules.ivkb /notes/support.ivko
+run linker.ivx /notes/head.ivko /notes/kernel.bin /notes/modules.ivkb
+exit
+```
+
+The same IVK1 disk command above boots this export. The probe prints
+`0123456789abcdef` through the original serial routines in addition to the
+validator result.
+The bundled native installation boots that same probe with
+`python3 tools/run_qemu.py --installed-disk build/installed/native-ivkb-probe.raw`.
+
+IVKB version 1 has a 16-byte little-endian header with magic, version,
+member count, and total file length. A directory of eight-byte records
+gives the absolute offset and length of each contiguous IVKO member.
+One to five members consume the file exactly. The bundler can combine
+two entryless IVKO files or append one entryless IVKO to an existing
+IVKB. It checks the bound, directory, and member headers before opening
+a V6 replacement transaction. The linker checks complete object records
+and resolves symbols. For each append, provide a distinct existing
+destination within the write scope.
 
 ### Run the two-page example
 

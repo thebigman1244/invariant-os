@@ -1377,7 +1377,10 @@ native_equ_primary:
     cmp al, 39  # apostrophe
     jne .Lequ_primary_other
     cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+    je .Lequ_character
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
     jne .Lequ_primary_bad
+.Lequ_character:
     lea rdx, [r12 + 3]
     cmp rdx, r13
     ja .Lequ_primary_bad

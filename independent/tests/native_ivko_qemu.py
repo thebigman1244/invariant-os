@@ -19,7 +19,7 @@ from volume_v6 import SLOT_STARTS, Snapshot, create_volume, recover_volume as re
 
 from language.compiler import compile_source
 from language.include_pack import decode_include_pack
-from language.kernel_linker import decode_ivko, link_ivko
+from language.kernel_linker import decode_ivko, encode_bundle, link_ivko
 from language.objectfile import OBJECT_HEADER, encode_object
 
 
@@ -154,12 +154,15 @@ def check_v5(configuration, scratch, console, linker, unit, peer, kernel, timeou
         file(4, "peer.ivko", peer),
         file(5, "native.ivko", unit),
         file(6, "malformed.ivko", bytes(bad_unit)),
-        file(7, "kernel.bin", PRIOR, parent=2),
+        file(7, "modules.ivkb", encode_bundle((unit,))),
+        file(8, "kernel.bin", PRIOR, parent=2),
     )
+    unsupported = run("linker", "peer.ivko", TARGET, "modules.ivkb", status=1)
     failed = run("linker", "peer.ivko", TARGET, "malformed.ivko", status=1)
     return run_assembly_fixture(
         configuration, scratch, console, timeout, entries, entries[:-1] + (replace(entries[-1], data=kernel),),
-        2, [failed, (b"cat /notes/kernel.bin", PRIOR), run("linker", "peer.ivko", TARGET, "native.ivko"), failed],
+        2, [unsupported, failed, (b"cat /notes/kernel.bin", PRIOR),
+            run("linker", "peer.ivko", TARGET, "native.ivko"), failed],
         [(b"ls /notes", b"kernel.bin")], version=5,
     )
 
