@@ -180,16 +180,12 @@ def boot_probe(configuration, scratch, disk, timeout, run_guest, verify_calibrat
     return trace
 
 
-def install_export(configuration, scratch, export, efi, artifacts, clang, timeout):
+def install_guest_payload(configuration, scratch, export, efi, image, payload, clang, timeout):
     empty = create_volume(InstallSnapshot((), 2, version=5))
-    image = artifacts["kernel.bin"]
-    payload = artifacts["INSTALL.BIN"]
     reference = scratch / "reference.raw"
     write_disk(reference, efi, image, volume=empty, exclusive=True)
-    _, _, records, _, _ = PAYLOAD_HEADER.unpack_from(payload)
-    if (not 4096 < len(image) <= 8192 or len(payload) <= 16384 or records <= 31
-            or payload != encode_install_payload(reference)):
-        raise RuntimeError("the guest did not reproduce the larger native installer payload")
+    if payload != encode_install_payload(reference):
+        raise RuntimeError("the guest installer payload differs from the exact GPT reference")
     qemu, firmware, variables = configuration
     installed = scratch / "installed.raw"
     before = export.read_bytes()
@@ -207,6 +203,15 @@ def install_export(configuration, scratch, export, efi, artifacts, clang, timeou
         if installed_gpt_geometry(disk) != (2, len(empty)):
             raise RuntimeError("native installation did not reproduce the expected GPT")
     return installed, result.stdout
+
+
+def install_export(configuration, scratch, export, efi, artifacts, clang, timeout):
+    image = artifacts["kernel.bin"]
+    payload = artifacts["INSTALL.BIN"]
+    _, _, records, _, _ = PAYLOAD_HEADER.unpack_from(payload)
+    if not 4096 < len(image) <= 8192 or len(payload) <= 16384 or records <= 31:
+        raise RuntimeError("the guest did not reproduce the larger native installer payload")
+    return install_guest_payload(configuration, scratch, export, efi, image, payload, clang, timeout)
 
 
 def check_native_privileged(configuration, scratch, console, clang, timeout, evidence, *,

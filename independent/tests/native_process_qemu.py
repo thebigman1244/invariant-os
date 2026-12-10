@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import re
+import shutil
 from struct import Struct
 import subprocess
 
@@ -11,6 +12,7 @@ from language.include_pack import encode_include_pack
 from language.kernel_linker import Kind, decode_ivko, encode_bundle, link_ivko
 from native_cpu_qemu import build_cpu_tools, bundle_steps, constants, source_wrapper
 from native_ivko_qemu import NOTE_DIRECTORY, PRIOR, file, run, v6_session
+from native_privileged_qemu import INSTALL, install_guest_payload
 from run_qemu import EXPORT_EXIT_STATUS, ROOT, command
 from volume_v6 import Snapshot
 
@@ -20,6 +22,7 @@ TIMEOUT = b"INV process: terminated at PIT tick budget"
 PROCESS_FAULT = b"INV process: terminated on vector="
 FAULTS = {4: (5, 0x100000), 6: (0x15, 0x40002ff8)}
 PROFILES = (0, 4, 6, 8)
+INSTALL_MODE = 4
 MODULES = ("vectors", "cpu", "memory", "runtime")
 SOURCES = ("head", *MODULES[1:])
 ABI = ("boot/abi.inc",)
@@ -91,17 +94,19 @@ def process_sources():
     }
 
 
-def guest_chain(configuration, scratch, console, tools, timeout):
+def guest_chain(configuration, scratch, console, tools, efi, timeout):
     stride, mask = constants()
     inputs = {"vector-table.ivx": tools["vector-table.ivx"], "assembler.ivx": tools["assembler.ivx"],
               "bundler.ivx": tools["bundler.ivx"], "linker.ivx": tools["linker.ivx"],
+              "native-disk.ivx": tools["native-disk.ivx"], "BOOTX64.EFI": efi,
               "vectors.ivc": Struct("<4sIII").pack(b"IVCV", 1, stride, mask), **process_sources(), **INVALID}
     entries = (NOTE_DIRECTORY, *(file(index, name, data)
                                  for index, (name, data) in enumerate(inputs.items(), 3)))
     names = (*(f"{name}.ivko" for name in (*SOURCES, "vectors")),
              *(f"process{mode}.ivko" for mode in PROFILES),
              *(f"core-{index}.ivkb" for index in range(2, len(MODULES) + 1)),
-             *(f"process{mode}.{extension}" for mode in PROFILES for extension in ("ivkb", "bin")))
+             *(f"process{mode}.{extension}" for mode in PROFILES for extension in ("ivkb", "bin")),
+             "INSTALL.BIN")
     targets = tuple(file(index, name, PRIOR, parent=2) for index, name in enumerate(names, len(inputs) + 3))
     saved, trace = v6_session(configuration, scratch, console, entries + targets, [
         run("vector-table", "vectors.ivc", "/notes/vectors.ivko"),
@@ -115,6 +120,7 @@ def guest_chain(configuration, scratch, console, tools, timeout):
                 f"/notes/process{mode}.ivko"),
             run("linker", "/notes/head.ivko", f"/notes/process{mode}.bin", f"/notes/process{mode}.ivkb"),
         )),
+        run("native-disk", "BOOTX64.EFI", INSTALL, f"/notes/process{INSTALL_MODE}.bin"),
     ], len(targets) + 1, timeout)
     artifacts = {name: saved.lookup(f"/notes/{name}").data for name in names}
     expected = entries + tuple(replace(target, data=artifacts[target.name]) for target in targets)
@@ -141,8 +147,13 @@ def boot_process(configuration, scratch, efi, image, mode, timeout):
     scratch.mkdir()
     disk = scratch / "probe.raw"
     write_disk(disk, efi, image, exclusive=True)
-    result = subprocess.run(command(configuration, disk, scratch, no_vga=True, export_volume=True),
-                            input=b"", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    return check_process_boot(configuration, scratch, disk, mode, timeout)
+
+
+def check_process_boot(configuration, scratch, disk, mode, timeout, *, installed=False):
+    args = command(configuration, disk, scratch, no_vga=True, export_volume=not installed,
+                   installed_disk=installed, data_readonly=installed)
+    result = subprocess.run(args, input=b"", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
     trace = result.stdout
     if result.returncode != EXPORT_EXIT_STATUS or PASS not in trace or FAIL in trace or b"INV panic:" in trace:
         raise RuntimeError(f"original guest process profile {mode} failed: {trace!r}")
@@ -167,15 +178,33 @@ def check_native_process(configuration, scratch, console, clang, timeout, eviden
         efi = snapshot.lookup("/notes/BOOTX64.EFI").data
     tools = build_cpu_tools(scratch / "tools", clang, timeout)
     chain = scratch / "chain"
-    artifacts, trace = guest_chain(configuration, chain, console, tools, timeout)
+    artifacts, trace = guest_chain(configuration, chain, console, tools, efi, timeout)
     boots = {f"profile{mode}.txt": boot_process(configuration, scratch / f"profile{mode}", efi,
                                                artifacts[f"process{mode}.bin"], mode, timeout)
              for mode in PROFILES}
+    image = artifacts[f"process{INSTALL_MODE}.bin"]
+    if len(image) <= 8192:
+        raise RuntimeError("the original process probe no longer exercises widened native packaging")
+    installed, install_trace = install_guest_payload(
+        configuration, scratch, chain / "export.raw", efi, image, artifacts["INSTALL.BIN"], clang, timeout,
+    )
+    before = installed.read_bytes()
+    cold = scratch / "cold"
+    cold.mkdir()
+    cold_trace = check_process_boot(configuration, cold, installed, INSTALL_MODE, timeout, installed=True)
+    direct_trace = boots[f"profile{INSTALL_MODE}.txt"]
+    direct_faults = [line for line in direct_trace.splitlines() if PROCESS_FAULT in line]
+    installed_faults = [line for line in cold_trace.splitlines() if PROCESS_FAULT in line]
+    if installed.read_bytes() != before or installed_faults != direct_faults:
+        raise RuntimeError("cold boot changed the installed disk or the original CPL3 fault report")
+
     if evidence:
         evidence.mkdir(parents=True, exist_ok=True)
-        for name, data in {**artifacts, **boots, "trace.txt": trace,
+        for name, data in {**artifacts, **boots, "trace.txt": trace, "install.txt": install_trace,
+                           "cold.txt": cold_trace,
                            "seed.raw": (chain / "source.raw").read_bytes(),
                            "export.raw": (chain / "export.raw").read_bytes()}.items():
             (evidence / f"native-process-{name}").write_bytes(data)
-    print("PASS V6 builds the original scheduler and CPL3 paths, contains faults and timeouts, and reclaims frames",
-          flush=True)
+        shutil.copyfile(installed, evidence / "native-process-installed.raw")
+    print("PASS V6 builds the original scheduler and CPL3 paths, contains faults and timeouts, reclaims frames, "
+          "and installs and cold-boots the process fault image", flush=True)

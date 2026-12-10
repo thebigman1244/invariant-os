@@ -2,6 +2,11 @@
 
 ## Invariant OS 0.2.0 development
 
+- The V6 native disk packager accepts a dense 18 KiB kernel with a 4 KiB EFI
+  application. The guest packages its 10,000-byte process probe, and the
+  native installer writes a disk that cold-boots and verifies the original
+  user-mode fault and cleanup.
+
 - The guest assembles and links the original PIT scheduler, early process
   loader, syscall, fault, and IPC code. QEMU boots four guest-built images
   covering normal exit, a denied supervisor-page read, a non-executable
