@@ -352,8 +352,9 @@ exercise these records alongside the original V1 serial object.
 The allow and deny probes use the same production `kernel/launch.inc`.
 The guest assembles the catalog, probe entry, native validator, serial
 routines, original process probe, and four init services. All eight
-active catalog payloads are built from source. The source packs include
-IVX files generated from the original status and overflow source.
+active catalog payloads are built from source. The guest compiler
+generates the status and overflow IVX1 programs. The pack writer fills
+those two empty slots before assembly.
 A separate runtime check places the exact guest-built process and
 service bytes into the bootstrap kernel and runs them under the
 production scheduler.
@@ -367,11 +368,15 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/
 
 ```text
 grant /notes
-run assembler.ivx head.asm /notes/head.ivko kernel.pack
-run assembler.ivx unit.asm /notes/unit.ivko kernel.pack
-run assembler.ivx validator.asm /notes/validator.ivko kernel.pack
-run assembler.ivx serial.asm /notes/serial.ivko kernel.pack
-run assembler.ivx process.asm /notes/process.ivko kernel.pack
+run compiler.ivx status.iv /notes/status.ivx
+run compiler.ivx overflow.iv /notes/overflow.ivx
+run pack-slot.ivx kernel.pack /notes/first.pack /notes/status.ivx
+run pack-slot.ivx /notes/first.pack /notes/complete.pack /notes/overflow.ivx
+run assembler.ivx head.asm /notes/head.ivko /notes/complete.pack
+run assembler.ivx unit.asm /notes/unit.ivko /notes/complete.pack
+run assembler.ivx validator.asm /notes/validator.ivko /notes/complete.pack
+run assembler.ivx serial.asm /notes/serial.ivko /notes/complete.pack
+run assembler.ivx process.asm /notes/process.ivko /notes/complete.pack
 run assembler.ivx init.asm /notes/init.ivko init.pack
 run bundler.ivx /notes/unit.ivko /notes/pair.ivkb /notes/validator.ivko
 run bundler.ivx /notes/pair.ivkb /notes/trio.ivkb /notes/serial.ivko
@@ -380,6 +385,15 @@ run bundler.ivx /notes/quad.ivkb /notes/modules.ivkb /notes/init.ivko
 run linker.ivx /notes/head.ivko /notes/kernel.bin /notes/modules.ivkb
 exit
 ```
+
+The native compiler publishes an IVX1 of up to 4 KiB with a scoped V6
+replacement. It also supports the existing V5 writer. Use
+`python3 tools/mkkernelpack.py --full-serial --empty-ivx build/kernel.pack`
+to prepare a base pack with empty IVX1 slots.
+`python3 tools/build_native_pack_ivx_slot.py build/pack-slot.ivx`
+builds the slot writer. The tool accepts only the scoped `/notes/status.ivx` and `/notes/overflow.ivx` inputs.
+It requires an empty matching member, validates the entire canonical
+pack, and publishes to a distinct file. The limit is 16 KiB per pack.
 
 Use the IVK1 disk command above to boot the exported `kernel.bin`. The
 probe prints which profile passed. The bundle also includes the allow

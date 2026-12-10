@@ -178,7 +178,7 @@ bootable IVK1. See the
 also let a guest-built kernel module refer to code addresses and sizes
 defined in other modules. The guest uses those relocations to build and
 boot the original launch catalog with all eight active program payloads
-generated from source under both volume policies.
+generated from source inside Invariant OS under both volume policies.
 [Launch catalog workflow](independent/language/ASSEMBLER.md#build-and-boot-the-launch-catalog-in-the-guest)
 The [guest install workflow](independent/docs/INSTALLATION.md#install-a-payload-built-in-the-guest)
 packages the same guest-built EFI and probe, then installs them onto a

@@ -2,6 +2,10 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added V6 publication to the native compiler and a scoped include-pack
+  writer. Both launch catalog profiles compile the status and overflow
+  programs and supply them to the assembler inside the guest.
+
 - Built the original process probe and init, receiver, sender, and fault
   services in the guest. Both launch catalog profiles now link these
   source-built payloads, and QEMU runs the exact guest-built bytes

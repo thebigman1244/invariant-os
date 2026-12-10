@@ -106,7 +106,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 211 host unit tests
-and 132 verification pass markers at code commit `bdb55c7`. The markers cover
+and 134 verification pass markers at code commit `b658ffc`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -456,6 +456,18 @@ An additional assembler run covers the signed 32-bit `push` endpoints,
 rejects out-of-range values across the supported output formats, and
 checks that rejected assembly leaves the previous output. See
 `source-catalog-push-range.txt`.
+
+The V6 launch run starts with empty status and overflow pack members.
+It compiles and executes both programs with exit statuses 42 and 255,
+fills the pack in two scoped writes, and assembles the validator from
+that exact pack. The save advances to generation 16. Rejected payloads
+and pack writes preserve the prior output.
+
+Separate V6 fixtures publish and run a 4,096-byte compiler result and
+publish a 16,384-byte pack with 32 members and a 256-byte member path.
+The bounds tests check that rejected writes leave the exact previous
+snapshot intact. See `native-compiler-v6.txt` and
+`native-pack-ivx-slot-bounds.txt`.
 
 The same test boots the production scheduler with a test-only bootstrap
 kernel that embeds the exact guest-built process and service bytes. It
