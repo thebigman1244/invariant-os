@@ -1,8 +1,10 @@
 """Link bounded IVKO modules to an IVK1 kernel image."""
 
 import argparse
+from dataclasses import dataclass
+from enum import IntEnum
 from pathlib import Path
-from struct import Struct, pack_into
+from struct import Struct, error as StructError, pack_into
 
 if __package__:
     from .assembler import REGISTERS
@@ -24,20 +26,68 @@ BUNDLE_RECORD = Struct("<II")
 BUNDLE_LIMIT = 5
 
 
+V2_RELOCATION = Struct("<HBBHH")
+V2_SYMBOL_LIMIT = 28
+LEFT_IMPORT = 1
+RIGHT_IMPORT = 2
+DIFF_IMPORT_FLAGS = LEFT_IMPORT | RIGHT_IMPORT
+
+
+class Kind(IntEnum):
+    CALL32 = 0
+    DIFF32 = 1
+    LEA32 = 2
+
+
+@dataclass(frozen=True)
+class Relocation:
+    offset: int
+    kind: Kind
+    lhs: str | int
+    rhs: str | int = 0
+
+    @property
+    def prefix_bytes(self):
+        return (1, 0, 3)[self.kind]
+
+
+@dataclass(frozen=True)
+class KernelObject:
+    code: bytes
+    entry: int | None = None
+    exports: tuple[tuple[str, int], ...] = ()
+    imports: tuple[str, ...] = ()
+    relocations: tuple[Relocation, ...] = ()
+    version: int = 2
+
+
+@dataclass(frozen=True)
+class Definition:
+    offset: int
+    address_only: bool
+
+
 class LinkError(ValueError):
     """An IVKO failed the bounded linker contract."""
+
+
+def validate_name(name):
+    if not SYMBOL.fullmatch(name) or name.lower() in REGISTERS:
+        raise LinkError(f"invalid symbol {name!r}")
+    return name
 
 
 def decode_ivko(raw):
     if not OBJECT_HEADER.size < len(raw) <= OBJECT_LIMIT:
         raise LinkError("invalid IVKO object size")
     magic, version, code_size, entry, export_count, import_count, reloc_count = OBJECT_HEADER.unpack_from(raw)
-    if magic != b"IVKO" or version != 1:
-        raise LinkError("expected IVKO version one")
+    if magic != b"IVKO" or version not in (1, 2):
+        raise LinkError("unsupported IVKO version")
     cursor = OBJECT_HEADER.size + code_size
     if code_size == 0 or cursor > len(raw):
         raise LinkError("invalid IVKO code length")
-    if export_count + import_count > SYMBOL_LIMIT:
+    symbol_limit = SYMBOL_LIMIT if version == 1 else V2_SYMBOL_LIMIT
+    if export_count + import_count > symbol_limit:
         raise LinkError("too many declared symbols")
     if reloc_count > RELOCATION_LIMIT:
         raise LinkError("too many relocations")
@@ -60,10 +110,10 @@ def decode_ivko(raw):
         if not 1 <= length <= 63:
             raise LinkError("invalid symbol length")
         try:
-            name = field(length).decode("ascii")
+            name = validate_name(field(length).decode("ascii"))
         except UnicodeDecodeError as error:
             raise LinkError("non-ASCII symbol") from error
-        if not SYMBOL.fullmatch(name) or name.lower() in REGISTERS or name in names:
+        if name in names:
             raise LinkError(f"invalid or duplicate symbol {name!r}")
         names.add(name)
         return name
@@ -71,12 +121,16 @@ def decode_ivko(raw):
     exports = []
     for _ in range(export_count):
         offset, length = EXPORT_RECORD.unpack(field(EXPORT_RECORD.size))
-        if offset >= code_size:
+        if offset > code_size or (version == 1 and offset == code_size):
             raise LinkError("export is outside the payload")
         exports.append((symbol(length), offset))
     imports = tuple(symbol(field(1)[0]) for _ in range(import_count))
     if cursor + reloc_count * RELOCATION_RECORD.size != len(raw):
         raise LinkError("invalid IVKO relocation table size")
+    entry = None if entry == NO_ENTRY else entry
+    if version == 2:
+        relocations = decode_v2_relocations(code, imports, reloc_count, field)
+        return KernelObject(code, entry, tuple(exports), imports, relocations)
     relocs = []
     earliest = 1
     for _ in range(reloc_count):
@@ -87,7 +141,100 @@ def decode_ivko(raw):
             raise LinkError("relocation must be a zero-filled near call")
         relocs.append((offset, imports[index]))
         earliest = offset + 5
-    return ObjectModule(code, None if entry == NO_ENTRY else entry, tuple(exports), imports, tuple(relocs))
+    return ObjectModule(code, entry, tuple(exports), imports, tuple(relocs))
+
+
+def decode_v2_relocations(code, imports, count, read_field):
+    def reference(value, imported):
+        if imported:
+            if value >= len(imports):
+                raise LinkError("relocation import index is out of range")
+            return imports[value]
+        if value > len(code):
+            raise LinkError("relocation local offset exceeds payload end")
+        return value
+
+    relocations = []
+    previous_end = 0
+    for _ in range(count):
+        offset, kind, flags, lhs, rhs = V2_RELOCATION.unpack(read_field(V2_RELOCATION.size))
+        try:
+            kind = Kind(kind)
+        except ValueError as error:
+            raise LinkError("unknown IVKO v2 relocation kind") from error
+        if kind == Kind.DIFF32:
+            if not flags or flags & ~DIFF_IMPORT_FLAGS:
+                raise LinkError("DIFF32 requires one or two imported terms and zero reserved flags")
+            lhs = reference(lhs, flags & LEFT_IMPORT)
+            rhs = reference(rhs, flags & RIGHT_IMPORT)
+        else:
+            if flags or rhs:
+                raise LinkError("CALL32 and LEA32 require canonical flags and right term")
+            lhs = reference(lhs, True)
+
+        relocation = Relocation(offset, kind, lhs, rhs)
+        start, end = offset - relocation.prefix_bytes, offset + 4
+        if start < previous_end or end > len(code):
+            raise LinkError("relocations must be in bounds with ordered, disjoint footprints")
+        if code[offset:end] != bytes(4):
+            raise LinkError("nonzero relocation placeholder")
+        if kind == Kind.CALL32 and code[start] != 0xe8:
+            raise LinkError("CALL32 requires a near call")
+        if kind == Kind.LEA32:
+            rex, opcode, modrm = code[start:offset]
+            if rex not in (0x48, 0x4c) or opcode != 0x8d or modrm & 0xc7 != 5:
+                raise LinkError("LEA32 requires a canonical RIP-relative 64-bit LEA")
+        previous_end = end
+        relocations.append(relocation)
+    return tuple(relocations)
+
+
+def encode_ivko(module):
+    """Encode a checked IVKO v2 module."""
+    if module.version != 2:
+        raise LinkError("expected an IVKO v2 module")
+
+    indexes = {name: index for index, name in enumerate(module.imports)}
+
+    def name_field(name):
+        return validate_name(name).encode("ascii")
+
+    def location(value):
+        if isinstance(value, str):
+            try:
+                return indexes[value], True
+            except KeyError as error:
+                raise LinkError(f"undeclared relocation import {value!r}") from error
+        return value, False
+
+    try:
+        result = bytearray(OBJECT_HEADER.pack(b"IVKO", 2, len(module.code),
+                                              NO_ENTRY if module.entry is None else module.entry,
+                                              len(module.exports), len(module.imports), len(module.relocations)))
+        result.extend(module.code)
+        for name, offset in module.exports:
+            symbol = name_field(name)
+            result.extend(EXPORT_RECORD.pack(offset, len(symbol)))
+            result.extend(symbol)
+        for name in module.imports:
+            symbol = name_field(name)
+            result.append(len(symbol))
+            result.extend(symbol)
+        for item in module.relocations:
+            lhs, import_lhs = location(item.lhs)
+            rhs, import_rhs = location(item.rhs)
+            if item.kind == Kind.DIFF32:
+                flags = import_lhs * LEFT_IMPORT | import_rhs * RIGHT_IMPORT
+            else:
+                if not import_lhs or import_rhs:
+                    raise LinkError("CALL32 and LEA32 require exactly one named import")
+                flags = 0
+            result.extend(V2_RELOCATION.pack(item.offset, item.kind, flags, lhs, rhs))
+    except StructError as error:
+        raise LinkError(f"invalid IVKO v2 field: {error}") from error
+    raw = bytes(result)
+    decode_ivko(raw)
+    return raw
 
 
 def encode_bundle(members):
@@ -130,33 +277,52 @@ def decode_bundle(raw):
     return tuple(members)
 
 
-def link_ivko(head, module):
+def link_ivko(head, second):
     head = decode_ivko(head)
-    others = decode_bundle(module) if module.startswith(b"IVKB") else (decode_ivko(module),)
-    if head.entry != IMAGE_HEADER.size or any(member.entry is not None for member in others) or not head.code.startswith(HEADER_TEMPLATE):
-        raise LinkError("expected the IVK1 header and sole entry in the first object")
-    if any(offset < IMAGE_HEADER.size for _, offset in head.exports):
-        raise LinkError("first-object exports cannot name the IVK1 header")
+    members = decode_bundle(second) if second.startswith(b"IVKB") else (decode_ivko(second),)
+    header_bytes = IMAGE_HEADER.size
+    if head.entry != header_bytes or not head.code.startswith(HEADER_TEMPLATE) or any(m.entry is not None for m in members):
+        raise LinkError("expected an IVK1 header and the sole entry in the head object")
+
     definitions = {}
     image = bytearray()
     placed = []
-    for current in (head, *others):
+    for module in (head, *members):
+        if isinstance(module, ObjectModule):
+            calls = tuple(Relocation(offset, Kind.CALL32, name) for offset, name in module.relocations)
+            module = KernelObject(module.code, module.entry, module.exports, module.imports, calls, version=1)
         base = len(image)
-        if base + len(current.code) > IMAGE_LIMIT:
+        if base + len(module.code) > IMAGE_LIMIT:
             raise LinkError("linked IVK1 exceeds the output limit")
-        for name, offset in current.exports:
+        for name, offset in module.exports:
+            in_header = base == 0 and offset < header_bytes
+            if in_header and (module.version == 1 or offset != 0):
+                raise LinkError("export is inside the IVK1 header")
             if name in definitions:
-                raise LinkError("duplicate exports across the objects")
-            definitions[name] = base + offset
-        image.extend(current.code)
-        placed.append((base, current))
-    for base, source in placed:
-        if any(name not in definitions for name in source.imports):
+                raise LinkError(f"duplicate exports for {name!r}")
+            definitions[name] = Definition(base + offset, in_header or offset == len(module.code))
+        image.extend(module.code)
+        placed.append((module, base))
+
+    for module, base in placed:
+        if any(name not in definitions for name in module.imports):
             raise LinkError("unresolved module import")
-        for offset, name in source.relocations:
-            place = base + offset
-            pack_into("<i", image, place, definitions[name] - place - 4)
-    IMAGE_HEADER.pack_into(image, 0, b"IVK1", 1, len(image), IMAGE_HEADER.size)
+
+        def address(reference):
+            return definitions[reference].offset if isinstance(reference, str) else base + reference
+
+        for fixup in module.relocations:
+            place = base + fixup.offset
+            if place - fixup.prefix_bytes < header_bytes:
+                raise LinkError("relocation overlaps the IVK1 header")
+            if fixup.kind == Kind.CALL32 and definitions[fixup.lhs].address_only:
+                raise LinkError("CALL32 target is an address-only boundary")
+            origin = address(fixup.rhs) if fixup.kind == Kind.DIFF32 else place + 4
+            value = address(fixup.lhs) - origin
+            if not -(1 << 31) <= value < 1 << 31:
+                raise LinkError("relocation does not fit signed 32 bits")
+            pack_into("<i", image, place, value)
+    IMAGE_HEADER.pack_into(image, 0, b"IVK1", 1, len(image), header_bytes)
     return bytes(image)
 
 

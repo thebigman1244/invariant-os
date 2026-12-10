@@ -308,6 +308,7 @@ print_newline:
 .include "kernel/ipc.inc"
 .include "kernel/native.inc"
 .include "kernel/launch.inc"
+.include "kernel/launch-checks.inc"
 .if INVARIANT_TEST == 32
 .include "tests/launch.inc"
 .endif

@@ -57,54 +57,78 @@ launch_admit:
 
 # Entries encode a kernel-relative start, exact size, role, and IVX mode.
 # Profiles that omit a program leave its catalog slot empty.
-.macro launch_image identity, first, last, role, ivx=0
-    .if (. - launch_catalog) != (\identity * 16)
-        .error "executable ID does not match its catalog slot"
-    .endif
-    .long \first - image_start, \last - \first, \role, \ivx
-.endm
-
 .p2align 4, 0
 launch_catalog:
+.Llaunch_slot_IMAGE_VOLUME_IVX:
     .zero 16
-    launch_image IMAGE_PROCESS_PROBE, process_guest_start, process_guest_end, TASK_ROLE_NONE
-    launch_image IMAGE_NATIVE_BAD_ENTRY, native_bad_entry, native_bad_entry_end, TASK_ROLE_NONE, 1
-    launch_image IMAGE_NATIVE_STATUS, native_status, native_status_end, TASK_ROLE_NONE, 1
-    launch_image IMAGE_NATIVE_OVERFLOW, native_overflow, native_overflow_end, TASK_ROLE_NONE, 1
-    launch_image IMAGE_SCHEDULE_INIT, init_start, init_end, TASK_ROLE_INIT
-    launch_image IMAGE_RECEIVER, receiver_start, receiver_end, TASK_ROLE_RECEIVER
-    launch_image IMAGE_SENDER, sender_start, sender_end, TASK_ROLE_SENDER
-    launch_image IMAGE_FAULT_SERVICE, fault_service_start, fault_service_end, TASK_ROLE_NONE
+.Llaunch_slot_IMAGE_PROCESS_PROBE:
+    .long process_guest_start - image_start, process_guest_end - process_guest_start, TASK_ROLE_NONE, 0
+.Llaunch_slot_IMAGE_NATIVE_BAD_ENTRY:
+    .long native_bad_entry - image_start, native_bad_entry_end - native_bad_entry, TASK_ROLE_NONE, 1
+.Llaunch_slot_IMAGE_NATIVE_STATUS:
+    .long native_status - image_start, native_status_end - native_status, TASK_ROLE_NONE, 1
+.Llaunch_slot_IMAGE_NATIVE_OVERFLOW:
+    .long native_overflow - image_start, native_overflow_end - native_overflow, TASK_ROLE_NONE, 1
+.Llaunch_slot_IMAGE_SCHEDULE_INIT:
+    .long init_start - image_start, init_end - init_start, TASK_ROLE_INIT, 0
+.Llaunch_slot_IMAGE_RECEIVER:
+    .long receiver_start - image_start, receiver_end - receiver_start, TASK_ROLE_RECEIVER, 0
+.Llaunch_slot_IMAGE_SENDER:
+    .long sender_start - image_start, sender_end - sender_start, TASK_ROLE_SENDER, 0
+.Llaunch_slot_IMAGE_FAULT_SERVICE:
+    .long fault_service_start - image_start, fault_service_end - fault_service_start, TASK_ROLE_NONE, 0
+.Llaunch_slot_IMAGE_CONSOLE:
 .if INVARIANT_CONSOLE
-    launch_image IMAGE_CONSOLE, console_start, console_end, TASK_ROLE_INIT
-    launch_image IMAGE_EDITOR, editor_start, editor_end, TASK_ROLE_NONE
-.else
-    .zero 32
-.endif
-.if INVARIANT_TEST == 25
-    launch_image IMAGE_SURFACE_INIT, surface_fixture_init, surface_fixture_init_end, TASK_ROLE_INIT
-    launch_image IMAGE_SURFACE_PEER, surface_fixture_peer, surface_fixture_peer_end, TASK_ROLE_NONE
-.else
-    .zero 32
-.endif
-.if INVARIANT_TEST == 31
-    launch_image IMAGE_SURFACE_INPUT_INIT, .Lsurface_input_fixture_init, .Lsurface_input_fixture_init_end, TASK_ROLE_INIT
-    launch_image IMAGE_SURFACE_INPUT_PEER, surface_input_fixture_peer, surface_input_fixture_peer_end, TASK_ROLE_NONE
-.else
-    .zero 32
-.endif
-.if INVARIANT_TEST == 30
-    launch_image IMAGE_NET_INIT, net_task_init, net_task_init_end, TASK_ROLE_INIT
-    launch_image IMAGE_NET_PEER, net_task_payload, net_task_payload_end, TASK_ROLE_NONE
-.else
-    .zero 32
-.endif
-.if INVARIANT_DESKTOP
-    launch_image IMAGE_DESKTOP, desktop_start, desktop_end, TASK_ROLE_INIT
+    .long console_start - image_start, console_end - console_start, TASK_ROLE_INIT, 0
 .else
     .zero 16
 .endif
-.if (. - launch_catalog) != ((IMAGE_DESKTOP + 1) * 16)
-    .error "invalid executable catalog size"
+.Llaunch_slot_IMAGE_EDITOR:
+.if INVARIANT_CONSOLE
+    .long editor_start - image_start, editor_end - editor_start, TASK_ROLE_NONE, 0
+.else
+    .zero 16
 .endif
-.purgem launch_image
+.Llaunch_slot_IMAGE_SURFACE_INIT:
+.if INVARIANT_TEST == 25
+    .long surface_fixture_init - image_start, surface_fixture_init_end - surface_fixture_init, TASK_ROLE_INIT, 0
+.else
+    .zero 16
+.endif
+.Llaunch_slot_IMAGE_SURFACE_PEER:
+.if INVARIANT_TEST == 25
+    .long surface_fixture_peer - image_start, surface_fixture_peer_end - surface_fixture_peer, TASK_ROLE_NONE, 0
+.else
+    .zero 16
+.endif
+.Llaunch_slot_IMAGE_SURFACE_INPUT_INIT:
+.if INVARIANT_TEST == 31
+    .long .Lsurface_input_fixture_init - image_start, .Lsurface_input_fixture_init_end - .Lsurface_input_fixture_init, TASK_ROLE_INIT, 0
+.else
+    .zero 16
+.endif
+.Llaunch_slot_IMAGE_SURFACE_INPUT_PEER:
+.if INVARIANT_TEST == 31
+    .long surface_input_fixture_peer - image_start, surface_input_fixture_peer_end - surface_input_fixture_peer, TASK_ROLE_NONE, 0
+.else
+    .zero 16
+.endif
+.Llaunch_slot_IMAGE_NET_INIT:
+.if INVARIANT_TEST == 30
+    .long net_task_init - image_start, net_task_init_end - net_task_init, TASK_ROLE_INIT, 0
+.else
+    .zero 16
+.endif
+.Llaunch_slot_IMAGE_NET_PEER:
+.if INVARIANT_TEST == 30
+    .long net_task_payload - image_start, net_task_payload_end - net_task_payload, TASK_ROLE_NONE, 0
+.else
+    .zero 16
+.endif
+.Llaunch_slot_IMAGE_DESKTOP:
+.if INVARIANT_DESKTOP
+    .long desktop_start - image_start, desktop_end - desktop_start, TASK_ROLE_INIT, 0
+.else
+    .zero 16
+.endif
+.Llaunch_catalog_end:

@@ -7,6 +7,8 @@
 .equ B_RECORD_SIZE, 8
 .equ B_MEMBER_LIMIT, 5
 .equ B_OBJECT_HEADER, 28
+.equ B_OBJECT_V1_SYMBOLS, 16
+.equ B_OBJECT_V2_SYMBOLS, 28
 .equ B_IVKB, 0x424b5649
 .equ B_IVKO, 0x4f4b5649
 .equ B_BUFFER, 0x40004000
@@ -258,8 +260,14 @@ bundler_object:
     call bundler_read_exact
     cmp dword ptr [B_BUFFER], B_IVKO
     jne .Linvalid
-    cmp dword ptr [B_BUFFER + 4], 1
+    mov r11d, B_OBJECT_V1_SYMBOLS
+    mov eax, [B_BUFFER + 4]
+    cmp eax, 1
+    je .Lobject_version_ready
+    cmp eax, 2
     jne .Linvalid
+    mov r11d, B_OBJECT_V2_SYMBOLS
+.Lobject_version_ready:
     cmp dword ptr [B_BUFFER + 12], -1
     jne .Linvalid
     mov ecx, ebx
@@ -272,12 +280,12 @@ bundler_object:
     sub ecx, eax
     mov eax, [B_BUFFER + 16]
     mov edx, [B_BUFFER + 20]
-    cmp eax, 16
+    cmp eax, r11d
     ja .Linvalid
-    cmp edx, 16
+    cmp edx, r11d
     ja .Linvalid
     lea esi, [rax + rdx]
-    cmp esi, 16
+    cmp esi, r11d
     ja .Linvalid
     imul eax, eax, 6
     lea eax, [rax + rdx * 2]

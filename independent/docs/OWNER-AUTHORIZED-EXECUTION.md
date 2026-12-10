@@ -75,6 +75,12 @@ bootloader must separately authenticate the kernel bytes it transfers
 control to. Ordinary application approval keys grant authority only within
 the application launch policy.
 
+Kernel relocation records become executable addresses and catalog spans
+during linking. The final kernel signature must cover the resolved image
+and catalog together. A successful link exercises the format and bounds
+checks. Release authorization also needs reproducible build inputs and
+a verified boot chain.
+
 Extend the guest build and cold-boot test when enforcement is available.
 Have the same authorized toolchain produce two revisions from different
 inputs. Verify that the installer and loader accept the approved release

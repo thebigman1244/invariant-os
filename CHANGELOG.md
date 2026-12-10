@@ -2,6 +2,10 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added IVKO V2 assembly and linking for imported address calculations
+  and signed cross-module size expressions. Mixed IVKO V1 and V2
+  archives retain the same scoped V6 workflow.
+
 - Added native IVKB packaging and multi-module kernel linking. The V6
   guest assembles the original validator and serial routines separately,
   creates the archive, and links a four-module IVK1 that boots in QEMU.

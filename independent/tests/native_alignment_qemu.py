@@ -31,7 +31,7 @@ def original_tables():
     uefi_tables = re.sub(r"'(.)'", lambda match: str(ord(match[1])), uefi[first:last])
     launch = (ROOT / "kernel/launch.inc").read_text(encoding="ascii")
     first = launch.index(".p2align 4, 0\nlaunch_catalog:")
-    last = launch.index("\n    launch_image", first)
+    last = launch.index("\n.Llaunch_slot_IMAGE_PROCESS_PROBE:", first)
     return uefi_tables, launch[first:last]
 
 
