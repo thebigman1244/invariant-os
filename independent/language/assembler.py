@@ -20,6 +20,11 @@ class AssemblyError(ValueError):
 
 LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 INTEGER = re.compile(r"[+-]?(?:[0-9]+|0[xX][0-9a-fA-F]+)")
+MEMORY = re.compile(
+    r"(?:(dword|qword)[ \t]+ptr[ \t]*)?\[[ \t]*([a-z][a-z0-9]*)[ \t]*"
+    r"(?:([+-])[ \t]*(0x[0-9a-f]+|[0-9]+)[ \t]*)?\]",
+    re.IGNORECASE | re.ASCII,
+)
 IVX2_HEADER = Struct("<4sIIII")
 IVX2_IMAGE_LIMIT = 2 * IMAGE_LIMIT
 
@@ -32,6 +37,7 @@ REGISTERS = {
     for index, name in enumerate(names.split())
 }
 REGISTER_OPS = {"mov": 0x89, "add": 0x01, "sub": 0x29, "xor": 0x31, "cmp": 0x39, "test": 0x85}
+MEMORY_OPS = {"mov": (0x89, 0x8b), "cmp": (0x39, 0x3b), "lea": (None, 0x8d)}
 STACK_OPS = {"push": 0x50, "pop": 0x58}
 FIXED_OPS = {"nop": b"\x90", "ret": b"\xc3", "ud2": b"\x0f\x0b"}
 BRANCH_OPS = {
@@ -40,9 +46,13 @@ BRANCH_OPS = {
     "jo": b"\x0f\x80",
     "jno": b"\x0f\x81",
     "jb": b"\x0f\x82",
+    "jc": b"\x0f\x82",
     "jae": b"\x0f\x83",
+    "jnc": b"\x0f\x83",
     "je": b"\x0f\x84",
+    "jz": b"\x0f\x84",
     "jne": b"\x0f\x85",
+    "jnz": b"\x0f\x85",
     "jbe": b"\x0f\x86",
     "ja": b"\x0f\x87",
     "jl": b"\x0f\x8c",
@@ -104,6 +114,39 @@ def register_instruction(op, destination, source):
     return rex(width, src, dest) + bytes((REGISTER_OPS[op], modrm))
 
 
+def memory_instruction(op, destination, source):
+    memory_first = "[" in destination
+    memory, other = (destination, source) if memory_first else (source, destination)
+    opcode = MEMORY_OPS[op][0 if memory_first else 1]
+    if opcode is None or "[" in other:
+        raise AssemblyError(f"{op} requires a supported register and memory operand")
+    width, index = register(other)
+    address = MEMORY.fullmatch(memory)
+    if address is None:
+        raise AssemblyError(f"invalid memory operand {memory!r}")
+    qualifier, base_text, sign, digits = address.groups()
+    base_width, base = register(base_text)
+    if base_width != 64:
+        raise AssemblyError("memory base must be a 64-bit register")
+    if qualifier and width != {"dword": 32, "qword": 64}[qualifier.lower()]:
+        raise AssemblyError("memory operand width must match its register")
+    displacement = immediate(sign + digits, 32) if sign else 0
+    if not -(1 << 31) <= displacement < 1 << 31:
+        raise AssemblyError("memory displacement must fit a signed 32-bit integer")
+
+    rm = base & 7
+    if displacement == 0 and rm != 5:
+        displacement_bytes = b""
+    elif -128 <= displacement <= 127:
+        displacement_bytes = displacement.to_bytes(1, "little", signed=True)
+    else:
+        displacement_bytes = displacement.to_bytes(4, "little", signed=True)
+    mode = {0: 0, 1: 1, 4: 2}[len(displacement_bytes)]
+    modrm = (mode << 6) | ((index & 7) << 3) | rm
+    sib = b"\x24" if rm == 4 else b""
+    return rex(width, index, base) + bytes((opcode, modrm)) + sib + displacement_bytes
+
+
 def label_name(text):
     if not LABEL.fullmatch(text):
         raise AssemblyError(f"invalid label {text!r}")
@@ -119,6 +162,9 @@ def emit(op, operands, code, fixups, line):
     if op in FIXED_OPS:
         require_operands(op, operands, 0)
         code.extend(FIXED_OPS[op])
+    elif op in MEMORY_OPS and (op == "lea" or any("[" in operand for operand in operands)):
+        require_operands(op, operands, 2)
+        code.extend(memory_instruction(op, *operands))
     elif op in REGISTER_OPS:
         require_operands(op, operands, 2)
         code.extend(register_instruction(op, *operands))
@@ -145,8 +191,30 @@ def emit(op, operands, code, fixups, line):
 
 
 REGISTER_ENCODINGS = frozenset(REGISTER_OPS.values())
+MEMORY_ENCODINGS = frozenset(code for pair in MEMORY_OPS.values() for code in pair if code is not None)
 BRANCH_ENCODINGS = frozenset(BRANCH_OPS.values())
 FIXED_ENCODINGS = frozenset(FIXED_OPS.values()) | {b"\xcd\x80"}
+
+
+def memory_instruction_end(code, opcode, start):
+    modrm = code[opcode + 1]
+    mode, rm = modrm >> 6, modrm & 7
+    if mode == 3 or (mode == 0 and rm == 5):
+        raise AssemblyError(f"unsupported memory addressing at code offset {start}")
+    offset = opcode + 2
+    if rm == 4:
+        if code[offset:offset + 1] != b"\x24":
+            raise AssemblyError(f"invalid stack-base SIB at code offset {start}")
+        offset += 1
+    size = (0, 1, 4)[mode]
+    end = offset + size
+    if end > len(code):
+        raise AssemblyError(f"truncated instruction at code offset {start}")
+    if mode == 1 and code[offset] == 0 and rm != 5:
+        raise AssemblyError(f"noncanonical zero displacement at code offset {start}")
+    if mode == 2 and -128 <= int.from_bytes(code[offset:end], "little", signed=True) <= 127:
+        raise AssemblyError(f"noncanonical displacement at code offset {start}")
+    return end
 
 
 def instruction_layout(code):
@@ -168,6 +236,8 @@ def instruction_layout(code):
         two = code[opcode:opcode + 2]
         if first in REGISTER_ENCODINGS and len(two) == 2 and two[1] >= 0xc0:
             end = opcode + 2
+        elif first in MEMORY_ENCODINGS and len(two) == 2:
+            end = memory_instruction_end(code, opcode, start)
         elif 0xb8 <= first <= 0xbf and not (prefix & 4):
             end = opcode + 1 + (8 if prefix & 8 else 4)
         elif 0x50 <= first <= 0x5f and prefix in (0, 0x41):

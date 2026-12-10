@@ -710,4 +710,5 @@ native_resolve_label:
     ret
 
 .include "language/native-encode.inc"
+.include "language/native-memory.inc"
 native_image_end:
