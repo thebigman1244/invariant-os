@@ -784,7 +784,7 @@ def main():
             check_native_ivko_v2(configuration, scratch / "native-ivko-v2", console_image, clang,
                                  args.timeout, args.evidence_dir)
             check_native_launch(configuration, scratch / "native-launch", console_image, clang,
-                                args.timeout, args.evidence_dir)
+                                args.timeout, args.evidence_dir, run_guest=run_guest, verify_output=verify_output)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_memory(configuration, scratch / "native-memory", console_image,

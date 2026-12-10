@@ -106,7 +106,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 211 host unit tests
-and 132 verification pass markers at code commit `bc11951`. The markers cover
+and 132 verification pass markers at code commit `bdb55c7`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -440,16 +440,29 @@ same inputs completed under standard QEMU timing. See
 `native-launch-watchdog.txt`.
 
 The launch fixture assembles the verbatim production catalog in V6
-for both volume execution policies. Each run links all five guest
-objects in the same session. An independent bootstrap symbol table
-verifies all 288 catalog bytes after relocation, including zeroed
-slots and the exact program spans. QEMU then exercises the original
+for both volume execution policies. Each run links six guest objects
+in the same session. The catalog checks all 288 bytes after relocation,
+including zeroed slots, trusted roles, and the spans from the guest
+objects. The Clang bootstrap provides an independent reference for
+the slot IDs and roles. QEMU then exercises the original
 admission code with correct, shifted, truncated, malformed, and
 out-of-range candidates. The allow and deny traces record the
 different decisions for the same valid volume executable. See
 `native-launch-allow-trace.txt` and `native-launch-deny-trace.txt`.
 The guest-packaged allow profile also boots from its installed disk
 without installer media. See `native-launch-installed.txt`.
+
+An additional assembler run covers the signed 32-bit `push` endpoints,
+rejects out-of-range values across the supported output formats, and
+checks that rejected assembly leaves the previous output. See
+`source-catalog-push-range.txt`.
+
+The same test boots the production scheduler with a test-only bootstrap
+kernel that embeds the exact guest-built process and service bytes. It
+exercises both CPL3 process instances, the four init services, eight
+supervision cycles, and the expected startup volume decision in both
+profiles. See `native-launch-allow-services.txt` and
+`native-launch-deny-services.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

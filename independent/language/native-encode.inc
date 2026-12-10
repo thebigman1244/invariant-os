@@ -315,7 +315,11 @@ native_encode:
     mov rdi, r14
     mov rsi, r15
     call native_register
+.ifdef INVARIANT_NATIVE_INCLUDE
+    jc .Lencode_stack_immediate
+.else
     jc .Lencode_bad
+.endif
     mov ecx, eax
     and ecx, 0x30
     cmp ecx, 0x10
@@ -331,6 +335,38 @@ native_encode:
     mov [rbx], r12b
     inc rbx
     jmp .Lencode_done
+
+.ifdef INVARIANT_NATIVE_INCLUDE
+.Lencode_stack_immediate:
+    cmp r13b, 0x50
+    jne .Lencode_bad
+    mov rdi, r14
+    mov rsi, r15
+    call native_encode_value
+    jc .Lencode_bad
+    mov ecx, 0x80000000
+    cmp rax, rcx
+    ja .Lencode_bad
+    test edx, edx
+    jz .Lencode_stack_signed
+    neg rax
+.Lencode_stack_signed:
+    movsxd rdx, eax
+    cmp rax, rdx
+    jne .Lencode_bad
+    movsx edx, al
+    cmp edx, eax
+    jne .Lencode_stack_imm32
+    mov byte ptr [rbx], 0x6a
+    mov [rbx + 1], al
+    add rbx, 2
+    jmp .Lencode_done
+.Lencode_stack_imm32:
+    mov byte ptr [rbx], 0x68
+    mov [rbx + 1], eax
+    add rbx, 5
+    jmp .Lencode_done
+.endif
 
 .Lencode_increment:
     mov rdi, r14
@@ -1780,6 +1816,7 @@ native_mnemonics:
     native_mnemonic hlt, 10, 0xf4
     native_mnemonic lodsb, 10, 0xac
     native_mnemonic pause, 10, 0xf3, 0x90
+    native_mnemonic rdtsc, 10, 0x0f, 0x31
     native_mnemonic rep, 11, 0xf3, 0x48
     native_mnemonic imul, 12, 0xaf, 0x0f
     native_mnemonic in, 13, 0xec

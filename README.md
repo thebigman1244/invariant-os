@@ -177,7 +177,8 @@ bootable IVK1. See the
 [Typed kernel relocations](independent/language/ASSEMBLER.md#relocate-kernel-addresses-and-sizes)
 also let a guest-built kernel module refer to code addresses and sizes
 defined in other modules. The guest uses those relocations to build and
-boot the original launch catalog under both volume policies.
+boot the original launch catalog with all eight active program payloads
+generated from source under both volume policies.
 [Launch catalog workflow](independent/language/ASSEMBLER.md#build-and-boot-the-launch-catalog-in-the-guest)
 The [guest install workflow](independent/docs/INSTALLATION.md#install-a-payload-built-in-the-guest)
 packages the same guest-built EFI and probe, then installs them onto a

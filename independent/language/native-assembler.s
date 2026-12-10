@@ -1158,9 +1158,22 @@ native_macro_block:
     jnz .Lmacro_block_bad
     test rbp, rbp
     jz .Lmacro_body_line
-    # Only known instruction mnemonics may appear in a body.
+    # A body may contain instructions and unique local label definitions.
     call native_line_label
     jnc .Lmacro_block_bad
+    cmp byte ptr [rdi], '.'
+    jne .Lmacro_body_opcode
+    call native_label
+    jc .Lmacro_block_bad
+    lea rdx, [rax + 3]
+    cmp rdx, rsi
+    jne .Lmacro_block_bad
+    cmp word ptr [rax], 0x405c  # \@
+    jne .Lmacro_block_bad
+    cmp byte ptr [rax + 2], ':'
+    je .Lmacro_body_line
+    jmp .Lmacro_block_bad
+.Lmacro_body_opcode:
     call native_macro_token
     mov [rsp + 8], rsi
     mov [rsp + 16], rdx
@@ -1188,6 +1201,8 @@ native_macro_block:
     cmp byte ptr [rdx + 8], 10
     jb .Lmacro_body_operand_span
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    je .Lmacro_body_operand_span
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
     jne .Lmacro_block_bad
 .Lmacro_body_operand_span:
     mov rdi, [rsp + 16]
@@ -1199,6 +1214,13 @@ native_macro_block:
     inc rdi
     cmp al, 92
     jne .Lmacro_body_scan
+    cmp rdi, rsi
+    jae .Lmacro_block_bad
+    cmp byte ptr [rdi], '@'
+    jne .Lmacro_body_formal
+    inc rdi
+    jmp .Lmacro_body_scan
+.Lmacro_body_formal:
     call native_macro_parameter
     jc .Lmacro_block_bad
     mov rdi, rax
@@ -1272,6 +1294,10 @@ native_macro_expand:
     inc r15
     jmp .Lmacro_expand_line
 .Lmacro_expand_parameter:
+    cmp rdi, rsi
+    jae .Lmacro_expand_bad
+    cmp byte ptr [rdi], '@'
+    je .Lmacro_expand_unique
     call native_macro_parameter
     jc .Lmacro_expand_bad
     mov [rsp + 40], rax
@@ -1287,6 +1313,34 @@ native_macro_expand:
     mov r15, rdi
     mov rdi, [rsp + 40]
     mov rsi, [rsp + 32]
+    jmp .Lmacro_expand_byte
+.Lmacro_expand_unique:
+    # Expand the zero-based invocation number within the 128-expansion cap.
+    inc rdi
+    mov eax, [r12 + NAS_MACRO_EXPANSIONS]
+    dec eax
+    mov ecx, 1
+    cmp eax, 10
+    jb .Lmacro_expand_counted
+    inc ecx
+    cmp eax, 100
+    jb .Lmacro_expand_counted
+    inc ecx
+.Lmacro_expand_counted:
+    lea r9, [r15 + rcx]
+    lea rdx, [r12 + NAS_MACRO_TEXT + NAS_MACRO_TEXT_BYTES]
+    cmp r9, rdx
+    ja .Lmacro_expand_bad
+    mov r15, r9
+    mov r8d, 10
+.Lmacro_expand_digit:
+    xor edx, edx
+    div r8d
+    add dl, '0'
+    dec r9
+    mov [r9], dl
+    dec ecx
+    jnz .Lmacro_expand_digit
     jmp .Lmacro_expand_byte
 .Lmacro_expand_done:
     lea edx, [r12 + NAS_MACRO_TEXT]
@@ -1828,7 +1882,14 @@ native_pass:
     inc r8d
 .Lstring_fields:
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
+.ifdef INVARIANT_NATIVE_INCLUDE
+    jne .Lstring_allowed
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
+    jne .Lpass_error
+.Lstring_allowed:
+.else
     je .Lpass_error
+.endif
     mov rdi, rdx
     mov rsi, rcx
     call native_string_fields

@@ -10,6 +10,14 @@
 .extern native_status_end
 .extern native_bad_entry
 .extern native_bad_entry_end
+.extern process_guest_start
+.extern process_guest_end
+.extern receiver_start
+.extern receiver_end
+.extern sender_start
+.extern sender_end
+.extern fault_service_start
+.extern fault_service_end
 .include "kernel/launch-probe-profile.inc"
 
 image_start:
@@ -18,6 +26,46 @@ probe_entry:
     cli
     cld
     call serial_init
+
+    lea rdi, [rip + process_guest_start]
+    lea rsi, [rip + process_guest_end]
+    sub rsi, rdi
+    mov r8d, IMAGE_PROCESS_PROBE
+    call launch_admit
+    test rax, rax
+    jne failed
+    cmp r9d, TASK_ROLE_NONE
+    jne failed
+
+    lea rdi, [rip + receiver_start]
+    lea rsi, [rip + receiver_end]
+    sub rsi, rdi
+    mov r8d, IMAGE_RECEIVER
+    call launch_admit
+    test rax, rax
+    jne failed
+    cmp r9d, TASK_ROLE_RECEIVER
+    jne failed
+
+    lea rdi, [rip + sender_start]
+    lea rsi, [rip + sender_end]
+    sub rsi, rdi
+    mov r8d, IMAGE_SENDER
+    call launch_admit
+    test rax, rax
+    jne failed
+    cmp r9d, TASK_ROLE_SENDER
+    jne failed
+
+    lea rdi, [rip + fault_service_start]
+    lea rsi, [rip + fault_service_end]
+    sub rsi, rdi
+    mov r8d, IMAGE_FAULT_SERVICE
+    call launch_admit
+    test rax, rax
+    jne failed
+    cmp r9d, TASK_ROLE_NONE
+    jne failed
 
     lea rdi, [rip + init_start]
     lea rsi, [rip + init_end]

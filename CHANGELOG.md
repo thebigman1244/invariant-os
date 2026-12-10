@@ -2,6 +2,11 @@
 
 ## Invariant OS 0.2.0 development
 
+- Built the original process probe and init, receiver, sender, and fault
+  services in the guest. Both launch catalog profiles now link these
+  source-built payloads, and QEMU runs the exact guest-built bytes
+  through the original scheduler.
+
 - Added IVKO V2 assembly and linking for imported address calculations
   and signed cross-module size expressions. Mixed IVKO V1 and V2
   archives retain the same scoped V6 workflow.

@@ -350,12 +350,13 @@ exercise these records alongside the original V1 serial object.
 ### Build and boot the launch catalog in the guest
 
 The allow and deny probes use the same production `kernel/launch.inc`.
-The guest assembles, bundles, and links that file alongside the probe
-entry, native validator, serial code, and a support module. The support
-module carries exact bootstrap bytes for user programs the guest
-toolchain still needs to build from source. The kernel probes exercise
-the original catalog lookup and `launch_admit` under both volume
-policies.
+The guest assembles the catalog, probe entry, native validator, serial
+routines, original process probe, and four init services. All eight
+active catalog payloads are built from source. The source packs include
+IVX files generated from the original status and overflow source.
+A separate runtime check places the exact guest-built process and
+service bytes into the bootstrap kernel and runs them under the
+production scheduler.
 
 From `independent/` in the QEMU bundle, open the allow seed. Use
 `native-launch-deny-seed.raw` to build the deny profile.
@@ -370,10 +371,12 @@ run assembler.ivx head.asm /notes/head.ivko kernel.pack
 run assembler.ivx unit.asm /notes/unit.ivko kernel.pack
 run assembler.ivx validator.asm /notes/validator.ivko kernel.pack
 run assembler.ivx serial.asm /notes/serial.ivko kernel.pack
-run assembler.ivx support.asm /notes/support.ivko kernel.pack
+run assembler.ivx process.asm /notes/process.ivko kernel.pack
+run assembler.ivx init.asm /notes/init.ivko init.pack
 run bundler.ivx /notes/unit.ivko /notes/pair.ivkb /notes/validator.ivko
 run bundler.ivx /notes/pair.ivkb /notes/trio.ivkb /notes/serial.ivko
-run bundler.ivx /notes/trio.ivkb /notes/modules.ivkb /notes/support.ivko
+run bundler.ivx /notes/trio.ivkb /notes/quad.ivkb /notes/process.ivko
+run bundler.ivx /notes/quad.ivkb /notes/modules.ivkb /notes/init.ivko
 run linker.ivx /notes/head.ivko /notes/kernel.bin /notes/modules.ivkb
 exit
 ```
@@ -409,7 +412,8 @@ grant /notes
 run assembler.ivx head.asm /notes/head.ivko kernel.pack
 run assembler.ivx unit.asm /notes/native.ivko kernel.pack
 run assembler.ivx serial.asm /notes/serial.ivko kernel.pack
-run assembler.ivx support.asm /notes/support.ivko kernel.pack
+run assembler.ivx process.asm /notes/process.ivko kernel.pack
+run assembler.ivx init.asm /notes/init.ivko init.pack
 run bundler.ivx /notes/native.ivko /notes/pair.ivkb /notes/serial.ivko
 run bundler.ivx /notes/pair.ivkb /notes/modules.ivkb /notes/support.ivko
 run linker.ivx /notes/head.ivko /notes/kernel.bin /notes/modules.ivkb
