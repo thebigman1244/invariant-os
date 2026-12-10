@@ -91,6 +91,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest binary includes | Exact compiled IVX members, page crossings, and rollback for absent pack grants and invalid sizes |
 | Guest install payload | Scoped packaging of guest EFI and IVK1 files, exact installed disk, 31-record boundary, untouched rejected target, and cold boot without installer media |
 | Detached V6 codec | Hosted 64 KiB and kernel-sized files, slot recovery, and corruption rejection |
+| Detached V6 guest reads | Every byte of 39,623- and 65,536-byte files, deep paths, page-boundary checks, corruption fallback, and write and export denial |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -102,8 +103,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 197 host unit tests
-and 126 verification pass markers at code commit `4e71a59`. The markers cover
+The [development tracker](development-state.json) records 198 host unit tests
+and 127 verification pass markers at code commit `d148cbb`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -386,6 +387,14 @@ Both GPT copies and the empty V5 root match the independently built disk.
 The probe boots with only the installed disk attached. A separate firmware
 run rejects a corrupt payload and leaves the marked target byte-identical.
 See `native-install-payload.txt`.
+
+The detached V6 fixture reads every byte of 39,623- and 65,536-byte
+files through scoped native tasks, including reads across disk sectors and
+checks at user-page and EOF boundaries. It boots two valid generations,
+falls back from corruption, and rejects duplicate generation numbers.
+Write requests leave the backing image byte-identical even when that
+image is writable. The normal runner also rejects V6 export before
+creating an output. See `v6-detached.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

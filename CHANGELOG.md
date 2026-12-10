@@ -2,6 +2,10 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added detached read-only V6 mounts, a V6 directory-tree formatter, and
+  scoped reads of files up to 64 KiB. QEMU verifies both generations,
+  exact reads, and fallback from corruption.
+
 - Added native packaging of guest-built boot artifacts for the UEFI installer.
   QEMU writes the exact 64 MiB target, then boots it without installer media.
 

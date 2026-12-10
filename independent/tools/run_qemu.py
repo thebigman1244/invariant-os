@@ -19,6 +19,7 @@ from disk import (
 )
 from generations import committed_slots
 from mkvolume import SECTOR
+from volume_v6 import DISK_BYTES as V6_DISK_BYTES, MARKER as V6_MARKER
 
 EXPORT_EXIT_STATUS = 33
 ROOT = Path(__file__).resolve().parents[1]
@@ -228,8 +229,13 @@ def main():
             if not args.volume.is_file():
                 raise ValueError("volume must be a regular image file")
             with args.volume.open("rb") as stream:
-                volume = stream.read(1024 * 1024 + 1)
-            if not 1024 <= len(volume) <= 1024 * 1024 or len(volume) % 512:
+                volume = stream.read(V6_DISK_BYTES + 1)
+            if volume[:512] == V6_MARKER:
+                if len(volume) != V6_DISK_BYTES:
+                    raise ValueError("V6 volume must contain exactly 4151 sectors")
+                if destination is not None:
+                    raise ValueError("detached V6 volumes support read-only mounts")
+            elif not 1024 <= len(volume) <= 1024 * 1024 or len(volume) % 512:
                 raise ValueError("volume must contain 2 to 2048 complete 512-byte sectors")
         if destination is not None:
             check_export_destination(destination)

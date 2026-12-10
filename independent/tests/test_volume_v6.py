@@ -1,8 +1,11 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from zlib import crc32
 
 from directory_volume import Entry, EntryType
 from generations import MAX_GENERATION
+from mkvolume import directory_image
 
 import volume_v6 as v6
 
@@ -17,6 +20,22 @@ def fixture(data):
 
 
 class VolumeV6Tests(unittest.TestCase):
+    def test_tree_formatter_accepts_more_records_and_full_size_input(self):
+        payload = bytes(range(256)) * 256
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index in range(9):
+                (root / f"small-{index}").write_bytes(bytes([index]))
+            (root / "full.bin").write_bytes(payload)
+            snapshot = v6.recover_volume(directory_image(root, version=6)).snapshot
+            self.assertEqual(len(snapshot.entries), 10)
+            self.assertEqual(snapshot.lookup("/full.bin").data, payload)
+            with self.assertRaisesRegex(ValueError, "at most 8 records"):
+                directory_image(root)
+            (root / "full.bin").write_bytes(payload + b"\0")
+            with self.assertRaisesRegex(ValueError, "65536 bytes"):
+                directory_image(root, version=6)
+
     def test_recovery_across_publication_boundaries(self):
         old = fixture(b"previous")
         payload = bytes(range(256)) * 256

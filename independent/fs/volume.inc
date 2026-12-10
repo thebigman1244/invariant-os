@@ -8,6 +8,8 @@
 .equ VOLUME_INSTALLED_LBA, VOLUME_NEXT_OBJECT_ID + 4
 .equ VOLUME_SLOT_PAYLOAD, VOLUME_INSTALLED_LBA + 8
 .equ VOLUME_INSTALLED_SECTORS, VOLUME_SLOT_PAYLOAD + 8
+.equ VOLUME_DIR_PTR, 105480
+.equ VOLUME_IS_V6, VOLUME_DIR_PTR + 8
 .equ VOLUME_TYPED, 3
 .equ VOLUME_SECTOR_BYTES, 512
 .equ VOLUME_ENTRIES, 8
@@ -52,7 +54,15 @@ volume_read_sector:
     ret
 .else
 .set volume_read_sector, virtio_block_read
-.set volume_write_sector, virtio_block_write
+volume_write_sector:
+    mov rax, [r12 + CTX_WORKSPACE]
+    cmp byte ptr [rax + VOLUME_IS_V6], 0
+    jne .Lvolume_read_only
+    jmp virtio_block_write
+.Lvolume_read_only:
+    stc
+    ret
+.include "fs/v6.inc"
 .endif
 
 # R12 is the boot context. RDI is physical capacity for a direct volume.
@@ -63,6 +73,7 @@ volume_mount:
     sub rsp, 8
     mov rbx, [r12 + CTX_WORKSPACE]
     call volume_unpublish
+    mov byte ptr [rbx + VOLUME_IS_V6], 0
     mov rbp, rdi
     mov qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_SLOT_SECTORS
 .if INVARIANT_INSTALLED_DISK
@@ -113,6 +124,12 @@ volume_mount:
     jmp .Lvolume_discover_done
 .Lvolume_discover_v1:
 .if !INVARIANT_INSTALLED_DISK
+    movabs rax, V6_MARKER
+    cmp [rbx + VOLUME_BUFFER], rax
+    jne .Lvolume_discover_legacy
+    call volume_v6_mount
+    jmp .Lvolume_discover_done
+.Lvolume_discover_legacy:
     call volume_mount_inner
     jmp .Lvolume_discover_done
 .endif
@@ -242,6 +259,8 @@ volume_unpublish:
     mov qword ptr [rbx + VOLUME_GENERATION], 0
     mov dword ptr [rbx + VOLUME_FORMAT], 0
     mov dword ptr [rbx + VOLUME_NEXT_OBJECT_ID], 0
+    lea rax, [rbx + VOLUME_DIRECTORY]
+    mov [rbx + VOLUME_DIR_PTR], rax
     ret
 
 # RDI addresses one directory entry. Reject empty and reserved path names,
@@ -288,7 +307,7 @@ volume_find:
     mov r9, rdi
     mov r8, [rdx + VOLUME_STATE]
     mov r10d, [rdx + VOLUME_FORMAT]
-    lea rdx, [rdx + VOLUME_DIRECTORY]
+    mov rdx, [rdx + VOLUME_DIR_PTR]
     xor eax, eax
 .Lvolume_find_next:
     cmp r8, 1
@@ -337,6 +356,11 @@ volume_read:
 # invalidates it. Only checked logical bytes are copied to another buffer.
 # A caller using VFS_IO_BUFFER directly may consume it only on success.
 volume_read_index:
+.if !INVARIANT_INSTALLED_DISK
+    mov rax, [r12 + CTX_WORKSPACE]
+    cmp byte ptr [rax + VOLUME_IS_V6], 0
+    jne volume_v6_read_whole
+.endif
     push rbx
     push rbp
     push r13
@@ -489,6 +513,12 @@ volume_check_typed_extent:
 # Reflected IEEE CRC-32. RDI bytes, RSI length, EAX result.
 volume_crc32:
     mov eax, -1
+    call volume_crc32_update
+    not eax
+    ret
+
+# Continue a reflected checksum using an uncomplemented EAX state.
+volume_crc32_update:
     test rsi, rsi
     jz .Lvolume_crc_done
 .Lvolume_crc_byte:
@@ -506,5 +536,4 @@ volume_crc32:
     dec rsi
     jnz .Lvolume_crc_byte
 .Lvolume_crc_done:
-    not eax
     ret

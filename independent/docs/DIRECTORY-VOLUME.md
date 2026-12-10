@@ -195,10 +195,22 @@ read-only editor. Export checks cover unchanged copies and committed
 root and nested directories, source and destination protection, and directory
 visibility after reboot. Interrupting the guest discards its temporary copy.
 
-## Detached V6 reference images
+## Detached read-only V6
 
-`tools/volume_v6.py` is the hosted codec for a detached image with two
-generation slots. Each slot has one header sector, eight directory sectors,
+Create a V6 image from a directory tree and attach it to the console.
+
+```sh
+python3 tools/mkvolume.py build/large-read.raw --tree build/tree --v6
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/large-read.raw
+```
+
+The kernel supports detached read-only mounts. A task can use a scoped file
+handle to read a large file in page-contained chunks of up to 4 KiB.
+`fsinfo` reports a read-only typed volume. The runner rejects V6 export, and
+installed roots retain their existing formats.
+
+`tools/volume_v6.py` encodes two generation slots. Each slot has one header
+sector, eight directory sectors,
 2,048 payload sectors, 17 checksum-table sectors, and one commit footer.
 The 512-byte volume marker precedes both slots. The image is 2,125,312 bytes.
 The directory holds up to 64 records and regular files can hold up to
@@ -216,5 +228,5 @@ generation numbers.
 Invalidate the inactive footer, write the new slot body, then publish its
 footer. A durable implementation must flush after each step. Hosted tests
 exercise exact 39,623-byte and 65,536-byte files, torn publication, and
-fallback after checksum corruption. Guest mounting and streamed writes
-remain future work.
+fallback after checksum corruption. Guest streamed writes remain future
+work.

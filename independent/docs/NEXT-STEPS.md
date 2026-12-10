@@ -114,9 +114,10 @@ scoped source pack. The complete kernel still needs more macro and
 repetition forms. Several source files and the console kernel binary exceed
 16 KiB, so the guest toolchain needs larger or streamed inputs and outputs,
 or smaller translation units with a linker that can combine them. The
-detached V6 host codec now models committed generations for kernel-sized
-files. Next, implement and verify detached read-only mounting before
-adding scoped streamed publication.
+detached V6 codec and read-only mount support kernel-sized files with
+scoped, page-contained reads. Next, add scoped streamed publication into
+the inactive slot, with abort and interrupted-commit recovery verified
+against the previous generation.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4
