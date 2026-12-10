@@ -40,7 +40,7 @@ hardware or hypervisor integrity.
 | Route | Current behavior | Enforcement boundary |
 | --- | --- | --- |
 | UEFI to kernel | `BOOTX64.EFI` reads `KERNEL.BIN`, checks the IVK1 header and bounds, and jumps to its entry after leaving boot services. | Verify the exact kernel and any policy-bearing boot configuration before their use. Firmware authentication of the EFI loader alone cannot establish trust in the separately loaded kernel. |
-| Console `run` and volume launches | Init's syscall 15 reads a CRC-verified snapshot from an owned handle. `tasks_spawn_volume` admits the volume class without a trusted built-in role, checks the executable header and any IVX2 data page request when permitted, then maps the same snapshot in a private address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
+| Startup service and console `run` | Init requests optional startup `service.ivx` through syscall 15. The console uses the same syscall for interactive launches without file arguments. The kernel reads a CRC-verified snapshot from an owned handle. `tasks_spawn_volume` admits the volume class without a trusted built-in role, checks the executable header and any IVX2 data page request when permitted, then maps the same snapshot in a private address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
 | Console launch with source | Syscalls 39–41 use the volume admission gate. They transfer up to two owned read handles and one typed replacement handle. The console retains its executable handle. | Evaluate a future signed policy before admitting the task. Bind file grants to that instance independently of executable approval. |
 | Desktop Open | The built-in launcher requests syscall 15 on a selected file handle. The kernel uses the same volume admission gate as console init. On success it assigns the child a display grant and a window slot. Candidates in the launcher are filenames. | Apply launch policy to the same bytes used for mapping. Bind the display grant to the admitted instance and its policy. Window focus and the label in the launcher carry no approval authority. |
 | Guest-native build tools | The compiler, assembler, and linker are volume programs. They can publish executable bytes through the console's scoped file-output grant. The console can subsequently request launch through the usual volume route. | An output grant authorizes replacement of a file. Look up approval for the exact bytes at launch, even when an earlier revision used the same filename. The builder's approval must never extend to its output. |
@@ -52,6 +52,11 @@ Review the [bootloader](../boot/uefi.s), [service dispatcher](../kernel/services
 [console](../kernel/console.inc), [native loader](../kernel/native.inc),
 [early process path](../kernel/process.inc), [task launcher](../kernel/tasks.inc), and
 [user mappings](../kernel/paging.inc) when adding or changing an execution route.
+The [UEFI installation media](../tools/install_media.py) runs before the
+kernel and belongs to the provisioning trust chain. Its current role is to
+write a prebuilt image to a marked target. Future enforcing installs must
+also authenticate provisioning artifacts before enrolling owner keys or
+initializing policy.
 
 ## Built-in catalog and roles
 
@@ -196,9 +201,9 @@ artifacts, and requests that overlap or outlive the approval session.
 Dual-generation volume recovery makes interrupted writes recoverable.
 Both generations stay on writable storage. A usable policy store needs
 authenticated records, an update and revocation transaction, and a version
-anchor outside the same rollback domain. The expanded volume supplies
-more file space within the existing record and per-file limits. It can
-hold development fixtures but carries no policy authority.
+anchor outside the same rollback domain. V4 raises the per-file limit from
+4,096 to 8,192 bytes and retains the eight-record limit. It can hold
+development fixtures but carries no policy authority.
 
 Route new process and executable-memory requests through a common kernel
 admission decision before exposing them to user programs. Keep the current

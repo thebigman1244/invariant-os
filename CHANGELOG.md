@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Extended QEMU volume-deny coverage to all scoped console launch forms and checked that repeated denials leave the writable volume byte-identical.
+
 - Added RIP-relative labels for native loads, comparisons, stores, and address calculation. Both linkers resolve external references through the IVXO rel32 table.
 
 - Added optional scaled indexes to the host and guest assemblers and checked their encodings in both linkers. The bundled record-summing program uses indexed loads over scoped binary input.

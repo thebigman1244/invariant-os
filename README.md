@@ -182,7 +182,8 @@ and user buffer ranges. The scheduler contains supported user faults,
 enforces a timer budget for ordinary tasks, and reclaims pages and handles at
 exit. Current coverage is single-CPU with a limited syscall and device surface.
 See [security scope](SECURITY.md). A separate development image can deny
-all volume-based launches in the kernel. The planned owner-authorized mode
+volume launches at startup, from the desktop, and from the console,
+including commands with scoped file arguments. The planned owner-authorized mode
 will require installation-specific package approval and will offer fresh
 authorization for each launch in strict mode. The kernel will still check
 each application instance’s capability grants. Guest build tools can write
@@ -209,7 +210,9 @@ See the [testing guide](independent/docs/TESTING.md).
 
 The [next-steps document](independent/docs/NEXT-STEPS.md) tracks work on
 storage, native applications, graphics, networking, installation, and the
-self-hosted toolchain. See the [changelog](CHANGELOG.md) and
+self-hosted toolchain. It also tracks the prerequisites for
+owner-authorized execution, including authenticated policy storage and
+verified boot. See the [changelog](CHANGELOG.md) and
 [contributing guide](CONTRIBUTING.md).
 
 Invariant OS is licensed under the [MIT License](LICENSE). The earlier
