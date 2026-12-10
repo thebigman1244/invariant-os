@@ -59,7 +59,7 @@ def process_sources():
         declarations("kernel/frames.inc", "FRAME_MIN_ADDRESS FRAME_LIMIT")
         + declarations("kernel/paging.inc", "VM_PD VM_ROOT VM_USER_CODE VM_USER_STACK_TOP")
         + declarations("kernel/scheduler.inc", "TIMER_VECTOR")
-        + declarations("kernel/tasks.inc", "TASKS_BASE TASKS_ACTIVE")
+        + declarations("kernel/task-layout.inc", "TASKS_BASE TASKS_ACTIVE")
         + declarations("kernel/entry.s", "IMAGE_PROCESS_PROBE")
     )
     cpu = ABI + CPU_LAYOUT + ("kernel/cpu-setup.inc", "kernel/cpu-fault.inc")
@@ -87,10 +87,12 @@ def process_sources():
         "runtime.asm": source_wrapper(("scheduler_run", "ipc_reset", "ipc_send", "ipc_receive"),
                                       ("vm_zero_frame", "frame_free", "cpu_install_irq", "serial_string",
                                        "serial_hex64", "print_newline"), runtime),
-        "runtime.pack": source_pack(runtime),
+        "runtime.pack": source_pack(runtime + ("kernel/scheduler-pic.inc",)),
         **{f"process{mode}.asm": f".kobject2\n.equ INVARIANT_TEST, {mode}\n".encode("ascii") + process_wrapper
            for mode in PROFILES},
-        "process.pack": source_pack(ABI + CPU_LAYOUT + ("kernel/process.inc", "kernel/process-guest.inc")),
+        "process.pack": source_pack(ABI + CPU_LAYOUT + ("kernel/process.inc", "kernel/process-guest.inc",
+                                                     "kernel/process-gates.inc", "kernel/process-fault.inc",
+                                                     "kernel/process-fault-message.inc")),
     }
 
 

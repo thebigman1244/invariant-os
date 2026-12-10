@@ -153,7 +153,8 @@ def guest_chain(configuration, scratch, console, tools, efi, timeout):
             raise RuntimeError("the guest CPU image is misaligned or differs from the hosted linker")
     table = decode_ivko(artifacts["vectors.ivko"])
     bridge = 256 * stride
-    if (table.version != 2 or len(table.code) != bridge + 5 or table.exports != (("cpu_vector_table", 0), ("cpu_vector_syscall", 128 * stride))
+    if (table.version != 2 or len(table.code) != bridge + 5 or table.exports != (("cpu_vector_table", 0), ("cpu_vector_timer", 32 * stride),
+                                 ("cpu_vector_syscall", 128 * stride))
             or table.imports != ("cpu_unhandled_vector",)
             or table.relocations != (Relocation(bridge + 1, Kind.JMP32, "cpu_unhandled_vector"),)):
         raise RuntimeError("the guest CPU vector table has the wrong ABI")
@@ -173,7 +174,8 @@ def verify_original_slots(scratch, clang):
     start = symbols["cpu_vector_table"]
     stride, mask = constants()
     handler = symbols["cpu_unhandled_vector"]
-    if handler - start != 256 * stride or symbols["cpu_vector_syscall"] - start != 128 * stride:
+    if (handler - start != 256 * stride or symbols["cpu_vector_timer"] - start != 32 * stride
+            or symbols["cpu_vector_syscall"] - start != 128 * stride):
         raise RuntimeError("the original kernel vector slots differ from the guest layout")
     verify_slots(bootstrap, start, stride, mask, handler, generated=False)
 

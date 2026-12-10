@@ -106,7 +106,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 215 host unit tests
-and 138 verification pass markers at code commit `755b69c`. The markers cover
+and 139 verification pass markers at code commit `49fe3a8`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -525,6 +525,19 @@ installer writes the independently reproduced disk. With installer media
 removed, that disk boots read-only and verifies the same user-mode fault,
 gate restoration, and frame cleanup. See `native-process-trace.txt`,
 `native-process-profile*.txt`, and `native-process-cold.txt`.
+
+The V6 scheduler fixture assembles the original task registry, control,
+and interrupt units. It also assembles a desktop registry variant.
+The headed fixture admits only its bundled init and worker images and
+implements spawn and wait. The boot checks hidden PID reservations,
+duplicate denial, one-time publication, and frame reclamation. Two
+scheduler runs each execute three rounds of receivers, senders, and
+faulting children. The workload checks real PIT preemption, idle sleep,
+IPC blocking and wakeup, user fault status, and release of owned frames.
+The test compares the guest linkage with the hosted linker, installs
+the exact guest payload, and repeats the workload on a read-only cold
+boot without installer media. See `native-scheduled-trace.txt` and
+`native-scheduled-cold.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It
