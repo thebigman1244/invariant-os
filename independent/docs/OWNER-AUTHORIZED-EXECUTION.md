@@ -62,7 +62,9 @@ initializing policy.
 
 The guest toolchain now assembles the original native executable validator
 and serial routines separately, builds an archive, and links an IVK1 boot
-probe. The guest packager prepares that probe for the development installer. The installer and the bootloader
+probe. The guest packager prepares that probe for the development installer. The two catalog profiles also
+include the process probe and init services produced by the guest assembler.
+The release must authenticate each final image with its selected policy. The installer and the bootloader
 currently rely on format and integrity checks. In an enforcing profile, the
 same outputs must remain build artifacts until the system-update authority
 approves the final boot artifacts.

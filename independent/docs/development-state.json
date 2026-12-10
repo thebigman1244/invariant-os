@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "bc11951cab7d7434e6e90cdf63db94b8872be6d5",
+  "latest_verified_code_commit": "bdb55c791bad9f7058b648574204cf36ebc293ed",
   "status": "in_development",
-  "current_milestone": "native typed kernel relocations and guest-linked launch catalog",
+  "current_milestone": "source-built process and init service payloads in both native launch catalogs",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -220,7 +220,10 @@
     "the guest-built four-module probe boots through the original serial routines and was natively packaged and installed onto a standalone virtual disk",
     "the guest assembler and linker produce callable signed differences and RIP-relative addresses across kernel module boundaries",
     "V2 links 256 relocations and a 65,536-byte image, including a difference across a staging page boundary",
-    "the production launch catalog is assembled and linked in the guest and exercised in allow and deny profiles"
+    "the production launch catalog is assembled and linked in the guest and exercised in allow and deny profiles",
+    "the native toolchain builds all five formerly imported process and service payloads from the canonical source",
+    "both default policy catalogs build six objects, package five modules and publish the exact guest-linked IVK1",
+    "the production scheduler runs the exact guest-produced CPL3 process and init service bytes through eight supervision cycles"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -1237,14 +1240,14 @@
     "qemu_native_assembler_include": {
       "pathname_match_syscall": 44,
       "max_guest_dependencies": 1,
-      "native_tool_bytes": 15687,
-      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
+      "native_tool_bytes": 15989,
+      "native_tool_sha256": "fd4804342c7c631e9fdbe52c75866bd307e6c92aab7faf4359558ddae987ebca",
       "default_tool_unchanged": true,
       "source_bytes": 165,
       "dependency_bytes": 1301,
       "output_bytes": 49,
       "clang_host_guest_sha256": "0b41ba0e4fb551a52d334eb84c458226a91a99da616473154ef61471fdce48da",
-      "seed_volume_sha256": "7ed35c32d899e6804b34ecbd97c2718d83ea46b1d129bc15453ebb84815e52e1",
+      "seed_volume_sha256": "634c6ad5c4b31a60e7e135747f5a6e0328decd528feb3da562d9a7847363dada",
       "verified_cold_exit_status": 73,
       "three_directory_ancestry_verified": true,
       "denied_build_export_unchanged": true,
@@ -1260,7 +1263,7 @@
       "pack_sha256": "ac0302cd37f0162c75454aac989aab692a4240919f4d99c1b12373729e7fb321",
       "output_bytes": 52,
       "clang_host_guest_sha256": "9b4a21890bdd93fe5e231a799b49875f788e201b1a4947e61dd0360fc10bbe46",
-      "seed_volume_sha256": "e84833ae56c90ca2513d6f3cb897295cb428e519597c2fc457cb7736aa691192",
+      "seed_volume_sha256": "8d2bab73dc3333f32bf363a88cec8bfbaa37894df56a9f89f3432ba89b255542",
       "initial_generation": 1,
       "published_generation": 2,
       "verified_cold_exit_status": 73,
@@ -1288,23 +1291,23 @@
     "qemu_native_assembler_conditionals": {
       "source_bytes": 2512,
       "maximum_conditional_depth": 16,
-      "native_tool_bytes": 15687,
-      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
+      "native_tool_bytes": 15989,
+      "native_tool_sha256": "fd4804342c7c631e9fdbe52c75866bd307e6c92aab7faf4359558ddae987ebca",
       "output_bytes": 43,
       "clang_host_guest_sha256": "115066235b74793f103c4762da444b478c069bcf14b4767d60f2cd75df5d2163",
-      "seed_volume_sha256": "5e2c6d50b33bde3a8f403cdabea8e2f6017f3d691388a472c0767a3d97a2e91e",
+      "seed_volume_sha256": "25f34ab4000b0c67bb6a8fbb40df13761e588ff254546f901a97968d5279454f",
       "verified_cold_exit_status": 73,
       "transcript": "native-assembler-conditionals.txt",
       "suite_marker": "native assembler conditionals match Clang, select live filesystem guards, preserve output on rejection, and run after cold boot"
     },
     "qemu_native_assembler_logic": {
       "source_bytes": 1571,
-      "native_tool_bytes": 15687,
-      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
+      "native_tool_bytes": 15989,
+      "native_tool_sha256": "fd4804342c7c631e9fdbe52c75866bd307e6c92aab7faf4359558ddae987ebca",
       "default_tool_unchanged": true,
       "output_bytes": 100,
       "clang_host_guest_sha256": "bd47ed5cb2179a0b6fcc45a3df8beaf05b5f8a05196973fa43495bf75d849c79",
-      "seed_volume_sha256": "8a42cc5db87c7cbcdcd00ed2be45d9e310bc0349ecbec9965c6e8c177eb03596",
+      "seed_volume_sha256": "57ed08fba56dc060c93dc03a5cb070832139928241f7730e3a11901e4195d99b",
       "profiles": {
         "headless": 70,
         "console": 74,
@@ -1320,36 +1323,36 @@
       "pack_members": 6,
       "pack_bytes": 534,
       "pack_sha256": "55604faba243dad1bf33043f110daacaddfa30b38782d0ced4f86f2dd06a8720",
-      "native_tool_bytes": 15687,
-      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
+      "native_tool_bytes": 15989,
+      "native_tool_sha256": "fd4804342c7c631e9fdbe52c75866bd307e6c92aab7faf4359558ddae987ebca",
       "default_tool_unchanged": true,
       "output_bytes": 34,
       "clang_host_guest_sha256": "fd34edecb65d997ee5faa7e70b4b69c953f62e68b4e1d272f13a9db7ac42ea99",
-      "seed_volume_sha256": "b1e3084bdda97d843d69252951fb2e2daecc8e76c889ce6d7341a2a74195e4f8",
+      "seed_volume_sha256": "23f5de005b43a805a36ca120a7551e27beacee651db84d90ffb75bde69f47f79",
       "verified_cold_exit_status": 73,
       "transcript": "native-assembler-active-includes.txt",
       "suite_marker": "native assembler resolves only active includes, shares selected constants across files, and preserves rejected output through cold boot"
     },
     "qemu_native_assembler_boot_macro": {
       "source_bytes": 1584,
-      "native_tool_bytes": 15687,
-      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
+      "native_tool_bytes": 15989,
+      "native_tool_sha256": "fd4804342c7c631e9fdbe52c75866bd307e6c92aab7faf4359558ddae987ebca",
       "default_tool_unchanged": true,
       "output_bytes": 662,
       "clang_host_guest_sha256": "55c8ccc7464e1f7aaf156767fec2d335d98a2cf9396190f8cd19e1b941bea4e9",
-      "seed_volume_sha256": "084981ded8c2603707dbfd6e565288463bb41ff99a5aac745eae30fbfad69f7d",
+      "seed_volume_sha256": "e6592b153cc4e9bd1228ea0e6bc46243a3a37576cc0a54bf2ca56ee446977f12",
       "verified_cold_exit_status": 73,
       "transcript": "native-assembler-boot-macro.txt",
       "suite_marker": "native boot checked calls match Clang, dispatch scoped method pointers, preserve output on rejection, and run after cold boot"
     },
     "qemu_native_assembler_alignment": {
       "source_bytes": 2672,
-      "native_tool_bytes": 15687,
-      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
+      "native_tool_bytes": 15989,
+      "native_tool_sha256": "fd4804342c7c631e9fdbe52c75866bd307e6c92aab7faf4359558ddae987ebca",
       "default_tool_unchanged": true,
       "output_bytes": 4097,
       "clang_host_guest_sha256": "e94067dba0e0d109a14bc552ecc5255c1eacc80f5848b2b0258c9324b158ccc6",
-      "seed_volume_sha256": "4419429b09901c28dd1ef1c5fb537003bbfe1e9d4fb2407322854c224b2923df",
+      "seed_volume_sha256": "df99ee7b67f5b846ec14a97077c51e54d7b5fef4a8bd5d8df0d198affbcc9717",
       "verified_cold_exit_status": 73,
       "transcript": "native-assembler-alignment.txt",
       "suite_marker": "native alignment matches Clang and original boot tables, preserves committed output on rejection, and runs after cold boot"
@@ -1360,15 +1363,15 @@
         "boot/abi.inc",
         "boot/serial.inc"
       ],
-      "native_tool_bytes": 15687,
-      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
+      "native_tool_bytes": 15989,
+      "native_tool_sha256": "fd4804342c7c631e9fdbe52c75866bd307e6c92aab7faf4359558ddae987ebca",
       "source_pack_bytes": 11474,
       "source_pack_sha256": "b48f55858037851999ea5be43ae2f8e0ce62bd945bafffd6ce2ca798a45ae3b2",
       "raw_bytes": 1877,
       "host_guest_raw_sha256": "63eda35fdeceffb61e07c43f6c4d8d0a0c9440b240910957d2b125de732d22eb",
       "host_wrapped_efi_bytes": 3072,
       "host_wrapped_efi_sha256": "5f47ce6fe770d14fd9e088682b0ff578b84849eea902383fdea585ec1c3e31a4",
-      "seed_volume_sha256": "fc7663e74be6ff83fe48a672630966c2dc3a9e7d26678954e85d6e74b2616085",
+      "seed_volume_sha256": "2daa09f38dc463706a90123076bc8a8da9acaed4a36c4b0203580df2616fcd31",
       "verified_generation_change": [
         1,
         2
@@ -1383,8 +1386,8 @@
       "guest_efi_sha256": "5f47ce6fe770d14fd9e088682b0ff578b84849eea902383fdea585ec1c3e31a4",
       "guest_kernel_probe_bytes": 401,
       "guest_kernel_probe_sha256": "618a166933a926c83c403d80fed69caaab4ea666c8393d4aadd37c1ad43853c0",
-      "efi_seed_volume_sha256": "68f52696aa786226e2f18b1f6555e54567048fd53ad10d08ce2fcae672450b98",
-      "probe_seed_volume_sha256": "17348973e57c483b31ca295064543a586b679c2bdc0b88e41dd5e77929c39ef1",
+      "efi_seed_volume_sha256": "1f2570779ef15ce8fe3382cd64981ee58c8a755873069c55478d2e0cbf52901e",
+      "probe_seed_volume_sha256": "ac4f692d5e05104d4e2080c9e8615a716eb2bc7d0d5299b671ee3df4994b6732",
       "efi_generation_change": [
         1,
         3
@@ -1402,7 +1405,7 @@
     "qemu_native_assembler_incbin": {
       "output_bytes": 4361,
       "host_guest_sha256": "ebaa14d2d11f8b12e4c3fe5632683bebf377aec4c103135bc6edcfc21acc1ce3",
-      "seed_volume_sha256": "c0fd3a3a55536ece4b086ed23ee705b6c46874b97308297ddadc6527c6bd9488",
+      "seed_volume_sha256": "4e54afa0524ee23d3b42d2b88aa2e916e0fd3d4ad7ee36d647de393ed14fb741",
       "generation_change": [
         1,
         3
@@ -1482,8 +1485,8 @@
       "suite_marker": "V6 streamed publication exports exact large files, reopens cold, and preserves the active generation on pre-footer interruption"
     },
     "qemu_native_ivko": {
-      "assembler_bytes": 15687,
-      "assembler_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
+      "assembler_bytes": 15989,
+      "assembler_sha256": "fd4804342c7c631e9fdbe52c75866bd307e6c92aab7faf4359558ddae987ebca",
       "linker_bytes": 3090,
       "linker_sha256": "816d4487bf1195b299df590eba1331b013dc94c68c9663ce570d059b3e503d98",
       "pack_bytes": 6148,
@@ -1497,12 +1500,12 @@
       "full_kernel_bytes": 65536,
       "full_kernel_sha256": "201dec3c284a48159d8c5fb0b978d1b82e4c7a7838dd0a567f7ee35eb8171b76",
       "seed_sha256": {
-        "chain": "58a41efd1542e7bd128ccc5c2e78f31b067d63716ba5f1d7d809ed211139b13a",
+        "chain": "097c9c57a5482bdf6e10aa50edb4a5f53be006119fdae12de2b5a5fb5b717d43",
         "v5": "ac6eada3f0ca08da9b40ff225d6c71f457cadab684897a39d196abca156ad5bb",
         "full": "9ba9efbb3a88f848e0e7247e159d751a3c5934eb862fef72d91a5976b8992f78"
       },
       "export_sha256": {
-        "chain": "318efbd46f55454a392c214a9612a915656eaca8dccc6f17e970550709943474",
+        "chain": "59114de11df26aee078230725a8a25be77b6834ab0e0a6080cc2493e90381938",
         "v5": "ce58df17d7825acc4e796bec18c2608ba8c94fa145a85de18238600fdf6e90d6",
         "full": "3bffae7f922cc32bf5a01d79fb4193527af96e2a58b8cbd37fb6d4375e981f79"
       },
@@ -1547,15 +1550,15 @@
         },
         "seed.raw": {
           "bytes": 2125312,
-          "sha256": "63c40f1f7cb48624adc071ccc42bc529dc8002bd81001ed0d89d213472e0e9e7"
+          "sha256": "795955e8b985e4e17d753988cd9d43aa37b0b5925aea83c8f39f3156a9b28052"
         },
         "export.raw": {
           "bytes": 2125312,
-          "sha256": "9fbfde2e44a775a2a43b9654c71cbe1182e367c1d9af48e1b131521d752d9574"
+          "sha256": "eb980ed6a3a904278cc9a1ffc3c2359abb146bbe9f9ac5b93a02271cb827412c"
         },
         "trace.txt": {
           "bytes": 7514,
-          "sha256": "088f38d47e8918d70ff7a6139d105857e69dcd484aa249fa8b7f5796714dd79e"
+          "sha256": "2c8497d90bbd89eeb8354736f51847ba092b95f39809f46d3f314c8efe39b630"
         }
       },
       "generation_change": [
@@ -1602,15 +1605,15 @@
         },
         "seed.raw": {
           "bytes": 2125312,
-          "sha256": "4dc022681bd1fec6d9f1860c04b7850572108cdaf7bfa46701377362531f34bb"
+          "sha256": "710054995a9c112c2d81eb0530bc1ddaa7ad09843fd8f826baf2b7ca98249c24"
         },
         "export.raw": {
           "bytes": 2125312,
-          "sha256": "05f8e95f851194c89b8682d207ba165fc8fab6a564502d5bcb9c3124a5000b35"
+          "sha256": "9232180fcd3850a287ce15f1924fbad51702008b53991958b8dcf61a5b561759"
         },
         "trace.txt": {
           "bytes": 7250,
-          "sha256": "e473831ee2232ffc3726f3aebee2c21dbe78137daf0d21ca91fc160bb8c44e93"
+          "sha256": "d62469acb198125de6fa2dec5836ad7113d61343b7e42702b1d66d28d467f5ac"
         }
       },
       "generation_change": [
@@ -1625,8 +1628,8 @@
       "profiles": {
         "allow": {
           "head.ivko": {
-            "bytes": 781,
-            "sha256": "260cee8d256f32c2def32eff705984cbd4b9d043ed4477bac7fbbea94ff5bcbe"
+            "bytes": 1197,
+            "sha256": "bdd12466dd4d44c7b4ecd2d3b9bdd3c32b3147da2bde2af3a832040ddb04a545"
           },
           "unit.ivko": {
             "bytes": 970,
@@ -1640,9 +1643,13 @@
             "bytes": 246,
             "sha256": "1126c6a86d200cd0a6e93465b1317fe90c6a2baacac4bd64cd8d5cb1363887a2"
           },
-          "support.ivko": {
-            "bytes": 1189,
-            "sha256": "c66755ab61011c66702fb9fc358ea1b5811bccf9f9e1a99eaf3a9f045b02e30a"
+          "process.ivko": {
+            "bytes": 376,
+            "sha256": "3fcb61ae2312a280389ae7b0e4045f2a7e425cd049a7d91d2ef1203a66f110b5"
+          },
+          "init.ivko": {
+            "bytes": 996,
+            "sha256": "181a80c8f2cc576d80b5d17e9ca46bd3c12f515f117d308ba8ff21cc1e16b03c"
           },
           "pair.ivkb": {
             "bytes": 1924,
@@ -1652,35 +1659,47 @@
             "bytes": 2178,
             "sha256": "bda4a2cc50e04b0721e7624ca6c2973e2705a7fb2d8184ad898d4c09e9ce8a9f"
           },
+          "quad.ivkb": {
+            "bytes": 2562,
+            "sha256": "6bb3440a57275412aa8eae8015be4b5ccd23814d303542d349fe55374d155dd6"
+          },
           "modules.ivkb": {
-            "bytes": 3375,
-            "sha256": "5a50b1957f9144f4d0af62c782729bf51cc895b5ce0d818737e025eb89a372d5"
+            "bytes": 3566,
+            "sha256": "eb5daf1c9f7d3d92a08130231ba477c1b22a6a0dbef525b51fb99c3c6f98bdf9"
           },
           "kernel.bin": {
-            "bytes": 2658,
-            "sha256": "a50a61d8ce3b0459d637c23ce52335b6ae30b6208e8ca72a2b79ce1a07267fe5"
+            "bytes": 2984,
+            "sha256": "238133b40a0f22941d5c7ad62ea1ab7b82deaec05435147f147c40207340da8b"
           },
           "pack": {
-            "bytes": 12856,
-            "sha256": "935efddca09dd52e0c524d9df524ed68cfb9082f39fa112ec735304ac9bb6f43"
+            "bytes": 13971,
+            "sha256": "48d5e8ab89a6f2600c13eb3c5897d5857e73adce7940d0324678b23a824f315f"
+          },
+          "init.pack": {
+            "bytes": 9231,
+            "sha256": "1c41d35de23b87d6ce7f8bcc42a0022a86e0b28d21f4192b69d13e055aed21d1"
           },
           "trace.txt": {
-            "bytes": 3961,
-            "sha256": "7527b4e09baac48a8ae98b559cde11b0d80ec0712bae40ed4da4d48b480170f8"
+            "bytes": 4153,
+            "sha256": "4ba456955adc33b0086f1cceb6d609946a424dc0d1789c5e164279aca460d699"
+          },
+          "services.txt": {
+            "bytes": 2439,
+            "sha256": "034c7bd8879d81c9be2d08909a2b50810018d4ff3eb3fb9b914373bb7a8cb001"
           },
           "seed.raw": {
             "bytes": 2125312,
-            "sha256": "af753661b61cff5d6ff3b0c32a8fcfd4b0d1e51d7300066a8acdb941110aea8b"
+            "sha256": "7f94fe340830da1d6f8401faa3df0eeb30f07b5689e0c5bdcba24d40c8ee1f95"
           },
           "export.raw": {
             "bytes": 2125312,
-            "sha256": "b12d7793d8e77d651974fae94a26a737bcb232da0ef650435d64d3c4d9931eb7"
+            "sha256": "3d955135645eceb2af5461fe9550facee0722947d62599f3d6cf8b9c9c30d7a4"
           }
         },
         "deny": {
           "head.ivko": {
-            "bytes": 781,
-            "sha256": "3261429cddb9247e5b7c465f757f771ab92d46280421deff9a712c09a5ab0e43"
+            "bytes": 1197,
+            "sha256": "a0b5da8e96649dd0bc798f64c5002df2e7bc6be5469af67006bf3ab18f0fb91a"
           },
           "unit.ivko": {
             "bytes": 970,
@@ -1694,9 +1713,13 @@
             "bytes": 246,
             "sha256": "1126c6a86d200cd0a6e93465b1317fe90c6a2baacac4bd64cd8d5cb1363887a2"
           },
-          "support.ivko": {
-            "bytes": 1195,
-            "sha256": "b35aa6dccaab23deb9d807d56953fccb904c3f03b05905d61bb90f79bdcf8994"
+          "process.ivko": {
+            "bytes": 376,
+            "sha256": "3fcb61ae2312a280389ae7b0e4045f2a7e425cd049a7d91d2ef1203a66f110b5"
+          },
+          "init.ivko": {
+            "bytes": 1006,
+            "sha256": "f4d5bb9b3e699ebca51a2199c5b6f049f623614780d6bae2c1d86514dd62763b"
           },
           "pair.ivkb": {
             "bytes": 1924,
@@ -1706,43 +1729,57 @@
             "bytes": 2178,
             "sha256": "0b09262afbbe05a4e3ed63a42aefacc1870b9156e1dd36e7f1581e64f79f07e3"
           },
+          "quad.ivkb": {
+            "bytes": 2562,
+            "sha256": "11269b65a20834ea80bc511de573f7f400f96b8b334cc3cef485112632910cc7"
+          },
           "modules.ivkb": {
-            "bytes": 3381,
-            "sha256": "b0409d1e695dfb70cb4ffa4f17cac33a0c8e445df492779b9647709b48dcbf4b"
+            "bytes": 3576,
+            "sha256": "366c3f07345e8fbf97454221c0013072c14fa9c6a36a81d0c22029d2a0f9d3f1"
           },
           "kernel.bin": {
-            "bytes": 2664,
-            "sha256": "8d1a97ba4234b49533a367cde3e71236fea4971ce7c3b9507b724e05ffbb1532"
+            "bytes": 2994,
+            "sha256": "7f55fccd86cda0ab760c638b8f406624d62681b591ccb7e4ae9ce69f9bb462ff"
           },
           "pack": {
-            "bytes": 12861,
-            "sha256": "869a294cdd906f444e2b591282a2559c7911929287214b10758f910e315a815a"
+            "bytes": 13970,
+            "sha256": "3455436007edd54269c7abf8791b6889bd72e1e4093356333bdabded81734c84"
+          },
+          "init.pack": {
+            "bytes": 9231,
+            "sha256": "d3853f22417e9dd9118718cc381beec539c0d690bf0d3232d07b1d0dd1c82a0e"
           },
           "trace.txt": {
-            "bytes": 3959,
-            "sha256": "cd4ad3a94fb154aae47a22c5b6a102bdffbfaf8842dab0e8ce6876715cb1f3fb"
+            "bytes": 4151,
+            "sha256": "e4ef35ecbbfa91127c9fc5c86dc58004d1346319bd2d861480f024793458c6b2"
+          },
+          "services.txt": {
+            "bytes": 2439,
+            "sha256": "20feec918391f6bd2ab094fc606b87c23aa6d9797f7011cc4da03360ea00b92d"
           },
           "seed.raw": {
             "bytes": 2125312,
-            "sha256": "73610b186a047089b4477066ec01841948fd3c766767f48ccabd9c3a07c518f5"
+            "sha256": "d2e81e4ae7d3f949b1b69f5ced971d10af25ac16d5a862c353e203be269ed8bb"
           },
           "export.raw": {
             "bytes": 2125312,
-            "sha256": "ee9be9b4d33f08acd000cbb14fa88f52a9242742d5643ecd89e881227866c257"
+            "sha256": "da9502abfe3a86ac706a7dc2cefdbfd385f1368299870cb21365240cf5d9a581"
           }
         }
       },
       "generation_change": [
         1,
-        10
+        12
       ],
       "typed_relocations_per_profile": 18,
       "catalog_bytes": 288,
       "unchanged_bootstrap_profiles": 41,
+      "source_split_bootstrap_profiles": 40,
+      "source_split_bootstrap_sha256": "f8be0118d4f429f34494366991ec7980351b3549cd67b07fe23b22b5d812ad66",
       "bootstrap_parity_sha256": "18ada9a6eb93766eba593d4534e49dd4638d853c93b76648888e12bcb068a147",
-      "installed_disk_sha256": "4cb65c332915e0a5ec4d7d04b1f2cac6027bc5621f49feafa4e46512e2273a4c",
+      "installed_disk_sha256": "ce618674d73da852241ce3a5dcf05c70687043b9116ec41d00ebdd3f19e60157",
       "installed_transcript": "native-launch-installed.txt",
-      "suite_marker": "native V2 builds and boots the original launch catalog under both volume policies"
+      "suite_marker": "native V2 builds every launch catalog program and runs the process and init services under both volume policies"
     }
   },
   "work_directory": "independent",
