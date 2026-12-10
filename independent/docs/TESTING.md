@@ -85,6 +85,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest conditional assembly | Kernel storage guards, signed comparisons, nested alternatives and symbol tests, malformed-input rollback, byte parity with Clang, and cold boot |
 | Guest logical expressions | Original kernel profile guards and surface definitions, signed comparison values, logical precedence, rejection without an output change, byte parity with Clang, and cold boot |
 | Guest UEFI macros | Original boot-loader macro, named and numeric indirect-call displacements, simulated method dispatch, Clang byte parity, rejected inputs preserving output, and cold boot |
+| Guest alignment | Original boot table padding, IVX header offsets, explicit fill, max skip, page boundary, Clang byte parity, and cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -344,6 +345,13 @@ the expected executable runs after a cold boot. Its transcript is
 macro definitions and calls across CRLF file boundaries. The invocation
 rejects an unknown formal in another source and leaves the prior executable
 available after restart. Its transcript is `native-assembler-scoped-macro.txt`.
+
+The alignment fixture assembles original loader GUID and UTF-16 path data
+alongside the kernel catalog's alignment and first zero record. It checks
+optimized NOPs, explicit fill, and max skip. Its final marker sits at file
+offset 4,096, and the 4,097-byte image matches Clang and runs after cold boot.
+Invalid directives preserve the prior volume state. The transcript is
+`native-assembler-alignment.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

@@ -1400,6 +1400,41 @@ native_pass:
 .Lparse_directive:
     mov rax, rsi
     sub rax, rdi
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp eax, 8
+    je .Lcheck_p2align
+    cmp eax, 7
+    jne .Ldirective_size
+    mov r8d, [rdi + 1]
+    or r8d, 0x20202020
+    cmp r8d, 0x696c6162  # bali
+    jne .Ldirective_size
+    movzx r8d, word ptr [rdi + 5]
+    or r8w, 0x2020
+    cmp r8w, 0x6e67  # gn
+    jne .Lpass_error
+    xor r8d, r8d
+    jmp .Lalignment_directive
+.Lcheck_p2align:
+    mov r8d, [rdi + 1]
+    or r8d, 0x20202020
+    cmp r8d, 0x6c613270  # p2al
+    jne .Lpass_error
+    mov r8d, [rdi + 4]
+    or r8d, 0x20202020
+    cmp r8d, 0x6e67696c  # lign
+    jne .Lpass_error
+    mov r8d, 1
+.Lalignment_directive:
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
+    je .Lpass_error
+    mov rdi, rdx
+    mov rsi, rcx
+    call native_alignment
+    jc .Lpass_error
+    jmp .Lnext_line
+.Ldirective_size:
+.endif
     cmp eax, 4
     je .Lconstant_directive
     cmp eax, 5
@@ -1883,6 +1918,147 @@ native_data_fields:
     pop rbp
     pop rbx
     ret
+
+.ifdef INVARIANT_NATIVE_INCLUDE
+# RDI..RSI is the operand span. R8D selects exponent (1) or byte (0)
+# alignment. Advance R15 by the complete padding only after validation.
+native_alignment:
+    push rbx
+    push rbp
+    push r13
+    push r14
+    sub rsp, 8
+    mov rbx, rsi
+    mov r14d, r8d
+    call native_alignment_field
+    call native_eval_constant
+    jc .Lalignment_bad
+    test r14d, r14d
+    jz .Lalignment_bytes
+    cmp rax, 12
+    ja .Lalignment_bad
+    mov ecx, eax
+    mov eax, 1
+    shl eax, cl
+.Lalignment_bytes:
+    mov ecx, 1
+    test rax, rax
+    cmove rax, rcx
+    dec rax
+    cmp rax, 4095
+    ja .Lalignment_bad
+    lea ecx, [rax + 1]
+    test eax, ecx
+    jnz .Lalignment_bad
+    mov ecx, NAS_OUTPUT
+    sub ecx, r15d
+    and ecx, eax
+    mov ebp, ecx
+    mov r14d, 0x90
+    cmp r13, rbx
+    je .Lalignment_size
+
+    lea rdi, [r13 + 1]
+    call native_alignment_field
+    cmp rdi, rsi
+    jne .Lalignment_fill
+    cmp r13, rbx
+    je .Lalignment_bad
+    jmp .Lalignment_max
+.Lalignment_fill:
+    call native_eval_constant
+    jc .Lalignment_bad
+    cmp rax, 255
+    ja .Lalignment_bad
+    mov r14d, eax
+    cmp r13, rbx
+    je .Lalignment_size
+.Lalignment_max:
+    lea rdi, [r13 + 1]
+    call native_alignment_field
+    cmp r13, rbx
+    jne .Lalignment_bad
+    call native_eval_constant
+    jc .Lalignment_bad
+    test rax, rax
+    jle .Lalignment_bad
+    cmp rax, rbp
+    jb .Lalignment_ok
+.Lalignment_size:
+    lea eax, [r15 + rbp]
+    cmp eax, [r12 + NAS_OUTPUT_LIMIT]
+    ja .Lalignment_bad
+    cmp dword ptr [r12 + NAS_PASS], 1
+    je .Lalignment_advance
+    mov rdi, r15
+    cmp r14d, 0x90
+    je .Lalignment_nops
+    mov eax, r14d
+    mov ecx, ebp
+    rep stosb
+    jmp .Lalignment_advance
+
+.Lalignment_nops:
+    mov r8d, ebp
+    lea r9, [rip + native_alignment_nops]
+.Lalignment_nop_next:
+    test r8d, r8d
+    jz .Lalignment_advance
+    mov ecx, 10
+    cmp ecx, r8d
+    cmova ecx, r8d
+    sub r8d, ecx
+    # Entries 1..10 are packed at triangular offsets.
+    lea eax, [rcx - 1]
+    imul eax, ecx
+    shr eax, 1
+    lea rsi, [r9 + rax]
+    rep movsb
+    jmp .Lalignment_nop_next
+.Lalignment_advance:
+    add r15, rbp
+.Lalignment_ok:
+    clc
+    jmp .Lalignment_return
+.Lalignment_bad:
+    stc
+.Lalignment_return:
+    lea rsp, [rsp + 8]
+    pop r14
+    pop r13
+    pop rbp
+    pop rbx
+    ret
+
+# Trim the next comma-delimited field and retain its raw end in R13.
+native_alignment_field:
+    mov r13, rdi
+.Lalignment_scan:
+    cmp r13, rbx
+    jae .Lalignment_scanned
+    cmp byte ptr [r13], ','
+    je .Lalignment_scanned
+    inc r13
+    jmp .Lalignment_scan
+.Lalignment_scanned:
+    mov rsi, r13
+    jmp native_trim
+
+native_alignment_nops:
+    .byte 0x90
+    .byte 0x66, 0x90
+    .byte 0x0f, 0x1f, 0x00
+    .byte 0x0f, 0x1f, 0x40, 0x00
+    .byte 0x0f, 0x1f, 0x44, 0x00, 0x00
+    .byte 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00
+    .byte 0x0f, 0x1f, 0x80, 0x00, 0x00, 0x00, 0x00
+    .byte 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00
+    .byte 0x66, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00
+    .byte 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00
+.if (. - native_alignment_nops) != 55
+    .error "native alignment NOP table must include widths 1 through 10"
+.endif
+.endif
 
 # Accept precisely two bare labels and a minus. Keep constant overflow
 # errors distinct when both names denote preceding constants.
