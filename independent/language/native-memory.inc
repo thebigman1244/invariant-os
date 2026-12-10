@@ -1,5 +1,6 @@
 .equ NAS_MEM_INDEX_SHIFT, 4
 .equ NAS_MEM_SCALE_SHIFT, 8
+.equ NAS_MEM_ADDRESS32, 1 << 12
 
 # Parse one complete memory operand. RDI/RSI stay intact. EAX holds the
 # packed address and ECX the qualifier width (zero when omitted). EDX is
@@ -121,6 +122,12 @@ native_memory:
 .Lmemory_index:
     call native_address_register
     jc .Lmemory_bad
+.ifdef INVARIANT_NATIVE_INCLUDE
+    mov ecx, eax
+    or ecx, r12d
+    test ecx, NAS_MEM_ADDRESS32
+    jnz .Lmemory_bad
+.endif
     cmp eax, 4  # RSP cannot serve as an index. R12 uses REX.X.
     je .Lmemory_bad
     shl eax, NAS_MEM_INDEX_SHIFT
@@ -230,7 +237,7 @@ native_memory:
     pop rdi
     ret
 
-# Read one 64-bit address register, leaving the remaining operand span.
+# Read one address register, leaving the remaining operand span.
 native_address_register:
     mov r11, rsi
     mov rsi, rdi
@@ -256,8 +263,21 @@ native_address_register:
     mov ecx, eax
     and ecx, 0x30
     cmp ecx, 0x10
+.ifdef INVARIANT_NATIVE_INCLUDE
+    je .Laddress_register_64
+    test ecx, ecx
+    jnz .Laddress_register_bad
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
     jne .Laddress_register_bad
     and eax, 15
+    or eax, NAS_MEM_ADDRESS32
+    jmp .Laddress_register_ready
+.Laddress_register_64:
+.else
+    jne .Laddress_register_bad
+.endif
+    and eax, 15
+.Laddress_register_ready:
     mov edx, eax
     mov rdi, rsi
     mov rsi, r11
@@ -291,6 +311,13 @@ native_emit_memory:
 .Lmemory_emit_address:
     test eax, NAS_MEM_RIP
     jnz .Lmemory_emit_rip
+.ifdef INVARIANT_NATIVE_INCLUDE
+    test eax, NAS_MEM_ADDRESS32
+    jz .Lmemory_emit_default_address
+    mov byte ptr [rbx], 0x67
+    inc rbx
+.Lmemory_emit_default_address:
+.endif
     mov r10d, eax
     mov r11d, edx
     mov edi, eax

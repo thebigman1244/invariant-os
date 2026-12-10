@@ -141,6 +141,13 @@ native_encode:
 .Lencode_external_rel32:
     cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OBJECT_CODE
     jne .Lencode_bad
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
+    jne .Lencode_find_external
+    cmp r13b, 0xe8
+    jne .Lencode_bad
+.Lencode_find_external:
+.endif
     call native_find_declaration
     jc .Lencode_bad
     cmp byte ptr [r10 + NAS_DECL_KIND], NAS_IMPORT
@@ -175,7 +182,12 @@ native_encode:
 .ifdef INVARIANT_NATIVE_INCLUDE
 .Lencode_raw:
     cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+    je .Lencode_raw_allowed
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
     jne .Lencode_bad
+.Lencode_raw_allowed:
+    cmp ecx, 16
+    je .Lencode_setc
     cmp ecx, 11
     jb .Lencode_raw_fixed
     je .Lencode_prefix
@@ -187,6 +199,26 @@ native_encode:
     test r13w, 0xff00
     setnz cl
     jmp .Lencode_fixed
+.Lencode_setc:
+    mov rdi, r14
+    mov rsi, r15
+    call native_register
+    jc .Lencode_bad
+    mov ecx, eax
+    and ecx, 0x30
+    cmp ecx, 0x30
+    jne .Lencode_bad
+    mov r12d, eax
+    mov edi, eax
+    xor esi, esi
+    call native_rex
+    jc .Lencode_bad
+    mov word ptr [rbx], 0x920f
+    and r12d, 7
+    or r12d, 0xc0
+    mov [rbx + 2], r12b
+    add rbx, 3
+    jmp .Lencode_done
 .Lencode_prefix:
     mov rdi, r14
     mov rsi, r15
@@ -194,10 +226,17 @@ native_encode:
     jc .Lencode_bad
     movabs rcx, 0x71736f7473  # stosq
     cmp rax, rcx
-    jne .Lencode_bad
+    jne .Lencode_rep_byte
     mov [rbx], r13w
     mov byte ptr [rbx + 2], 0xab
     add rbx, 3
+    jmp .Lencode_done
+.Lencode_rep_byte:
+    movabs rcx, 0x6273766f6d  # movsb
+    cmp rax, rcx
+    jne .Lencode_bad
+    mov word ptr [rbx], 0xa4f3
+    add rbx, 2
     jmp .Lencode_done
 .Lencode_loop:
     mov rdi, r14
@@ -1067,7 +1106,10 @@ native_find_constant:
 native_encode_value:
 .ifdef INVARIANT_NATIVE_INCLUDE
     cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+    je .Lencode_expression_value
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
     jne native_operand_value
+.Lencode_expression_value:
     sub rsp, 8
     call native_eval_constant
     lea rsp, [rsp + 8]
@@ -1691,6 +1733,9 @@ native_mnemonics:
     native_mnemonic jg, 5, 0x0f, 0x8f
     native_mnemonic int, 6, 0xcd
 .ifdef INVARIANT_NATIVE_INCLUDE
+    native_mnemonic clc, 10, 0xf8
+    native_mnemonic stc, 10, 0xf9
+    native_mnemonic setc, 16, 0
     native_mnemonic cld, 10, 0xfc
     native_mnemonic cli, 10, 0xfa
     native_mnemonic hlt, 10, 0xf4

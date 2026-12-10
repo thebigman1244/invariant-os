@@ -63,6 +63,14 @@
 .ifdef INVARIANT_NATIVE_INCLUDE
 .equ NAS_CONST_BASE, 92
 .equ NAS_RAW_END, NAS_TARGET_PAGES  # Raw mode has no IVX2 header.
+.equ NAS_KERNEL_MODE, NAS_TARGET_PAGES
+.equ NAS_KERNEL_OBJECT, -1
+.equ NAS_KERNEL_DECL_LIMIT, 16
+.equ NAS_STREAM_BEGIN, 45
+.equ NAS_STREAM_APPEND, 46
+.equ NAS_STREAM_COMMIT, 47
+.equ NAS_STREAM_ABORT, 48
+.equ NAS_STREAM_COMMIT_LIMIT, 512
 .equ NAS_RAW_CONSTANTS, 2160
 .equ NAS_RAW_CONST_LIMIT, 119
 .equ NAS_RAW_CONSTANTS_END, NAS_RAW_CONSTANTS + NAS_RAW_CONST_LIMIT * NAS_CONST_STRIDE
@@ -91,7 +99,6 @@
 .equ NAS_INCLUDE_SELECTED, NAS_INCLUDE_TEXT + 4
 .equ NAS_INCLUDE_FRAMES, NAS_INCLUDE_SELECTED + 4  # end and record, each dword
 .equ NAS_INCLUDE_SCRATCH, NAS_INCLUDE_FRAMES + (NAS_INCLUDE_DEPTH_LIMIT + 1) * 8
-.equ NAS_INCBIN_USED, NAS_RELOC_CURSOR  # Raw mode never emits object relocations.
 .equ NAS_INCBIN_PREPASS, NAS_INCLUDE_SCRATCH + NAS_INCLUDE_PATH_BYTES
 .equ NAS_INCBIN_STRIDE, 16
 .equ NAS_INCBIN_BYTES, NAS_INCLUDE_PACK_LIMIT * NAS_INCBIN_STRIDE
@@ -105,8 +112,12 @@
 .equ NAS_MACRO_TEXT, NAS_MACRO_TABLE + NAS_MACRO_LIMIT * NAS_MACRO_STRIDE
 .equ NAS_MACRO_TEXT_BYTES, 512
 .equ NAS_INCBIN_CACHE, NAS_MACRO_TEXT
+.equ NAS_INCBIN_USED, NAS_MACRO_TEXT + NAS_MACRO_TEXT_BYTES
 .if NAS_INCBIN_BYTES > NAS_MACRO_TEXT_BYTES || NAS_INCBIN_PREPASS + NAS_INCBIN_BYTES > NAS_DECLARATIONS
     .error "binary include cache exceeds its phase-specific workspace"
+.endif
+.if NAS_INCBIN_USED + 4 > NAS_RAW_CONSTANTS || NAS_DECLARATIONS + NAS_KERNEL_DECL_LIMIT * NAS_DECL_STRIDE > NAS_MACRO_TEXT
+    .error "kernel object declarations or binary include state exceed their workspace"
 .endif
 .if NAS_MACRO_TEXT + NAS_MACRO_TEXT_BYTES > NAS_RAW_CONSTANTS || NAS_RAW_CONSTANTS_END > NAS_AUX_HANDLE
     .error "raw constants overlap transient macro or capability metadata"
@@ -169,6 +180,8 @@ native_main:
     je .Lfirst_pass
 .ifdef INVARIANT_NATIVE_INCLUDE
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    je .Lfirst_pass
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
     je .Lfirst_pass
 .endif
     cmp qword ptr [r12 + NAS_SOURCE_END], NAS_SOURCE + NAS_LEGACY_BYTES
@@ -278,6 +291,12 @@ native_main:
     jmp .Lwrite_output
 .Lobject_header:
     mov dword ptr [rsi], 0x4f585649  # IVXO
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
+    jne .Lobject_header_body
+    mov dword ptr [rsi], 0x4f4b5649  # IVKO kernel object
+.Lobject_header_body:
+.endif
     sub r13d, NAS_OBJECT_CODE
     cmp r14d, -1
     je .Lobject_entry_ready
@@ -292,6 +311,52 @@ native_main:
     mov r13d, [r12 + NAS_RELOC_CURSOR]
     sub r13d, NAS_OUTPUT
 .Lwrite_output:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
+    jne .Lwrite_legacy
+
+    # The bounded IVKO result fits one page-contained append. V5 and
+    # earlier kernels still publish through the original replacement path.
+    mov rdi, [r12 + NAS_OUTPUT_HANDLE]
+    mov esi, r13d
+    mov rdx, [r12 + NAS_INPUT_HANDLE]
+    mov eax, NAS_STREAM_BEGIN
+    int 0x80
+    cmp rax, -38
+    je .Lwrite_legacy
+    cmp rax, -30
+    je .Lwrite_legacy
+    test rax, rax
+    jle .Lio_error
+    mov r14, rax
+    mov rdi, r14
+    mov esi, NAS_OUTPUT
+    mov edx, r13d
+    xor r10d, r10d
+    mov eax, NAS_STREAM_APPEND
+    int 0x80
+    cmp rax, r13
+    jne .Lstream_abort
+
+    mov r15d, NAS_STREAM_COMMIT_LIMIT
+.Lstream_commit:
+    mov rdi, r14
+    mov eax, NAS_STREAM_COMMIT
+    int 0x80
+    test rax, rax
+    jz .Lwrite_success
+    cmp rax, 1
+    jne .Lstream_abort
+    dec r15d
+    jnz .Lstream_commit
+.Lstream_abort:
+    mov rdi, r14
+    mov eax, NAS_STREAM_ABORT
+    int 0x80
+    jmp .Lio_error
+.Lwrite_legacy:
+    mov esi, NAS_OUTPUT
+.endif
     mov rdi, [r12 + NAS_OUTPUT_HANDLE]
     mov edx, r13d
     mov eax, 17
@@ -329,6 +394,9 @@ native_main:
     int 0x80
     cmp rax, r13
     jne .Lio_error
+.ifdef INVARIANT_NATIVE_INCLUDE
+.Lwrite_success:
+.endif
     xor edi, edi
     jmp .Lexit
 .Lassembly_error:
@@ -368,13 +436,19 @@ native_expand_include:
     mov r14d, [r12 + NAS_SOURCE_END]
     mov r15d, [r12 + NAS_OUTPUT_LIMIT]
     sub r15d, NAS_OUTPUT
+    mov eax, NAS_SOURCE_BYTES
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
+    cmove r15d, eax
     mov dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], 0
     mov dword ptr [r12 + NAS_INCLUDE_DEPTH], 0
     mov dword ptr [r12 + NAS_INCLUDE_EXPANSIONS], 0
     mov dword ptr [r12 + NAS_MACRO_COUNT], 0
     mov dword ptr [r12 + NAS_MACRO_EXPANSIONS], 0
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    je .Linclude_init_binary
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
     jne .Linclude_start
+.Linclude_init_binary:
     mov dword ptr [r12 + NAS_INCBIN_USED], 0
     lea rdi, [r12 + NAS_INCBIN_PREPASS]
     mov ecx, NAS_INCBIN_BYTES / 4
@@ -433,7 +507,10 @@ native_expand_include:
     jmp .Linclude_splice
 .Linclude_directive:
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    je .Linclude_find_binary
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
     jne .Linclude_text_directive
+.Linclude_find_binary:
     call native_incbin_line
     jnc .Linclude_binary
 .Linclude_text_directive:
@@ -632,7 +709,10 @@ native_expand_include:
     cmp dword ptr [r12 + NAS_CONDITION_DEPTH], 0
     jne .Linclude_prepass_invalid
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    je .Linclude_cache_binary
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
     jne .Linclude_prepass_done
+.Linclude_cache_binary:
     cmp dword ptr [r12 + NAS_INCBIN_USED], 0
     je .Linclude_prepass_done
     # Move the cache before pass one reuses the label region.
@@ -1603,7 +1683,10 @@ native_pass:
     call native_incbin_token
     jc .Ldirective_size_seven
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    je .Lpass_binary_allowed
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
     jne .Lpass_error
+.Lpass_binary_allowed:
     mov rdi, rdx
     call native_emit_incbin
     jc .Lpass_error
@@ -1759,7 +1842,14 @@ native_pass:
     mov r8d, 2
 .Ldata_fields:
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
+.ifdef INVARIANT_NATIVE_INCLUDE
+    jne .Ldata_fields_allowed
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
+    jne .Lpass_error
+.Ldata_fields_allowed:
+.else
     je .Lpass_error
+.endif
     mov rdi, rdx
     mov rsi, rcx
     call native_data_fields
@@ -2456,6 +2546,18 @@ native_select_mode:
     mov dword ptr [r12 + NAS_CONST_BASE], NAS_METADATA + NAS_RAW_CONSTANTS
     jmp .Lselect_source_start
 .Lselect_standard:
+    cmp edx, 8
+    jne .Lselect_legacy_modes
+    mov rax, [rdi]
+    movabs r8, 0x2020202020202000
+    or rax, r8
+    movabs r8, 0x7463656a626f6b2e  # .kobject
+    cmp rax, r8
+    jne .Lselect_legacy_modes
+    mov dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
+    mov dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
+    jmp .Lselect_source_start
+.Lselect_legacy_modes:
 .endif
     cmp edx, 7
     jb .Lselect_mode_done
@@ -2585,7 +2687,15 @@ native_record_declaration:
     call native_find_declaration
     jnc .Ldeclaration_bad
     mov r10d, [r12 + NAS_DECL_END]
+.ifdef INVARIANT_NATIVE_INCLUDE
+    mov eax, NAS_METADATA + NAS_CONSTANTS
+    mov ecx, NAS_METADATA + NAS_DECLARATIONS + NAS_KERNEL_DECL_LIMIT * NAS_DECL_STRIDE
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
+    cmove eax, ecx
+    cmp r10d, eax
+.else
     cmp r10d, NAS_METADATA + NAS_CONSTANTS
+.endif
     jae .Ldeclaration_bad
     mov r8d, [rsp]
     mov [r10 + NAS_DECL_NAME], edi
