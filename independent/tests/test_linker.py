@@ -81,6 +81,34 @@ class LinkerTests(unittest.TestCase):
         self.assertEqual(forward[HEADER.size:], bytes.fromhex("e801000000 c3 bf49000000 c3"))
         self.assertEqual(reverse[HEADER.size:], bytes.fromhex("bf49000000 c3 e8f5ffffff c3"))
 
+    def test_cross_module_rip_references_relocate_in_both_orders(self):
+        source = ".extern shared\n" + task("lea r11, [rip + shared]\ncmp eax, [rip + shared]\nret")
+        main = assemble_object(source)
+        helper = assemble_object(".global shared\nshared: ret")
+        self.assertEqual(decode_object(main).relocations, ((3, "shared"), (9, "shared")))
+        forward = link_objects((main, helper))
+        reverse = link_objects((helper, main))
+        self.assertEqual(forward[HEADER.size:], bytes.fromhex("4c 8d 1d 07000000 3b 05 01000000 c3 c3"))
+        self.assertEqual(reverse[HEADER.size:], bytes.fromhex("c3 4c 8d 1d f8ffffff 3b 05 f2ffffff c3"))
+        self.assertEqual(HEADER.unpack_from(reverse)[3], HEADER.size + 1)
+        with self.assertRaisesRegex(LinkError, "unresolved external symbol 'shared'"):
+            link_objects((main,))
+
+    def test_rip_relative_relocations_require_exact_fields_and_targets(self):
+        valid = decode_object(assemble_object(".extern shared\n" + task("lea rax, [rip + shared]\nret")))
+        helper = assemble_object(".global shared\nshared: ret")
+        cases = (
+            (module(bytes.fromhex("49 8d 05 00000000 c3")), "invalid prefix on RIP-relative"),
+            (module(bytes.fromhex("4a 8d 05 00000000 c3")), "invalid prefix on RIP-relative"),
+            (module(bytes.fromhex("48 8d 05 faffffff c3")), "reference.*leaves its instruction layout"),
+            (module(bytes.fromhex("48 8d 05 0000")), "truncated instruction"),
+            (encode_object(replace(valid, relocations=((4, "shared"),))), "outside a branch operand"),
+            (encode_object(replace(valid, code=bytes.fromhex("48 8d 05 01000000 c3"))), "nonzero placeholder"),
+        )
+        for obj, pattern in cases:
+            with self.subTest(pattern=pattern), self.assertRaisesRegex(LinkError, pattern):
+                link_objects((obj, helper))
+
     def test_own_module_links_to_direct_bytes_with_all_supported_opcode_classes(self):
         body = """mov r15, -1
 mov r9d, 4

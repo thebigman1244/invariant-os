@@ -1,10 +1,12 @@
 .equ NAS_MEM_INDEX_SHIFT, 4
 .equ NAS_MEM_SCALE_SHIFT, 8
 .equ NAS_MEM_HAS_INDEX, 1 << 10
+.equ NAS_MEM_RIP, 1 << 11
 
-# Parse one complete base/index/displacement span. RDI/RSI stay intact.
-# EAX holds the packed base, index and scale. EDX is the signed displacement
-# and ECX the qualifier width (zero when omitted).
+# Parse one complete memory operand. RDI/RSI stay intact. EAX holds the
+# packed address and ECX the qualifier width (zero when omitted). EDX is
+# the signed displacement or, for RIP-relative operands, the symbol start
+# address with its exclusive end in R8D.
 native_memory:
     push rdi
     push rsi
@@ -64,6 +66,18 @@ native_memory:
     inc rdi
     dec rsi
     call native_trim
+    lea rax, [rdi + 3]
+    cmp rax, rsi
+    jae .Lmemory_register
+    mov ax, [rdi]
+    or ax, 0x2020
+    cmp ax, 0x6972  # ri
+    jne .Lmemory_register
+    mov al, [rdi + 2]
+    or al, 0x20
+    cmp al, 'p'
+    je .Lmemory_rip
+.Lmemory_register:
     call native_address_register
     jc .Lmemory_bad
     mov r12d, eax
@@ -148,6 +162,24 @@ native_memory:
     neg eax
 .Lmemory_displacement:
     mov edx, eax
+    jmp .Lmemory_ok
+
+.Lmemory_rip:
+    add rdi, 3
+    call native_trim
+    cmp rdi, rsi
+    jae .Lmemory_bad
+    cmp byte ptr [rdi], '+'
+    jne .Lmemory_bad
+    inc rdi
+    call native_trim
+    call native_identifier
+    jc .Lmemory_bad
+    cmp rax, rsi
+    jne .Lmemory_bad
+    mov r12d, NAS_MEM_RIP
+    mov edx, edi
+    mov r8d, esi
 .Lmemory_ok:
     mov eax, r12d
     mov ecx, ebp
@@ -200,18 +232,22 @@ native_address_register:
     stc
     ret
 
-# EAX packed address, EDX displacement, ECX qualifier, R12D encoded register,
-# R13B opcode. Advance RBX past the shortest canonical memory encoding.
+# EAX packed address, EDX displacement or symbol start, ECX qualifier,
+# R8D symbol end for RIP-relative addressing, R12D register, R13B opcode.
+# Advance RBX past the memory encoding. For RIP-relative fields, return
+# EDX=1 with RDI..RSI naming the symbol and RBX pointing at its rel32 field.
 native_emit_memory:
     test ecx, ecx
     jz .Lmemory_width_ok
-    mov r8d, r12d
-    shr r8d, 4
-    inc r8d
-    shl r8d, 5
-    cmp ecx, r8d
+    mov r9d, r12d
+    shr r9d, 4
+    inc r9d
+    shl r9d, 5
+    cmp ecx, r9d
     jne .Lmemory_emit_bad
 .Lmemory_width_ok:
+    test eax, NAS_MEM_RIP
+    jnz .Lmemory_emit_rip
     mov r10d, eax
     mov r11d, edx
     mov edi, r12d
@@ -276,6 +312,23 @@ native_emit_memory:
     mov [rbx], r11d
     add rbx, 4
 .Lmemory_emit_ok:
+    xor edx, edx
+    ret
+.Lmemory_emit_rip:
+    mov r10d, edx
+    mov edi, r12d
+    and edi, 16  # W comes from the register width. B and X stay clear.
+    mov esi, r12d
+    call native_rex
+    mov eax, r12d
+    and eax, 7
+    lea eax, [rax * 8 + 5]
+    mov [rbx], r13b
+    mov [rbx + 1], al
+    add rbx, 2
+    mov edi, r10d
+    mov esi, r8d
+    mov edx, 1
     clc
     ret
 .Lmemory_emit_bad:
