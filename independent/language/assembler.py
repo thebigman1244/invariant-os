@@ -39,6 +39,7 @@ MACRO_EXPANSION_LIMIT = 128
 MACRO_EXPANSION_BYTES = 512
 UNSIGNED_INTEGER = r"(?:0[xX][0-9a-fA-F]+|[0-9]+)"
 INTEGER = re.compile(r"[+-]?" + UNSIGNED_INTEGER)
+RAW_CHARACTER = re.compile(r"'([\x20-\x7e])'")
 CONSTANT_ATOM = re.compile(UNSIGNED_INTEGER + "|" + LABEL.pattern)
 CONSTANT_SIGNED_ATOM = re.compile(INTEGER.pattern + "|" + LABEL.pattern)
 CONSTANT_OPERATOR = re.compile(r"<<|>>|[*/+\-&|]")
@@ -56,6 +57,7 @@ SPACES = re.compile(r"[ \t]*")
 WORD_BREAK = re.compile(r"[ \t]+")
 PHYSICAL_LINE = re.compile(r"[^\r\n]*(?:\r\n|[\r\n]|$)")
 CONSTANT_LIMIT = 56
+RAW_CONSTANT_LIMIT = 119
 CONSTANT_GROUP_LIMIT = 8
 I64_MIN = -(1 << 63)
 I64_MAX = (1 << 63) - 1
@@ -112,6 +114,7 @@ SHIFT_EXTENSIONS = frozenset(SHIFT_OPS.values())
 SHIFT_GROUPS = frozenset((0xc0, 0xc1, 0xd0, 0xd1, 0xd2, 0xd3))
 EXTEND_OPS = {"movzx": 0xb6, "movsx": 0xbe, "movsxd": 0x63}
 FIXED_OPS = {"nop": b"\x90", "ret": b"\xc3", "ud2": b"\x0f\x0b"}
+RAW_FIXED = {"cli": b"\xfa", "cld": b"\xfc", "hlt": b"\xf4", "lodsb": b"\xac", "pause": b"\xf3\x90"}
 BRANCH_OPS = {
     "jmp": b"\xe9",
     "call": b"\xe8",
@@ -174,9 +177,14 @@ def immediate(text, width):
     return value
 
 
-def constant_term(text, constants):
+def constant_term(text, constants, raw=False):
+    character = RAW_CHARACTER.fullmatch(text) if raw else None
+    if character is not None:
+        return ord(character[1])
     if INTEGER.fullmatch(text):
         value = immediate(text, 64)
+        if raw and text.startswith(("0x", "0X")) and value > I64_MAX:
+            value -= 1 << 64
         if I64_MIN <= value <= I64_MAX:
             return value
         raise AssemblyError("constant term must fit a signed 64-bit integer")
@@ -213,7 +221,7 @@ def constant_operation(op, left, right):
 
 
 def constant_expression(
-    expression, constants, cursor=0, minimum_precedence=1, depth=0, allow_sign=True, *, logical=False,
+    expression, constants, cursor=0, minimum_precedence=1, depth=0, allow_sign=True, *, logical=False, raw=False,
 ):
     cursor = SPACES.match(expression, cursor).end()
     negations = 0
@@ -226,16 +234,18 @@ def constant_expression(
     if expression.startswith("(", cursor):
         if depth == CONSTANT_GROUP_LIMIT:
             raise AssemblyError(f"constant expression exceeds {CONSTANT_GROUP_LIMIT} nested groups")
-        value, cursor = constant_expression(expression, constants, cursor + 1, depth=depth + 1, logical=logical)
+        value, cursor = constant_expression(expression, constants, cursor + 1, depth=depth + 1,
+                                            logical=logical, raw=raw)
         if not expression.startswith(")", cursor):
             raise AssemblyError("expected closing parenthesis in constant expression")
         cursor += 1
     else:
         atom = CONSTANT_SIGNED_ATOM if allow_sign else CONSTANT_ATOM
-        term = atom.match(expression, cursor)
+        character = RAW_CHARACTER.match(expression, cursor) if raw else None
+        term = character or atom.match(expression, cursor)
         if term is None:
             raise AssemblyError("invalid constant expression")
-        value = constant_term(term[0], constants)
+        value = constant_term(term[0], constants, raw)
         cursor = term.end()
 
     if negations:
@@ -257,7 +267,7 @@ def constant_expression(
             raise AssemblyError("invalid condition expression: chained comparisons")
         amount, cursor = constant_expression(
             expression, constants, operator.end(), precedence + 1, depth,
-            allow_sign=comparison is not None or op in LOGICAL_OPERATORS, logical=logical,
+            allow_sign=comparison is not None or op in LOGICAL_OPERATORS, logical=logical, raw=raw,
         )
         if comparison is not None:
             value = -int(comparison(value, amount))
@@ -268,28 +278,29 @@ def constant_expression(
             value = constant_operation(op, value, amount)
 
 
-def define_constant(operands, constants):
+def define_constant(operands, constants, raw=False):
     require_operands(".equ", operands, 2)
     name, expression = operands
     if not SYMBOL.fullmatch(name) or name.lower() in REGISTERS or name.lower() == "rip":
         raise AssemblyError(f"invalid constant name {name!r}")
     if name in constants:
         raise AssemblyError(f"duplicate constant {name!r}")
-    if len(constants) == CONSTANT_LIMIT:
-        raise AssemblyError(f".equ exceeds {CONSTANT_LIMIT} definitions")
+    limit = RAW_CONSTANT_LIMIT if raw else CONSTANT_LIMIT
+    if len(constants) == limit:
+        raise AssemblyError(f".equ exceeds {limit} definitions")
 
-    value, cursor = constant_expression(expression, constants, logical=True)
+    value, cursor = constant_expression(expression, constants, logical=True, raw=raw)
     if cursor != len(expression):
         raise AssemblyError("invalid constant expression")
     constants[name] = value
 
 
-def condition_value(directive, arguments, constants):
+def condition_value(directive, arguments, constants, raw=False):
     if directive in (".ifdef", ".ifndef"):
         if not SYMBOL.fullmatch(arguments):
             raise AssemblyError(f"{directive} expects one constant name")
         return (arguments in constants) == (directive == ".ifdef")
-    value, cursor = constant_expression(arguments, constants, logical=True)
+    value, cursor = constant_expression(arguments, constants, logical=True, raw=raw)
     if cursor != len(arguments):
         raise AssemblyError("invalid condition expression")
     return bool(value)
@@ -304,8 +315,9 @@ class ConditionalBlock:
 
 
 class AssemblyConditions:
-    def __init__(self, constants):
+    def __init__(self, constants, raw=False):
         self.constants = constants
+        self.raw = raw
         self.blocks = []
         self.active = True
 
@@ -313,7 +325,7 @@ class AssemblyConditions:
         if directive in (".if", ".ifdef", ".ifndef"):
             if len(self.blocks) == CONDITION_DEPTH_LIMIT:
                 raise AssemblyError(f"conditionals exceed {CONDITION_DEPTH_LIMIT} nested blocks")
-            selected = self.active and condition_value(directive, arguments, self.constants)
+            selected = self.active and condition_value(directive, arguments, self.constants, self.raw)
             self.blocks.append(ConditionalBlock(line, self.active, selected))
             self.active = selected
         elif directive in (".elseif", ".else", ".endif"):
@@ -331,7 +343,7 @@ class AssemblyConditions:
                 block.seen_else = directive == ".else"
                 available = block.parent_active and not block.branch_selected
                 self.active = available and (block.seen_else or condition_value(
-                    directive, arguments, self.constants,
+                    directive, arguments, self.constants, self.raw,
                 ))
                 block.branch_selected |= self.active
         else:
@@ -473,12 +485,12 @@ def unary_instruction(op, operand, constants):
     return single_operand_group(operand, extension, 0xfe, 0xff, constants)
 
 
-def shift_instruction(op, operand, count, constants):
+def shift_instruction(op, operand, count, constants, *, raw=False):
     if count.lower() == "cl":
         byte_opcode, payload = 0xd2, b""
     else:
-        value = operand_value(count, 8, constants)
-        if value < 0:
+        value = raw_value(count, constants) if raw else operand_value(count, 8, constants)
+        if not 0 <= value <= 255:
             raise AssemblyError("shift count must be between 0 and 255")
         if value == 1:
             byte_opcode, payload = 0xd0, b""
@@ -603,10 +615,15 @@ def require_operands(op, operands, count):
         raise AssemblyError(f"{op} expects {count} operand{'s' if count != 1 else ''}")
 
 
-def strip_comment(line):
+def strip_comment(line, raw=False):
     quoted = escaped = False
+    literal_end = 0
     for offset, char in enumerate(line):
-        if escaped:
+        if offset < literal_end:
+            continue
+        if raw and not quoted and char == "'" and RAW_CHARACTER.match(line, offset):
+            literal_end = offset + 3
+        elif escaped:
             escaped = False
         elif quoted and char == "\\":
             escaped = True
@@ -632,9 +649,10 @@ class AssemblyMacro:
 
 MACRO_INSTRUCTIONS = (set(REGISTER_OPS) | set(MEMORY_OPS) | set(STACK_OPS) | set(UNARY_OPS)
                       | set(SHIFT_OPS) | set(EXTEND_OPS) | set(FIXED_OPS) | set(BRANCH_OPS) | {"int"})
+RAW_MACRO_INSTRUCTIONS = MACRO_INSTRUCTIONS | set(RAW_FIXED) | {"rep", "in", "out", "imul", "loop", "rol"}
 
 
-def read_macro(arguments, physical_lines, active):
+def read_macro(arguments, physical_lines, active, raw=False):
     words = WORD_BREAK.split(arguments, maxsplit=1)
     name = words[0]
     parameters = tuple(part.strip() for part in words[1].split(",")) if len(words) == 2 else ()
@@ -642,8 +660,9 @@ def read_macro(arguments, physical_lines, active):
                    or len(set(parameters)) != len(parameters) or not all(map(SYMBOL.fullmatch, parameters))):
         raise AssemblyError(".macro expects a name and up to four unique parameter names")
     body = []
+    supported_instructions = RAW_MACRO_INSTRUCTIONS if raw else MACRO_INSTRUCTIONS
     for _, physical in physical_lines:
-        text = strip_comment(physical[0].rstrip("\r\n"))
+        text = strip_comment(physical[0].rstrip("\r\n"), raw)
         op = WORD_BREAK.split(text, maxsplit=1)[0].lower()
         if op == ".endm":
             if text.lower() != ".endm":
@@ -652,7 +671,7 @@ def read_macro(arguments, physical_lines, active):
         if op == ".macro":
             raise AssemblyError("nested .macro definitions are unsupported")
         if active and text:
-            if op not in MACRO_INSTRUCTIONS:
+            if op not in supported_instructions:
                 raise AssemblyError("macro bodies accept supported instructions only")
             parameters_used = MACRO_PARAMETER.findall(text)
             if any(item not in parameters for item in parameters_used) or "\\" in MACRO_PARAMETER.sub("", text):
@@ -715,7 +734,7 @@ def assembly_lines(source, conditions, include_file, include_pack):
         nonlocal expanded_length, expansions, macro_expansions
         physical_lines = enumerate(PHYSICAL_LINE.finditer(current), 1)
         for line, physical in physical_lines:
-            text = strip_comment(physical[0].rstrip("\r\n"))
+            text = strip_comment(physical[0].rstrip("\r\n"), conditions.raw)
             if not text:
                 continue
             location = f"{active[-1]}:{line}" if active else line
@@ -726,7 +745,7 @@ def assembly_lines(source, conditions, include_file, include_pack):
                 if name.lower() == ".endm":
                     raise AssemblyError(".endm without an opening macro")
                 if name.lower() == ".macro":
-                    macro_name, macro = read_macro(arguments, physical_lines, conditions.active)
+                    macro_name, macro = read_macro(arguments, physical_lines, conditions.active, conditions.raw)
                     if conditions.active:
                         if macro_name in macros or len(macros) == MACRO_LIMIT:
                             raise AssemblyError("duplicate macro name or too many macros")
@@ -794,7 +813,7 @@ def string_data(op, text, available, image_limit):
         cursor += 1
 
 
-def emit_data(op, operands, code, constants, deltas, line):
+def emit_data(op, operands, code, constants, deltas, line, raw=False):
     width = DATA_WIDTHS[op]
     bits = width * 8
     for operand in operands:
@@ -805,7 +824,7 @@ def emit_data(op, operands, code, constants, deltas, line):
                 deltas.append((len(code), target, base, line))
                 code.extend(bytes(width))
                 continue
-        value, end = constant_expression(operand, constants)
+        value, end = constant_expression(operand, constants, raw=raw)
         if end != len(operand):
             raise AssemblyError("invalid constant expression")
         if not -(1 << (bits - 1)) <= value < 1 << bits:
@@ -813,14 +832,14 @@ def emit_data(op, operands, code, constants, deltas, line):
         code.extend(value.to_bytes(width, "little", signed=value < 0))
 
 
-def alignment_padding(op, operands, constants, offset, image_limit):
+def alignment_padding(op, operands, constants, offset, image_limit, *, raw=False):
     if (not 1 <= len(operands) <= 3 or not operands[0]
             or (len(operands) > 1 and not operands[-1])):
         raise AssemblyError(f"{op} expects alignment and optional fill and maximum skip")
     values = [None, 0x90, None]
     for index, operand in enumerate(operands):
         if operand:
-            value, cursor = constant_expression(operand, constants)
+            value, cursor = constant_expression(operand, constants, raw=raw)
             if cursor != len(operand):
                 raise AssemblyError("invalid alignment expression")
             values[index] = value
@@ -857,7 +876,75 @@ def emit_memory(code, fixups, line, encoding, label, payload=b""):
     code.extend(payload)
 
 
-def emit(op, operands, code, fixups, line, constants):
+def raw_operands(arguments):
+    if not arguments:
+        return []
+    fields = []
+    start = 0
+    for token in re.finditer(RAW_CHARACTER.pattern + "|,", arguments):
+        if token[0] == ",":
+            fields.append(arguments[start:token.start()].strip(" \t"))
+            start = token.end()
+    fields.append(arguments[start:].strip(" \t"))
+    return fields
+
+
+def raw_value(operand, constants):
+    value, end = constant_expression(operand, constants, raw=True)
+    if end != len(operand):
+        raise AssemblyError("invalid raw constant expression")
+    return value
+
+
+def emit_raw(op, operands, code, fixups, line, constants):
+    if op in RAW_FIXED:
+        require_operands(op, operands, 0)
+        code.extend(RAW_FIXED[op])
+    elif op == "rep":
+        if [operand.lower() for operand in operands] != ["stosq"]:
+            raise AssemblyError("rep requires stosq")
+        code.extend(b"\xf3\x48\xab")
+    elif op in ("in", "out"):
+        expected = ["al", "dx"] if op == "in" else ["dx", "al"]
+        if [operand.lower() for operand in operands] != expected:
+            raise AssemblyError(f"{op} requires {', '.join(expected)}")
+        code.append(0xec if op == "in" else 0xee)
+    elif op == "imul":
+        require_operands(op, operands, 2)
+        width, dest = register(operands[0])
+        source_width, src = register(operands[1])
+        if width != 64 or source_width != 64:
+            raise AssemblyError("imul requires two 64-bit registers")
+        code.extend(rex(64, dest, src) + bytes((0x0f, 0xaf, 0xc0 | ((dest & 7) << 3) | (src & 7))))
+    elif op == "jmp" and len(operands) == 1 and operands[0].lower() in REGISTERS:
+        width, dest = register(operands[0])
+        if width != 64:
+            raise AssemblyError("indirect jmp requires a 64-bit register")
+        code.extend(rex(32, 0, dest) + bytes((0xff, 0xe0 | (dest & 7))))
+    elif op == "loop":
+        require_operands(op, operands, 1)
+        label = label_name(operands[0])
+        fixups.append(Fixup(line, label, len(code) + 1, "rel8 loop"))
+        code.extend(b"\xe2\x00")
+    elif op == "rol":
+        require_operands(op, operands, 2)
+        width, index = register(operands[0])
+        if width != 64:
+            raise AssemblyError("rol requires a 64-bit register")
+        if operands[1].lower() == "cl":
+            opcode, immediate_bytes = 0xd3, b""
+        else:
+            count = raw_value(operands[1], constants)
+            if not 0 <= count <= 255:
+                raise AssemblyError("rotate count must be between 0 and 255")
+            opcode, immediate_bytes = (0xd1, b"") if count == 1 else (0xc1, bytes((count,)))
+        code.extend(rex(64, 0, index) + bytes((opcode, 0xc0 | (index & 7))) + immediate_bytes)
+    else:
+        return False
+    return True
+
+
+def emit(op, operands, code, fixups, line, constants, *, raw=False):
     if op in FIXED_OPS:
         require_operands(op, operands, 0)
         code.extend(FIXED_OPS[op])
@@ -875,7 +962,7 @@ def emit(op, operands, code, fixups, line, constants):
         emit_memory(code, fixups, line, *unary_instruction(op, operands[0], constants))
     elif op in SHIFT_OPS:
         require_operands(op, operands, 2)
-        emit_memory(code, fixups, line, *shift_instruction(op, *operands, constants))
+        emit_memory(code, fixups, line, *shift_instruction(op, *operands, constants, raw=raw))
     elif op in EXTEND_OPS:
         require_operands(op, operands, 2)
         emit_memory(code, fixups, line, *extend_instruction(op, *operands, constants))
@@ -894,7 +981,9 @@ def emit(op, operands, code, fixups, line, constants):
         fixups.append(Fixup(line, label, jump_placeholder(code, BRANCH_OPS[op])))
     elif op == "int":
         require_operands(op, operands, 1)
-        if operand_value(operands[0], 8, constants) != 0x80:
+        operand = operands[0]
+        vector = raw_value(operand, constants) if raw else operand_value(operand, 8, constants)
+        if vector != 0x80:
             raise AssemblyError("only the IVX1 system call vector 0x80 is supported")
         code.extend(b"\xcd\x80")
     else:
@@ -1074,7 +1163,7 @@ def instruction_boundaries(code):
     return starts, relative_ends
 
 
-def _assemble(source, relocatable, include_file, include_pack):
+def _assemble(source, relocatable, include_file, include_pack, raw=False):
     if len(source) > SOURCE_LIMIT:
         raise AssemblyError(f"source exceeds {SOURCE_LIMIT} characters")
     if include_pack is not None and include_file is not None:
@@ -1082,17 +1171,22 @@ def _assemble(source, relocatable, include_file, include_pack):
     code = bytearray()
     labels = {}
     constants = {}
-    conditions = AssemblyConditions(constants)
+    conditions = AssemblyConditions(constants, raw)
     globals_declared = {}
     externs_declared = {}
     fixups = []
     deltas = []
     entry = None
     data_pages = None
-    header_size = HEADER.size
-    image_limit = IMAGE_LIMIT
+    header_size = 0 if raw else HEADER.size
+    image_limit = IVX2_IMAGE_LIMIT if raw else IMAGE_LIMIT
     first_line = True
     for line, text in assembly_lines(source, conditions, include_file, include_pack):
+        if raw and first_line:
+            if text is None or text.lower() != ".raw":
+                raise AssemblyError(f"{line}: raw output requires a leading .raw directive")
+            first_line = False
+            continue
         if text is None:
             first_line = False
             continue
@@ -1136,24 +1230,36 @@ def _assemble(source, relocatable, include_file, include_pack):
                 words = WORD_BREAK.split(text, maxsplit=1)
                 op = words[0].lower()
                 arguments = words[1] if len(words) == 2 else ""
+            if raw and op == ".intel_syntax":
+                if words[0] != op or arguments != "noprefix":
+                    raise AssemblyError("unsupported raw .intel_syntax directive")
+                continue
+            if raw and op == ".text":
+                if arguments:
+                    raise AssemblyError("unsupported raw .text directive")
+                continue
             if op in (".ascii", ".asciz"):
                 if relocatable:
                     raise AssemblyError(f"{op} requires a standalone executable")
                 code.extend(string_data(op, arguments, image_limit - header_size - len(code), image_limit))
                 continue
-            operands = [part.strip() for part in arguments.split(",")] if arguments else []
+            operands = raw_operands(arguments) if raw else (
+                [part.strip() for part in arguments.split(",")] if arguments else []
+            )
             if op == ".equ":
-                define_constant(operands, constants)
+                define_constant(operands, constants, raw)
             elif op in ALIGNMENT_DIRECTIVES:
                 if relocatable:
                     raise AssemblyError(f"{op} requires a standalone executable")
-                fields = [part.strip(" \t") for part in arguments.split(",")] if arguments else []
-                code.extend(alignment_padding(op, fields, constants, header_size + len(code), image_limit))
+                fields = operands
+                if not raw and arguments:
+                    fields = [part.strip(" \t") for part in arguments.split(",")]
+                code.extend(alignment_padding(op, fields, constants, header_size + len(code), image_limit, raw=raw))
             elif op == ".zero":
                 if relocatable:
                     raise AssemblyError(".zero requires a standalone executable")
                 require_operands(op, operands, 1)
-                count, cursor = constant_expression(operands[0], constants)
+                count, cursor = constant_expression(operands[0], constants, raw=raw)
                 if cursor != len(operands[0]):
                     raise AssemblyError("invalid constant expression")
                 if count < 0:
@@ -1168,7 +1274,7 @@ def _assemble(source, relocatable, include_file, include_pack):
                     raise AssemblyError(f"{op} requires a comma-separated list of expressions")
                 if len(operands) * DATA_WIDTHS[op] > image_limit - header_size - len(code):
                     raise AssemblyError(f"{op} exceeds the {image_limit}-byte image limit")
-                emit_data(op, operands, code, constants, deltas, line)
+                emit_data(op, operands, code, constants, deltas, line, raw)
             elif op == ".entry":
                 require_operands(op, operands, 1)
                 if entry is not None:
@@ -1192,8 +1298,15 @@ def _assemble(source, relocatable, include_file, include_pack):
                     require_operands(op, operands, 1)
                     code.extend(indirect_call(operands[0], constants))
                 else:
-                    emit(op, operands, code, fixups, line, constants)
+                    if raw and op in REGISTER_OPS and len(operands) == 2:
+                        operand = operands[1]
+                        if "[" not in operand and operand.lower() not in REGISTERS:
+                            operands[1] = str(raw_value(operand, constants))
+                    if not raw or not emit_raw(op, operands, code, fixups, line, constants):
+                        emit(op, operands, code, fixups, line, constants, raw=raw)
                 if header_size + len(code) > image_limit:
+                    if raw:
+                        raise AssemblyError(f"raw text exceeds {image_limit} bytes")
                     if data_pages is None:
                         raise AssemblyError(f"executable exceeds one {IMAGE_LIMIT}-byte page")
                     raise AssemblyError(f"IVX2 executable exceeds {image_limit} bytes")
@@ -1210,6 +1323,8 @@ def _assemble(source, relocatable, include_file, include_pack):
         if entry_name not in labels:
             raise AssemblyError(f"{entry_line}: undefined entry label {entry_name!r}")
         entry_offset, _ = labels[entry_name]
+        if raw and (entry_name != "uefi_entry" or entry_offset != 0):
+            raise AssemblyError(f"{entry_line}: raw UEFI text requires uefi_entry at byte zero")
     for name, (offset, line) in labels.items():
         if offset == len(code):
             raise AssemblyError(f"{line}: label {name!r} lies at the end of the image")
@@ -1231,13 +1346,21 @@ def _assemble(source, relocatable, include_file, include_pack):
     for fixup in fixups:
         if fixup.label in labels:
             target, _ = labels[fixup.label]
-            patch_jump(code, fixup.displacement, target, suffix_bytes=fixup.suffix_bytes)
+            if fixup.kind == "rel8 loop":
+                displacement = target - fixup.displacement - 1
+                if not -128 <= displacement <= 127:
+                    raise AssemblyError(f"{fixup.line}: loop target does not fit a signed byte")
+                code[fixup.displacement] = displacement & 0xff
+            else:
+                patch_jump(code, fixup.displacement, target, suffix_bytes=fixup.suffix_bytes)
         elif fixup.label in externs_declared:
             if len(relocations) >= RELOCATION_LIMIT:
                 raise AssemblyError(f"{fixup.line}: too many external branches")
             relocations.append((fixup.displacement, fixup.label))
         else:
             raise AssemblyError(f"{fixup.line}: undefined {fixup.kind} label {fixup.label!r}")
+    if raw:
+        return bytes(code)
     if relocatable:
         if not code:
             raise AssemblyError("object has no instructions")
@@ -1266,11 +1389,20 @@ def assemble_object(
     return _assemble(source, relocatable=True, include_file=include_file, include_pack=include_pack)
 
 
+def assemble_raw(
+    source: str, *, include_file: tuple[str, str] | None = None, include_pack: bytes | None = None,
+) -> bytes:
+    """Assemble headerless UEFI text with uefi_entry at byte zero."""
+    return _assemble(source, relocatable=False, include_file=include_file, include_pack=include_pack, raw=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--object", action="store_true", help="emit a relocatable IVXO module")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--object", action="store_true", help="emit a relocatable IVXO module")
+    mode.add_argument("--raw", action="store_true", help="emit headerless UEFI text")
     dependencies = parser.add_mutually_exclusive_group()
     dependencies.add_argument("--include", nargs=2, metavar=("VOLUME_PATH", "FILE"),
                               help="supply one explicitly named include from a local file")
@@ -1295,7 +1427,7 @@ def main():
                 raise AssemblyError("include pack and output must be different files")
             with args.include_pack.open("rb") as stream:
                 include_pack = stream.read(PACK_LIMIT + 1)
-        assemble = assemble_object if args.object else assemble_source
+        assemble = assemble_raw if args.raw else assemble_object if args.object else assemble_source
         write_image(args.output, assemble(source, include_file=include_file, include_pack=include_pack))
     except (AssemblyError, OSError, UnicodeError) as error:
         parser.exit(1, f"{args.source}: {error}\n")

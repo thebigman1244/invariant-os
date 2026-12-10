@@ -37,6 +37,7 @@ from locals_qemu import check_locals_console
 from loops_qemu import check_loops_console
 from native_active_includes_qemu import check_native_active_includes
 from native_alignment_qemu import check_native_alignment
+from native_raw_loader_qemu import check_native_raw_loader
 from native_alu_qemu import check_native_alu
 from native_assembler_qemu import check_native_assembler
 from native_assembler_v2_qemu import check_native_assembler_v2
@@ -755,6 +756,8 @@ def main():
                                     clang, args.timeout, args.evidence_dir)
             check_native_alignment(configuration, scratch / "native-alignment", console_image,
                                    clang, args.timeout, args.evidence_dir)
+            check_native_raw_loader(configuration, scratch / "native-raw-loader", clang,
+                                    args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_memory(configuration, scratch / "native-memory", console_image,

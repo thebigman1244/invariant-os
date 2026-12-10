@@ -86,6 +86,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest logical expressions | Original kernel profile guards and surface definitions, signed comparison values, logical precedence, rejection without an output change, byte parity with Clang, and cold boot |
 | Guest UEFI macros | Original boot-loader macro, named and numeric indirect-call displacements, simulated method dispatch, Clang byte parity, rejected inputs preserving output, and cold boot |
 | Guest alignment | Original boot table padding, IVX header offsets, explicit fill, max skip, page boundary, Clang byte parity, and cold boot |
+| Guest UEFI loader | Original boot source pack, invalid-entry rollback, exact hosted-to-guest raw bytes, and console boot from the wrapped loader |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -97,8 +98,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 176 host unit tests
-and 122 verification pass markers at code commit `b0af989`. The markers cover
+The [development tracker](development-state.json) records 184 host unit tests
+and 123 verification pass markers at code commit `ffa386c`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -352,6 +353,14 @@ optimized NOPs, explicit fill, and max skip. Its final marker sits at file
 offset 4,096, and the 4,097-byte image matches Clang and runs after cold boot.
 Invalid directives preserve the prior volume state. The transcript is
 `native-assembler-alignment.txt`.
+
+The raw loader fixture grants the guest assembler a V5 pack containing the
+original UEFI entry, ABI constants, and serial helpers. It rejects missing
+and nonzero entry points and checks that one successful assembly commits
+exactly one volume generation. The hosted assembler must produce the same
+raw bytes. The test wraps the guest bytes with the host PE writer and boots
+through the original kernel to the console. A separate boot from Clang-built
+loader code serves as a control. See `native-assembler-raw-loader.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

@@ -29,6 +29,10 @@ native_encode:
 .Lencode_found:
     movzx ecx, byte ptr [rdi + 8]
     movzx r13d, word ptr [rdi + 9]
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp ecx, 10
+    jae .Lencode_raw
+.endif
     cmp ecx, 2
     jb .Lencode_fixed
     je .Lencode_stack
@@ -64,6 +68,32 @@ native_encode:
     xor ecx, ecx
     jmp .Lencode_memory
 .Lencode_direct_branch:
+    cmp r13b, 0xe9
+    jne .Lencode_direct_call
+    cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+    jne .Lencode_direct_call
+    mov rdi, r14
+    mov rsi, r15
+    call native_register
+    jc .Lencode_jmp_label
+    cmp eax, 16
+    jb .Lencode_bad
+    cmp eax, 31
+    ja .Lencode_bad
+    mov r12d, eax
+    mov edi, eax
+    and edi, 15
+    xor esi, esi
+    call native_rex
+    and r12d, 7
+    or r12d, 0xe0
+    mov byte ptr [rbx], 0xff
+    mov [rbx + 1], r12b
+    add rbx, 2
+    jmp .Lencode_done
+.Lencode_jmp_label:
+    mov ecx, 4
+.Lencode_direct_call:
     cmp r13b, 0xe8
     jne .Lencode_branch_opcode
     mov ecx, 4
@@ -135,10 +165,60 @@ native_encode:
     mov [rbx], r13w
     lea rbx, [rbx + rcx + 1]
     jmp .Lencode_done
+.ifdef INVARIANT_NATIVE_INCLUDE
+.Lencode_raw:
+    cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+    jne .Lencode_bad
+    cmp ecx, 11
+    jb .Lencode_raw_fixed
+    je .Lencode_prefix
+    cmp ecx, 14
+    je .Lencode_loop
+    jmp .Lencode_pair
+.Lencode_raw_fixed:
+    xor ecx, ecx
+    test r13w, 0xff00
+    setnz cl
+    jmp .Lencode_fixed
+.Lencode_prefix:
+    mov rdi, r14
+    mov rsi, r15
+    call native_mnemonic_key
+    jc .Lencode_bad
+    movabs rcx, 0x71736f7473  # stosq
+    cmp rax, rcx
+    jne .Lencode_bad
+    mov [rbx], r13w
+    mov byte ptr [rbx + 2], 0xab
+    add rbx, 3
+    jmp .Lencode_done
+.Lencode_loop:
+    mov rdi, r14
+    mov rsi, r15
+    call native_label
+    jc .Lencode_bad
+    cmp rax, rsi
+    jne .Lencode_bad
+    xor eax, eax
+    test rbp, rbp
+    jz .Lencode_loop_emit
+    call native_resolve_label
+    jc .Lencode_bad
+    sub rax, rbp
+    sub rax, 2
+    movsx rcx, al
+    cmp rax, rcx
+    jne .Lencode_bad
+.Lencode_loop_emit:
+    mov [rbx], r13b
+    mov [rbx + 1], al
+    add rbx, 2
+    jmp .Lencode_done
+.endif
 .Lencode_interrupt:
     mov rdi, r14
     mov rsi, r15
-    call native_operand_value
+    call native_encode_value
     jc .Lencode_bad
     test edx, edx
     jnz .Lencode_bad
@@ -225,6 +305,14 @@ native_encode:
 .Lencode_comma:
     lea r14, [rsi + 1]
     call native_trim
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp ecx, 12
+    je .Lencode_imul
+    cmp ecx, 13
+    je .Lencode_port
+    cmp ecx, 15
+    je .Lencode_rotate
+.endif
     cmp dword ptr [rsp + NAS_INSTRUCTION_BYTES + 16], 8
     je .Lencode_shift
     ja .Lencode_extend
@@ -260,6 +348,62 @@ native_encode:
     mov [rbx + 1], al
     add rbx, 2
     jmp .Lencode_done
+
+.ifdef INVARIANT_NATIVE_INCLUDE
+.Lencode_imul:
+    call native_raw_register_pair
+    jc .Lencode_bad
+    cmp r12d, 16
+    jb .Lencode_bad
+    cmp r12d, 31
+    ja .Lencode_bad
+    cmp eax, 16
+    jb .Lencode_bad
+    cmp eax, 31
+    ja .Lencode_bad
+    mov r14d, eax
+    mov edi, eax
+    mov esi, r12d
+    call native_rex
+    and r14d, 7
+    and r12d, 7
+    lea eax, [r14 + r12 * 8 + 0xc0]
+    mov word ptr [rbx], 0xaf0f
+    mov [rbx + 2], al
+    add rbx, 3
+    jmp .Lencode_done
+.Lencode_port:
+    call native_raw_register_pair
+    jc .Lencode_bad
+    cmp r13b, 0xee
+    jne .Lencode_port_in
+    xchg eax, r12d
+.Lencode_port_in:
+    cmp r12d, 0x30  # AL
+    jne .Lencode_bad
+    cmp eax, 0x22  # DX
+    jne .Lencode_bad
+    mov [rbx], r13b
+    inc rbx
+    jmp .Lencode_done
+.Lencode_rotate:
+    call native_register
+    jc .Lencode_bad
+    jmp .Lencode_shift_register
+
+native_raw_register_pair:
+    sub rsp, 8
+    call native_register
+    jc .Lraw_register_pair_return
+    mov r12d, eax
+    mov rdi, r14
+    mov rsi, r15
+    call native_trim
+    call native_register
+.Lraw_register_pair_return:
+    lea rsp, [rsp + 8]
+    ret
+.endif
 
 .Lencode_left_memory:
     cmp r13b, 0x89
@@ -322,6 +466,7 @@ native_encode:
 .Lencode_shift:
     call native_register
     jc .Lencode_shift_memory
+.Lencode_shift_register:
     mov r12d, eax
     call .Lencode_shift_count
     jc .Lencode_bad
@@ -421,7 +566,7 @@ native_encode:
     jne .Lencode_alu_literal
     cmp r12d, 32
     jae .Lencode_move_narrow_literal
-    call native_operand_value
+    call native_encode_value
     jc .Lencode_bad
     test r12d, 16
     jnz .Lencode_limit_qword
@@ -560,7 +705,7 @@ native_encode:
     xor r15d, r15d
     ret
 .Lencode_shift_literal:
-    call native_operand_value
+    call native_encode_value
     jc .Lencode_shift_bad
     cmp rax, 255
     ja .Lencode_shift_bad
@@ -629,7 +774,7 @@ native_emit_opcode:
 # byte retains its extension. Return the bits in R14D and size in R15D.
 .Lencode_prepare_immediate:
     push rcx
-    call native_operand_value
+    call native_encode_value
     pop rcx
     jc .Lencode_immediate_bad
     mov r9d, ecx
@@ -879,7 +1024,11 @@ native_find_constant:
     push rsi
     mov edx, esi
     sub edx, edi
+.ifdef INVARIANT_NATIVE_INCLUDE
+    mov r10d, [NAS_METADATA + NAS_CONST_BASE]
+.else
     mov r10d, NAS_METADATA + NAS_CONSTANTS
+.endif
     mov r11d, [NAS_METADATA + NAS_CONST_END]
 .Lconstant_lookup:
     cmp r10d, r11d
@@ -904,6 +1053,19 @@ native_find_constant:
     pop rdi
     ret
 
+# Raw operands may use expressions. Keep their evaluator separate from
+# the primitive used to parse each expression atom.
+native_encode_value:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+    jne native_operand_value
+    sub rsp, 8
+    call native_eval_constant
+    lea rsp, [rsp + 8]
+    jc .Loperand_value_return
+    jmp .Loperand_value_signed
+.endif
+
 # Keep the immediate encoder's original sign-and-magnitude interface.
 native_operand_value:
 .ifdef INVARIANT_NATIVE_INCLUDE
@@ -914,6 +1076,7 @@ native_operand_value:
     lea rsp, [rsp + 8]
 .endif
     jc native_immediate
+.Loperand_value_signed:
     xor edx, edx
     test rax, rax
     jns .Loperand_value_done
@@ -921,6 +1084,7 @@ native_operand_value:
     mov edx, 1
 .Loperand_value_done:
     clc
+.Loperand_value_return:
     ret
 
 # Evaluate RDI..RSI using a shared cursor. Recursion is bounded by eight
@@ -1159,6 +1323,22 @@ native_equ_primary:
     inc dword ptr [rsp]
     jmp .Lequ_unary_next
 .Lequ_primary_token:
+    cmp al, 39  # apostrophe
+    jne .Lequ_primary_other
+    cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+    jne .Lequ_primary_bad
+    lea rdx, [r12 + 3]
+    cmp rdx, r13
+    ja .Lequ_primary_bad
+    cmp byte ptr [r12 + 2], 39
+    jne .Lequ_primary_bad
+    movzx eax, byte ptr [r12 + 1]
+    lea ecx, [rax - 0x20]
+    cmp ecx, 0x5e
+    ja .Lequ_primary_bad
+    mov r12, rdx
+    jmp .Lequ_primary_result
+.Lequ_primary_other:
 .endif
     cmp al, '('
     je .Lequ_group
@@ -1405,6 +1585,17 @@ native_equ_space:
 
 native_equ_term:
 .ifdef INVARIANT_NATIVE_INCLUDE
+    # In a raw expression, bare hex can spell any 64-bit bit pattern.
+    cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+    jne .Lequ_checked_term
+    lea rax, [rdi + 2]
+    cmp rax, rsi
+    jae .Lequ_checked_term
+    mov ax, [rdi]
+    or ah, 32
+    cmp ax, 0x7830
+    je native_immediate
+.Lequ_checked_term:
     sub rsp, 8
 .endif
     call native_operand_value
@@ -1490,6 +1681,19 @@ native_mnemonics:
     native_mnemonic jle, 5, 0x0f, 0x8e
     native_mnemonic jg, 5, 0x0f, 0x8f
     native_mnemonic int, 6, 0xcd
+.ifdef INVARIANT_NATIVE_INCLUDE
+    native_mnemonic cld, 10, 0xfc
+    native_mnemonic cli, 10, 0xfa
+    native_mnemonic hlt, 10, 0xf4
+    native_mnemonic lodsb, 10, 0xac
+    native_mnemonic pause, 10, 0xf3, 0x90
+    native_mnemonic rep, 11, 0xf3, 0x48
+    native_mnemonic imul, 12, 0xaf, 0x0f
+    native_mnemonic in, 13, 0xec
+    native_mnemonic out, 13, 0xee
+    native_mnemonic loop, 14, 0xe2
+    native_mnemonic rol, 15, 0, 0xc0
+.endif
     .quad 0
 .purgem native_mnemonic
 

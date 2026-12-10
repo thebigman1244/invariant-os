@@ -61,6 +61,10 @@
     .error "native assembler metadata exceeds its data page"
 .endif
 .ifdef INVARIANT_NATIVE_INCLUDE
+.equ NAS_CONST_BASE, 92
+.equ NAS_RAW_CONSTANTS, 2160
+.equ NAS_RAW_CONST_LIMIT, 119
+.equ NAS_RAW_CONSTANTS_END, NAS_RAW_CONSTANTS + NAS_RAW_CONST_LIMIT * NAS_CONST_STRIDE
 .equ NAS_AUX_HANDLE, NAS_METADATA_BYTES
 .equ NAS_AUX_PROBE, NAS_AUX_HANDLE + 8
 .equ NAS_CONDITION_DEPTH, NAS_AUX_PROBE + 4
@@ -95,6 +99,9 @@
 .equ NAS_MACRO_EXPANSION_LIMIT, 128
 .equ NAS_MACRO_TEXT, NAS_MACRO_TABLE + NAS_MACRO_LIMIT * NAS_MACRO_STRIDE
 .equ NAS_MACRO_TEXT_BYTES, 512
+.if NAS_MACRO_TEXT + NAS_MACRO_TEXT_BYTES > NAS_RAW_CONSTANTS || NAS_RAW_CONSTANTS_END > NAS_AUX_HANDLE
+    .error "raw constants overlap transient macro or capability metadata"
+.endif
 .if NAS_MACRO_TEXT + NAS_MACRO_TEXT_BYTES > NAS_CONSTANTS
     .error "native macro workspace exceeds the unused declaration table"
 .endif
@@ -151,6 +158,10 @@ native_main:
     jc .Lassembly_error
     cmp dword ptr [r12 + NAS_CODE_START], NAS_EXT_CODE
     je .Lfirst_pass
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    je .Lfirst_pass
+.endif
     cmp qword ptr [r12 + NAS_SOURCE_END], NAS_SOURCE + NAS_LEGACY_BYTES
     ja .Lassembly_error
 .Lfirst_pass:
@@ -199,6 +210,21 @@ native_main:
 .Lprepare_executable:
     cmp r14d, -1
     je .Lassembly_error
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Lsecond_pass
+    cmp r14d, NAS_OUTPUT
+    jne .Lassembly_error
+    mov rdi, [r12 + NAS_ENTRY_START]
+    lea rax, [rdi + 10]
+    cmp rax, [r12 + NAS_ENTRY_END]
+    jne .Lassembly_error
+    movabs rax, 0x746e655f69666575  # uefi_ent
+    cmp [rdi], rax
+    jne .Lassembly_error
+    cmp word ptr [rdi + 8], 0x7972  # ry
+    jne .Lassembly_error
+.endif
 
 .Lsecond_pass:
     mov dword ptr [r12 + NAS_PASS], 2
@@ -208,6 +234,13 @@ native_main:
     jne .Lassembly_error
 
     mov esi, NAS_OUTPUT
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Lwrite_header
+    sub r13d, NAS_OUTPUT
+    jmp .Lwrite_output
+.Lwrite_header:
+.endif
     mov dword ptr [rsi + 4], 1
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
     je .Lobject_header
@@ -311,14 +344,13 @@ native_read_owned:
 # its adjusted source end and its pack entry. R13/R14 walk the active file.
 native_expand_include:
     sub rsp, 8
-    mov dword ptr [r12 + NAS_CONST_END], NAS_METADATA + NAS_CONSTANTS
+    mov eax, [r12 + NAS_CONST_BASE]
+    mov [r12 + NAS_CONST_END], eax
     mov dword ptr [r12 + NAS_CONDITION_DEPTH], 0
     mov r13d, [r12 + NAS_SOURCE_START]
     mov r14d, [r12 + NAS_SOURCE_END]
-    mov r15d, NAS_LEGACY_BYTES
-    mov eax, NAS_SOURCE_BYTES
-    cmp dword ptr [r12 + NAS_CODE_START], NAS_EXT_CODE
-    cmove r15d, eax
+    mov r15d, [r12 + NAS_OUTPUT_LIMIT]
+    sub r15d, NAS_OUTPUT
     mov dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], 0
     mov dword ptr [r12 + NAS_INCLUDE_DEPTH], 0
     mov dword ptr [r12 + NAS_INCLUDE_EXPANSIONS], 0
@@ -932,6 +964,11 @@ native_macro_block:
     add rdx, 12
     jmp .Lmacro_body_mnemonic
 .Lmacro_body_operands:
+    cmp byte ptr [rdx + 8], 10
+    jb .Lmacro_body_operand_span
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Lmacro_block_bad
+.Lmacro_body_operand_span:
     mov rdi, [rsp + 16]
     mov rsi, [rsp + 8]
 .Lmacro_body_scan:
@@ -1280,9 +1317,12 @@ native_pass:
     push r14
     push r15
     sub rsp, 8
-    mov dword ptr [r12 + NAS_CONST_END], NAS_METADATA + NAS_CONSTANTS
 .ifdef INVARIANT_NATIVE_INCLUDE
+    mov eax, [r12 + NAS_CONST_BASE]
+    mov [r12 + NAS_CONST_END], eax
     mov dword ptr [r12 + NAS_CONDITION_DEPTH], 0
+.else
+    mov dword ptr [r12 + NAS_CONST_END], NAS_METADATA + NAS_CONSTANTS
 .endif
     mov r13d, [r12 + NAS_SOURCE_START]
     mov r14, [r12 + NAS_SOURCE_END]
@@ -1401,6 +1441,8 @@ native_pass:
     mov rax, rsi
     sub rax, rdi
 .ifdef INVARIANT_NATIVE_INCLUDE
+    cmp eax, 13
+    je .Lraw_intel
     cmp eax, 8
     je .Lcheck_p2align
     cmp eax, 7
@@ -1432,6 +1474,22 @@ native_pass:
     mov rsi, rcx
     call native_alignment
     jc .Lpass_error
+    jmp .Lnext_line
+.Lraw_intel:
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Lpass_error
+    cmp dword ptr [rdi + 1], 0x65746e69  # inte
+    jne .Lpass_error
+    cmp dword ptr [rdi + 5], 0x79735f6c  # l_sy
+    jne .Lpass_error
+    cmp dword ptr [rdi + 9], 0x7861746e  # ntax
+    jne .Lpass_error
+    lea rax, [rdx + 8]
+    cmp rax, rcx
+    jne .Lpass_error
+    movabs rax, 0x7869666572706f6e  # noprefix
+    cmp [rdx], rax
+    jne .Lpass_error
     jmp .Lnext_line
 .Ldirective_size:
 .endif
@@ -1521,6 +1579,16 @@ native_pass:
     or eax, 0x20202020
     cmp eax, 0x6f72657a  # zero
     je .Lzero_directive
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp eax, 0x74786574  # text
+    jne .Lordinary_data
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Lpass_error
+    cmp rcx, rdx
+    jne .Lpass_error
+    jmp .Lnext_line
+.Lordinary_data:
+.endif
     mov r8d, 1
     cmp eax, 0x65747962  # byte
     je .Ldata_fields
@@ -1858,6 +1926,19 @@ native_data_fields:
 .Ldata_scan_field:
     cmp r13, rbx
     jae .Ldata_read_field
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp byte ptr [r13], 39
+    jne .Ldata_field_delimiter
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Ldata_field_delimiter
+    lea rax, [r13 + 3]
+    cmp rax, rbx
+    ja .Ldata_field_delimiter
+    cmp byte ptr [r13 + 2], 39
+    jne .Ldata_field_delimiter
+    add r13, 2
+.Ldata_field_delimiter:
+.endif
     cmp byte ptr [r13], ','
     je .Ldata_read_field
     inc r13
@@ -2036,6 +2117,17 @@ native_alignment_field:
 .Lalignment_scan:
     cmp r13, rbx
     jae .Lalignment_scanned
+    cmp byte ptr [r13], 39
+    jne .Lalignment_field_delimiter
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Lalignment_field_delimiter
+    lea rax, [r13 + 3]
+    cmp rax, rbx
+    ja .Lalignment_field_delimiter
+    cmp byte ptr [r13 + 2], 39
+    jne .Lalignment_field_delimiter
+    add r13, 2
+.Lalignment_field_delimiter:
     cmp byte ptr [r13], ','
     je .Lalignment_scanned
     inc r13
@@ -2119,6 +2211,9 @@ native_data_difference:
 
 # Consume a leading .object or .ivx2 mode line before either pass.
 native_select_mode:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    mov dword ptr [r12 + NAS_CONST_BASE], NAS_METADATA + NAS_CONSTANTS
+.endif
     mov dword ptr [r12 + NAS_CODE_START], NAS_EXEC_CODE
     mov dword ptr [r12 + NAS_SOURCE_START], NAS_SOURCE
     mov dword ptr [r12 + NAS_OUTPUT_LIMIT], NAS_LEGACY_END
@@ -2132,6 +2227,19 @@ native_select_mode:
     je .Lselect_mode_line
     mov rdx, rsi
     sub rdx, rdi
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp edx, 4
+    jne .Lselect_standard
+    mov eax, [rdi]
+    or eax, 0x20202000
+    cmp eax, 0x7761722e  # .raw
+    jne .Lselect_mode_done
+    mov dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    mov dword ptr [r12 + NAS_OUTPUT_LIMIT], NAS_OUTPUT_END
+    mov dword ptr [r12 + NAS_CONST_BASE], NAS_METADATA + NAS_RAW_CONSTANTS
+    jmp .Lselect_source_start
+.Lselect_standard:
+.endif
     cmp edx, 7
     jb .Lselect_mode_done
     cmp byte ptr [rdi], '.'
@@ -2200,6 +2308,24 @@ native_read_line:
     je .Lscan_quote
     test dh, dh
     jnz .Lscan_string
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp al, 39  # apostrophe
+    jne .Lscan_comment_delimiter
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Lscan_comment_delimiter
+    lea rcx, [rsi + 3]
+    cmp rcx, r14
+    ja .Lscan_comment_delimiter
+    cmp byte ptr [rsi + 2], 39
+    jne .Lscan_comment_delimiter
+    mov cl, [rsi + 1]
+    sub cl, 0x20
+    cmp cl, 0x5e
+    ja .Lscan_comment_delimiter
+    add rsi, 2
+    jmp .Lscan_next
+.Lscan_comment_delimiter:
+.endif
     cmp al, '#'
     je .Lcomment
     cmp al, ';'
@@ -2336,7 +2462,15 @@ native_record_constant:
 .Lconst_find_existing:
     call native_find_constant
     jnc .Lconst_record_bad
+.ifdef INVARIANT_NATIVE_INCLUDE
+    mov eax, NAS_METADATA + NAS_METADATA_BYTES
+    mov edx, NAS_METADATA + NAS_RAW_CONSTANTS_END
+    cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+    cmove eax, edx
+    cmp [NAS_METADATA + NAS_CONST_END], eax
+.else
     cmp dword ptr [NAS_METADATA + NAS_CONST_END], NAS_METADATA + NAS_METADATA_BYTES
+.endif
     jae .Lconst_record_bad
     mov rdi, rbp
     mov rsi, rbx

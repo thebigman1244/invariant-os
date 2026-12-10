@@ -99,9 +99,11 @@ and carries configuration constants across their boundaries. The optional
 guest tool also supports nested conditions, logical profile definitions,
 and bounded instruction macros. The original UEFI `checked_call` macro and
 standalone indirect calls assemble and run against a simulated method table.
-The assembler can align standalone images and emit the original UEFI GUID
-and kernel catalog padding. Building the complete loader still requires
-headerless output, more constants, and additional instruction forms.
+The assembler can align standalone images and assemble the complete original
+UEFI loader from an explicitly granted V5 source pack. The QEMU fixture
+boots those bytes after wrapping them with the host PE32+ writer and pairing
+them with a separate console kernel. Move PE wrapping and boot image creation
+into the guest to advance the native build.
 The full kernel also needs more macro and repetition forms. Several source
 files exceed 16 KiB, so the guest toolchain needs larger or streamed inputs,
 or smaller translation units.
@@ -110,7 +112,7 @@ for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4
 volume, separate 4 KiB source and output pages, and three pages for
 compiler metadata. The compiler and linker still emit one-page images.
-The native tools, loader, and kernel bootstrap through Clang.
+The native tools and the default loader and kernel build bootstrap through Clang.
 Self-hosting still needs enough language and toolchain support
 to build the system's own source and images.
 
