@@ -31,7 +31,7 @@ STRING_ESCAPES = dict(zip('bfnrt"\\', '\b\f\n\r\t"\\'))
 STRING_ESCAPE = re.compile(r"\\(.)")
 STRING_LITERAL = re.compile(r'"((?:\\[bfnrt"\\]|[\x20-\x21\x23-\x5b\x5d-\x7e])*)"')
 INCLUDE_DIRECTIVE = re.compile(r"\.include(?:[ \t]|$)", re.IGNORECASE | re.ASCII)
-INCLUDE_LITERAL = re.compile(r'\.include[ \t]+"([^"\\]+)"', re.IGNORECASE | re.ASCII)
+VOLUME_PATH_LITERAL = re.compile(r'"([^"\\]+)"')
 MACRO_PARAMETER = re.compile(r"\\([A-Za-z_][A-Za-z0-9_]*)")
 MACRO_LIMIT = 8
 MACRO_ARGUMENT_LIMIT = 4
@@ -693,7 +693,7 @@ def macro_expansion(name, arguments, macro):
     return lines, length
 
 
-def assembly_lines(source, conditions, include_file, include_pack):
+def assembly_lines(source, conditions, include_file, packed_member):
     bound_path = None
     bound_text = None
     if include_file is not None:
@@ -705,11 +705,9 @@ def assembly_lines(source, conditions, include_file, include_pack):
     expansions = 0
     macro_expansions = 0
     macros = {}
-    members = None
 
     def resolve(path, active):
-        nonlocal members
-        if include_pack is None:
+        if packed_member is None:
             if active:
                 raise AssemblyError("nested .include is unsupported")
             if expansions:
@@ -717,18 +715,14 @@ def assembly_lines(source, conditions, include_file, include_pack):
             if path != bound_path:
                 raise AssemblyError(f"no source granted for {path!r}")
             return bound_text
-        if members is None:
-            try:
-                members = decode_include_pack(include_pack)
-            except ValueError as error:
-                raise AssemblyError(str(error)) from error
-        if path not in members:
+        member = packed_member(path)
+        if member is None:
             raise AssemblyError(f"no source granted for {path!r}")
         if path in active:
             raise AssemblyError(f"include cycle at {path!r}")
         if len(active) == DEPTH_LIMIT or expansions == EXPANSION_LIMIT:
             raise AssemblyError("include pack expansion limit exceeded")
-        return members[path].decode("utf-8")
+        return member.decode("utf-8")
 
     def expand(current, active, outer_suffix=False):
         nonlocal expanded_length, expansions, macro_expansions
@@ -772,7 +766,7 @@ def assembly_lines(source, conditions, include_file, include_pack):
             if not conditions.active:
                 continue
             try:
-                directive = INCLUDE_LITERAL.fullmatch(text)
+                directive = VOLUME_PATH_LITERAL.fullmatch(arguments)
                 if directive is None:
                     raise AssemblyError(".include expects one quoted typed volume path")
                 path = include_path(directive[1])
@@ -1168,6 +1162,17 @@ def _assemble(source, relocatable, include_file, include_pack, raw=False):
         raise AssemblyError(f"source exceeds {SOURCE_LIMIT} characters")
     if include_pack is not None and include_file is not None:
         raise AssemblyError("supply a direct include or an include pack")
+    members = None
+
+    def packed_member(path):
+        nonlocal members
+        if members is None:
+            try:
+                members = decode_include_pack(include_pack)
+            except ValueError as error:
+                raise AssemblyError(str(error)) from error
+        return members.get(path)
+
     code = bytearray()
     labels = {}
     constants = {}
@@ -1181,7 +1186,8 @@ def _assemble(source, relocatable, include_file, include_pack, raw=False):
     header_size = 0 if raw else HEADER.size
     image_limit = IVX2_IMAGE_LIMIT if raw else IMAGE_LIMIT
     first_line = True
-    for line, text in assembly_lines(source, conditions, include_file, include_pack):
+    lookup = packed_member if include_pack is not None else None
+    for line, text in assembly_lines(source, conditions, include_file, lookup):
         if raw and first_line:
             if text is None or text.lower() != ".raw":
                 raise AssemblyError(f"{line}: raw output requires a leading .raw directive")
@@ -1237,6 +1243,22 @@ def _assemble(source, relocatable, include_file, include_pack, raw=False):
             if raw and op == ".text":
                 if arguments:
                     raise AssemblyError("unsupported raw .text directive")
+                continue
+            if op == ".incbin":
+                if not raw:
+                    raise AssemblyError(".incbin requires raw output")
+                directive = VOLUME_PATH_LITERAL.fullmatch(arguments)
+                if directive is None:
+                    raise AssemblyError(".incbin expects one quoted typed volume path")
+                path = include_path(directive[1])
+                if include_pack is None:
+                    raise AssemblyError(".incbin requires an explicitly granted include pack")
+                member = packed_member(path)
+                if member is None:
+                    raise AssemblyError(f"no binary pack member granted for {path!r}")
+                if len(member) > image_limit - len(code):
+                    raise AssemblyError(f".incbin exceeds the {image_limit}-byte raw text limit")
+                code.extend(member)
                 continue
             if op in (".ascii", ".asciz"):
                 if relocatable:
@@ -1323,11 +1345,12 @@ def _assemble(source, relocatable, include_file, include_pack, raw=False):
         if entry_name not in labels:
             raise AssemblyError(f"{entry_line}: undefined entry label {entry_name!r}")
         entry_offset, _ = labels[entry_name]
-        if raw and (entry_name != "uefi_entry" or entry_offset != 0):
+        if raw and (entry_name != "uefi_entry" or entry_offset != 0 or not code):
             raise AssemblyError(f"{entry_line}: raw UEFI text requires uefi_entry at byte zero")
-    for name, (offset, line) in labels.items():
-        if offset == len(code):
-            raise AssemblyError(f"{line}: label {name!r} lies at the end of the image")
+    if not raw:
+        for name, (offset, line) in labels.items():
+            if offset == len(code):
+                raise AssemblyError(f"{line}: label {name!r} lies at the end of the image")
     for name, line in globals_declared.items():
         if name not in labels:
             raise AssemblyError(f"{line}: undefined global label {name!r}")
@@ -1346,6 +1369,8 @@ def _assemble(source, relocatable, include_file, include_pack, raw=False):
     for fixup in fixups:
         if fixup.label in labels:
             target, _ = labels[fixup.label]
+            if target == len(code):
+                raise AssemblyError(f"{fixup.line}: {fixup.kind} target lies at the end of the image")
             if fixup.kind == "rel8 loop":
                 displacement = target - fixup.displacement - 1
                 if not -128 <= displacement <= 127:

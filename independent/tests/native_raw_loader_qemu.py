@@ -49,15 +49,19 @@ def prepare_clang_loader(scratch, clang):
 
 
 def boot_wrapped_loader(configuration, scratch, raw, kernel, timeout):
-    scratch.mkdir()
     if not raw.startswith(bytes.fromhex("53 56 57")) or len(raw) <= 256:
         raise RuntimeError("expected a headerless loader starting at the original UEFI entry")
     wrapped = pe32_plus(raw)
     if wrapped[512:512 + len(raw)] != raw:
         raise RuntimeError("PE wrapping altered the loader payload")
-    (scratch / "BOOTX64.EFI").write_bytes(wrapped)
+    return boot_efi_loader(configuration, scratch, wrapped, kernel, timeout)
+
+
+def boot_efi_loader(configuration, scratch, efi, kernel, timeout):
+    scratch.mkdir()
+    (scratch / "BOOTX64.EFI").write_bytes(efi)
     image = scratch / "invariant-os.img"
-    write_disk(image, wrapped, kernel)
+    write_disk(image, efi, kernel)
     session = scratch / "session"
     session.mkdir()
     transcript = installed_session(

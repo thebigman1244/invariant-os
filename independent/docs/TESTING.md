@@ -87,6 +87,8 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest UEFI macros | Original boot-loader macro, named and numeric indirect-call displacements, simulated method dispatch, Clang byte parity, rejected inputs preserving output, and cold boot |
 | Guest alignment | Original boot table padding, IVX header offsets, explicit fill, max skip, page boundary, Clang byte parity, and cold boot |
 | Guest UEFI loader | Original boot source pack, invalid-entry rollback, exact hosted-to-guest raw bytes, and console boot from the wrapped loader |
+| Guest EFI and IVK1 | Exact native PE32+ bytes, scoped replacement and maximum output, raw terminal-label size arithmetic, and QEMU boot from the exported EFI and kernel probe |
+| Guest binary includes | Exact compiled IVX members, page crossings, and rollback for absent pack grants and invalid sizes |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -98,8 +100,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 184 host unit tests
-and 123 verification pass markers at code commit `ffa386c`. The markers cover
+The [development tracker](development-state.json) records 191 host unit tests
+and 125 verification pass markers at code commit `58131a7`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -361,6 +363,19 @@ exactly one volume generation. The hosted assembler must produce the same
 raw bytes. The test wraps the guest bytes with the host PE writer and boots
 through the original kernel to the console. A separate boot from Clang-built
 loader code serves as a control. See `native-assembler-raw-loader.txt`.
+
+The native boot fixture starts with placeholder outputs. The guest
+assembles the original loader and wraps it as PE32+. A separate V5 session
+assembles an IVK1 probe that checks the real firmware handoff. The host
+prepares disposable disks from the exported bytes. One boot reaches the
+full console kernel and the other runs the guest-built probe. The PE
+limit check writes a full 16 KiB file and rejects empty and oversized
+payloads. See `native-boot-chain.txt` and `native-boot-handoff.txt`.
+
+The raw binary-include fixture embeds the kernel's compiled status and
+overflow programs. It checks byte results across an output page boundary
+and rejects a direct file grant in place of the pack. See
+`native-assembler-incbin.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

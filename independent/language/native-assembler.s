@@ -62,6 +62,7 @@
 .endif
 .ifdef INVARIANT_NATIVE_INCLUDE
 .equ NAS_CONST_BASE, 92
+.equ NAS_RAW_END, NAS_TARGET_PAGES  # Raw mode has no IVX2 header.
 .equ NAS_RAW_CONSTANTS, 2160
 .equ NAS_RAW_CONST_LIMIT, 119
 .equ NAS_RAW_CONSTANTS_END, NAS_RAW_CONSTANTS + NAS_RAW_CONST_LIMIT * NAS_CONST_STRIDE
@@ -90,6 +91,10 @@
 .equ NAS_INCLUDE_SELECTED, NAS_INCLUDE_TEXT + 4
 .equ NAS_INCLUDE_FRAMES, NAS_INCLUDE_SELECTED + 4  # end and record, each dword
 .equ NAS_INCLUDE_SCRATCH, NAS_INCLUDE_FRAMES + (NAS_INCLUDE_DEPTH_LIMIT + 1) * 8
+.equ NAS_INCBIN_USED, NAS_RELOC_CURSOR  # Raw mode never emits object relocations.
+.equ NAS_INCBIN_PREPASS, NAS_INCLUDE_SCRATCH + NAS_INCLUDE_PATH_BYTES
+.equ NAS_INCBIN_STRIDE, 16
+.equ NAS_INCBIN_BYTES, NAS_INCLUDE_PACK_LIMIT * NAS_INCBIN_STRIDE
 # Macro expansion and declaration collection use the table at different times.
 .equ NAS_MACRO_COUNT, NAS_DECLARATIONS
 .equ NAS_MACRO_EXPANSIONS, NAS_MACRO_COUNT + 4
@@ -99,6 +104,10 @@
 .equ NAS_MACRO_EXPANSION_LIMIT, 128
 .equ NAS_MACRO_TEXT, NAS_MACRO_TABLE + NAS_MACRO_LIMIT * NAS_MACRO_STRIDE
 .equ NAS_MACRO_TEXT_BYTES, 512
+.equ NAS_INCBIN_CACHE, NAS_MACRO_TEXT
+.if NAS_INCBIN_BYTES > NAS_MACRO_TEXT_BYTES || NAS_INCBIN_PREPASS + NAS_INCBIN_BYTES > NAS_DECLARATIONS
+    .error "binary include cache exceeds its phase-specific workspace"
+.endif
 .if NAS_MACRO_TEXT + NAS_MACRO_TEXT_BYTES > NAS_RAW_CONSTANTS || NAS_RAW_CONSTANTS_END > NAS_AUX_HANDLE
     .error "raw constants overlap transient macro or capability metadata"
 .endif
@@ -192,14 +201,21 @@ native_main:
     mov r14d, eax
 
 .Lvalidate_labels:
-    # Label addresses are monotonic. Labels can name emitted zero data
-    # but cannot point one past the image. The final label covers them all.
+    # Label addresses are monotonic. Raw size expressions may use a label
+    # at the end of the payload. Instruction references still require bytes.
     mov rdx, [r12 + NAS_LABEL_END]
     lea rax, [r12 + NAS_LABELS]
     cmp rdx, rax
     je .Lprepare_output
     cmp [rdx - NAS_LABEL_STRIDE + 12], r13d
+.ifdef INVARIANT_NATIVE_INCLUDE
+    jb .Lprepare_output
+    ja .Lassembly_error
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Lassembly_error
+.else
     jae .Lassembly_error
+.endif
 
 .Lprepare_output:
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
@@ -213,6 +229,7 @@ native_main:
 .ifdef INVARIANT_NATIVE_INCLUDE
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
     jne .Lsecond_pass
+    mov [r12 + NAS_RAW_END], r13d
     cmp r14d, NAS_OUTPUT
     jne .Lassembly_error
     mov rdi, [r12 + NAS_ENTRY_START]
@@ -356,6 +373,14 @@ native_expand_include:
     mov dword ptr [r12 + NAS_INCLUDE_EXPANSIONS], 0
     mov dword ptr [r12 + NAS_MACRO_COUNT], 0
     mov dword ptr [r12 + NAS_MACRO_EXPANSIONS], 0
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Linclude_start
+    mov dword ptr [r12 + NAS_INCBIN_USED], 0
+    lea rdi, [r12 + NAS_INCBIN_PREPASS]
+    mov ecx, NAS_INCBIN_BYTES / 4
+    xor eax, eax
+    rep stosd
+.Linclude_start:
     mov [r12 + NAS_INCLUDE_FRAMES], r14d
 .Linclude_find_line:
     cmp r13, r14
@@ -407,6 +432,11 @@ native_expand_include:
     inc r13
     jmp .Linclude_splice
 .Linclude_directive:
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Linclude_text_directive
+    call native_incbin_line
+    jnc .Linclude_binary
+.Linclude_text_directive:
     lea rax, [rdi + 8]
     cmp rax, rsi
     jae .Linclude_consider_equ
@@ -426,26 +456,10 @@ native_expand_include:
     cmp byte ptr [rdi], 9
     jne .Linclude_prepass_invalid
 .Linclude_path:
-    call native_trim
-    lea rax, [rdi + 2]
-    cmp rax, rsi
-    jae .Linclude_prepass_invalid
-    cmp byte ptr [rdi], '"'
-    jne .Linclude_prepass_invalid
-    cmp byte ptr [rsi - 1], '"'
-    jne .Linclude_prepass_invalid
-    inc rdi
-    dec rsi
-    mov rdx, rsi
-    sub rdx, rdi
-    cmp rdx, NAS_INCLUDE_PATH_BYTES
-    ja .Linclude_prepass_invalid
+    call native_pack_operand
+    jc .Linclude_prepass_invalid
     mov [r12 + NAS_INCLUDE_PATH_START], edi
     mov [r12 + NAS_INCLUDE_PATH_LENGTH], edx
-    mov rcx, rdx
-    mov al, '"'
-    repne scasb
-    je .Linclude_prepass_invalid
 
     # Native lines stop on CR and LF individually. Consume both bytes
     # of a CRLF only when they belong to the active source file.
@@ -461,16 +475,10 @@ native_expand_include:
     je .Linclude_prepass_invalid
     cmp dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], 0
     jne .Linclude_pack_entry
-    call native_read_auxiliary
+    call native_load_include_aux
     jc .Linclude_prepass_invalid
-    cmp ebx, 8
-    jb .Linclude_direct
-    movabs rax, NAS_INCLUDE_PACK_MAGIC
-    cmp [NAS_OUTPUT], rax
-    jne .Linclude_direct
-    call native_validate_include_pack
-    jc .Linclude_prepass_invalid
-    mov [r12 + NAS_INCLUDE_PACK_COUNT], eax
+    test eax, eax
+    jz .Linclude_direct
 .Linclude_pack_entry:
     call native_find_include_entry
     jc .Linclude_prepass_invalid
@@ -591,9 +599,48 @@ native_expand_include:
     call native_include_definition
     jc .Linclude_prepass_invalid
     jmp .Linclude_find_line
+.Linclude_binary:
+    mov rdi, rax
+    call native_pack_operand
+    jc .Linclude_prepass_invalid
+    mov [r12 + NAS_INCLUDE_PATH_START], edi
+    mov [r12 + NAS_INCLUDE_PATH_LENGTH], edx
+    mov eax, [r12 + NAS_INCLUDE_PACK_COUNT]
+    test eax, eax
+    jnz .Linclude_binary_find
+    call native_load_include_aux
+    jc .Linclude_prepass_invalid
+.Linclude_binary_find:
+    test eax, eax
+    jle .Linclude_prepass_invalid
+    call native_find_include_entry
+    jc .Linclude_prepass_invalid
+    # Previously scanned source lies before every subsequent splice.
+    mov eax, r10d
+    sub eax, NAS_OUTPUT + NAS_INCLUDE_PACK_HEADER
+    lea r8, [r12 + NAS_INCBIN_PREPASS + rax * 2]
+    mov edi, [r12 + NAS_INCLUDE_PATH_START]
+    mov edx, [r12 + NAS_INCLUDE_PATH_LENGTH]
+    call native_incbin_normalize
+    mov [r8], edi
+    mov [r8 + 4], edx
+    mov eax, [r10 + 4]
+    mov [r8 + 8], eax
+    mov dword ptr [r12 + NAS_INCBIN_USED], 1
+    jmp .Linclude_find_line
 .Linclude_prepass_end:
     cmp dword ptr [r12 + NAS_CONDITION_DEPTH], 0
     jne .Linclude_prepass_invalid
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Linclude_prepass_done
+    cmp dword ptr [r12 + NAS_INCBIN_USED], 0
+    je .Linclude_prepass_done
+    # Move the cache before pass one reuses the label region.
+    lea rsi, [r12 + NAS_INCBIN_PREPASS]
+    lea rdi, [r12 + NAS_INCBIN_CACHE]
+    mov ecx, NAS_INCBIN_BYTES / 4
+    rep movsd
+.Linclude_prepass_done:
     lea rsp, [rsp + 8]
     jmp .Linclude_success
 .Linclude_prepass_invalid:
@@ -604,6 +651,79 @@ native_expand_include:
     ret
 .Linclude_invalid:
     stc
+    ret
+
+# Detect the token after an optional label without consuming the line.
+native_incbin_line:
+    push rdi
+    push rsi
+    sub rsp, 8
+    call native_line_label
+    jc .Lincbin_line_token
+    mov rdi, rax
+    call native_trim
+.Lincbin_line_token:
+    call native_incbin_token
+    lea rsp, [rsp + 8]
+    pop rsi
+    pop rdi
+    ret
+
+native_incbin_token:
+    lea rax, [rdi + 7]
+    cmp rax, rsi
+    ja .Linclude_invalid
+    cmp byte ptr [rdi], '.'
+    jne .Linclude_invalid
+    mov r8d, [rdi + 1]
+    or r8d, 0x20202020
+    cmp r8d, 0x62636e69  # incb
+    jne .Linclude_invalid
+    movzx r8d, word ptr [rdi + 5]
+    or r8w, 0x2020
+    cmp r8w, 0x6e69  # in
+    jne .Linclude_invalid
+    cmp rax, rsi
+    je .Linclude_success
+    cmp byte ptr [rax], ' '
+    je .Linclude_success
+    cmp byte ptr [rax], 9
+    je .Linclude_success
+    jmp .Linclude_invalid
+
+# Return the unquoted path start in RDI and its nonzero count in EDX.
+native_pack_operand:
+    sub rsp, 8
+    call native_trim
+    lea rsp, [rsp + 8]
+    lea rax, [rdi + 2]
+    cmp rax, rsi
+    jae .Linclude_invalid
+    cmp byte ptr [rdi], '"'
+    jne .Linclude_invalid
+    cmp byte ptr [rsi - 1], '"'
+    jne .Linclude_invalid
+    inc rdi
+    dec rsi
+    mov rdx, rsi
+    sub rdx, rdi
+    cmp rdx, NAS_INCLUDE_PATH_BYTES
+    ja .Linclude_invalid
+    mov rcx, rdx
+    mov al, '"'
+    push rdi
+    repne scasb
+    pop rdi
+    je .Linclude_invalid
+    jmp .Linclude_success
+
+# Both leading-slash spellings denote the same validated pack member.
+native_incbin_normalize:
+    cmp byte ptr [rdi], '/'
+    jne .Lincbin_normalized
+    inc edi
+    dec edx
+.Lincbin_normalized:
     ret
 
 # Split a horizontal token at whitespace or comma. RDX is its end.
@@ -1114,6 +1234,27 @@ native_include_definition:
     clc
     ret
 
+# Load the auxiliary once. EAX is the validated member count or zero
+# for an ordinary file, whose byte count remains in EBX.
+native_load_include_aux:
+    sub rsp, 8
+    call native_read_auxiliary
+    jc .Lload_include_aux_return
+    cmp ebx, 8
+    jb .Lload_include_direct
+    movabs rax, NAS_INCLUDE_PACK_MAGIC
+    cmp [NAS_OUTPUT], rax
+    jne .Lload_include_direct
+    call native_validate_include_pack
+    jc .Lload_include_aux_return
+    mov [r12 + NAS_INCLUDE_PACK_COUNT], eax
+    jmp .Lload_include_aux_return
+.Lload_include_direct:
+    xor eax, eax
+.Lload_include_aux_return:
+    lea rsp, [rsp + 8]
+    ret
+
 # Read only the one explicitly granted auxiliary handle. A complete
 # source pack may use all four staging pages even for legacy output.
 native_read_auxiliary:
@@ -1450,13 +1591,26 @@ native_pass:
     mov r8d, [rdi + 1]
     or r8d, 0x20202020
     cmp r8d, 0x696c6162  # bali
-    jne .Ldirective_size
+    jne .Lmaybe_incbin
     movzx r8d, word ptr [rdi + 5]
     or r8w, 0x2020
     cmp r8w, 0x6e67  # gn
     jne .Lpass_error
     xor r8d, r8d
     jmp .Lalignment_directive
+.Lmaybe_incbin:
+    mov rsi, rcx
+    call native_incbin_token
+    jc .Ldirective_size_seven
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
+    jne .Lpass_error
+    mov rdi, rdx
+    call native_emit_incbin
+    jc .Lpass_error
+    jmp .Lnext_line
+.Ldirective_size_seven:
+    mov eax, 7
+    jmp .Ldirective_size
 .Lcheck_p2align:
     mov r8d, [rdi + 1]
     or r8d, 0x20202020
@@ -1676,6 +1830,69 @@ native_pass:
     ret
 
 .ifdef INVARIANT_NATIVE_INCLUDE
+# The prepass resolved the path against the granted pack. Pass two
+# rechecks the same owned handle and streams just the recorded bytes.
+native_emit_incbin:
+    sub rsp, 8
+    cmp dword ptr [r12 + NAS_INCBIN_USED], 0
+    je .Lincbin_emit_bad
+    call native_pack_operand
+    jc .Lincbin_emit_bad
+    call native_incbin_normalize
+    mov r11d, edi
+    lea r9, [r12 + NAS_INCBIN_CACHE]
+    mov r8d, NAS_INCLUDE_PACK_LIMIT
+.Lincbin_find_cached:
+    cmp edx, [r9 + 4]
+    jne .Lincbin_next_cached
+    mov edi, [r9]
+    mov esi, r11d
+    mov ecx, edx
+    repe cmpsb
+    je .Lincbin_emit_found
+.Lincbin_next_cached:
+    add r9, NAS_INCBIN_STRIDE
+    dec r8d
+    jnz .Lincbin_find_cached
+    jmp .Lincbin_emit_bad
+.Lincbin_emit_found:
+    movzx esi, word ptr [r9 + 8]
+    movzx ecx, word ptr [r9 + 10]
+    lea r8, [r15 + rcx]
+    cmp r8d, [r12 + NAS_OUTPUT_LIMIT]
+    ja .Lincbin_emit_bad
+    cmp dword ptr [r12 + NAS_PASS], 1
+    jne .Lincbin_read_next
+    mov r15, r8
+.Lincbin_read_next:
+    cmp r15, r8
+    je .Lincbin_emit_done
+    mov r10d, r15d
+    and r10d, NAS_PAGE_BYTES - 1
+    neg r10d
+    add r10d, NAS_PAGE_BYTES
+    mov eax, r8d
+    sub eax, r15d
+    cmp r10d, eax
+    cmova r10d, eax
+    mov rdi, [r12 + NAS_AUX_HANDLE]
+    mov edx, r15d
+    call native_read_owned
+    jc .Lincbin_emit_bad
+    cmp eax, r10d
+    jne .Lincbin_emit_bad
+    add r15, rax
+    add esi, eax
+    jmp .Lincbin_read_next
+.Lincbin_emit_bad:
+    stc
+    jmp .Lincbin_emit_return
+.Lincbin_emit_done:
+    clc
+.Lincbin_emit_return:
+    lea rsp, [rsp + 8]
+    ret
+
 # Inspect one unlabelled line before the ordinary parser. Keep its span
 # intact. Return 1 for a consumed or inactive line, 0 for an active
 # ordinary line, and carry for invalid structure or an active error.
