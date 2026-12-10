@@ -26,7 +26,7 @@ verified code commit and test evidence.
   write scope is `/notes`. A separate QEMU test profile verifies two
   native applications presenting isolated pixel surfaces and receiving
   focused pointer input. A separate desktop boot mode has a graphical
-  launcher and one native app window. Invariant OS's UEFI installer
+  launcher and up to two native app windows. Invariant OS's UEFI installer
   writes a prepared system image to a blank virtual disk. The installed
   system boots from that disk, and saved edits and copied programs persist
   across a cold reboot.
@@ -106,7 +106,8 @@ Install to one bootable raw image and export native console changes with
 the [virtual disk installation workflow](independent/docs/INSTALLATION.md).
 
 The desktop discovers volume apps and ships native Counter and Status
-applications. Follow the [desktop setup and controls](independent/docs/DESKTOP.md).
+applications. Open two apps side by side using the
+[desktop setup and controls](independent/docs/DESKTOP.md).
 
 ## Native programming language
 

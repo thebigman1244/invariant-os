@@ -4,14 +4,18 @@
 .equ SURFACE_INPUT_BUTTONS, SURFACE_INPUT_COUNT + 4
 .equ SURFACE_INPUT_RING, SURFACE_INPUT_BUTTONS + 8
 .equ SURFACE_INPUT_LIMIT, 4
+.equ SURFACE_INPUT_CAPTURE, SURFACE_INPUT_RING + SURFACE_INPUT_LIMIT * 8
 .equ SURFACE_INPUT_MASK, SURFACE_INPUT_LIMIT - 1
 .equ SURFACE_INPUT_MOTION, 35
 .equ SURFACE_INPUT_PRESS, 36
 .equ SURFACE_INPUT_RELEASE, 37
 .equ SURFACE_INPUT_VALID, 38
 .equ SURFACE_INPUT_KEYBOARD, 39
-.if SURFACE_INPUT_RING + SURFACE_INPUT_LIMIT * 8 > TASKS_BASE + TASKS_WORKSPACE_BYTES
+.if SURFACE_INPUT_CAPTURE + 8 > TASKS_BASE + TASKS_WORKSPACE_BYTES
 .error "surface input ring exceeds task workspace"
+.endif
+.if INVARIANT_DESKTOP && SURFACE_INPUT_CAPTURE + 8 > TASKS_DESKTOP_NEXT_PID
+.error "desktop input state overlaps the PID sequence"
 .endif
 
 # Poll only an owned handle. An unfocused owner has no queued events.
@@ -52,6 +56,10 @@ surface_change_focus:
     je .Lsurface_focus_done
     mov [rbx + SURFACE_INPUT_FOCUS], rdi
     mov qword ptr [rbx + SURFACE_INPUT_HEAD], 0
+.if INVARIANT_DESKTOP
+    # The old owner's press event may have been discarded with its queue.
+    mov qword ptr [rbx + SURFACE_INPUT_CAPTURE], 0
+.endif
 .Lsurface_focus_done:
     ret
 
@@ -124,17 +132,25 @@ surface_input_tick:
     bt r8, SURFACE_INPUT_PRESS
     jnc .Lsurface_tick_deliver
 .if INVARIANT_DESKTOP
-    # Clicking the background keeps the keyboard available to the active tile.
+    # Clicking the background keeps keyboard focus without capturing the press.
+    mov qword ptr [rbx + SURFACE_INPUT_CAPTURE], 0
     test rax, rax
     jz .Lsurface_tick_return
 .endif
     mov rdi, rax
     call surface_change_focus
+.if INVARIANT_DESKTOP
+    mov [rbx + SURFACE_INPUT_CAPTURE], rax
+.endif
     jmp .Lsurface_tick_deliver
 .Lsurface_tick_release_owner:
-    # Focus was set by the pending press. Pair its release even when the
-    # hotspot has left that tile, without forwarding any outside motion.
+    # Pair the release even outside the tile without forwarding outside motion.
+.if INVARIANT_DESKTOP
+    mov rdi, [rbx + SURFACE_INPUT_CAPTURE]
+    mov qword ptr [rbx + SURFACE_INPUT_CAPTURE], 0
+.else
     mov rdi, [rbx + SURFACE_INPUT_FOCUS]
+.endif
     test rdi, rdi
     jz .Lsurface_tick_return
     cmp rax, rdi

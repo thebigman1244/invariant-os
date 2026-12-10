@@ -24,6 +24,9 @@
 .equ TASK_STRIDE, 1 << TASK_STRIDE_SHIFT
 .equ TASKS_VOLUME_STATUS, TASKS_RECORDS + TASK_CAPACITY * TASK_STRIDE
 .equ TASKS_CONSOLE_FOREGROUND, TASKS_VOLUME_STATUS + 8
+# Desktop allocates monotonically increasing app PIDs within one session.
+.equ TASKS_DESKTOP_NEXT_PID, TASKS_BASE + TASKS_WORKSPACE_BYTES - 8
+.equ TASK_DESKTOP_APP_LIMIT, 2
 .if TASKS_CONSOLE_FOREGROUND + 8 > TASKS_BASE + TASKS_WORKSPACE_BYTES
 .error "task records exceed their workspace"
 .endif
@@ -46,7 +49,8 @@
 .equ TASK_ROLE, TASK_NET_GRANT + 8
 .equ TASK_IMAGE_ID, TASK_ROLE + 4
 .equ TASK_DISPLAY_GRANTED, TASK_IMAGE_ID + 4
-.if TASK_DISPLAY_GRANTED + 4 > TASK_STRIDE
+.equ TASK_DESKTOP_SLOT, TASK_DISPLAY_GRANTED + 4
+.if TASK_DESKTOP_SLOT + 4 > TASK_STRIDE
 .error "task fields exceed the record stride"
 .endif
 
@@ -187,6 +191,9 @@ tasks_collect:
     mov rax, [rdi + TASK_EXIT_STATUS]
     mov qword ptr [rdi + TASK_PID], 0
     mov qword ptr [rdi + TASK_ROLE], 0  # Also clears the adjacent image ID.
+.if INVARIANT_DESKTOP
+    mov qword ptr [rdi + TASK_DISPLAY_GRANTED], 0  # Clears the slot as well.
+.endif
     mov qword ptr [rdi + TASK_STATE], TASK_UNUSED
     ret
 .Ltask_collect_live:
@@ -533,6 +540,9 @@ tasks_schedule:
     adc qword ptr [rbx + TASKS_FAILURE], 0
     mov qword ptr [r13 + TASK_PID], 0
     mov qword ptr [r13 + TASK_ROLE], 0
+.if INVARIANT_DESKTOP
+    mov qword ptr [r13 + TASK_DISPLAY_GRANTED], 0
+.endif
     mov qword ptr [r13 + TASK_STATE], TASK_UNUSED
     add r13, TASK_STRIDE
     dec ebp
@@ -740,7 +750,7 @@ task_fault:
     mov r13, [rbx + TASKS_CURRENT]
 
 # Switch to the boot context before releasing the exiting task's pages.
-# A terminated record keeps just the exit status until a join consumes it.
+# A terminated record remains eligible for a join until the status is collected.
 task_terminate:
 .if INVARIANT_CONSOLE
     cmp [rbx + TASKS_CONSOLE_FOREGROUND], r13
@@ -761,6 +771,11 @@ task_terminate:
     mov rax, [rbx + VM_ROOT]
     mov cr3, rax
     mov rsp, [rbx + TASKS_RETURN_SP]
+.if INVARIANT_DESKTOP
+    # A failed launcher must not leave sleeping applications behind.
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_DESKTOP
+    je .Ltasks_finish
+.endif
     mov rdi, [r13 + TASK_PID]
     call vfs_release_owner
 .if INVARIANT_TEST == 30

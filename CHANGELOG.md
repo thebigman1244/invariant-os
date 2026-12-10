@@ -2,6 +2,7 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added two concurrent desktop app windows with separate process IDs, owned input focus, and independent cleanup.
 - Added desktop app discovery and a native Status app with live session time.
 - Added an opt-in desktop boot mode with a launcher, one owned IVX1 app window, and focused pointer and keyboard input on QEMU.
 

@@ -18,9 +18,12 @@
 .if INVARIANT_DESKTOP
 .equ SURFACE_SCALE_SHIFT, 2
 .equ SURFACE_DESKTOP_X, 24
-.equ SURFACE_APP_X, 176
+.equ SURFACE_DESKTOP_STEP, 152
 .equ SURFACE_DESKTOP_Y, 24
-.equ SURFACE_MIN_WIDTH, SURFACE_APP_X + (SURFACE_LIMIT << SURFACE_SCALE_SHIFT)
+.equ SURFACE_MIN_WIDTH, SURFACE_DESKTOP_X + TASK_DESKTOP_APP_LIMIT * SURFACE_DESKTOP_STEP + (SURFACE_LIMIT << SURFACE_SCALE_SHIFT)
+.if TASK_DESKTOP_APP_LIMIT + 1 > SURFACE_SLOTS
+.error "desktop windows exceed the surface table"
+.endif
 .equ SURFACE_MIN_HEIGHT, SURFACE_DESKTOP_Y + (SURFACE_LIMIT << SURFACE_SCALE_SHIFT)
 .equ SURFACE_BACKGROUND, 0x0017202b
 .else
@@ -79,6 +82,8 @@ surface_create:
 .if INVARIANT_DESKTOP
     cmp byte ptr [r13 + TASK_DISPLAY_GRANTED], 1
     jne .Lsurface_call_denied
+    cmp dword ptr [r13 + TASK_DESKTOP_SLOT], TASK_DESKTOP_APP_LIMIT
+    ja .Lsurface_call_denied
 .endif
     lea rax, [rdi - 1]
     cmp rax, SURFACE_LIMIT - 1
@@ -92,6 +97,15 @@ surface_create:
     sub rsp, 8
     mov [rsp], edi
     mov [rsp + 4], esi
+.if INVARIANT_DESKTOP
+    # A task keeps its reserved window even if its first present is delayed.
+    imul eax, dword ptr [r13 + TASK_DESKTOP_SLOT], SURFACE_RECORD_BYTES
+    lea rbp, [rbx + SURFACE_TABLE + rax]
+    cmp [rbp + SURFACE_OWNER], r13
+    je .Lsurface_duplicate
+    cmp qword ptr [rbp + SURFACE_HANDLE], 0
+    jne .Lsurface_full
+.else
     xor ebp, ebp
     lea r15, [rbx + SURFACE_TABLE]
     mov ecx, SURFACE_SLOTS
@@ -108,6 +122,7 @@ surface_create:
 
     test rbp, rbp
     jz .Lsurface_full
+.endif
     mov r15, [rbx + SURFACE_SEQUENCE]
     inc r15
     jle .Lsurface_full
@@ -123,10 +138,8 @@ surface_create:
     mov [rbx + SURFACE_SEQUENCE], r15
 
 .if INVARIANT_DESKTOP
-    mov eax, SURFACE_DESKTOP_X
-    mov edx, SURFACE_APP_X
-    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_DESKTOP
-    cmovne eax, edx
+    imul eax, dword ptr [r13 + TASK_DESKTOP_SLOT], SURFACE_DESKTOP_STEP
+    add eax, SURFACE_DESKTOP_X
     mov edx, SURFACE_DESKTOP_Y
 .else
     # Three fixed top tiles and one edge tile, clipped by the renderer.
@@ -300,12 +313,18 @@ surface_destroy:
     sub rsp, 8
     mov rbp, rdi
     mov r15, [rdi + SURFACE_FRAME]
+.if INVARIANT_DESKTOP
+    cmp [rbx + SURFACE_INPUT_CAPTURE], rdi
+    jne .Lsurface_destroy_focus
+    mov qword ptr [rbx + SURFACE_INPUT_CAPTURE], 0
+.Lsurface_destroy_focus:
+.endif
 .if INVARIANT_SURFACE_INPUT
     cmp [rbx + SURFACE_INPUT_FOCUS], rdi
     jne .Lsurface_destroy_unfocused
     xor edi, edi
 .if INVARIANT_DESKTOP
-    # The launcher creates the first surface before it can start an app.
+    # Return focus to the launcher's reserved record if it is visible.
     lea rax, [rbx + SURFACE_TABLE]
     cmp rax, rbp
     je .Lsurface_restore_focus

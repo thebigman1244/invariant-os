@@ -54,9 +54,9 @@ Additional architectural faults need a consistent containment policy before
 accepting external user executables.
 
 The graphical console draws a clipped PS/2 pointer. In a separate boot
-mode, the desktop discovers root IVX1 candidates and opens one owned
-application window with focused pointer and keyboard events. Next, extend
-placement and focus policy to multiple apps and a general compositor, with broader native
+mode, the desktop discovers root IVX1 candidates and opens up to two
+independent application windows at fixed positions. Next, extend placement
+and focus policy for a general compositor, with broader native
 applications and package updates.
 
 The isolated fixtures verify Ethernet, ARP, ICMP echo, and UDP against a

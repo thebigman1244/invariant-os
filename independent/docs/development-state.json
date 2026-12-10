@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "ab960a0c6afbcfe475fae5bed02acc70871ad001",
+  "latest_verified_code_commit": "bc22448fe3a3b8655284972221bd4996d1a9ec93",
   "status": "in_development",
-  "current_milestone": "desktop application discovery and live Status window",
+  "current_milestone": "two independent desktop windows with bounded launch slots and focus capture",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -72,7 +72,10 @@
     "focused desktop surfaces receive local pointer and ASCII input, clean up on window close, and support keyboard navigation and session exit",
     "desktop handles missing apps and no GOP cleanly; a separate deny-build probe keeps the launcher available while blocking the volume app",
     "desktop launcher enumerates root regular files by lowercase .ivx suffix, wraps a 27-character stem, and invokes the normal volume gate for the selected program",
-    "native Status app displays its process ID and elapsed desktop seconds through a display-granted syscall"
+    "native Status app displays its process ID and elapsed desktop seconds through a display-granted syscall",
+    "desktop enforces a two-app quota before loading a child and reserves a fixed slot until each exited task is collected",
+    "desktop applications receive increasing session PIDs from 5, keep independent state and input focus, and close without disturbing the other window",
+    "desktop clears pointer capture on close or focus change, preventing a pending release from reaching another window"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -98,7 +101,7 @@
     "typed regular-file mutations and new copy destinations are restricted to direct children of one session-selected directory on a writable typed copy",
     "profile 24 initializes the PS/2 mouse for its input fixture; profile 31, the desktop and the graphical console require GOP and PS/2 readiness",
     "the assembler is a host tool for bounded IVX1 tasks; bootloader and kernel still require Clang",
-    "application surfaces are available in QEMU profiles 25 and 31 and in desktop mode, which has fixed tiles for a launcher and one app; the graphical console has its own text and pointer path",
+    "application surfaces are available in QEMU profiles 25 and 31 and in desktop mode, which has fixed tiles for a launcher and two apps",
     "Ethernet, ARP, IPv4 echo and UDP are confined to QEMU profiles 26\u201330; profile 30 uses a fixed peer and synchronous one-use grants, and ordinary boots expose no network device or socket API",
     "IVXO linking runs on host Python and targets the bounded IVX1 task format",
     "editor undo holds only one buffered edit and is available for writable documents",
@@ -540,7 +543,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "ff1a6cbf72aa1195826c54fdc40a4e82007c8705852783f677f7836a8a6e17dc",
+      "installed_image_sha256": "aabb357f844bec4bf810081d48f05396bff9191c101876ee9417e3e0a692c8dd",
       "framebuffer_pixels": [
         1280,
         800
@@ -550,7 +553,7 @@
         "/status.ivx"
       ],
       "suite_markers": [
-        "installed desktop discovers Counter and Status, routes input, measures uptime and reclaims windows (1280x800)",
+        "installed desktop runs two independent apps, enforces quota, preserves focus and reclaims windows (1280x800)",
         "headless installed desktop reports unavailable and exits cleanly",
         "installed desktop displays missing-app error without a child window",
         "installed desktop wraps and launches a custom root app, skipping directories and unrelated files"
@@ -564,7 +567,26 @@
       "custom_app_stem_bytes": 27,
       "status_uptime_syscall": 38,
       "separate_volume_denial_probe": true,
-      "ordinary_boot_artifacts_match_previous_checkpoint": true
+      "ordinary_boot_artifacts_match_previous_checkpoint": true,
+      "app_window_limit": 2,
+      "app_window_origins": [
+        [
+          176,
+          24
+        ],
+        [
+          328,
+          24
+        ]
+      ],
+      "minimum_gop_width": 456,
+      "first_app_pid": 5,
+      "status_relaunch_pids": [
+        7,
+        9
+      ],
+      "separate_pointer_capture_negative_control": true,
+      "separate_launcher_fault_cleanup": true
     }
   },
   "work_directory": "independent",
