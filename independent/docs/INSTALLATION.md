@@ -39,6 +39,9 @@ exclusive with `--image`, `--volume`, and `--export-volume`.
 and builds the same fixed-layout disk directly on the host. It also
 accepts `--volume PATH`. Boot it using `--installed-disk` as above.
 
+To provision the separate desktop session, pass `--desktop` to the host
+installer. See the [desktop setup and controls](DESKTOP.md).
+
 ## Save changes
 
 ```sh

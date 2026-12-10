@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "15c804b9a8bcd2a074f7c62a4d9ad82781798be8",
+  "latest_verified_code_commit": "a2000e3a307acb90e3907c03d301cfd39030855a",
   "status": "in_development",
-  "current_milestone": "private NX data pages and full-page typed documents in the native editor",
+  "current_milestone": "native desktop with one owned application window and focused PS/2 input",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -67,7 +67,10 @@
     "volume IVX1 has no trusted role and lacks terminal output, keyboard input, state creation and service spawn authority",
     "volume-launched IVX1 tasks receive one zeroed private writable NX data page and the native editor receives five",
     "user-copy validates one whole owned data page and rejects boundary crossings without a partial copy",
-    "native editor saves an exact 4096-byte CRLF document on an installed disk, preserves undo on failure, and reopens the document after cold boot"
+    "native editor saves an exact 4096-byte CRLF document on an installed disk, preserves undo on failure, and reopens the document after cold boot",
+    "desktop boot mode launches a native counter from an installed disk through the volume gate and grants that task its own display surface",
+    "focused desktop surfaces receive local pointer and ASCII input, clean up on window close, and support keyboard navigation and session exit",
+    "desktop handles missing apps and no GOP cleanly; a separate deny-build probe keeps the launcher available while blocking the volume app"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -75,7 +78,7 @@
     "directory management and general file permissions beyond the fixed state namespace",
     "multiple application input and display contexts, networking, package management, installation, and self-hosting",
     "expanded assembler coverage and native toolchain support for system builds",
-    "trusted display service with ordinary application surface placement and scoped input routing",
+    "general desktop placement and scoped input for multiple application windows",
     "authenticated artifact identities, authenticated launch policy, and verified boot for the catalog and other execution routes",
     "system updates and recovery, existing-disk partitioning, and physical installation"
   ],
@@ -91,9 +94,9 @@
     "cp can only create a new state.txt on a writable generation volume",
     "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes",
     "typed regular-file mutations and new copy destinations are restricted to direct children of one session-selected directory on a writable typed copy",
-    "profile 24 initializes the PS/2 mouse for its input fixture; profile 31 and the graphical console require GOP and PS/2 readiness, and ordinary desktop routing is pending",
+    "profile 24 initializes the PS/2 mouse for its input fixture; profile 31, the desktop and the graphical console require GOP and PS/2 readiness",
     "the assembler is a host tool for bounded IVX1 tasks; bootloader and kernel still require Clang",
-    "application surfaces are available only in QEMU profiles 25 and 31; the ordinary graphical console keeps its separate text and pointer path",
+    "application surfaces are available in QEMU profiles 25 and 31 and in desktop mode, which has fixed tiles for a launcher and one app; the graphical console has its own text and pointer path",
     "Ethernet, ARP, IPv4 echo and UDP are confined to QEMU profiles 26\u201330; profile 30 uses a fixed peer and synchronous one-use grants, and ordinary boots expose no network device or socket API",
     "IVXO linking runs on host Python and targets the bounded IVX1 task format",
     "editor undo holds only one buffered edit and is available for writable documents",
@@ -172,8 +175,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "8966ea491b3775cc550a99ade0d659357a4830e405790bc2e2a1918bc00e71b6",
-      "KERNEL.BIN": "052deac9d9980bcef829f2b344093757798057f3e7ec03819f607e26ea5425c2",
-      "invariant-os.img": "5a652c153a6f1acd7cc54ec492a63bb57e5b9229fc9ac43c75a7ab9d68ab95c7"
+      "KERNEL.BIN": "dc1d129ae3d7a9efb455593db8987f5c6d4d7fca175cb47a87cecc97a475f0a4",
+      "invariant-os.img": "1582d5ab48d855e991a782d4cb56116101e9a53cf5a497273a2f7bc0e2d86652"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -224,7 +227,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 81,
+    "integrated_pass_markers": 84,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -533,6 +536,25 @@
       "extracted_volume": "large-native-editor.raw",
       "standalone_installed_disk_cold_boot": true,
       "out_of_space_preserves_disk_and_undo": true
+    },
+    "qemu_installed_desktop": {
+      "installed_image_sha256": "5b5a1834de486b4520cc8f1c6cdf235a39601e416d9160cdde42ead350ffc802",
+      "framebuffer_pixels": [
+        1280,
+        800
+      ],
+      "app": "/counter.ivx",
+      "suite_markers": [
+        "installed desktop pointer launch, keyboard focus, counter, relaunch and cleanup (1280x800)",
+        "headless installed desktop reports unavailable and exits cleanly",
+        "installed desktop displays missing-app error without a child window"
+      ],
+      "transcripts": [
+        "desktop-installed.txt",
+        "desktop-headless.txt",
+        "desktop-missing-counter.txt"
+      ],
+      "separate_volume_denial_probe": true
     }
   },
   "work_directory": "independent",

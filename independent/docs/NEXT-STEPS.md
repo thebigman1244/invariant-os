@@ -53,11 +53,11 @@ non-fixed identities, permission grants, and general executable discovery.
 Additional architectural faults need a consistent containment policy before
 accepting external user executables.
 
-The graphical console draws a clipped PS/2 pointer. Test profiles verify
-application-owned surfaces, pointer focus, and cleanup. Next, carry that
-ownership and input policy into a trusted display service with ordinary
-application placement. Later work includes a compositor, native
-applications, and package updates.
+The graphical console draws a clipped PS/2 pointer. In a separate boot
+mode, the desktop uses a launcher and one owned application window with
+focused pointer and keyboard events. Next, extend placement and focus
+policy to multiple apps and a general compositor, with broader native
+applications and package updates.
 
 The isolated fixtures verify Ethernet, ARP, ICMP echo, and UDP against a
 loopback-only peer. Profile 30 grants one bounded UDP exchange to a native
