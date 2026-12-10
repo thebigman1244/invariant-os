@@ -82,9 +82,10 @@ existing output.
 ### Assemble with an explicitly granted include
 
 Use `python3 tools/build_native_assembler.py --with-include assembler.ivx`
-to build the V5 tool with include support. The main source may contain one
-standalone `.include "path"` line. The path is absolute or relative to the
-volume root and uses the typed volume's case-sensitive name rules.
+to build the V5 tool with include support. The main source may use one
+active standalone `.include "path"` line with a direct file grant. The path
+is absolute or relative to the volume root and uses the typed volume's
+case-sensitive name rules.
 
 Give the tool the matching file as the fourth argument to `run`, after
 the main source and the output. The assembler verifies that the path
@@ -92,7 +93,7 @@ identifies that read handle, inserts the included bytes at the directive,
 and assembles both files with shared labels and constants. The main file
 selects IVX1, IVX2, or IVXO. The expanded input must fit the selected
 mode's source limit. An absent or mismatched grant, malformed path, or
-second include causes an assembly failure before publication.
+second active include causes an assembly failure before publication.
 
 From `independent/` in the QEMU bundle, this V5 fixture includes constants
 from the real boot ABI and an assembly helper.
@@ -146,9 +147,9 @@ integers are little-endian. Each table entry contains four 16-bit fields
 for the absolute path offset, path length, source offset, and source length.
 After the table, each exact path and its source follow in order without
 padding. Canonical absolute ASCII paths are strictly sorted by byte value.
-Use the guest's ASCII assembly syntax for portable sources. The hosted
-assembler verifies the supplied pack structure when it starts. The guest
-reads and verifies the auxiliary file when it encounters the first include.
+Use the guest's ASCII assembly syntax for portable sources. Both assemblers
+validate the pack on the first active include. The guest reads it through
+the auxiliary handle at that point.
 
 ### Run the two-page example
 
@@ -389,9 +390,11 @@ assembles statements only where active. Blocks can nest up to 16 levels.
 An active `.error` with a quoted message fails assembly. Put `.ivx2 3`
 or the guest's `.object` directive before any conditional in the main source.
 
-Includes expand before the conditional directives are evaluated. Every
-`.include` must resolve from the scoped input even if a later condition
-discards that branch.
+The assemblers resolve includes only in active branches. An inactive
+`.include` can be absent, cyclic, or malformed without using a file grant.
+The physical source still counts toward the source size limit. Conditional
+state and selected `.equ` definitions continue across file boundaries, so
+an included configuration can select a later dependency.
 
 From `independent/` in the QEMU bundle, boot the filesystem guard example.
 
@@ -407,6 +410,11 @@ The QEMU bundle also includes `build/examples/native-assembler-logic-seed.raw`.
 Use it in the same launcher command with a fresh export path. Enter `grant /notes`
 and `run assembler.ivx desktop.asm /notes/logic.ivx`, then `run /notes/logic.ivx`
 to see status 73 from the example's desktop-profile constants.
+
+For the selected-include example, boot `build/examples/native-assembler-active-includes-seed.raw`
+with a fresh export path. Enter `grant /notes`, then
+`run assembler.ivx profile.asm /notes/active.ivx selection.pack` and
+`run /notes/active.ivx`. The result returns status 73.
 
 ### Memory operands
 

@@ -297,6 +297,9 @@ native_read_owned:
 # Expand after selecting the main file's mode. Each active frame records
 # its adjusted source end and its pack entry. R13/R14 walk the active file.
 native_expand_include:
+    sub rsp, 8
+    mov dword ptr [r12 + NAS_CONST_END], NAS_METADATA + NAS_CONSTANTS
+    mov dword ptr [r12 + NAS_CONDITION_DEPTH], 0
     mov r13d, [r12 + NAS_SOURCE_START]
     mov r14d, [r12 + NAS_SOURCE_END]
     mov r15d, NAS_LEGACY_BYTES
@@ -312,7 +315,7 @@ native_expand_include:
     jb .Linclude_read_line
     mov eax, [r12 + NAS_INCLUDE_DEPTH]
     test eax, eax
-    jz .Linclude_success
+    jz .Linclude_prepass_end
     dec eax
     mov [r12 + NAS_INCLUDE_DEPTH], eax
     mov r14d, [r12 + NAS_INCLUDE_FRAMES + rax * 8]
@@ -320,45 +323,52 @@ native_expand_include:
 .Linclude_read_line:
     mov rbp, r13
     call native_read_line
+    cmp rdi, rsi
+    je .Linclude_find_line
+    call native_condition_line
+    jc .Linclude_prepass_invalid
+    test eax, eax
+    jnz .Linclude_find_line
+
     lea rax, [rdi + 8]
     cmp rax, rsi
-    jae .Linclude_find_line
+    jae .Linclude_consider_equ
     cmp byte ptr [rdi], '.'
-    jne .Linclude_find_line
+    jne .Linclude_consider_equ
     mov eax, [rdi + 1]
     or eax, 0x20202020
     cmp eax, 0x6c636e69  # incl
-    jne .Linclude_find_line
+    jne .Linclude_consider_equ
     mov eax, [rdi + 4]
     or eax, 0x20202020
     cmp eax, 0x6564756c  # lude
-    jne .Linclude_find_line
+    jne .Linclude_consider_equ
     add rdi, 8
     cmp byte ptr [rdi], ' '
     je .Linclude_path
     cmp byte ptr [rdi], 9
-    jne .Linclude_invalid
+    jne .Linclude_prepass_invalid
 .Linclude_path:
     call native_trim
     lea rax, [rdi + 2]
     cmp rax, rsi
-    jae .Linclude_invalid
+    jae .Linclude_prepass_invalid
     cmp byte ptr [rdi], '"'
-    jne .Linclude_invalid
+    jne .Linclude_prepass_invalid
     cmp byte ptr [rsi - 1], '"'
-    jne .Linclude_invalid
+    jne .Linclude_prepass_invalid
     inc rdi
     dec rsi
     mov rdx, rsi
     sub rdx, rdi
     cmp rdx, NAS_INCLUDE_PATH_BYTES
-    ja .Linclude_invalid
+    ja .Linclude_prepass_invalid
     mov [r12 + NAS_INCLUDE_PATH_START], edi
     mov [r12 + NAS_INCLUDE_PATH_LENGTH], edx
     mov rcx, rdx
     mov al, '"'
     repne scasb
-    je .Linclude_invalid
+    je .Linclude_prepass_invalid
 
     # Native lines stop on CR and LF individually. Consume both bytes
     # of a CRLF only when they belong to the active source file.
@@ -370,34 +380,36 @@ native_expand_include:
     jne .Linclude_load
     inc r13
 .Linclude_load:
+    cmp dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], -1
+    je .Linclude_prepass_invalid
     cmp dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], 0
     jne .Linclude_pack_entry
     call native_read_auxiliary
-    jc .Linclude_invalid
+    jc .Linclude_prepass_invalid
     cmp ebx, 8
     jb .Linclude_direct
     movabs rax, NAS_INCLUDE_PACK_MAGIC
     cmp [NAS_OUTPUT], rax
     jne .Linclude_direct
     call native_validate_include_pack
-    jc .Linclude_invalid
+    jc .Linclude_prepass_invalid
     mov [r12 + NAS_INCLUDE_PACK_COUNT], eax
 .Linclude_pack_entry:
     call native_find_include_entry
-    jc .Linclude_invalid
+    jc .Linclude_prepass_invalid
     cmp dword ptr [r12 + NAS_INCLUDE_EXPANSIONS], NAS_INCLUDE_EXPANSION_LIMIT
-    jae .Linclude_invalid
+    jae .Linclude_prepass_invalid
     inc dword ptr [r12 + NAS_INCLUDE_EXPANSIONS]
 
     # A path may repeat after return, but not while its frame is active.
     mov eax, [r12 + NAS_INCLUDE_DEPTH]
     cmp eax, NAS_INCLUDE_DEPTH_LIMIT
-    jae .Linclude_invalid
+    jae .Linclude_prepass_invalid
 .Linclude_cycle_check:
     test eax, eax
     jz .Linclude_pack_text
     cmp [r12 + NAS_INCLUDE_FRAMES + rax * 8 + 4], r10d
-    je .Linclude_invalid
+    je .Linclude_prepass_invalid
     dec eax
     jmp .Linclude_cycle_check
 .Linclude_pack_text:
@@ -409,7 +421,7 @@ native_expand_include:
 
 .Linclude_direct:
     cmp ebx, r15d
-    ja .Linclude_invalid
+    ja .Linclude_prepass_invalid
     # The path may cross a source-page seam. Keep the auxiliary bytes
     # intact in output scratch while matching a page-contained copy.
     mov esi, [r12 + NAS_INCLUDE_PATH_START]
@@ -422,8 +434,9 @@ native_expand_include:
     mov eax, 44
     int 0x80
     test rax, rax
-    jnz .Linclude_invalid
+    jnz .Linclude_prepass_invalid
     mov dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], -1
+    mov dword ptr [r12 + NAS_INCLUDE_SELECTED], 0
     mov edx, NAS_OUTPUT
 
 .Linclude_splice:
@@ -447,13 +460,11 @@ native_expand_include:
     lea rax, [rdi + rcx]
     lea r8, [r15 + NAS_SOURCE]
     cmp rax, r8
-    ja .Linclude_invalid
+    ja .Linclude_prepass_invalid
     mov [r12 + NAS_SOURCE_END], rax
 
     # Every ancestor includes the spliced span. Shift all active ends
     # by the growth or contraction before starting the new frame.
-    cmp dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], -1
-    je .Linclude_move_suffix
     mov r8, rdi
     sub r8, r13
     mov eax, [r12 + NAS_INCLUDE_DEPTH]
@@ -490,10 +501,20 @@ native_expand_include:
     jz .Linclude_resume
     mov byte ptr [rdi], 10
 .Linclude_resume:
-    cmp dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], -1
-    je .Linclude_success
     mov r13, rbp
     jmp .Linclude_find_line
+.Linclude_consider_equ:
+    call native_include_definition
+    jc .Linclude_prepass_invalid
+    jmp .Linclude_find_line
+.Linclude_prepass_end:
+    cmp dword ptr [r12 + NAS_CONDITION_DEPTH], 0
+    jne .Linclude_prepass_invalid
+    lea rsp, [rsp + 8]
+    jmp .Linclude_success
+.Linclude_prepass_invalid:
+    lea rsp, [rsp + 8]
+    jmp .Linclude_invalid
 .Linclude_success:
     clc
     ret
@@ -501,12 +522,44 @@ native_expand_include:
     stc
     ret
 
+# Record active constants in source order using the same implementation
+# as the assembly passes. Earlier scanned bytes never move during splicing.
+native_include_definition:
+    sub rsp, 8
+    call native_line_label
+    jc .Linclude_definition_token
+    mov rdi, rax
+    call native_trim
+.Linclude_definition_token:
+    lea rax, [rdi + 4]
+    cmp rax, rsi
+    ja .Linclude_definition_skip
+    mov edx, [rdi]
+    or edx, 0x20202020
+    cmp edx, 0x7571652e  # .equ
+    jne .Linclude_definition_skip
+    mov rdi, rax
+    cmp rdi, rsi
+    je .Linclude_definition_record
+    cmp byte ptr [rdi], ' '
+    je .Linclude_definition_record
+    cmp byte ptr [rdi], 9
+    jne .Linclude_definition_skip
+.Linclude_definition_record:
+    lea rsp, [rsp + 8]
+    jmp native_record_constant
+.Linclude_definition_skip:
+    lea rsp, [rsp + 8]
+    clc
+    ret
+
 # Read only the one explicitly granted auxiliary handle. A complete
 # source pack may use all four staging pages even for legacy output.
 native_read_auxiliary:
+    sub rsp, 8
     mov rdi, [r12 + NAS_AUX_HANDLE]
     test rdi, rdi
-    jz .Linclude_invalid
+    jz .Linclude_read_invalid
     xor ebx, ebx
 .Linclude_read_page:
     mov esi, ebx
@@ -517,20 +570,26 @@ native_read_auxiliary:
     cmp r10d, eax
     cmova r10d, eax
     call native_read_owned
-    jc .Linclude_invalid
+    jc .Linclude_read_invalid
     add ebx, eax
     cmp eax, r10d
-    jb .Linclude_success
+    jb .Linclude_read_success
     cmp ebx, NAS_SOURCE_BYTES
     jb .Linclude_read_page
     mov esi, ebx
     lea edx, [r12 + NAS_AUX_PROBE]
     mov r10d, 1
     call native_read_owned
-    jc .Linclude_invalid
+    jc .Linclude_read_invalid
     test eax, eax
-    jnz .Linclude_invalid
+    jnz .Linclude_read_invalid
+.Linclude_read_success:
     clc
+    jmp .Linclude_read_return
+.Linclude_read_invalid:
+    stc
+.Linclude_read_return:
+    lea rsp, [rsp + 8]
     ret
 
 # Once the pack is validated, matching the complete normalized spelling
@@ -569,6 +628,7 @@ native_validate_include_pack:
     push r13
     push r14
     push r15
+    sub rsp, 8
     cmp ebx, NAS_INCLUDE_PACK_HEADER
     jb .Linclude_pack_bad
     cmp [NAS_OUTPUT + 12], ebx
@@ -632,6 +692,7 @@ native_validate_include_pack:
 .Linclude_pack_bad:
     stc
 .Linclude_pack_return:
+    lea rsp, [rsp + 8]
     pop r15
     pop r14
     pop r13
@@ -715,6 +776,10 @@ native_pass:
     jnz .Lnext_line
 .endif
 
+.ifdef INVARIANT_NATIVE_INCLUDE
+    call native_line_label
+    jc .Lparse_instruction
+.else
     # A label may be followed by horizontal whitespace before its colon.
     call native_label
     jc .Lparse_instruction
@@ -734,6 +799,7 @@ native_pass:
     cmp cl, ':'
     jne .Lparse_instruction
     inc rax
+.endif
     mov [rsp], rax
     mov rbx, rsi
     cmp dword ptr [r12 + NAS_PASS], 1
@@ -1697,6 +1763,38 @@ native_label:
     cmp rax, rdx
     je .Lidentifier_fail
     ret
+
+.ifdef INVARIANT_NATIVE_INCLUDE
+# A label may have horizontal space before its colon. Preserve the line
+# bounds, returning the label's end in RDX and the byte after ':' in RAX.
+native_line_label:
+    sub rsp, 8
+    call native_label
+    lea rsp, [rsp + 8]
+    jc .Lline_label_return
+    mov rdx, rax
+.Lline_label_space:
+    cmp rax, rsi
+    jae .Lline_label_bad
+    mov cl, [rax]
+    cmp cl, ' '
+    je .Lline_label_next
+    cmp cl, 9
+    jne .Lline_label_colon
+.Lline_label_next:
+    inc rax
+    jmp .Lline_label_space
+.Lline_label_colon:
+    cmp cl, ':'
+    jne .Lline_label_bad
+    inc rax
+    clc
+    ret
+.Lline_label_bad:
+    stc
+.Lline_label_return:
+    ret
+.endif
 
 # RDI..RSI is a counted ASCII span. Return the end of its identifier
 # prefix in RAX, or carry when the first byte is invalid or absent.

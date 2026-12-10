@@ -49,7 +49,6 @@ LOGICAL_PRECEDENCE = {
 CONDITION_DEPTH_LIMIT = 16
 SPACES = re.compile(r"[ \t]*")
 WORD_BREAK = re.compile(r"[ \t]+")
-LINE_BREAK = re.compile(r"\r\n|[\r\n]")
 PHYSICAL_LINE = re.compile(r"[^\r\n]*(?:\r\n|[\r\n]|$)")
 CONSTANT_LIMIT = 56
 CONSTANT_GROUP_LIMIT = 8
@@ -602,57 +601,40 @@ def include_path(name):
         raise AssemblyError(str(error)) from error
 
 
-def assembly_lines(source, include_file):
+def assembly_lines(source, conditions, include_file, include_pack):
     bound_path = None
-    dependency = ""
+    bound_text = None
     if include_file is not None:
-        name, dependency = include_file
+        name, bound_text = include_file
         bound_path = include_path(name)
-        if len(dependency) > SOURCE_LIMIT:
+        if len(bound_text) > SOURCE_LIMIT:
             raise AssemblyError(f"included source exceeds {SOURCE_LIMIT} characters")
-    included = False
-    for line, physical in enumerate(PHYSICAL_LINE.finditer(source), 1):
-        text = strip_comment(physical[0].rstrip("\r\n"))
-        if not text:
-            continue
-        if not INCLUDE_DIRECTIVE.match(text):
-            yield line, text
-            continue
-        try:
-            directive = INCLUDE_LITERAL.fullmatch(text)
-            if directive is None:
-                raise AssemblyError(".include expects one quoted typed volume path")
-            path = include_path(directive[1])
-            if included:
+    expanded_length = len(source)
+    expansions = 0
+    members = None
+
+    def resolve(path, active):
+        nonlocal members
+        if include_pack is None:
+            if active:
+                raise AssemblyError("nested .include is unsupported")
+            if expansions:
                 raise AssemblyError("only one .include is supported")
             if path != bound_path:
                 raise AssemblyError(f"no source granted for {path!r}")
-            separator = (dependency and not dependency.endswith(("\r", "\n"))
-                         and physical.end() < len(source))
-            if len(source) - len(physical[0]) + len(dependency) + bool(separator) > SOURCE_LIMIT:
-                raise AssemblyError(f"expanded source exceeds {SOURCE_LIMIT} characters")
-        except AssemblyError as error:
-            raise AssemblyError(f"{line}: {error}") from error
-        included = True
-        # The include directive is itself a main-file statement, even
-        # when the supplied file is empty or contains only comments.
-        yield line, None
-        for included_line, raw_dependency in enumerate(LINE_BREAK.split(dependency), 1):
-            text = strip_comment(raw_dependency)
-            location = f"{path}:{included_line}"
-            if INCLUDE_DIRECTIVE.match(text):
-                raise AssemblyError(f"{location}: nested .include is unsupported")
-            if text:
-                yield location, text
-
-
-def packed_assembly_lines(source, image):
-    try:
-        members = decode_include_pack(image)
-    except ValueError as error:
-        raise AssemblyError(str(error)) from error
-    expanded_length = len(source)
-    expansions = 0
+            return bound_text
+        if members is None:
+            try:
+                members = decode_include_pack(include_pack)
+            except ValueError as error:
+                raise AssemblyError(str(error)) from error
+        if path not in members:
+            raise AssemblyError(f"no source granted for {path!r}")
+        if path in active:
+            raise AssemblyError(f"include cycle at {path!r}")
+        if len(active) == DEPTH_LIMIT or expansions == EXPANSION_LIMIT:
+            raise AssemblyError("include pack expansion limit exceeded")
+        return members[path].decode("utf-8")
 
     def expand(current, active, outer_suffix=False):
         nonlocal expanded_length, expansions
@@ -664,18 +646,14 @@ def packed_assembly_lines(source, image):
             if not INCLUDE_DIRECTIVE.match(text):
                 yield location, text
                 continue
+            if not conditions.active:
+                continue
             try:
                 directive = INCLUDE_LITERAL.fullmatch(text)
                 if directive is None:
                     raise AssemblyError(".include expects one quoted typed volume path")
                 path = include_path(directive[1])
-                if path not in members:
-                    raise AssemblyError(f"no source granted for {path!r}")
-                if path in active:
-                    raise AssemblyError(f"include cycle at {path!r}")
-                if len(active) == DEPTH_LIMIT or expansions == EXPANSION_LIMIT:
-                    raise AssemblyError("include pack expansion limit exceeded")
-                dependency = members[path].decode("utf-8")
+                dependency = resolve(path, active)
                 suffix = outer_suffix or physical.end() < len(current)
                 if dependency and suffix and not dependency.endswith(("\r", "\n")):
                     dependency += "\n"
@@ -962,8 +940,6 @@ def _assemble(source, relocatable, include_file, include_pack):
         raise AssemblyError(f"source exceeds {SOURCE_LIMIT} characters")
     if include_pack is not None and include_file is not None:
         raise AssemblyError("supply a direct include or an include pack")
-    lines = (assembly_lines(source, include_file) if include_pack is None
-             else packed_assembly_lines(source, include_pack))
     code = bytearray()
     labels = {}
     constants = {}
@@ -977,7 +953,7 @@ def _assemble(source, relocatable, include_file, include_pack):
     header_size = HEADER.size
     image_limit = IMAGE_LIMIT
     first_line = True
-    for line, text in lines:
+    for line, text in assembly_lines(source, conditions, include_file, include_pack):
         if text is None:
             first_line = False
             continue
