@@ -27,6 +27,7 @@
 # Desktop allocates monotonically increasing app PIDs within one session.
 .equ TASKS_DESKTOP_NEXT_PID, TASKS_BASE + TASKS_WORKSPACE_BYTES - 8
 .equ TASK_DESKTOP_APP_LIMIT, 2
+.equ TASK_EDITOR_DATA_PAGES, 5
 .if TASKS_CONSOLE_FOREGROUND + 8 > TASKS_BASE + TASKS_WORKSPACE_BYTES
 .error "task records exceed their workspace"
 .endif
@@ -295,7 +296,7 @@ tasks_spawn_volume:
     cmp ecx, IMAGE_DESKTOP
     je .Ltask_alloc_data
 .endif
-    mov r14d, VM_USER_DATA_MAX_PAGES
+    mov r14d, TASK_EDITOR_DATA_PAGES
     cmp ecx, IMAGE_EDITOR
     jne .Ltask_prepare_context
 .Ltask_alloc_data:

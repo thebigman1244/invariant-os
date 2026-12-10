@@ -47,7 +47,7 @@ def check_native_assembler_v2(configuration, scratch, image, clang, timeout, evi
     template = ".entry start\nstart: nop\n"
     malformed_profiles = {
         "zero.asm": ".ivx2 0\n" + template,
-        "six.asm": ".ivx2 6\n" + template,
+        "eight.asm": ".ivx2 8\n" + template,
         "late.asm": ".entry start\n.ivx2 5\nstart: nop\n",
     }
     notes = Entry(2, 1, EntryType.DIRECTORY, "notes")
@@ -81,7 +81,7 @@ def check_native_assembler_v2(configuration, scratch, image, clang, timeout, evi
     wide_log = run_assembly_fixture(
         configuration, scratch / "full-size", image, timeout, wide + (output,),
         wide + (replace(output, data=hosted),), 2,
-        [assemble_in_guest("wide.asm", 0), ready, assemble_in_guest("overflow.asm", 1), ready],
+        [assemble_in_guest("wide.asm", 0), ready, assemble_in_guest("overflow.asm", 2), ready],
         [ready],
     )
     if evidence:

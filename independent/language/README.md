@@ -296,16 +296,15 @@ and the exit status in RDI.
 
 Volume-launched IVX2 files use magic `IVX2` and version 2. They retain
 the same total-size and entry fields and add an unsigned 32-bit data page
-count at byte 16. The count must be between one and five. The entry must
+count at byte 16. The count must be between one and seven. The entry must
 follow the 20-byte header and fall within the file. All requested pages
 are contiguous in virtual memory from `0x40004000`. They are private,
 zeroed, writable, and non-executable. Syscall buffers must fit within one
 page. IVX1 tasks retain one code page and one private data page. An
 IVX2 image of up to 4,096 bytes uses the single code page at
-`0x40000000`. A larger image uses two contiguous read-execute pages
-starting at `0x40010000` and must be no larger than 8,192 bytes.
-Use position-independent code for both layouts. Launching a two-page
-image from a volume requires V4. The guarded stack and explicit file
+`0x40000000`. A larger image uses contiguous read-execute pages
+starting at `0x40010000`. V4 supports up to two code pages, and V5 supports
+up to four. Use position-independent code for both layouts. The guarded stack and explicit file
 and device grants are the same in both layouts.
 
 The [host assembler and linker](ASSEMBLER.md) build IVX1 executables from

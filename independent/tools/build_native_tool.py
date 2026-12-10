@@ -8,6 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from build import ROOT, assemble
+from language.assembler import IVX2_HEADER, IVX2_IMAGE_LIMIT
 from language.compiler import HEADER, IMAGE_LIMIT, write_image
 
 
@@ -27,8 +28,8 @@ def build_tool(source_name, description, *, includes=(), data_pages=None):
     try:
         with TemporaryDirectory(prefix="invariant-native-assembler-") as folder:
             image = assemble(source, clang, Path(folder))
-        header_size = HEADER.size + (4 if data_pages is not None else 0)
-        image_limit = IMAGE_LIMIT if data_pages is None else 2 * IMAGE_LIMIT
+        header_size = HEADER.size if data_pages is None else IVX2_HEADER.size
+        image_limit = IMAGE_LIMIT if data_pages is None else IVX2_IMAGE_LIMIT
         if not header_size < len(image) <= image_limit:
             raise ValueError(f"native tool image must contain code and fit within {image_limit} bytes")
         magic, version, size, entry = HEADER.unpack_from(image)

@@ -56,6 +56,7 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 40, launch with source and output | RDI owned read handle for an executable, RSI distinct owned read handle for the source, RDX distinct owned typed replacement handle for the output | Child PID or a negative error. Available to console init. |
 | 41, launch with two sources and output | RDI owned read handle for an executable, RSI owned read handle for first source, RDX owned typed replacement handle, R10 owned read handle for second source | Child PID or a negative error. Available to console init. The four handles must be distinct. |
 | 42, replace from two buffers | RDI owned typed replacement handle, RSI first buffer, RDX first count, R10 second buffer, R8 second count | Bytes committed on V4 or V5, or a negative error. Each count is 1–4,096 and each span fits one readable user page. |
+| 43, replace from slices | RDI owned typed replacement handle, RSI pointer to the slice array, RDX slice count from 1 to 4 | Bytes committed on V5, or a negative error. The array and each slice fit within one readable page. |
 
 On a successful syscall 39, the child starts with the source handle in
 RDI. The kernel transfers that handle to the child. Console init retains
@@ -76,6 +77,15 @@ transaction revokes volume handles once it starts, including both grants.
 Syscall 41 transfers a separately selected second read handle and passes
 its ID in the child's RDX. It leaves all ownership with init if it cannot
 launch the child.
+
+Syscall 43 reads a contiguous array of 16-byte descriptors. Each descriptor
+contains a little-endian 64-bit user address followed by a 64-bit length from
+1 to 4,096. The kernel stages the slices in order and publishes their
+concatenation as one file replacement. A malformed count, slice length, or
+volume format returns `-22`. An unreadable array or slice returns `-14`.
+Those checks finish before the kernel revokes handles or writes to the
+inactive slot. A retry with a valid array can use the original handle
+after either validation error. Use syscall 17 for an empty file.
 
 On typed volumes, console init can select a writable directory with syscall
 35. The path must name an existing directory on a writable, flush-capable
@@ -132,7 +142,8 @@ owned data page. Read larger files with successive offsets. A failed span
 check copies no bytes. File data is verified against its CRC before read or
 launch. Whole-file copy can preserve an existing 16 KiB V5 file. Typed
 replacement from a single user buffer accepts up to 4 KiB. V4 and V5 support
-up to 8 KiB when the caller supplies two valid slices.
+up to 8 KiB with two valid slices in syscall 42. V5 also supports up to
+16 KiB with syscall 43.
 
 Init looks for the optional `service.ivx` and waits for its child. To try the
 same program used by the VM test, run these from `independent/` after building:

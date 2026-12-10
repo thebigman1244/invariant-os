@@ -250,6 +250,64 @@ vfs_replace_pair:
     add rsp, 16
     jmp .Lvfs_replace_done
 
+# V5 replacement from up to four slices. RDI holds the output handle,
+# RSI the array of {address, length} qword pairs, and RDX the count.
+.equ VFS_REPLACE_SLICE_BYTES, 16
+.equ VFS_REPLACE_SLICE_COUNT, 4
+.equ VFS_REPLACE_SLICES_BYTES, VFS_REPLACE_SLICE_COUNT * VFS_REPLACE_SLICE_BYTES
+.if VFS_REPLACE_SLICE_COUNT * PAGE_SIZE != VFS_IO_BYTES
+    .error "replacement slice limit does not match the VFS staging buffer"
+.endif
+vfs_replace_slices:
+    push rbp
+    push r14
+    push r15
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lvfs_replace_bounds
+    cmp qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_V5_SLOT_SECTORS
+    jne .Lvfs_replace_bounds
+    lea rax, [rdx - 1]
+    cmp rax, VFS_REPLACE_SLICE_COUNT - 1
+    ja .Lvfs_replace_bounds
+    shl edx, 4
+    push rsi
+    push rdx
+    mov ecx, VFS_RIGHT_TYPED_REPLACE
+    call .Lvfs_replace_prepare
+    pop rdx
+    pop rsi
+    test rax, rax
+    js .Lvfs_replace_done
+
+    sub rsp, VFS_REPLACE_SLICES_BYTES
+    mov rdi, rsp
+    call copy_from_user
+    jc .Lvfs_replace_slices_fault
+    mov r8, rsp
+    lea r10, [rsp + rdx]
+    xor ebp, ebp
+.Lvfs_replace_slice:
+    mov rdx, [r8 + 8]
+    lea rax, [rdx - 1]
+    cmp rax, PAGE_SIZE - 1
+    ja .Lvfs_replace_slices_bounds
+    mov rsi, [r8]
+    lea rdi, [rbx + VFS_IO_BUFFER + rbp]
+    call copy_from_user
+    jc .Lvfs_replace_slices_fault
+    add rbp, rdx
+    add r8, VFS_REPLACE_SLICE_BYTES
+    cmp r8, r10
+    jb .Lvfs_replace_slice
+    add rsp, VFS_REPLACE_SLICES_BYTES
+    jmp .Lvfs_replace_commit
+.Lvfs_replace_slices_bounds:
+    add rsp, VFS_REPLACE_SLICES_BYTES
+    jmp .Lvfs_replace_bounds
+.Lvfs_replace_slices_fault:
+    add rsp, VFS_REPLACE_SLICES_BYTES
+    jmp .Lvfs_replace_fault
+
 .Lvfs_replace_commit:
     call vfs_revoke_handles
     mov rdi, r15

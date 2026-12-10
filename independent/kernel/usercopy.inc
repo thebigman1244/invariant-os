@@ -1,6 +1,7 @@
 # Copy a complete span from the current task's code, stack, or data.
 # R13: task, RSI: user address, RDI: trusted output, RDX: byte count.
 # Set carry before copying if the span is invalid.
+# Clobbers RAX, RCX, R11, RSI, and RDI.
 copy_from_user:
     test rdx, rdx
     jz .Lusercopy_valid
