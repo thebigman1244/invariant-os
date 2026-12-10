@@ -64,10 +64,12 @@ loopback-only peer. Profile 30 grants one bounded UDP exchange to a native
 task. Further work includes bounded neighbor state, address configuration,
 and asynchronous operation before offering a general guest networking API.
 
-The compiler, bounded x86-64 assembler, and IVXO linker run on the host.
-Clang still assembles the system loader and kernel. Expand
-assembly coverage and build the native toolchain and build utilities needed
-for self-hosting.
+The compiler now emits native typed loops with mutable local state. Its
+current language still needs bounded byte-buffer access and scoped file I/O
+before a native compiler or assembler can process source files. The compiler,
+bounded x86-64 assembler, and IVXO linker run on the host. Clang still
+assembles the system loader and kernel. Expand assembly coverage and build
+the native tools needed for self-hosting.
 
 Maintain the [owner-authorized execution design](OWNER-AUTHORIZED-EXECUTION.md)
 when adding process or executable-memory entry points. The current kernel

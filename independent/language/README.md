@@ -1,7 +1,7 @@
 # Invariant Language
 
 The Invariant Language compiler targets one native task with a byte-sized
-exit status and optional typed functions. The operand stack and local
+exit status, typed functions, and loops. The operand stack and local
 bindings contain private values.
 
 ```text
@@ -23,7 +23,10 @@ itself, literals use no leading zeros.
 | `eq`, `ne`, `lt`, `le`, `gt`, `ge` | `i64 i64` | `bool` |
 | `if { ... } else { ... }` | `bool` | The stack shared by both branches |
 | `let name` | One value of any supported type | Consumes the value |
+| `var name` | One value of any supported type | Consumes the value and initializes a mutable local |
 | `get name` | | A copy with the local's original type |
+| `set name` | One value of the mutable local's original type | Consumes the value and replaces the local |
+| `while { ... } do { ... }` | The incoming stack | The same sequence of stack types |
 | `call name` | The function's parameter types in order | The declared result type |
 | `return` | Exactly one value of the declared result type | Returns to the caller |
 | `to_status` | `i64` | `status` |
@@ -48,7 +51,7 @@ task status {
 }
 ```
 
-## Immutable local bindings
+## Local bindings
 
 Use `value let name` to store the top operand in an immutable local.
 `get name` pushes a copy and preserves its `i64`, `bool`, or `status` type.
@@ -56,8 +59,13 @@ Declare locals in the outer body of a task or function before reading them.
 Both branches of a conditional can read existing locals. Names are
 case-sensitive ASCII identifiers. They start with a letter or underscore
 and can continue with letters, underscores, or digits. Local names are
-unique within a routine. Existing local names `fn`, `call`, and `return`
-remain valid after `let` and `get`.
+unique within a routine. Local names use the same identifier rules with `let`, `var`, `get`,
+and `set`. Contextual words such as `fn`, `call`, `return`, and
+`while` remain valid wherever the parser expects a local name.
+
+Use `value var name` to declare a mutable local in the outer body.
+`value set name` replaces an existing mutable local with a value of
+its original type. The compiler rejects assignment to a `let` binding.
 
 ```text
 task status {
@@ -79,6 +87,30 @@ before evaluating the body. This fixed frame and the operand stack share
 the same 4,096-byte page. For programs without locals, the compiler emits
 the same code as before. Run `python3 tests/locals_qemu.py` from
 `independent/` to exercise compiled locals through the native console.
+
+## Loops
+
+`while` evaluates its condition block first. The block must leave the
+incoming stack types in order followed by one `bool`. The loop consumes
+the Boolean. On true it runs the `do` block and reevaluates the condition.
+On false it continues after the loop. The `do` block must leave the same
+stack types it received. Either block can update a mutable local, call a
+function, or contain a nested conditional or loop.
+
+```text
+task status {
+    0 var index
+    58 var total
+    while { get index 6 lt } do {
+        get total get index add set total
+        get index 1 add set index
+    }
+    get total to_status exit
+}
+```
+
+This task exits with status 73. The compiler bounds stack use across
+iterations. The ordinary guest task time limit still applies.
 
 ## Typed functions
 
@@ -117,7 +149,7 @@ saved frame pointers. Run `python3 tests/functions_qemu.py` from
 Overflow and conversion outside 0–255
 terminate with status 255. Programs can also explicitly exit with status 255,
 so that status alone cannot distinguish an arithmetic fault from a requested
-exit. Source is limited to 65,536 characters and 64 nested conditionals.
+exit. Source is limited to 65,536 characters and 64 levels of combined conditional and loop nesting.
 The executable including its header fits in one 4,096-byte page.
 
 ## Compiler and format

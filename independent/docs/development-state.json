@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "fc7dc776627525b291c0b89318742614b661abae",
+  "latest_verified_code_commit": "9c2d3c21e90d0630029fd216df64c12683e3b2be",
   "status": "in_development",
-  "current_milestone": "opt-in 32 KiB typed volume with native installation and cold-boot persistence",
+  "current_milestone": "typed native loops and mutable local bindings",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -81,7 +81,9 @@
     "V4 fills 64 data sectors with eight 4096-byte files and exports the exact detached image",
     "the native UEFI installer reproduces the prepared V4 disk byte for byte, and installed writes and removal persist across a read-only cold boot",
     "guest and host recover the preceding V4 generation after independent failures of a high-sector checksum or the logical file CRC",
-    "host GPT repair preserves the expanded geometry, and host and guest reject disagreement between valid V3 and V4 layouts"
+    "host GPT repair preserves the expanded geometry, and host and guest reject disagreement between valid V3 and V4 layouts",
+    "compiler verifies loop condition and body stack types across backward branches and supports mutable i64, bool and status locals",
+    "QEMU verifies a zero-iteration loop, nested loops and typed calls, time-limit termination, and a clean subsequent launch"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -118,7 +120,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 83,
+    "host_unit_tests": 89,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -238,7 +240,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 86,
+    "integrated_pass_markers": 87,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -621,6 +623,19 @@
       "full_volume": "expanded-volume-full.raw",
       "extracted_saved_volume": "expanded-volume-saved.raw",
       "separate_guest_rejects_mixed_canonical_gpt_layouts_in_both_orders": true
+    },
+    "host_compiler_loop_unit_tests": 6,
+    "qemu_typed_loops": {
+      "exit_statuses": [
+        73,
+        62,
+        512,
+        41
+      ],
+      "transcript": "native-typed-loops.txt",
+      "suite_marker": "native zero-iteration and nested loops, timeout, and typed updates (73, 62, 512, 41)",
+      "existing_syntax_sources_with_unchanged_bytes": 147,
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },
   "work_directory": "independent",
