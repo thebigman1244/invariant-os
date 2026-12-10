@@ -158,10 +158,10 @@ listed directory back to a command. Bare `ls` and `cat hello.txt` still address
 regular files at the root. Ordinary attachments are read-only. See the
 [typed volume spec](docs/DIRECTORY-VOLUME.md).
 
-`--tree` creates a V3 volume by default. To opt into V4, add `--expanded`.
-V4 provides 32 KiB of shared file data across up to eight records, including
-directories. V4 supports regular files up to 8,192 bytes. Existing V1–V3
-volumes remain supported.
+`--tree` creates a V3 volume by default. Add `--expanded` for V4, which
+supports 32 KiB of shared data and 8 KiB files. Add `--large` for V5, which
+supports 60 KiB of shared data and 16 KiB files. Each typed format holds up
+to eight records, including directories. Existing volumes remain supported.
 
 ```sh
 python3 tools/mkvolume.py build/expanded.raw --tree build/tree --expanded
@@ -169,7 +169,7 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/
 ```
 
 Use `--export-volume build/expanded-copy.raw` with this last command for
-a writable private copy and export. A clean exit preserves the V4 layout and
+a writable private copy and export. A clean exit preserves the original layout and
 publishes to the new destination.
 
 ### Create a directory on a typed volume
@@ -192,8 +192,8 @@ its current writable directory on a writable typed copy. The default is
 `/notes`. For example, enter `mv /notes/draft.txt /notes/revised.txt` to rename
 when the destination is absent. Enter `rm /notes/revised.txt` to remove it.
 This scope excludes directories and files in nested folders. Typed
-regular files can each use up to eight contiguous sectors. The shared
-data area contains eight sectors in V3 or 64 in V4. `cat` streams
+regular files can each use up to 8, 16, or 32 contiguous sectors on V3,
+V4, or V5 respectively. `cat` streams
 supported text beyond the first sector. The `write` command is limited by the console's command-line
 length. The editor opens and saves typed text files up to 4,096 bytes.
 A save still needs enough contiguous space in the volume. If it fails,

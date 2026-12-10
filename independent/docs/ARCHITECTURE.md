@@ -35,8 +35,9 @@ with the reference. [UEFI 2.11 Block I/O specification](https://uefi.org/specs/U
 
 The scheduler uses PIT interrupts to preempt CPL3 tasks and wake sleepers. Each task has private page tables, private read-only executable code, a writable non-executable user stack, and a separate kernel stack. The kernel tracks runnable and blocked states, a per-task CPU budget, and exit status until init reaps it. Supported user faults terminate the faulting task. Kernel faults use the serial diagnostic and halt path.
 
-A cataloged built-in or volume-launched IVX2 image larger than 4 KiB uses
-two read-execute pages at `0x40010000`. Smaller tasks retain the single
+A cataloged built-in image larger than 4 KiB uses two read-execute pages
+at `0x40010000`. A volume-launched IVX2 image larger than 4 KiB uses
+two to four pages starting at the same address. Smaller tasks retain the single
 code page at `0x40000000`. The loader checks the embedded span or the
 volume snapshot before mapping it. Both layouts keep the same stack guard
 and data addresses.
@@ -65,10 +66,12 @@ Its child receives a separate address space, no trusted built-in role, and
 no implicit VFS or IPC grants. A scoped console launch can transfer up to two
 selected read handles and one optional typed replacement handle. The
 replacement handle covers a single existing file in the selected writable
-directory. On V4, a single transaction can replace that file from two
-page-contained buffers after validating and staging both. The executable
-is still checked by the common volume gate. V3 images fit one 4 KiB page. V4 can hold an IVX2
-image spanning up to two pages. IVX1 retains its single code page. A development build can deny volume launches. The current
+directory. On V4 and V5, a single transaction can replace that file from
+two page-contained buffers after validating and staging both. The executable
+is still checked by the common volume gate. V3 images fit one 4 KiB page.
+V4 can hold an IVX2 image spanning up to two pages and V5 supports up to
+four pages. IVX1 retains its single code page. A development build can
+deny volume launches. The current
 policy and its future authentication requirements are described in
 [owner-authorized execution](OWNER-AUTHORIZED-EXECUTION.md).
 

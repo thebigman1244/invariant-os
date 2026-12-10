@@ -26,7 +26,7 @@ native_validate:
     jne .Lnative_reject
     cmp rcx, NATIVE_EXT_HEADER
     jbe .Lnative_reject
-    cmp rcx, 2 * PAGE_SIZE
+    cmp rcx, VM_USER_CODE_MAX_PAGES * PAGE_SIZE
     ja .Lnative_reject
     cmp dword ptr [rsi], NATIVE_EXT_MAGIC
     jne .Lnative_reject

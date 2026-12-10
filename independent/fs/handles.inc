@@ -1,7 +1,7 @@
 # Snapshot reads and volume validation share this buffer on the
 # single-CPU, interrupt-masked storage path.
 .equ VFS_IO_BUFFER, 131072
-.equ VFS_IO_BYTES, VOLUME_TYPED_V4_FILE_BYTES
+.equ VFS_IO_BYTES, VOLUME_TYPED_V5_FILE_BYTES
 .if VFS_IO_BUFFER + VFS_IO_BYTES > WORKSPACE_BYTES
 .error "VFS I/O buffer exceeds kernel workspace"
 .endif

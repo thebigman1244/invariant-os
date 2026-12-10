@@ -31,6 +31,7 @@ from installed_qemu import check_installed_disk
 from language_data_qemu import check_language_data
 from large_volume_qemu import check_large_volume
 from linker_qemu import check_linked_console
+from local_large_volume_qemu import check_local_large_volume
 from locals_qemu import check_locals_console
 from loops_qemu import check_loops_console
 from native_alu_qemu import check_native_alu
@@ -774,6 +775,8 @@ def main():
                                   args.timeout, args.evidence_dir)
             check_wide_volume(configuration, scratch / "wide-volume", console_image, clang,
                               args.timeout, args.evidence_dir)
+            check_local_large_volume(configuration, scratch / "v5-volume", console_image, clang,
+                                     args.timeout, args.evidence_dir)
             check_atomic_output(configuration, scratch / "atomic-output", console_image, clang,
                                 args.timeout, args.evidence_dir,
                                 deny_image=scratch / "volume-launch-denied" / "boot" / "invariant-os.img")

@@ -42,6 +42,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Multi-sector typed files | Full read and launch, scoped copy, replace, rename and remove, contiguous capacity, cold boot, and fallback from invalid extents |
 | Two-page IVX2 | Cross-page instructions and calls, execute and write protection, scoped reads, 8,192-byte V4 copy, and read-only reboot |
 | Expanded V4 volume | Full 64-sector data budget, detached and installed export, native installation, and upper-sector corruption fallback |
+| V5 volume and four-page IVX2 | Full 120-sector data budget, exact 16 KiB binary copy, cross-page instructions, code and data protections, native installation, and cold-boot recovery |
 | Typed paths | Root and nested directory listings, absolute reads, read-only editor open, malformed path errors, and paths beyond the legacy flat-name limit |
 | Typed directory creation | Root and nested creation, missing or non-directory parent, sibling collisions, read-only denial, export and cold reboot, and interruption without export |
 | Volume export | Console writes and editor saves survive a fresh read-only guest boot. The test also checks read-only denial, interruption without publication, and destination collisions. |
@@ -443,6 +444,15 @@ the installed disk with the host reference. Later sessions check an
 installed save, cold-boot persistence, and fallback after damaging an
 upper-sector CRC or a logical file CRC in the newer slot. Evidence includes `expanded-volume.txt`,
 `expanded-volume-full.raw`, and `expanded-volume-saved.raw`.
+
+The V5 fixture launches a 16 KiB IVX2 from its fourth page, then calls
+back across all three code-page seams. QEMU checks read-execute code
+permissions, the unmapped page beyond the image, and non-executable data.
+A scoped replacement accepts bytes from the end of page four and rejects
+a buffer that extends into the unmapped page. The fixture fills the 120-sector data area
+with a 16 KiB binary copy, compares each read byte in the guest, installs
+the exported image, and checks recovery after corrupting the last occupied
+sector of the newest generation. See `v5-volume.txt` and `v5-volume-full.raw`.
 
 Profile 32 admits a cataloged init and rejects shortened, shifted, or
 wrong-slot images. It also rejects absent and unknown slots, and verifies

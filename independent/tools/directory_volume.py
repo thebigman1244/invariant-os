@@ -7,13 +7,13 @@ from zlib import crc32
 
 from generations import (
     DISK_SIZE,
+    FOOTER_MAGIC,
     MAX_GENERATION,
     SLOT_SECTORS,
     SLOT_SIZE,
     SLOT_STARTS,
     Slot,
     find_committed_slots,
-    slot_footer,
 )
 from mkvolume import SECTOR, valid_volume_name
 
@@ -37,7 +37,16 @@ EXPANDED_SLOT_SECTORS = DATA_FIRST_LBA + EXPANDED_DATA_SECTORS
 EXPANDED_SLOT_SIZE = EXPANDED_SLOT_SECTORS * SECTOR
 EXPANDED_SLOT_STARTS = (SECTOR, (EXPANDED_SLOT_SECTORS + 2) * SECTOR)
 EXPANDED_DISK_SIZE = EXPANDED_SLOT_STARTS[1] + EXPANDED_SLOT_SIZE + SECTOR
-_EXPANDED_FOOTER_FIELDS = struct.Struct(f"<8sQ{EXPANDED_SLOT_SECTORS}I")
+
+LARGE_VOLUME_MARKER = b"INVSL005".ljust(SECTOR, b"\0")
+LARGE_PAYLOAD_MAGIC = b"INVFS005"
+LARGE_FOOTER_MAGIC = b"INVCOM05"
+LARGE_DATA_SECTORS = 120
+LARGE_MAX_FILE_BYTES = 16384
+LARGE_SLOT_SECTORS = DATA_FIRST_LBA + LARGE_DATA_SECTORS
+LARGE_SLOT_SIZE = LARGE_SLOT_SECTORS * SECTOR
+LARGE_SLOT_STARTS = (SECTOR, (LARGE_SLOT_SECTORS + 2) * SECTOR)
+LARGE_DISK_SIZE = LARGE_SLOT_STARTS[1] + LARGE_SLOT_SIZE + SECTOR
 
 
 @dataclass(frozen=True)
@@ -49,6 +58,7 @@ class VolumeFormat:
     slot_starts: tuple[int, int]
     disk_size: int
     max_file_bytes: int
+    footer_magic: bytes = FOOTER_MAGIC
 
     @property
     def slot_size(self) -> int:
@@ -58,19 +68,37 @@ class VolumeFormat:
     def data_sectors(self) -> int:
         return self.slot_sectors - DATA_FIRST_LBA
 
+    @property
+    def footer_fields(self) -> struct.Struct:
+        return struct.Struct(f"<8sQ{self.slot_sectors}I")
+
 
 V3_FORMAT = VolumeFormat(VOLUME_MARKER, PAYLOAD_MAGIC, 3, SLOT_SECTORS, SLOT_STARTS,
-                         DISK_SIZE, MAX_FILE_BYTES)
+                         DISK_SIZE, MAX_FILE_BYTES, FOOTER_MAGIC)
 V4_FORMAT = VolumeFormat(EXPANDED_VOLUME_MARKER, EXPANDED_PAYLOAD_MAGIC, 4,
                          EXPANDED_SLOT_SECTORS, EXPANDED_SLOT_STARTS,
-                         EXPANDED_DISK_SIZE, EXPANDED_MAX_FILE_BYTES)
+                         EXPANDED_DISK_SIZE, EXPANDED_MAX_FILE_BYTES, EXPANDED_FOOTER_MAGIC)
+V5_FORMAT = VolumeFormat(LARGE_VOLUME_MARKER, LARGE_PAYLOAD_MAGIC, 5,
+                         LARGE_SLOT_SECTORS, LARGE_SLOT_STARTS,
+                         LARGE_DISK_SIZE, LARGE_MAX_FILE_BYTES, LARGE_FOOTER_MAGIC)
+_FORMATS = {layout.version: layout for layout in (V3_FORMAT, V4_FORMAT, V5_FORMAT)}
+
+
+def format_for_options(*, expanded: bool = False, version: int | None = None) -> VolumeFormat:
+    """Select the typed layout, keeping the legacy expanded option for V4."""
+    if version is None:
+        return V4_FORMAT if expanded else V3_FORMAT
+    if type(version) is not int or version not in _FORMATS:
+        raise ValueError("unsupported typed volume version")
+    if expanded and version != V4_FORMAT.version:
+        raise ValueError("expanded selects typed volume version 4")
+    return _FORMATS[version]
 
 
 def _format_from_marker(marker_sector: bytes) -> VolumeFormat:
-    if marker_sector == VOLUME_MARKER:
-        return V3_FORMAT
-    if marker_sector == EXPANDED_VOLUME_MARKER:
-        return V4_FORMAT
+    for layout in _FORMATS.values():
+        if marker_sector == layout.marker:
+            return layout
     raise ValueError("expected an Invariant generation volume")
 
 
@@ -109,11 +137,12 @@ class Snapshot:
     entries: tuple[Entry, ...] = ()
     next_object_id: int = ROOT_ID + 1
     expanded: bool = field(default=False, kw_only=True, compare=False, repr=False)
+    version: int | None = field(default=None, kw_only=True, compare=False, repr=False)
 
     def __post_init__(self):
         object.__setattr__(self, "entries", tuple(self.entries))
         _validate_tree(self)
-        _validate_capacity(self, V4_FORMAT if self.expanded else V3_FORMAT)
+        _validate_capacity(self, format_for_options(expanded=self.expanded, version=self.version))
 
     def lookup(self, path: str) -> Entry:
         """Resolve a validated root-relative absolute path."""
@@ -208,8 +237,13 @@ def _validate_capacity(snapshot: Snapshot, layout: VolumeFormat) -> None:
         raise ValueError(f"files exceed the {layout.data_sectors}-sector data area")
 
 
-def encode_payload(snapshot: Snapshot, *, expanded: bool = False) -> bytes:
-    layout = V4_FORMAT if expanded else V3_FORMAT
+def encode_payload(snapshot: Snapshot, *, expanded: bool = False, version: int | None = None) -> bytes:
+    if version is None and not expanded:
+        version = snapshot.version
+    return _encode_payload(snapshot, format_for_options(expanded=expanded, version=version))
+
+
+def _encode_payload(snapshot: Snapshot, layout: VolumeFormat) -> bytes:
     _validate_capacity(snapshot, layout)
     directory = bytearray(SECTOR)
     data = bytearray()
@@ -230,11 +264,8 @@ def encode_payload(snapshot: Snapshot, *, expanded: bool = False) -> bytes:
 
 
 def decode_payload(payload: bytes) -> Snapshot:
-    if len(payload) == SLOT_SIZE:
-        layout = V3_FORMAT
-    elif len(payload) == EXPANDED_SLOT_SIZE:
-        layout = V4_FORMAT
-    else:
+    layout = next((layout for layout in _FORMATS.values() if len(payload) == layout.slot_size), None)
+    if layout is None:
         raise ValueError("incorrect directory payload length")
     magic, version, count, directory_crc, next_id = HEADER.unpack_from(payload)
     directory = payload[SECTOR:2 * SECTOR]
@@ -272,44 +303,54 @@ def decode_payload(payload: bytes) -> Snapshot:
         if lba not in allocated and any(payload[lba * SECTOR:(lba + 1) * SECTOR]):
             raise ValueError("unallocated sector contains data")
     return Snapshot(tuple(sorted(entries, key=lambda entry: entry.object_id)), next_id,
-                    expanded=layout is V4_FORMAT)
+                    expanded=layout is V4_FORMAT, version=5 if layout is V5_FORMAT else None)
 
 
-def _expanded_sector_checksums(payload: bytes) -> tuple[int, ...]:
+def _sector_checksums(payload: bytes) -> tuple[int, ...]:
     return tuple(crc32(payload[offset:offset + SECTOR])
-                 for offset in range(0, EXPANDED_SLOT_SIZE, SECTOR))
+                 for offset in range(0, len(payload), SECTOR))
+
+
+def _typed_slot_footer(generation: int, payload: bytes, layout: VolumeFormat) -> bytes:
+    if len(payload) != layout.slot_size or not 1 <= generation <= MAX_GENERATION:
+        raise ValueError(f"invalid version {layout.version} payload or generation")
+    fields = layout.footer_fields.pack(layout.footer_magic, generation, *_sector_checksums(payload))
+    return (fields + struct.pack("<I", crc32(fields))).ljust(SECTOR, b"\0")
 
 
 def expanded_slot_footer(generation: int, payload: bytes) -> bytes:
     """Build the commit sector for an expanded typed payload."""
-    if len(payload) != EXPANDED_SLOT_SIZE or not 1 <= generation <= MAX_GENERATION:
-        raise ValueError("invalid expanded payload or generation")
-    fields = _EXPANDED_FOOTER_FIELDS.pack(EXPANDED_FOOTER_MAGIC, generation,
-                                          *_expanded_sector_checksums(payload))
-    return (fields + struct.pack("<I", crc32(fields))).ljust(SECTOR, b"\0")
+    return _typed_slot_footer(generation, payload, V4_FORMAT)
 
 
-def create_volume(snapshot: Snapshot, *, expanded: bool = False) -> bytes:
-    layout = V4_FORMAT if expanded else V3_FORMAT
-    payload = encode_payload(snapshot, expanded=expanded)
-    make_footer = expanded_slot_footer if expanded else slot_footer
-    image = layout.marker + payload + make_footer(1, payload)
+def large_slot_footer(generation: int, payload: bytes) -> bytes:
+    """Build the commit sector for a large typed payload."""
+    return _typed_slot_footer(generation, payload, V5_FORMAT)
+
+
+def create_volume(snapshot: Snapshot, *, expanded: bool = False, version: int | None = None) -> bytes:
+    if version is None and not expanded:
+        version = snapshot.version
+    layout = format_for_options(expanded=expanded, version=version)
+    payload = _encode_payload(snapshot, layout)
+    image = layout.marker + payload + _typed_slot_footer(1, payload, layout)
     return image.ljust(layout.disk_size, b"\0")
 
 
-def _recover_expanded(image: bytes) -> tuple[Slot, Snapshot]:
+def _recover_typed(image: bytes, layout: VolumeFormat) -> tuple[Slot, Snapshot]:
     valid = []
-    field_size = _EXPANDED_FOOTER_FIELDS.size
-    for offset in EXPANDED_SLOT_STARTS:
-        footer_start = offset + EXPANDED_SLOT_SIZE
+    fields = layout.footer_fields
+    field_size = fields.size
+    for offset in layout.slot_starts:
+        footer_start = offset + layout.slot_size
         footer = image[footer_start:footer_start + SECTOR]
-        magic, generation, *checksums = _EXPANDED_FOOTER_FIELDS.unpack_from(footer)
+        magic, generation, *checksums = fields.unpack_from(footer)
         saved_crc, = struct.unpack_from("<I", footer, field_size)
-        if (magic != EXPANDED_FOOTER_MAGIC or not 1 <= generation <= MAX_GENERATION
+        if (magic != layout.footer_magic or not 1 <= generation <= MAX_GENERATION
                 or saved_crc != crc32(footer[:field_size]) or any(footer[field_size + 4:])):
             continue
         payload = image[offset:footer_start]
-        if tuple(checksums) != _expanded_sector_checksums(payload):
+        if tuple(checksums) != _sector_checksums(payload):
             continue
         try:
             snapshot = decode_payload(payload)
@@ -325,8 +366,8 @@ def _recover_expanded(image: bytes) -> tuple[Slot, Snapshot]:
 
 def recover_volume(image: bytes) -> tuple[Slot, Snapshot]:
     layout = volume_format(image)
-    if layout is V4_FORMAT:
-        return _recover_expanded(image)
+    if layout is not V3_FORMAT:
+        return _recover_typed(image, layout)
     slots = find_committed_slots(image, VOLUME_MARKER, decode_payload)
     if not slots:
         raise ValueError("volume has no valid committed directory snapshot")
@@ -347,9 +388,7 @@ def replacement_writes(image: bytes, snapshot: Snapshot) -> tuple[tuple[int, byt
         if entry.object_id < previous.next_object_id and previous_types.get(entry.object_id) != entry.kind:
             raise ValueError("object ID was reused or changed type")
     layout = volume_format(image)
-    expanded = layout is V4_FORMAT
     inactive = next(offset for offset in layout.slot_starts if offset != active.offset)
-    payload = encode_payload(snapshot, expanded=expanded)
-    make_footer = expanded_slot_footer if expanded else slot_footer
-    footer = make_footer(active.generation + 1, payload)
+    payload = _encode_payload(snapshot, layout)
+    footer = _typed_slot_footer(active.generation + 1, payload, layout)
     return (inactive, payload), (inactive + layout.slot_size, footer)

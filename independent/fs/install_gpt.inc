@@ -1,5 +1,5 @@
 # Fixed GPT geometry of an Invariant installation disk. A valid CRC is
-# necessary, but only one of the two fixed root extents can become writable.
+# necessary, but only one of the fixed root extents can become writable.
 .equ INSTALL_GPT_CAPACITY, 131072
 .equ INSTALL_GPT_PRIMARY_HEADER, 1
 .equ INSTALL_GPT_PRIMARY_TABLE, 2
@@ -16,10 +16,12 @@
 .equ INSTALL_GPT_VOLUME_FIRST, 129024
 .equ INSTALL_GPT_VOLUME_LAST, 129046
 .equ INSTALL_GPT_EXPANDED_LAST, INSTALL_GPT_VOLUME_FIRST + VOLUME_EXPANDED_DISK_SECTORS - 1
+.equ INSTALL_GPT_V5_LAST, INSTALL_GPT_VOLUME_FIRST + VOLUME_V5_DISK_SECTORS - 1
 .equ INSTALL_GPT_COPY_DAMAGED, 0
 .equ INSTALL_GPT_COPY_FIXED, 1
 .equ INSTALL_GPT_COPY_CONFLICT, 2
 .equ INSTALL_GPT_COPY_EXPANDED, 4
+.equ INSTALL_GPT_COPY_V5, 8
 
 # RDI physical sector capacity, R12 boot context. Return an absolute LBA
 # only after checking both GPT copies. At least one must be intact, and
@@ -55,9 +57,12 @@ installed_find_volume:
     mov edx, VOLUME_DISK_SECTORS
     cmp ebp, INSTALL_GPT_COPY_FIXED
     je .Linstall_gpt_found
-    cmp ebp, INSTALL_GPT_COPY_EXPANDED
-    jne .Linstall_gpt_failed
     mov edx, VOLUME_EXPANDED_DISK_SECTORS
+    cmp ebp, INSTALL_GPT_COPY_EXPANDED
+    je .Linstall_gpt_found
+    cmp ebp, INSTALL_GPT_COPY_V5
+    jne .Linstall_gpt_failed
+    mov edx, VOLUME_V5_DISK_SECTORS
 .Linstall_gpt_found:
     mov eax, INSTALL_GPT_VOLUME_FIRST
     clc
@@ -212,9 +217,12 @@ installed_find_volume:
     mov r8d, INSTALL_GPT_COPY_FIXED
     cmp qword ptr [rdx + 40], INSTALL_GPT_VOLUME_LAST
     je .Linstall_gpt_partition_ids
-    cmp qword ptr [rdx + 40], INSTALL_GPT_EXPANDED_LAST
-    jne .Linstall_gpt_partition_bad
     mov r8d, INSTALL_GPT_COPY_EXPANDED
+    cmp qword ptr [rdx + 40], INSTALL_GPT_EXPANDED_LAST
+    je .Linstall_gpt_partition_ids
+    cmp qword ptr [rdx + 40], INSTALL_GPT_V5_LAST
+    jne .Linstall_gpt_partition_bad
+    mov r8d, INSTALL_GPT_COPY_V5
 
 .Linstall_gpt_partition_ids:
     mov rax, [rbx + 16]

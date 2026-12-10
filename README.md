@@ -21,8 +21,8 @@ verified code commit and test evidence.
   designated state files and export the committed
   changes. On typed volumes, it can browse by absolute path, create
   directories, and mutate regular files in one session-selected directory
-  before exporting. V4 supports files and IVX2 programs up to 8 KiB
-  within a shared 32 KiB data area. IVX1 and V3 files retain
+  before exporting. Opt-in V5 supports files and IVX2 programs up to 16 KiB
+  within a shared 60 KiB data area. IVX1 and V3 files retain
   the 4 KiB limit. The default
   write scope is `/notes`. A separate QEMU test profile verifies two
   native applications presenting isolated pixel surfaces and receiving
@@ -176,7 +176,7 @@ function in another module and returns 73 in either input order. See the
 ## Security and isolation
 
 Tasks launch with private code and stack mappings. Volume programs also
-receive a zeroed, writable, non-executable data page. A fixed kernel
+receive one to five zeroed, writable, non-executable data pages. A fixed kernel
 catalog ties trusted built-in roles to exact executable spans. Programs
 loaded from a volume enter without a trusted role. The kernel validates
 handle ownership, permissions,
@@ -187,8 +187,9 @@ See [security scope](SECURITY.md). A separate development image can deny
 volume launches at startup, from the desktop, and from the console,
 including commands with scoped file arguments. The planned owner-authorized mode
 will require installation-specific package approval and will offer fresh
-authorization for each launch in strict mode. The kernel will still check
-each application instance’s capability grants. Guest build tools can write
+authorization for each launch in strict mode. The planned Invariant Authority
+app depends on a protected approval and authentication path. The kernel
+will still check each application instance’s capability grants. Guest build tools can write
 executables through scoped file grants. The planned mode will require a
 separate approval decision for the compiled artifact.
 See the [owner-authorized execution design](independent/docs/OWNER-AUTHORIZED-EXECUTION.md).

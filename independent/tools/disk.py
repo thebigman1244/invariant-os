@@ -12,7 +12,12 @@ from pathlib import Path
 from typing import BinaryIO
 
 from directory_volume import (
-    EXPANDED_DISK_SIZE, EXPANDED_VOLUME_MARKER, VOLUME_MARKER as TYPED_MARKER, recover_volume,
+    EXPANDED_DISK_SIZE,
+    EXPANDED_VOLUME_MARKER,
+    LARGE_DISK_SIZE,
+    LARGE_VOLUME_MARKER,
+    VOLUME_MARKER as TYPED_MARKER,
+    recover_volume,
 )
 from generations import DISK_SIZE as GENERATION_VOLUME_SIZE, committed_slots
 
@@ -35,7 +40,7 @@ INSTALLED_VOLUME_LAST_LBA = 129046
 INSTALLED_VOLUME_TYPE = uuid.UUID("0963b5e0-23fa-56e5-aae2-fc1fdf5c0bc9")
 INSTALLED_VOLUME_ID = uuid.UUID("0e6c396d-b12d-52f0-81d6-9bb1a5e5e59b")
 INSTALLED_VOLUME_SIZE = (INSTALLED_VOLUME_LAST_LBA - INSTALLED_VOLUME_FIRST_LBA + 1) * SECTOR_SIZE
-INSTALLED_VOLUME_SIZES = (INSTALLED_VOLUME_SIZE, EXPANDED_DISK_SIZE)
+INSTALLED_VOLUME_SIZES = (INSTALLED_VOLUME_SIZE, EXPANDED_DISK_SIZE, LARGE_DISK_SIZE)
 GPT_LOCATIONS = ((1, LAST_LBA, 2), (LAST_LBA, 1, LAST_LBA - GPT_TABLE_SECTORS))
 
 RESERVED_SECTORS = 32
@@ -287,8 +292,8 @@ def read_installed_volume(image_path: Path) -> bytes:
 
 def validate_install_volume(volume: bytes) -> None:
     if len(volume) not in INSTALLED_VOLUME_SIZES:
-        raise ValueError("Installed volume must be a complete 23-sector or 135-sector generation image")
-    if volume[:SECTOR_SIZE] in (TYPED_MARKER, EXPANDED_VOLUME_MARKER):
+        raise ValueError("Installed volume must be a complete 23-sector, 135-sector, or 247-sector generation image")
+    if volume[:SECTOR_SIZE] in (TYPED_MARKER, EXPANDED_VOLUME_MARKER, LARGE_VOLUME_MARKER):
         recover_volume(volume)
     elif len(volume) != GENERATION_VOLUME_SIZE or not committed_slots(volume, validate_payloads=True):
         raise ValueError("Installed volume has no valid committed generation")

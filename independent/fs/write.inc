@@ -201,7 +201,7 @@ vfs_replace_file:
     jc .Lvfs_replace_fault
     jmp .Lvfs_replace_commit
 
-# V4 replacement from two readable, page-contained user slices. RDI holds
+# V4/V5 replacement from two readable, page-contained user slices. RDI holds
 # the handle, RSI/RDX the first slice, and R10/R8 the second slice.
 .if VFS_IO_BYTES < 2 * PAGE_SIZE
     .error "paired replacement exceeds the VFS staging buffer"
@@ -213,7 +213,10 @@ vfs_replace_pair:
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
     jne .Lvfs_replace_bounds
     cmp qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_EXPANDED_SLOT_SECTORS
+    je .Lvfs_replace_pair_shape
+    cmp qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_V5_SLOT_SECTORS
     jne .Lvfs_replace_bounds
+.Lvfs_replace_pair_shape:
     lea rax, [rdx - 1]
     cmp rax, PAGE_SIZE - 1
     ja .Lvfs_replace_bounds

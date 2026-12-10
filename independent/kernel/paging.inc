@@ -156,6 +156,7 @@ vm_set_page:
 .equ VM_USER_CODE, 0x40000000
 .equ VM_USER_CODE_EXT, 0x40010000
 .equ VM_USER_CODE_EXT_PTE, (VM_USER_CODE_EXT - VM_USER_CODE) / PAGE_SIZE
+.equ VM_USER_CODE_MAX_PAGES, 4
 .equ VM_USER_STACK_TOP, 0x40003000
 .equ VM_USER_DATA, 0x40004000
 .equ VM_USER_DATA_MAX_PAGES, 5
@@ -165,12 +166,16 @@ vm_set_page:
 # supervisor subtree remains visible under the low identity addresses.
 # RDI and RSI are the owned code and stack frames. RDX is an optional array
 # of VM_USER_DATA_MAX_PAGES owned frames with unused slots zeroed.
-# RCX selects the second code frame for the extended entry. Both code
-# pages then use VM_USER_CODE_EXT, leaving the usual code address unmapped.
+# The array entry takes VM_USER_CODE_MAX_PAGES owned frames in RDI.
+# Multiple pages start at VM_USER_CODE_EXT, with unused slots zeroed.
 # Return new CR3 in RAX or zero on failure.
 vm_create_user:
     xor ecx, ecx
-vm_create_user_extended:
+    jmp .Lvm_user_create
+vm_create_user_code_pages:
+    mov rcx, rdi
+    mov rdi, [rdi]
+.Lvm_user_create:
     push rbx
     push r13
     push r14
@@ -213,15 +218,25 @@ vm_create_user_extended:
     mov [rsi], rax
 
     or r13, 5  # User read/execute
-    mov rax, [rsp + 32]
-    test rax, rax
-    jnz .Lvm_user_map_extended
+    mov rdx, [rsp + 32]
+    test rdx, rdx
+    jz .Lvm_user_map_single
+    cmp qword ptr [rdx + 8], 0
+    jne .Lvm_user_map_extended
+.Lvm_user_map_single:
     mov [rcx], r13
     jmp .Lvm_user_map_stack
 .Lvm_user_map_extended:
+    xor esi, esi
+.Lvm_user_map_code_page:
+    mov rax, [rdx + rsi * 8]
+    test rax, rax
+    jz .Lvm_user_map_stack
     or rax, 5
-    mov [rcx + VM_USER_CODE_EXT_PTE * 8], r13
-    mov [rcx + (VM_USER_CODE_EXT_PTE + 1) * 8], rax
+    mov [rcx + rsi * 8 + VM_USER_CODE_EXT_PTE * 8], rax
+    inc esi
+    cmp esi, VM_USER_CODE_MAX_PAGES
+    jb .Lvm_user_map_code_page
 .Lvm_user_map_stack:
     or r14, 7
     bts r14, 63  # User read/write; no execute
