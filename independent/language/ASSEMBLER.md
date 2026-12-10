@@ -316,6 +316,76 @@ to zero-filled signed relative displacements of near `call` instructions.
 The producer supplies instruction boundaries and callable target addresses.
 IVX and IVXO loaders retain their existing formats.
 
+### Relocate kernel addresses and sizes
+
+Start a typed relocation object with `.kobject2`. It uses the same IVKO
+header and symbol records with version 2. Mixed V1 and V2 members can
+share a V6 IVKB archive. The V1 `.kobject` format still supports external
+near calls.
+
+In V2, `.long target_end - target_start` records a signed difference
+when either term is imported. Two local symbols are resolved during
+assembly. `lea r64, [rip + symbol]` can use an imported symbol. A V2
+object can export its endpoint, and the headed object can export offset
+zero as the image base. Both boundaries can be used in address
+computations. They are invalid call targets.
+
+Each eight-byte V2 relocation holds a 16-bit field offset, an 8-bit kind,
+an 8-bit flag field, and two 16-bit operands. Kind 0 is a near call.
+Kind 1 is a signed difference. Kind 2 is a 64-bit RIP-relative LEA.
+For a call or LEA, flags and the second operand are zero and the first
+operand is an import index. A difference uses flag bits 0 and 1 to
+mark which operands refer to imports. Each other operand is a local
+payload offset. Unused flag bits are zero. Both instruction relocations
+are relative to the end of their four-byte fields. Difference records
+store exactly the signed first address minus the second.
+
+The linker accepts up to 28 imports and exports combined and 256
+relocations per V2 module. It checks the full instruction footprint,
+zero-filled relocation fields, bounded references, and output size
+before publishing a replacement. The examples
+`kernel-relocation-probe.asm` and `kernel-relocation-target.asm`
+exercise these records alongside the original V1 serial object.
+
+### Build and boot the launch catalog in the guest
+
+The allow and deny probes use the same production `kernel/launch.inc`.
+The guest assembles, bundles, and links that file alongside the probe
+entry, native validator, serial code, and a support module. The support
+module carries exact bootstrap bytes for user programs the guest
+toolchain still needs to build from source. The kernel probes exercise
+the original catalog lookup and `launch_admit` under both volume
+policies.
+
+From `independent/` in the QEMU bundle, open the allow seed. Use
+`native-launch-deny-seed.raw` to build the deny profile.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-launch-allow-seed.raw --export-volume build/kernel-linked.raw
+```
+
+```text
+grant /notes
+run assembler.ivx head.asm /notes/head.ivko kernel.pack
+run assembler.ivx unit.asm /notes/unit.ivko kernel.pack
+run assembler.ivx validator.asm /notes/validator.ivko kernel.pack
+run assembler.ivx serial.asm /notes/serial.ivko kernel.pack
+run assembler.ivx support.asm /notes/support.ivko kernel.pack
+run bundler.ivx /notes/unit.ivko /notes/pair.ivkb /notes/validator.ivko
+run bundler.ivx /notes/pair.ivkb /notes/trio.ivkb /notes/serial.ivko
+run bundler.ivx /notes/trio.ivkb /notes/modules.ivkb /notes/support.ivko
+run linker.ivx /notes/head.ivko /notes/kernel.bin /notes/modules.ivkb
+exit
+```
+
+Use the IVK1 disk command above to boot the exported `kernel.bin`. The
+probe prints which profile passed. The bundle also includes the allow
+probe on a guest-packaged and natively installed disk.
+
+```sh
+python3 tools/run_qemu.py --installed-disk build/installed/native-launch-probe.raw
+```
+
 ### Link a kernel module bundle in the guest
 
 The V6 bundle workflow assembles the original `kernel/native.inc` and

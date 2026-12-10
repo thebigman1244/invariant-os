@@ -105,8 +105,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 205 host unit tests
-and 130 verification pass markers at code commit `62c3526`. The markers cover
+The [development tracker](development-state.json) records 211 host unit tests
+and 132 verification pass markers at code commit `bc11951`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -422,6 +422,34 @@ linked probe boots and exercises the unchanged native validator and
 serial module. A separate test packages the probe in the guest, installs
 it to a fresh virtual disk, and boots it read-only without installer
 media. See `native-ivkb-trace.txt` and `native-ivkb-installed.txt`.
+
+The IVKO V2 fixture assembles the two typed objects and the original V1
+serial object, bundles them, and produces an image in one V6 session.
+It checks exact guest and hosted bytes and boots the relocated kernel
+in QEMU. The boundary fixture verifies a signed field crossing a 4 KiB
+page and a full 65,536-byte image with 256 relocations in one module.
+Malformed metadata, invalid header writes, and calls to a terminal
+address leave the previous V6 generation intact. See
+`native-ivko-v2-trace.txt`.
+
+A separate QEMU instruction-count run exercised an interrupted write at
+90% V6 occupancy. The prior V1 linker and the current linker in both
+object formats hit the task watchdog. Every case left the staging
+footer zero and cold-booted with the exact previous destination. The
+same inputs completed under standard QEMU timing. See
+`native-launch-watchdog.txt`.
+
+The launch fixture assembles the verbatim production catalog in V6
+for both volume execution policies. Each run links all five guest
+objects in the same session. An independent bootstrap symbol table
+verifies all 288 catalog bytes after relocation, including zeroed
+slots and the exact program spans. QEMU then exercises the original
+admission code with correct, shifted, truncated, malformed, and
+out-of-range candidates. The allow and deny traces record the
+different decisions for the same valid volume executable. See
+`native-launch-allow-trace.txt` and `native-launch-deny-trace.txt`.
+The guest-packaged allow profile also boots from its installed disk
+without installer media. See `native-launch-installed.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

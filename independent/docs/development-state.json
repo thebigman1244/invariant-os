@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "62c352639578182b1c846542824e39073b99a95d",
+  "latest_verified_code_commit": "bc11951cab7d7434e6e90cdf63db94b8872be6d5",
   "status": "in_development",
-  "current_milestone": "guest kernel module packaging and bootable IVKB linking",
+  "current_milestone": "native typed kernel relocations and guest-linked launch catalog",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -217,7 +217,10 @@
     "compact and full-size guest-linked images cold boot and exercise the original native_validate",
     "the same V6 guest assembles separate native validator and serial units, builds an IVKB and links a four-module boot probe",
     "the native bundler and linker handle a full 65,536-byte five-member archive, reject invalid layouts and leave committed output intact",
-    "the guest-built four-module probe boots through the original serial routines and was natively packaged and installed onto a standalone virtual disk"
+    "the guest-built four-module probe boots through the original serial routines and was natively packaged and installed onto a standalone virtual disk",
+    "the guest assembler and linker produce callable signed differences and RIP-relative addresses across kernel module boundaries",
+    "V2 links 256 relocations and a 65,536-byte image, including a difference across a staging page boundary",
+    "the production launch catalog is assembled and linked in the guest and exercised in allow and deny profiles"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -254,7 +257,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 205,
+    "host_unit_tests": 211,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -374,7 +377,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 130,
+    "integrated_pass_markers": 132,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -1234,14 +1237,14 @@
     "qemu_native_assembler_include": {
       "pathname_match_syscall": 44,
       "max_guest_dependencies": 1,
-      "native_tool_bytes": 15238,
-      "native_tool_sha256": "203076129c9c7b7aa8b4e272f0b471f74f3314570de32c5b03544609b2877b37",
+      "native_tool_bytes": 15687,
+      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
       "default_tool_unchanged": true,
       "source_bytes": 165,
       "dependency_bytes": 1301,
       "output_bytes": 49,
       "clang_host_guest_sha256": "0b41ba0e4fb551a52d334eb84c458226a91a99da616473154ef61471fdce48da",
-      "seed_volume_sha256": "35a700455165149a8c5412a752181bad89718b1cdc8d550b25815ddc968c8997",
+      "seed_volume_sha256": "7ed35c32d899e6804b34ecbd97c2718d83ea46b1d129bc15453ebb84815e52e1",
       "verified_cold_exit_status": 73,
       "three_directory_ancestry_verified": true,
       "denied_build_export_unchanged": true,
@@ -1257,7 +1260,7 @@
       "pack_sha256": "ac0302cd37f0162c75454aac989aab692a4240919f4d99c1b12373729e7fb321",
       "output_bytes": 52,
       "clang_host_guest_sha256": "9b4a21890bdd93fe5e231a799b49875f788e201b1a4947e61dd0360fc10bbe46",
-      "seed_volume_sha256": "5890178215d18f4c19094f127777cce13bcbf20a606bb58a25ee57016a63056c",
+      "seed_volume_sha256": "e84833ae56c90ca2513d6f3cb897295cb428e519597c2fc457cb7736aa691192",
       "initial_generation": 1,
       "published_generation": 2,
       "verified_cold_exit_status": 73,
@@ -1285,23 +1288,23 @@
     "qemu_native_assembler_conditionals": {
       "source_bytes": 2512,
       "maximum_conditional_depth": 16,
-      "native_tool_bytes": 15238,
-      "native_tool_sha256": "203076129c9c7b7aa8b4e272f0b471f74f3314570de32c5b03544609b2877b37",
+      "native_tool_bytes": 15687,
+      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
       "output_bytes": 43,
       "clang_host_guest_sha256": "115066235b74793f103c4762da444b478c069bcf14b4767d60f2cd75df5d2163",
-      "seed_volume_sha256": "ceab0e5d35676af1235729bb75ae73c64eec9ab6e441d3192f8bd90816a8649d",
+      "seed_volume_sha256": "5e2c6d50b33bde3a8f403cdabea8e2f6017f3d691388a472c0767a3d97a2e91e",
       "verified_cold_exit_status": 73,
       "transcript": "native-assembler-conditionals.txt",
       "suite_marker": "native assembler conditionals match Clang, select live filesystem guards, preserve output on rejection, and run after cold boot"
     },
     "qemu_native_assembler_logic": {
       "source_bytes": 1571,
-      "native_tool_bytes": 15238,
-      "native_tool_sha256": "203076129c9c7b7aa8b4e272f0b471f74f3314570de32c5b03544609b2877b37",
+      "native_tool_bytes": 15687,
+      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
       "default_tool_unchanged": true,
       "output_bytes": 100,
       "clang_host_guest_sha256": "bd47ed5cb2179a0b6fcc45a3df8beaf05b5f8a05196973fa43495bf75d849c79",
-      "seed_volume_sha256": "d60faa83bfc87c3db78ab1568ce7a1a806d37ef3e2cc858e017635d594bbf6ab",
+      "seed_volume_sha256": "8a42cc5db87c7cbcdcd00ed2be45d9e310bc0349ecbec9965c6e8c177eb03596",
       "profiles": {
         "headless": 70,
         "console": 74,
@@ -1317,36 +1320,36 @@
       "pack_members": 6,
       "pack_bytes": 534,
       "pack_sha256": "55604faba243dad1bf33043f110daacaddfa30b38782d0ced4f86f2dd06a8720",
-      "native_tool_bytes": 15238,
-      "native_tool_sha256": "203076129c9c7b7aa8b4e272f0b471f74f3314570de32c5b03544609b2877b37",
+      "native_tool_bytes": 15687,
+      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
       "default_tool_unchanged": true,
       "output_bytes": 34,
       "clang_host_guest_sha256": "fd34edecb65d997ee5faa7e70b4b69c953f62e68b4e1d272f13a9db7ac42ea99",
-      "seed_volume_sha256": "21e9b73bb3f7ea074230183050d64f466b2988b995f00e36e19018e29e56b2ff",
+      "seed_volume_sha256": "b1e3084bdda97d843d69252951fb2e2daecc8e76c889ce6d7341a2a74195e4f8",
       "verified_cold_exit_status": 73,
       "transcript": "native-assembler-active-includes.txt",
       "suite_marker": "native assembler resolves only active includes, shares selected constants across files, and preserves rejected output through cold boot"
     },
     "qemu_native_assembler_boot_macro": {
       "source_bytes": 1584,
-      "native_tool_bytes": 15238,
-      "native_tool_sha256": "203076129c9c7b7aa8b4e272f0b471f74f3314570de32c5b03544609b2877b37",
+      "native_tool_bytes": 15687,
+      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
       "default_tool_unchanged": true,
       "output_bytes": 662,
       "clang_host_guest_sha256": "55c8ccc7464e1f7aaf156767fec2d335d98a2cf9396190f8cd19e1b941bea4e9",
-      "seed_volume_sha256": "15d8bc247ac44ea3fb12f783d5cbfb593abefc13689106e2ac327224c95dfafd",
+      "seed_volume_sha256": "084981ded8c2603707dbfd6e565288463bb41ff99a5aac745eae30fbfad69f7d",
       "verified_cold_exit_status": 73,
       "transcript": "native-assembler-boot-macro.txt",
       "suite_marker": "native boot checked calls match Clang, dispatch scoped method pointers, preserve output on rejection, and run after cold boot"
     },
     "qemu_native_assembler_alignment": {
       "source_bytes": 2672,
-      "native_tool_bytes": 15238,
-      "native_tool_sha256": "203076129c9c7b7aa8b4e272f0b471f74f3314570de32c5b03544609b2877b37",
+      "native_tool_bytes": 15687,
+      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
       "default_tool_unchanged": true,
       "output_bytes": 4097,
       "clang_host_guest_sha256": "e94067dba0e0d109a14bc552ecc5255c1eacc80f5848b2b0258c9324b158ccc6",
-      "seed_volume_sha256": "278711a38def4967a4be5612664f783d885bc6cf3e803821cb2cf950e53688aa",
+      "seed_volume_sha256": "4419429b09901c28dd1ef1c5fb537003bbfe1e9d4fb2407322854c224b2923df",
       "verified_cold_exit_status": 73,
       "transcript": "native-assembler-alignment.txt",
       "suite_marker": "native alignment matches Clang and original boot tables, preserves committed output on rejection, and runs after cold boot"
@@ -1357,15 +1360,15 @@
         "boot/abi.inc",
         "boot/serial.inc"
       ],
-      "native_tool_bytes": 15238,
-      "native_tool_sha256": "203076129c9c7b7aa8b4e272f0b471f74f3314570de32c5b03544609b2877b37",
+      "native_tool_bytes": 15687,
+      "native_tool_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
       "source_pack_bytes": 11474,
       "source_pack_sha256": "b48f55858037851999ea5be43ae2f8e0ce62bd945bafffd6ce2ca798a45ae3b2",
       "raw_bytes": 1877,
       "host_guest_raw_sha256": "63eda35fdeceffb61e07c43f6c4d8d0a0c9440b240910957d2b125de732d22eb",
       "host_wrapped_efi_bytes": 3072,
       "host_wrapped_efi_sha256": "5f47ce6fe770d14fd9e088682b0ff578b84849eea902383fdea585ec1c3e31a4",
-      "seed_volume_sha256": "a8910520ae74593ce3b8af287e748b59680219405a4315347c87b566b3b0d81a",
+      "seed_volume_sha256": "fc7663e74be6ff83fe48a672630966c2dc3a9e7d26678954e85d6e74b2616085",
       "verified_generation_change": [
         1,
         2
@@ -1380,8 +1383,8 @@
       "guest_efi_sha256": "5f47ce6fe770d14fd9e088682b0ff578b84849eea902383fdea585ec1c3e31a4",
       "guest_kernel_probe_bytes": 401,
       "guest_kernel_probe_sha256": "618a166933a926c83c403d80fed69caaab4ea666c8393d4aadd37c1ad43853c0",
-      "efi_seed_volume_sha256": "2a0d2b8f9e9c3cd59a0d1e332e2b279106c6cb106f89278793a35a2576c9a781",
-      "probe_seed_volume_sha256": "8dbe3166861f27e4fc84eceef786af5adb2d13914c7d405922ed048a897e1b2e",
+      "efi_seed_volume_sha256": "68f52696aa786226e2f18b1f6555e54567048fd53ad10d08ce2fcae672450b98",
+      "probe_seed_volume_sha256": "17348973e57c483b31ca295064543a586b679c2bdc0b88e41dd5e77929c39ef1",
       "efi_generation_change": [
         1,
         3
@@ -1399,7 +1402,7 @@
     "qemu_native_assembler_incbin": {
       "output_bytes": 4361,
       "host_guest_sha256": "ebaa14d2d11f8b12e4c3fe5632683bebf377aec4c103135bc6edcfc21acc1ce3",
-      "seed_volume_sha256": "c94811d870284b363c5c65f5b7c8401f8e57360b2c6d16d493dcbd53bf4d7281",
+      "seed_volume_sha256": "c0fd3a3a55536ece4b086ed23ee705b6c46874b97308297ddadc6527c6bd9488",
       "generation_change": [
         1,
         3
@@ -1479,10 +1482,10 @@
       "suite_marker": "V6 streamed publication exports exact large files, reopens cold, and preserves the active generation on pre-footer interruption"
     },
     "qemu_native_ivko": {
-      "assembler_bytes": 15238,
-      "assembler_sha256": "203076129c9c7b7aa8b4e272f0b471f74f3314570de32c5b03544609b2877b37",
-      "linker_bytes": 2649,
-      "linker_sha256": "b94b0abf8675be89916d2629d73d70710cfc39c44c1513f6c3b1d2476809cbd6",
+      "assembler_bytes": 15687,
+      "assembler_sha256": "98ac437e613e748f27040bf888d506e62892b2da39230d0ddba0d80134bb0f18",
+      "linker_bytes": 3090,
+      "linker_sha256": "816d4487bf1195b299df590eba1331b013dc94c68c9663ce570d059b3e503d98",
       "pack_bytes": 6148,
       "pack_sha256": "ee2ded6bd7c7e86e1e5f11b7fb574a0a634abebd4428ed407a4595b7584e1f9b",
       "unit_bytes": 922,
@@ -1494,14 +1497,14 @@
       "full_kernel_bytes": 65536,
       "full_kernel_sha256": "201dec3c284a48159d8c5fb0b978d1b82e4c7a7838dd0a567f7ee35eb8171b76",
       "seed_sha256": {
-        "chain": "f795639489189501127b67f8c9d0184fa33a4caf0925695b84425070c2095f42",
-        "v5": "6fc598c2226792fc3276758cb8ef741ee0992793e1cfe6a3fb067c6425dea918",
-        "full": "b82399c8afe7939828078e9d366076b66d1e3cc1fce5ca053c0125bf9b94a255"
+        "chain": "58a41efd1542e7bd128ccc5c2e78f31b067d63716ba5f1d7d809ed211139b13a",
+        "v5": "ac6eada3f0ca08da9b40ff225d6c71f457cadab684897a39d196abca156ad5bb",
+        "full": "9ba9efbb3a88f848e0e7247e159d751a3c5934eb862fef72d91a5976b8992f78"
       },
       "export_sha256": {
-        "chain": "604de77b89fe4238fe3436555480fc0055f03523f34572c030975c88d8dea1db",
-        "v5": "d59a9cc3c8c1e028f0b8a8035ee7bbc537b5da02d79d62fe426aed52b496da0d",
-        "full": "607290ae6595af11281a3d40b298c900b3c00c1edaa2f0c17c4104e6d57de795"
+        "chain": "318efbd46f55454a392c214a9612a915656eaca8dccc6f17e970550709943474",
+        "v5": "ce58df17d7825acc4e796bec18c2608ba8c94fa145a85de18238600fdf6e90d6",
+        "full": "3bffae7f922cc32bf5a01d79fb4193527af96e2a58b8cbd37fb6d4375e981f79"
       },
       "transcript": "native-ivko.txt",
       "installed_disk_sha256": "2b920bcba4a09d6a4c3969f03b06264c2313fad468f1d0222e23c668f2a3f44b",
@@ -1539,20 +1542,20 @@
           "sha256": "61f00cf06f5e143ce721d27807d55c153794c6d1c1abbf53831a2da1ace94b39"
         },
         "bundler.ivx": {
-          "bytes": 1155,
-          "sha256": "afe412aa9274a9c7960fd30328114d520cf452b874e58d54f997b810903a6122"
+          "bytes": 1174,
+          "sha256": "72995307240294eef4e765150757674b0a082e401b98b8bb3b46df5550e0c6ba"
         },
         "seed.raw": {
           "bytes": 2125312,
-          "sha256": "ff350fa4d67bb4c718c0172e0986d992c3348ee0292987f6c9336a36c126af20"
+          "sha256": "63c40f1f7cb48624adc071ccc42bc529dc8002bd81001ed0d89d213472e0e9e7"
         },
         "export.raw": {
           "bytes": 2125312,
-          "sha256": "90e081e90865e4259d7812194efe1cbb7e26a42ca8696947a2ce32372729ccda"
+          "sha256": "9fbfde2e44a775a2a43b9654c71cbe1182e367c1d9af48e1b131521d752d9574"
         },
         "trace.txt": {
           "bytes": 7514,
-          "sha256": "dbd9d3066cfb154caee0043342ee5160b131b710ad3335ece59aa9860a79272d"
+          "sha256": "088f38d47e8918d70ff7a6139d105857e69dcd484aa249fa8b7f5796714dd79e"
         }
       },
       "generation_change": [
@@ -1566,6 +1569,180 @@
       "installed_disk_sha256": "40561465ed4f50fa1e7934776c0b566d124d8629a6ddeaae077c84a234863475",
       "installed_transcript": "native-ivkb-installed.txt",
       "suite_marker": "V6 packs and links four guest kernel objects, rejects malformed bundles, and boots original serial and validator"
+    },
+    "qemu_native_ivko_v2": {
+      "artifacts": {
+        "head.ivko": {
+          "bytes": 449,
+          "sha256": "3d1bc8a700bdee03b451b64dc22deecd1f48fb7dc6bece117d497a45b4fd60c3"
+        },
+        "target.ivko": {
+          "bytes": 75,
+          "sha256": "1f1bdaeccc5adae3be4fb828a10e99acb15dcc026f9fd43f11a35f4a5cac753f"
+        },
+        "serial.ivko": {
+          "bytes": 246,
+          "sha256": "1126c6a86d200cd0a6e93465b1317fe90c6a2baacac4bd64cd8d5cb1363887a2"
+        },
+        "probe.ivkb": {
+          "bytes": 353,
+          "sha256": "71c2e09ad273f2f92dcd6f48c7730b0bd4a5e630b58cb9a5fd9f2179fba6f173"
+        },
+        "kernel.bin": {
+          "bytes": 443,
+          "sha256": "75237781f269d2cc15569d312b77a4f16158a92f443c6621b80c53f73686eca3"
+        },
+        "seam.bin": {
+          "bytes": 4259,
+          "sha256": "2599940bccaca0219807b4845d3bde19d9e3073a208629b2eb7e044a1d7f0b4a"
+        },
+        "full.bin": {
+          "bytes": 65536,
+          "sha256": "30f44ccdbbfba5585ffac05a58a9efc9761e6c3b472ceaac2817ee04d2f6bb81"
+        },
+        "seed.raw": {
+          "bytes": 2125312,
+          "sha256": "4dc022681bd1fec6d9f1860c04b7850572108cdaf7bfa46701377362531f34bb"
+        },
+        "export.raw": {
+          "bytes": 2125312,
+          "sha256": "05f8e95f851194c89b8682d207ba165fc8fab6a564502d5bcb9c3124a5000b35"
+        },
+        "trace.txt": {
+          "bytes": 7250,
+          "sha256": "e473831ee2232ffc3726f3aebee2c21dbe78137daf0d21ca91fc160bb8c44e93"
+        }
+      },
+      "generation_change": [
+        1,
+        6
+      ],
+      "boundary_image_bytes": 65536,
+      "boundary_relocation_count": 256,
+      "suite_marker": "guest IVKO v2 links signed differences, page seam and RIP LEA, rejects invalid fixups, and boots"
+    },
+    "qemu_native_launch_catalog": {
+      "profiles": {
+        "allow": {
+          "head.ivko": {
+            "bytes": 781,
+            "sha256": "260cee8d256f32c2def32eff705984cbd4b9d043ed4477bac7fbbea94ff5bcbe"
+          },
+          "unit.ivko": {
+            "bytes": 970,
+            "sha256": "c22485d517061a7bfae2aef26d0f6b5cb09ca4a795b4e2c6c69493672c4c3c54"
+          },
+          "validator.ivko": {
+            "bytes": 922,
+            "sha256": "ab2839e479ae0456a1d84d73133d707aa47034ad88d0451e0f2498f12858334d"
+          },
+          "serial.ivko": {
+            "bytes": 246,
+            "sha256": "1126c6a86d200cd0a6e93465b1317fe90c6a2baacac4bd64cd8d5cb1363887a2"
+          },
+          "support.ivko": {
+            "bytes": 1189,
+            "sha256": "c66755ab61011c66702fb9fc358ea1b5811bccf9f9e1a99eaf3a9f045b02e30a"
+          },
+          "pair.ivkb": {
+            "bytes": 1924,
+            "sha256": "c0f4e916dca2591dc296bf72ac726b807c5af1b696f257c8f7492a3f386b31a8"
+          },
+          "trio.ivkb": {
+            "bytes": 2178,
+            "sha256": "bda4a2cc50e04b0721e7624ca6c2973e2705a7fb2d8184ad898d4c09e9ce8a9f"
+          },
+          "modules.ivkb": {
+            "bytes": 3375,
+            "sha256": "5a50b1957f9144f4d0af62c782729bf51cc895b5ce0d818737e025eb89a372d5"
+          },
+          "kernel.bin": {
+            "bytes": 2658,
+            "sha256": "a50a61d8ce3b0459d637c23ce52335b6ae30b6208e8ca72a2b79ce1a07267fe5"
+          },
+          "pack": {
+            "bytes": 12856,
+            "sha256": "935efddca09dd52e0c524d9df524ed68cfb9082f39fa112ec735304ac9bb6f43"
+          },
+          "trace.txt": {
+            "bytes": 3961,
+            "sha256": "7527b4e09baac48a8ae98b559cde11b0d80ec0712bae40ed4da4d48b480170f8"
+          },
+          "seed.raw": {
+            "bytes": 2125312,
+            "sha256": "af753661b61cff5d6ff3b0c32a8fcfd4b0d1e51d7300066a8acdb941110aea8b"
+          },
+          "export.raw": {
+            "bytes": 2125312,
+            "sha256": "b12d7793d8e77d651974fae94a26a737bcb232da0ef650435d64d3c4d9931eb7"
+          }
+        },
+        "deny": {
+          "head.ivko": {
+            "bytes": 781,
+            "sha256": "3261429cddb9247e5b7c465f757f771ab92d46280421deff9a712c09a5ab0e43"
+          },
+          "unit.ivko": {
+            "bytes": 970,
+            "sha256": "2aa995a8fac633abb8a6b16d21373cf054284835d67b0129c05d6d0acfd39028"
+          },
+          "validator.ivko": {
+            "bytes": 922,
+            "sha256": "ab2839e479ae0456a1d84d73133d707aa47034ad88d0451e0f2498f12858334d"
+          },
+          "serial.ivko": {
+            "bytes": 246,
+            "sha256": "1126c6a86d200cd0a6e93465b1317fe90c6a2baacac4bd64cd8d5cb1363887a2"
+          },
+          "support.ivko": {
+            "bytes": 1195,
+            "sha256": "b35aa6dccaab23deb9d807d56953fccb904c3f03b05905d61bb90f79bdcf8994"
+          },
+          "pair.ivkb": {
+            "bytes": 1924,
+            "sha256": "3081bbe00237516dd87629c920b73bcaa70345095b3ab5ceca8de0f3449cec84"
+          },
+          "trio.ivkb": {
+            "bytes": 2178,
+            "sha256": "0b09262afbbe05a4e3ed63a42aefacc1870b9156e1dd36e7f1581e64f79f07e3"
+          },
+          "modules.ivkb": {
+            "bytes": 3381,
+            "sha256": "b0409d1e695dfb70cb4ffa4f17cac33a0c8e445df492779b9647709b48dcbf4b"
+          },
+          "kernel.bin": {
+            "bytes": 2664,
+            "sha256": "8d1a97ba4234b49533a367cde3e71236fea4971ce7c3b9507b724e05ffbb1532"
+          },
+          "pack": {
+            "bytes": 12861,
+            "sha256": "869a294cdd906f444e2b591282a2559c7911929287214b10758f910e315a815a"
+          },
+          "trace.txt": {
+            "bytes": 3959,
+            "sha256": "cd4ad3a94fb154aae47a22c5b6a102bdffbfaf8842dab0e8ce6876715cb1f3fb"
+          },
+          "seed.raw": {
+            "bytes": 2125312,
+            "sha256": "73610b186a047089b4477066ec01841948fd3c766767f48ccabd9c3a07c518f5"
+          },
+          "export.raw": {
+            "bytes": 2125312,
+            "sha256": "ee9be9b4d33f08acd000cbb14fa88f52a9242742d5643ecd89e881227866c257"
+          }
+        }
+      },
+      "generation_change": [
+        1,
+        10
+      ],
+      "typed_relocations_per_profile": 18,
+      "catalog_bytes": 288,
+      "unchanged_bootstrap_profiles": 41,
+      "bootstrap_parity_sha256": "18ada9a6eb93766eba593d4534e49dd4638d853c93b76648888e12bcb068a147",
+      "installed_disk_sha256": "4cb65c332915e0a5ec4d7d04b1f2cac6027bc5621f49feafa4e46512e2273a4c",
+      "installed_transcript": "native-launch-installed.txt",
+      "suite_marker": "native V2 builds and boots the original launch catalog under both volume policies"
     }
   },
   "work_directory": "independent",
