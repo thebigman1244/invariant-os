@@ -40,6 +40,7 @@ from native_assembler_v2_qemu import check_native_assembler_v2
 from native_assembler_v5_qemu import check_native_assembler_v5
 from native_compiler_qemu import check_native_compiler
 from native_constants_qemu import check_native_constants
+from native_data_directives_qemu import check_native_data_directives
 from native_functions_qemu import check_native_functions
 from native_indexed_qemu import check_native_indexed
 from native_install_qemu import check_native_install
@@ -725,6 +726,8 @@ def main():
                                       clang, args.timeout, args.evidence_dir)
             check_native_assembler_v5(configuration, scratch / "native-assembler-v5", console_image,
                                       clang, args.timeout, args.evidence_dir)
+            check_native_data_directives(configuration, scratch / "native-data-directives", console_image,
+                                         clang, args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_memory(configuration, scratch / "native-memory", console_image,

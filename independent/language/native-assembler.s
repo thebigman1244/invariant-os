@@ -366,9 +366,9 @@ native_pass:
     cmp eax, 4
     je .Lconstant_directive
     cmp eax, 5
-    je .Lzero_directive
+    je .Ldata_directive
     cmp eax, 6
-    je .Lentry_directive
+    je .Ldata_or_entry
     cmp eax, 7
     jne .Lpass_error
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
@@ -413,11 +413,46 @@ native_pass:
     jc .Lpass_error
     jmp .Lnext_line
 
-.Lzero_directive:
+.Ldata_or_entry:
+    mov eax, [rdi + 1]
+    or eax, 0x20202020
+    cmp eax, 0x726f6873  # shor
+    jne .Lentry_directive
+    mov al, [rdi + 5]
+    or al, 0x20
+    cmp al, 't'
+    jne .Lpass_error
+    jmp .Ldata_word
+
+.Ldata_directive:
     mov eax, [rdi + 1]
     or eax, 0x20202020
     cmp eax, 0x6f72657a  # zero
+    je .Lzero_directive
+    mov r8d, 1
+    cmp eax, 0x65747962  # byte
+    je .Ldata_fields
+    cmp eax, 0x64726f77  # word
+    je .Ldata_word
+    mov r8d, 4
+    cmp eax, 0x676e6f6c  # long
+    je .Ldata_fields
+    mov r8d, 8
+    cmp eax, 0x64617571  # quad
     jne .Lpass_error
+    jmp .Ldata_fields
+.Ldata_word:
+    mov r8d, 2
+.Ldata_fields:
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
+    je .Lpass_error
+    mov rdi, rdx
+    mov rsi, rcx
+    call native_data_fields
+    jc .Lpass_error
+    jmp .Lnext_line
+
+.Lzero_directive:
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
     je .Lpass_error
     mov rdi, rdx
@@ -474,6 +509,136 @@ native_pass:
     pop r14
     pop r13
     pop rbx
+    ret
+
+# RDI..RSI holds a comma-separated list and R8D the element width.
+# Validate each field before advancing the output cursor in either pass.
+native_data_fields:
+    push rbx
+    push rbp
+    push r13
+    push r14
+    mov rbp, rdi
+    mov rbx, rsi
+    mov r14d, r8d
+.Ldata_next_field:
+    mov r13, rbp
+.Ldata_scan_field:
+    cmp r13, rbx
+    jae .Ldata_read_field
+    cmp byte ptr [r13], ','
+    je .Ldata_read_field
+    inc r13
+    jmp .Ldata_scan_field
+.Ldata_read_field:
+    mov rdi, rbp
+    mov rsi, r13
+    call native_eval_constant
+    jnc .Ldata_field_range
+    cmp r14d, 4
+    jne .Ldata_field_bad
+    mov rdi, rbp
+    mov rsi, r13
+    call native_data_difference
+    jc .Ldata_field_bad
+.Ldata_field_range:
+    cmp r14d, 8
+    je .Ldata_field_limit
+    mov ecx, r14d
+    shl ecx, 3
+    mov edx, 1
+    shl rdx, cl
+    cmp rax, rdx
+    jge .Ldata_field_bad
+    shr rdx, 1
+    neg rdx
+    cmp rax, rdx
+    jl .Ldata_field_bad
+.Ldata_field_limit:
+    lea ecx, [r15 + r14]
+    cmp ecx, [r12 + NAS_OUTPUT_LIMIT]
+    ja .Ldata_field_bad
+    cmp dword ptr [r12 + NAS_PASS], 1
+    je .Ldata_field_advance
+    push rax
+    mov rsi, rsp
+    mov rdi, r15
+    mov ecx, r14d
+    rep movsb
+    pop rax
+.Ldata_field_advance:
+    add r15, r14
+    cmp r13, rbx
+    je .Ldata_fields_done
+    lea rbp, [r13 + 1]
+    jmp .Ldata_next_field
+.Ldata_fields_done:
+    clc
+    jmp .Ldata_fields_return
+.Ldata_field_bad:
+    stc
+.Ldata_fields_return:
+    pop r14
+    pop r13
+    pop rbp
+    pop rbx
+    ret
+
+# Accept precisely two bare labels and a minus. Keep constant overflow
+# errors distinct when both names denote preceding constants.
+native_data_difference:
+    call native_trim
+    call native_label
+    jc .Ldata_bad_difference
+    push rdi
+    push rax
+    mov rdi, rax
+    call native_trim
+    cmp rdi, rsi
+    jae .Ldata_bad_right
+    cmp byte ptr [rdi], '-'
+    jne .Ldata_bad_right
+    inc rdi
+    call native_trim
+    call native_label
+    jc .Ldata_bad_right
+    cmp rax, rsi
+    jne .Ldata_bad_right
+    push rdi
+    push rsi
+    call native_find_constant
+    jc .Ldata_resolve_pair
+    mov rdi, [rsp + 24]
+    mov rsi, [rsp + 16]
+    call native_find_constant
+    jnc .Ldata_unresolved_pair
+.Ldata_resolve_pair:
+    xor eax, eax
+    cmp dword ptr [r12 + NAS_PASS], 1
+    je .Ldata_difference_ready
+    mov rdi, [rsp + 8]
+    mov rsi, [rsp]
+    call native_resolve_label
+    jc .Ldata_unresolved_pair
+    mov r8, rax
+    mov rdi, [rsp + 24]
+    mov rsi, [rsp + 16]
+    call native_resolve_label
+    jc .Ldata_unresolved_pair
+    sub rax, r8
+    movsxd rdx, eax
+    cmp rax, rdx
+    jne .Ldata_unresolved_pair
+.Ldata_difference_ready:
+    add rsp, 32
+    clc
+    ret
+.Ldata_unresolved_pair:
+    add rsp, 16
+.Ldata_bad_right:
+    add rsp, 16
+.Ldata_bad_difference:
+    stc
     ret
 
 # Consume a leading .object or .ivx2 mode line before either pass.

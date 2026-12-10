@@ -76,6 +76,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Two-buffer native output | Exact 8,192-byte atomic publication, invalid second-buffer rollback, rights and replay denial, V3 rejection, and cold boot |
 | V5 guest output | Exact 16,384-byte replacement, late-slice rejection with same-grant retry, short slices in descriptor order, V4 rejection, and cold boot |
 | V5 guest assembler | Exact 16,384-byte standalone IVX2, host byte parity, negative and oversized padding rejection, and cold boot from an entry on page four |
+| Guest initialized data | Byte parity with Clang, all eight console table entries, signed offsets, integer width boundaries, unchanged output on rejection, and cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |

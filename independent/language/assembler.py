@@ -20,6 +20,9 @@ class AssemblyError(ValueError):
 
 LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 INSTRUCTION_LABEL = re.compile(LABEL.pattern + r"|\.L[A-Za-z0-9_]+")
+LABEL_DELTA = re.compile(
+    rf"({INSTRUCTION_LABEL.pattern})[ \t]*-[ \t]*({INSTRUCTION_LABEL.pattern})"
+)
 UNSIGNED_INTEGER = r"(?:0[xX][0-9a-fA-F]+|[0-9]+)"
 INTEGER = re.compile(r"[+-]?" + UNSIGNED_INTEGER)
 CONSTANT_ATOM = re.compile(UNSIGNED_INTEGER + "|" + LABEL.pattern)
@@ -69,6 +72,7 @@ RM_GROUP_SUFFIX_BYTES = {
 BYTE_GROUPS = frozenset((0x80, 0xc0, 0xc6, 0xd0, 0xd2, 0xf6, 0xfe))
 WORD_GROUPS = RM_GROUP_SUFFIX_BYTES.keys() - BYTE_GROUPS
 MEMORY_WIDTHS = {"byte": 8, "word": 16, "dword": 32, "qword": 64}
+DATA_WIDTHS = {".byte": 1, ".word": 2, ".short": 2, ".long": 4, ".quad": 8}
 MEMORY_OPS = {"mov": (0x89, 0x8b), "cmp": (0x39, 0x3b), "lea": (None, 0x8d)}
 STACK_OPS = {"push": 0x50, "pop": 0x58}
 UNARY_OPS = {"inc": 0, "dec": 1}
@@ -473,6 +477,25 @@ def require_operands(op, operands, count):
         raise AssemblyError(f"{op} expects {count} operand{'s' if count != 1 else ''}")
 
 
+def emit_data(op, operands, code, constants, deltas, line):
+    width = DATA_WIDTHS[op]
+    bits = width * 8
+    for operand in operands:
+        if op == ".long":
+            difference = LABEL_DELTA.fullmatch(operand)
+            if difference and not all(name in constants for name in difference.groups()):
+                target, base = difference.groups()
+                deltas.append((len(code), target, base, line))
+                code.extend(bytes(width))
+                continue
+        value, end = constant_expression(operand, constants)
+        if end != len(operand):
+            raise AssemblyError("invalid constant expression")
+        if not -(1 << (bits - 1)) <= value < 1 << bits:
+            raise AssemblyError(f"{op} operand outside the {bits}-bit range")
+        code.extend(value.to_bytes(width, "little", signed=value < 0))
+
+
 def emit_memory(code, fixups, line, encoding, label, payload=b""):
     if label is None:
         code.extend(encoding)
@@ -708,6 +731,7 @@ def _assemble(source, relocatable):
     globals_declared = {}
     externs_declared = {}
     fixups = []
+    deltas = []
     entry = None
     data_pages = None
     header_size = HEADER.size
@@ -758,6 +782,14 @@ def _assemble(source, relocatable):
                 if count > image_limit - header_size - len(code):
                     raise AssemblyError(f".zero exceeds the {image_limit}-byte image limit")
                 code.extend(bytes(count))
+            elif op in DATA_WIDTHS:
+                if relocatable:
+                    raise AssemblyError(f"{op} requires a standalone executable")
+                if not operands or any(not operand for operand in operands):
+                    raise AssemblyError(f"{op} requires a comma-separated list of expressions")
+                if len(operands) * DATA_WIDTHS[op] > image_limit - header_size - len(code):
+                    raise AssemblyError(f"{op} exceeds the {image_limit}-byte image limit")
+                emit_data(op, operands, code, constants, deltas, line)
             elif op == ".entry":
                 require_operands(op, operands, 1)
                 if entry is not None:
@@ -801,6 +833,13 @@ def _assemble(source, relocatable):
     for name, line in externs_declared.items():
         if name in labels:
             raise AssemblyError(f"{line}: external symbol {name!r} is locally defined")
+
+    for offset, target, base, line in deltas:
+        for name in (target, base):
+            if name not in labels:
+                raise AssemblyError(f"{line}: undefined .long label {name!r}")
+        value = labels[target][0] - labels[base][0]
+        code[offset:offset + 4] = value.to_bytes(4, "little", signed=True)
 
     relocations = []
     for fixup in fixups:

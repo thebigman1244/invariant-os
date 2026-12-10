@@ -106,6 +106,20 @@ executable. Enter `run /notes/four.ivx` to start on the fourth code page
 and call a helper on the first. It exits with status 73. Enter `exit`
 to save the updated volume.
 
+### Run the console table example
+
+From `independent/` in the QEMU bundle, boot the writable copy of the
+V4 example volume.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-assembler-data-seed.raw --export-volume build/native-assembler-data-saved.raw
+```
+
+Enter `run assembler.ivx data.asm /notes/data.ivx` to assemble the program,
+then enter `run /notes/data.ivx`. The program uses the console's relative
+offset table to read values through all eight entries and exits with
+status 73. Enter `exit` to save the updated volume.
+
 ## Source and instructions
 
 Write one instruction or directive per line with destination first. A label
@@ -127,6 +141,26 @@ In a standalone source, `.zero expression` emits that many zero bytes.
 The expression accepts earlier `.equ` constants and the same checked
 arithmetic. The count must be nonnegative and fit within the executable
 limit. Use it for reserved data before or between instruction sequences.
+
+Standalone sources can also use `.byte`, `.word` (or `.short`),
+`.long`, and `.quad` to write lists of 1-, 2-, 4-, and 8-byte
+little-endian integers. Each operand is a checked constant expression.
+The smaller widths accept values from their signed minimum through
+their unsigned maximum. Eight-byte values use the signed 64-bit
+expression range. A `.long` operand can also be the difference between
+two bare labels in the same source. Both labels may be defined later,
+and the result is a signed 32-bit displacement from the explicitly
+named base. When both names are earlier `.equ` constants, the operand
+uses their constant values.
+
+```asm
+.Ltable:
+    .long first - .Ltable, second - .Ltable
+```
+
+IVXO modules contain instructions and their relocations. These raw data
+directives are available in standalone IVX1 and IVX2.
+
 Branches can refer to labels defined earlier or later in the file. Each
 direct branch uses a signed 32-bit displacement from the end of the
 instruction.
