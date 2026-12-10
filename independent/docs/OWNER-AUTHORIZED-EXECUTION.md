@@ -83,7 +83,8 @@ pack alongside its compile inputs in build provenance. The authorization
 decision still applies to the final boot image and its policy.
 
 Kernel relocation records become executable addresses and catalog spans
-during linking. The final kernel signature must cover the resolved image
+during linking. The V6 native packager can turn the resolved privileged probe into a
+sparse payload for the installer. The final kernel signature must cover the resolved image
 and catalog together. A successful link exercises the format and bounds
 checks. Release authorization also needs reproducible build inputs and
 a verified boot chain.

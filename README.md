@@ -182,7 +182,11 @@ generated from source inside Invariant OS under both volume policies.
 [Launch catalog workflow](independent/language/ASSEMBLER.md#build-and-boot-the-launch-catalog-in-the-guest)
 The [guest install workflow](independent/docs/INSTALLATION.md#install-a-payload-built-in-the-guest)
 packages the same guest-built EFI and probe, then installs them onto a
-standalone virtual disk.
+standalone virtual disk. The
+[privileged memory workflow](independent/language/ASSEMBLER.md#build-the-privileged-memory-probe)
+also assembles and installs the original paging, heap and framebuffer
+routines from V6. Its QEMU probe checks private mappings and renders the
+original calibration.
 
 Use `assembler.py --object` to assemble separate modules, then pass their
 IVXO object files to `language/linker.py`. The linked example calls a

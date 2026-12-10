@@ -2,6 +2,12 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added a kernel assembler profile for privileged instruction forms and
+  16 KiB IVKO v2 objects. The guest now assembles, links, and installs
+  the original frame allocator, paging, heap, and framebuffer probe.
+- Extended V6 native disk packaging to 4 KiB EFI and 8 KiB kernel inputs,
+  and added V6 payload recovery to the installer command.
+
 - Added V6 publication to the native compiler and a scoped include-pack
   writer. Both launch catalog profiles compile the status and overflow
   programs and supply them to the assembler inside the guest.

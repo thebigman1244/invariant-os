@@ -40,12 +40,13 @@ exclusive with `--image`, `--volume`, and `--export-volume`.
 
 ### Install a payload built in the guest
 
-The native disk packager takes scoped read grants for an EFI application
-and an IVK1 kernel, then replaces a single `INSTALL.BIN` on V5. The
-packager generates both GPT copies, the FAT32 boot files, and an empty V5
-root. Both boot inputs must fit in 4 KiB each and occupy at most 14 sectors
-combined after rounding to 512-byte sectors. This workflow fits the native
-firmware handoff probe. The full console kernel uses the workflow above.
+The native disk packager takes scoped read grants for the EFI application
+and IVK1 kernel and publishes one `INSTALL.BIN`. On V6 it accepts up to
+4 KiB of EFI and 8 KiB of kernel data in the same request. On V5 each input
+is limited to 4 KiB and both files together may occupy at most 14 sectors.
+The packager generates both GPT copies, the FAT32 boot files, and an empty
+V5 root. `--payload-volume` can recover the committed payload from V5 or V6.
+The full console kernel uses the host boot-artifact workflow above.
 
 The QEMU bundle includes both guest-built boot files, the packager, and
 a placeholder output in `build/examples/native-install-payload-seed.raw`.
@@ -83,6 +84,22 @@ the guest tool.
 
 The bundle also includes the already installed probe at
 `build/installed/native-probe.raw`.
+
+### Install the privileged memory probe
+
+The V6 workflow builds a larger kernel probe and writes
+`/notes/INSTALL.BIN` in the same guest session. Use the
+[privileged probe build](../language/ASSEMBLER.md#build-the-privileged-memory-probe)
+to produce an export, then run from `independent/`.
+
+```sh
+python3 tools/native_install.py --payload-volume build/privileged-saved.raw /notes/INSTALL.BIN build/privileged-installed.raw
+python3 tools/run_qemu.py --installed-disk build/privileged-installed.raw
+```
+
+The archive also includes `build/installed/native-privileged.raw`. This
+probe displays its serial checks and halts at
+`INV kernel: idle (CLI/HLT)`. Exit QEMU once those checks complete.
 
 ### Host-only fallback
 
