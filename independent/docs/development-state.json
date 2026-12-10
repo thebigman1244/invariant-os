@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "9c2d3c21e90d0630029fd216df64c12683e3b2be",
+  "latest_verified_code_commit": "68b449191488f501ae7afd250cfa01abc84955cf",
   "status": "in_development",
-  "current_milestone": "typed native loops and mutable local bindings",
+  "current_milestone": "native language byte operations on the private IVX1 data page",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -83,7 +83,9 @@
     "guest and host recover the preceding V4 generation after independent failures of a high-sector checksum or the logical file CRC",
     "host GPT repair preserves the expanded geometry, and host and guest reject disagreement between valid V3 and V4 layouts",
     "compiler verifies loop condition and body stack types across backward branches and supports mutable i64, bool and status locals",
-    "QEMU verifies a zero-iteration loop, nested loops and typed calls, time-limit termination, and a clean subsequent launch"
+    "QEMU verifies a zero-iteration loop, nested loops and typed calls, time-limit termination, and a clean subsequent launch",
+    "compiler lowers checked byte loads and stores to native instructions on the existing scheduled IVX1 data page",
+    "QEMU verifies byte offsets 0 and 4095, reading byte 255 as an unsigned value, fresh-task zeroing, nine precise bounds traps, and a 12-byte loop returning 78"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -120,7 +122,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 89,
+    "host_unit_tests": 93,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -240,7 +242,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 87,
+    "integrated_pass_markers": 88,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -635,6 +637,30 @@
       "transcript": "native-typed-loops.txt",
       "suite_marker": "native zero-iteration and nested loops, timeout, and typed updates (73, 62, 512, 41)",
       "existing_syntax_sources_with_unchanged_bytes": 147,
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
+    },
+    "host_compiler_data_unit_tests": 4,
+    "qemu_language_data": {
+      "private_data_bytes": 4096,
+      "valid_offset_bounds": [
+        0,
+        4095
+      ],
+      "valid_byte_bounds": [
+        0,
+        255
+      ],
+      "bounds_trap_count": 9,
+      "bounds_trap_exit_status": 255,
+      "byte_loop_exit_status": 78,
+      "transcripts": [
+        "native-language-data.txt",
+        "native-language-data-width.txt"
+      ],
+      "separate_full_page_loop": "language-data-full-page.txt",
+      "separate_function_page_sharing": "language-data-function.txt",
+      "suite_marker": "native data-page boundaries, unsigned loads, nine bounds traps, byte loop, and clearing",
+      "existing_syntax_sources_with_unchanged_bytes": 135,
       "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },
