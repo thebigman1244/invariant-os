@@ -15,14 +15,15 @@ verified code commit and test evidence.
 - **Verified in QEMU.** Independent UEFI boot, preemptive ring-3 tasks,
   capability-scoped IPC, recoverable storage commits, native executable
   loading, and a console with PS/2 keyboard, framebuffer, and UART support.
-  The console can list files, run IVX1 programs, and open an isolated line
+  The console can list files, run IVX1 and IVX2 programs, and open an isolated line
   editor with single-step undo and support for 4,096-byte typed files. On
   a writable volume copy, it can create, copy, rename, or remove
   designated state files and export the committed
   changes. On typed volumes, it can browse by absolute path, create
   directories, and mutate regular files in one session-selected directory
-  before exporting. Typed files and IVX1 programs can span up to eight
-  512-byte data sectors, shared by all files in a snapshot. The default
+  before exporting. V4 supports files and IVX2 programs up to 8 KiB
+  within a shared 32 KiB data area. IVX1 and V3 files retain
+  the 4 KiB limit. The default
   write scope is `/notes`. A separate QEMU test profile verifies two
   native applications presenting isolated pixel surfaces and receiving
   focused pointer input. A separate desktop boot mode has a graphical

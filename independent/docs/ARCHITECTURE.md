@@ -35,10 +35,11 @@ with the reference. [UEFI 2.11 Block I/O specification](https://uefi.org/specs/U
 
 The scheduler uses PIT interrupts to preempt CPL3 tasks and wake sleepers. Each task has private page tables, private read-only executable code, a writable non-executable user stack, and a separate kernel stack. The kernel tracks runnable and blocked states, a per-task CPU budget, and exit status until init reaps it. Supported user faults terminate the faulting task. Kernel faults use the serial diagnostic and halt path.
 
-A cataloged built-in larger than 4 KiB uses two read-execute pages at
-`0x40010000`. Smaller tasks retain the single code page at `0x40000000`.
-The kernel checks the exact embedded span before granting the larger mapping.
-Both layouts keep the same stack guard and data addresses.
+A cataloged built-in or volume-launched IVX2 image larger than 4 KiB uses
+two read-execute pages at `0x40010000`. Smaller tasks retain the single
+code page at `0x40000000`. The loader checks the embedded span or the
+volume snapshot before mapping it. Both layouts keep the same stack guard
+and data addresses.
 
 Volume-launched IVX1 tasks receive one data page at `0x40004000`. IVX2
 tasks request one to five pages starting there. The embedded editor also
@@ -65,8 +66,8 @@ no implicit VFS or IPC grants. A scoped console launch can transfer up to two
 selected read handles and one optional typed replacement handle. The
 replacement handle covers a single existing file in the selected writable
 directory. The executable is still checked by
-the common volume gate. Typed volumes can hold an IVX image up to one
-4 KiB page. A development build can deny volume launches. The current
+the common volume gate. V3 images fit one 4 KiB page. V4 can hold an IVX2
+image spanning up to two pages. IVX1 retains its single code page. A development build can deny volume launches. The current
 policy and its future authentication requirements are described in
 [owner-authorized execution](OWNER-AUTHORIZED-EXECUTION.md).
 

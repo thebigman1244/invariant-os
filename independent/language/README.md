@@ -297,9 +297,13 @@ count at byte 16. The count must be between one and five. The entry must
 follow the 20-byte header and fall within the file. All requested pages
 are contiguous in virtual memory from `0x40004000`. They are private,
 zeroed, writable, and non-executable. Syscall buffers must fit within one
-page. IVX1 tasks retain their single private data page. Both executable
-formats fit in one code page and use the same guarded stack. File and
-device access use the same explicit grants.
+page. IVX1 tasks retain one code page and one private data page. An
+IVX2 image of up to 4,096 bytes uses the single code page at
+`0x40000000`. A larger image uses two contiguous read-execute pages
+starting at `0x40010000` and must be no larger than 8,192 bytes.
+Use position-independent code for both layouts. Launching a two-page
+image from a volume requires V4. The guarded stack and explicit file
+and device grants are the same in both layouts.
 
 The [host assembler and linker](ASSEMBLER.md) build IVX1 executables from
 Intel-style assembly, including separately assembled modules with exports

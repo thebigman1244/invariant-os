@@ -160,7 +160,7 @@ regular files at the root. Ordinary attachments are read-only. See the
 
 `--tree` creates a V3 volume by default. To opt into V4, add `--expanded`.
 V4 provides 32 KiB of shared file data across up to eight records, including
-directories. Each regular file can hold up to 4,096 bytes. Existing V1–V3
+directories. V4 supports regular files up to 8,192 bytes. Existing V1–V3
 volumes remain supported.
 
 ```sh
