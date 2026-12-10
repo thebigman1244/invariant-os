@@ -1,6 +1,6 @@
 """Host codec for typed Invariant directory volumes."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum
 import struct
 from zlib import crc32
@@ -28,6 +28,60 @@ DATA_FIRST_LBA = 2
 DATA_SECTORS = SLOT_SECTORS - DATA_FIRST_LBA
 MAX_FILE_BYTES = DATA_SECTORS * SECTOR
 
+EXPANDED_VOLUME_MARKER = b"INVSL004".ljust(SECTOR, b"\0")
+EXPANDED_PAYLOAD_MAGIC = b"INVFS004"
+EXPANDED_FOOTER_MAGIC = b"INVCOM04"
+EXPANDED_DATA_SECTORS = 64
+EXPANDED_SLOT_SECTORS = DATA_FIRST_LBA + EXPANDED_DATA_SECTORS
+EXPANDED_SLOT_SIZE = EXPANDED_SLOT_SECTORS * SECTOR
+EXPANDED_SLOT_STARTS = (SECTOR, (EXPANDED_SLOT_SECTORS + 2) * SECTOR)
+EXPANDED_DISK_SIZE = EXPANDED_SLOT_STARTS[1] + EXPANDED_SLOT_SIZE + SECTOR
+_EXPANDED_FOOTER_FIELDS = struct.Struct(f"<8sQ{EXPANDED_SLOT_SECTORS}I")
+
+
+@dataclass(frozen=True)
+class VolumeFormat:
+    marker: bytes
+    payload_magic: bytes
+    version: int
+    slot_sectors: int
+    slot_starts: tuple[int, int]
+    disk_size: int
+
+    @property
+    def slot_size(self) -> int:
+        return self.slot_sectors * SECTOR
+
+    @property
+    def data_sectors(self) -> int:
+        return self.slot_sectors - DATA_FIRST_LBA
+
+
+V3_FORMAT = VolumeFormat(VOLUME_MARKER, PAYLOAD_MAGIC, 3, SLOT_SECTORS, SLOT_STARTS, DISK_SIZE)
+V4_FORMAT = VolumeFormat(EXPANDED_VOLUME_MARKER, EXPANDED_PAYLOAD_MAGIC, 4,
+                         EXPANDED_SLOT_SECTORS, EXPANDED_SLOT_STARTS, EXPANDED_DISK_SIZE)
+
+
+def _format_from_marker(marker_sector: bytes) -> VolumeFormat:
+    if marker_sector == VOLUME_MARKER:
+        return V3_FORMAT
+    if marker_sector == EXPANDED_VOLUME_MARKER:
+        return V4_FORMAT
+    raise ValueError("expected an Invariant generation volume")
+
+
+def volume_size_for_marker(marker_sector: bytes) -> int:
+    """Return the disk byte length for an exact typed-volume marker sector."""
+    return _format_from_marker(marker_sector).disk_size
+
+
+def volume_format(image: bytes) -> VolumeFormat:
+    """Read the typed-volume format after validating its marker and length."""
+    layout = _format_from_marker(image[:SECTOR])
+    if len(image) != layout.disk_size:
+        raise ValueError("expected an Invariant generation volume")
+    return layout
+
 
 class EntryType(IntEnum):
     DIRECTORY = 1
@@ -50,10 +104,12 @@ ROOT = Entry(ROOT_ID, 0, EntryType.DIRECTORY, "")
 class Snapshot:
     entries: tuple[Entry, ...] = ()
     next_object_id: int = ROOT_ID + 1
+    expanded: bool = field(default=False, kw_only=True, compare=False, repr=False)
 
     def __post_init__(self):
         object.__setattr__(self, "entries", tuple(self.entries))
         _validate_tree(self)
+        _validate_capacity(self, V4_FORMAT if self.expanded else V3_FORMAT)
 
     def lookup(self, path: str) -> Entry:
         """Resolve a validated root-relative absolute path."""
@@ -104,7 +160,6 @@ def _validate_tree(snapshot):
         raise ValueError("invalid next object ID")
     objects = {ROOT_ID: ROOT}
     siblings = set()
-    data_sectors = 0
     for entry in snapshot.entries:
         if (type(entry.object_id) is not int or type(entry.parent_id) is not int
                 or not ROOT_ID < entry.object_id < snapshot.next_object_id or entry.object_id in objects):
@@ -123,10 +178,6 @@ def _validate_tree(snapshot):
             raise ValueError("directory has a data extent")
         siblings.add(sibling)
         objects[entry.object_id] = entry
-        data_sectors += _extent_sectors(len(entry.data))
-    if data_sectors > DATA_SECTORS:
-        raise ValueError(f"files exceed the {DATA_SECTORS}-sector data area")
-
     for entry in snapshot.entries:
         visited = {entry.object_id}
         parent_id = entry.parent_id
@@ -140,7 +191,15 @@ def _validate_tree(snapshot):
             parent_id = parent.parent_id
 
 
-def encode_payload(snapshot: Snapshot) -> bytes:
+def _validate_capacity(snapshot: Snapshot, layout: VolumeFormat) -> None:
+    needed = sum(_extent_sectors(len(entry.data)) for entry in snapshot.entries)
+    if needed > layout.data_sectors:
+        raise ValueError(f"files exceed the {layout.data_sectors}-sector data area")
+
+
+def encode_payload(snapshot: Snapshot, *, expanded: bool = False) -> bytes:
+    layout = V4_FORMAT if expanded else V3_FORMAT
+    _validate_capacity(snapshot, layout)
     directory = bytearray(SECTOR)
     data = bytearray()
     for index, entry in enumerate(sorted(snapshot.entries, key=lambda entry: entry.object_id)):
@@ -153,18 +212,22 @@ def encode_payload(snapshot: Snapshot) -> bytes:
         RECORD.pack_into(directory, index * RECORD.size, _encode_name(entry.name), lba,
                          len(entry.data), crc32(entry.data), entry.object_id, entry.parent_id,
                          entry.kind, bytes(11))
-    header = HEADER.pack(PAYLOAD_MAGIC, 3, len(snapshot.entries), crc32(directory),
-                         snapshot.next_object_id)
+    header = HEADER.pack(layout.payload_magic, layout.version, len(snapshot.entries),
+                         crc32(directory), snapshot.next_object_id)
     payload = header.ljust(SECTOR, b"\0") + directory + data
-    return payload.ljust(SLOT_SIZE, b"\0")
+    return payload.ljust(layout.slot_size, b"\0")
 
 
 def decode_payload(payload: bytes) -> Snapshot:
-    if len(payload) != SLOT_SIZE:
+    if len(payload) == SLOT_SIZE:
+        layout = V3_FORMAT
+    elif len(payload) == EXPANDED_SLOT_SIZE:
+        layout = V4_FORMAT
+    else:
         raise ValueError("incorrect directory payload length")
     magic, version, count, directory_crc, next_id = HEADER.unpack_from(payload)
     directory = payload[SECTOR:2 * SECTOR]
-    if (magic != PAYLOAD_MAGIC or version != 3 or count > MAX_NODES
+    if (magic != layout.payload_magic or version != layout.version or count > MAX_NODES
             or any(payload[HEADER.size:SECTOR]) or crc32(directory) != directory_crc
             or any(directory[count * RECORD.size:])):
         raise ValueError("invalid directory payload header or table")
@@ -184,7 +247,7 @@ def decode_payload(payload: bytes) -> Snapshot:
         else:
             stop_lba = lba + _extent_sectors(length)
             extent_lbas = range(lba, stop_lba)
-            if (not DATA_FIRST_LBA <= lba < stop_lba <= SLOT_SECTORS
+            if (not DATA_FIRST_LBA <= lba < stop_lba <= layout.slot_sectors
                     or not allocated.isdisjoint(extent_lbas)):
                 raise ValueError("duplicate or invalid file extent")
             extent = payload[lba * SECTOR:stop_lba * SECTOR]
@@ -193,19 +256,65 @@ def decode_payload(payload: bytes) -> Snapshot:
                 raise ValueError("incorrect file CRC or padding")
             allocated.update(extent_lbas)
         entries.append(Entry(object_id, parent_id, kind, name.decode("ascii"), contents))
-    for lba in range(DATA_FIRST_LBA, SLOT_SECTORS):
+    for lba in range(DATA_FIRST_LBA, layout.slot_sectors):
         if lba not in allocated and any(payload[lba * SECTOR:(lba + 1) * SECTOR]):
             raise ValueError("unallocated sector contains data")
-    return Snapshot(tuple(sorted(entries, key=lambda entry: entry.object_id)), next_id)
+    return Snapshot(tuple(sorted(entries, key=lambda entry: entry.object_id)), next_id,
+                    expanded=layout is V4_FORMAT)
 
 
-def create_volume(snapshot: Snapshot) -> bytes:
-    payload = encode_payload(snapshot)
-    image = VOLUME_MARKER + payload + slot_footer(1, payload)
-    return image.ljust(DISK_SIZE, b"\0")
+def _expanded_sector_checksums(payload: bytes) -> tuple[int, ...]:
+    return tuple(crc32(payload[offset:offset + SECTOR])
+                 for offset in range(0, EXPANDED_SLOT_SIZE, SECTOR))
+
+
+def expanded_slot_footer(generation: int, payload: bytes) -> bytes:
+    """Build the commit sector for an expanded typed payload."""
+    if len(payload) != EXPANDED_SLOT_SIZE or not 1 <= generation <= MAX_GENERATION:
+        raise ValueError("invalid expanded payload or generation")
+    fields = _EXPANDED_FOOTER_FIELDS.pack(EXPANDED_FOOTER_MAGIC, generation,
+                                          *_expanded_sector_checksums(payload))
+    return (fields + struct.pack("<I", crc32(fields))).ljust(SECTOR, b"\0")
+
+
+def create_volume(snapshot: Snapshot, *, expanded: bool = False) -> bytes:
+    layout = V4_FORMAT if expanded else V3_FORMAT
+    payload = encode_payload(snapshot, expanded=expanded)
+    make_footer = expanded_slot_footer if expanded else slot_footer
+    image = layout.marker + payload + make_footer(1, payload)
+    return image.ljust(layout.disk_size, b"\0")
+
+
+def _recover_expanded(image: bytes) -> tuple[Slot, Snapshot]:
+    valid = []
+    field_size = _EXPANDED_FOOTER_FIELDS.size
+    for offset in EXPANDED_SLOT_STARTS:
+        footer_start = offset + EXPANDED_SLOT_SIZE
+        footer = image[footer_start:footer_start + SECTOR]
+        magic, generation, *checksums = _EXPANDED_FOOTER_FIELDS.unpack_from(footer)
+        saved_crc, = struct.unpack_from("<I", footer, field_size)
+        if (magic != EXPANDED_FOOTER_MAGIC or not 1 <= generation <= MAX_GENERATION
+                or saved_crc != crc32(footer[:field_size]) or any(footer[field_size + 4:])):
+            continue
+        payload = image[offset:footer_start]
+        if tuple(checksums) != _expanded_sector_checksums(payload):
+            continue
+        try:
+            snapshot = decode_payload(payload)
+        except ValueError:
+            continue
+        valid.append((Slot(offset, generation), snapshot))
+    if not valid:
+        raise ValueError("volume has no valid committed directory snapshot")
+    if len(valid) == 2 and valid[0][0].generation == valid[1][0].generation:
+        raise ValueError("volume contains duplicate committed generation numbers")
+    return max(valid, key=lambda candidate: candidate[0].generation)
 
 
 def recover_volume(image: bytes) -> tuple[Slot, Snapshot]:
+    layout = volume_format(image)
+    if layout is V4_FORMAT:
+        return _recover_expanded(image)
     slots = find_committed_slots(image, VOLUME_MARKER, decode_payload)
     if not slots:
         raise ValueError("volume has no valid committed directory snapshot")
@@ -225,7 +334,10 @@ def replacement_writes(image: bytes, snapshot: Snapshot) -> tuple[tuple[int, byt
     for entry in snapshot.entries:
         if entry.object_id < previous.next_object_id and previous_types.get(entry.object_id) != entry.kind:
             raise ValueError("object ID was reused or changed type")
-    inactive = next(offset for offset in SLOT_STARTS if offset != active.offset)
-    payload = encode_payload(snapshot)
-    footer = slot_footer(active.generation + 1, payload)
-    return (inactive, payload), (inactive + SLOT_SIZE, footer)
+    layout = volume_format(image)
+    expanded = layout is V4_FORMAT
+    inactive = next(offset for offset in layout.slot_starts if offset != active.offset)
+    payload = encode_payload(snapshot, expanded=expanded)
+    make_footer = expanded_slot_footer if expanded else slot_footer
+    footer = make_footer(active.generation + 1, payload)
+    return (inactive, payload), (inactive + layout.slot_size, footer)

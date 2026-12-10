@@ -4,6 +4,10 @@
 .equ VOLUME_SLOT_A, 1
 .equ VOLUME_SLOT_B, 12
 .equ VOLUME_DISK_SECTORS, 23
+.equ VOLUME_EXPANDED_SLOT_MAGIC, 0x3430304c53564e49  # INVSL004
+.equ VOLUME_EXPANDED_FOOTER_MAGIC, 0x34304d4f43564e49  # INVCOM04
+.equ VOLUME_EXPANDED_SLOT_SECTORS, 66
+.equ VOLUME_EXPANDED_DISK_SECTORS, 1 + 2 * (VOLUME_EXPANDED_SLOT_SECTORS + 1)
 .equ VOLUME_FOOTER_GENERATION, 8
 .equ VOLUME_FOOTER_SECTOR_CRCS, 16
 .equ VOLUME_FOOTER_CRC, 56
@@ -38,7 +42,8 @@ volume_mount_generations:
     mov esi, ebp
     call volume_probe_generation
     mov r13, rax
-    mov edi, VOLUME_SLOT_B
+    mov rdi, [rbx + VOLUME_SLOT_PAYLOAD]
+    add rdi, 2
     mov esi, ebp
     call volume_probe_generation
     mov r14, rax
@@ -46,11 +51,12 @@ volume_mount_generations:
     je .Lgenerations_bad
     mov esi, VOLUME_SLOT_A
     ja .Lgenerations_pick
-    mov esi, VOLUME_SLOT_B
+    mov rsi, [rbx + VOLUME_SLOT_PAYLOAD]
+    add rsi, 2
     mov r13, r14
 .Lgenerations_pick:
     # Reconstruct the selected directory after probing the other slot.
-    mov edi, VOLUME_SLOT_SECTORS
+    mov rdi, [rbx + VOLUME_SLOT_PAYLOAD]
     mov edx, ebp
     call volume_mount_generation_payload
     jc .Lgenerations_bad
@@ -79,25 +85,28 @@ volume_probe_generation:
     mov [rsp + VOLUME_SECTOR_BYTES], esi
     mov rbx, [r12 + CTX_WORKSPACE]
     mov r13, rdi
-    add rdi, VOLUME_SLOT_SECTORS
+    add rdi, [rbx + VOLUME_SLOT_PAYLOAD]
     mov rsi, rsp
     call volume_read_sector
     jc .Lprobe_failed
-    movabs rax, VOLUME_FOOTER_MAGIC
+    call volume_footer_magic
     cmp [rsp], rax
     jne .Lprobe_failed
     mov r14, [rsp + VOLUME_FOOTER_GENERATION]
     test r14, r14
     jle .Lprobe_failed
-    lea rdi, [rsp + VOLUME_FOOTER_BYTES]
-    mov ecx, VOLUME_SECTOR_BYTES - VOLUME_FOOTER_BYTES
+    mov rax, [rbx + VOLUME_SLOT_PAYLOAD]
+    lea r15, [rax * 4 + VOLUME_FOOTER_SECTOR_CRCS]
+    lea rdi, [rsp + r15 + 4]
+    mov ecx, VOLUME_SECTOR_BYTES - 4
+    sub ecx, r15d
     xor eax, eax
     repe scasb
     jne .Lprobe_failed
     mov rdi, rsp
-    mov esi, VOLUME_FOOTER_CRC
+    mov rsi, r15
     call volume_crc32
-    cmp eax, [rsp + VOLUME_FOOTER_CRC]
+    cmp eax, [rsp + r15]
     jne .Lprobe_failed
 
     xor r15d, r15d
@@ -112,10 +121,10 @@ volume_probe_generation:
     cmp eax, [rsp + VOLUME_FOOTER_SECTOR_CRCS + r15 * 4]
     jne .Lprobe_failed
     inc r15d
-    cmp r15d, VOLUME_SLOT_SECTORS
+    cmp r15, [rbx + VOLUME_SLOT_PAYLOAD]
     jb .Lprobe_sector
 
-    mov edi, VOLUME_SLOT_SECTORS
+    mov rdi, [rbx + VOLUME_SLOT_PAYLOAD]
     mov rsi, r13
     mov edx, [rsp + VOLUME_SECTOR_BYTES]
     call volume_mount_generation_payload
@@ -132,6 +141,14 @@ volume_probe_generation:
     pop r14
     pop r13
     pop rbx
+    ret
+
+# RAX is the footer magic for the marker-selected geometry.
+volume_footer_magic:
+    movabs rax, VOLUME_FOOTER_MAGIC
+    movabs rdx, VOLUME_EXPANDED_FOOTER_MAGIC
+    cmp qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_EXPANDED_SLOT_SECTORS
+    cmove rax, rdx
     ret
 
 # The outer marker fixes the payload format of both candidates.
@@ -203,8 +220,8 @@ volume_validate_slot_data:
     ret
 
 
-# Read the typed data area into one frame. The checked directory supplies
-# non-overlapping extents, so walk runs and gaps in ascending sector order.
+# The validated directory supplies non-overlapping extents. Walk runs and
+# gaps in sector order using one page, regardless of total volume capacity.
 volume_validate_typed_slot_data:
     push rbx
     push rbp
@@ -216,12 +233,6 @@ volume_validate_typed_slot_data:
     call vm_zero_frame
     jc .Ltyped_data_bad
     mov rbp, rax
-    mov rdi, [rbx + VOLUME_BASE]
-    add rdi, VOLUME_TYPED_DATA_FIRST
-    mov rsi, rbp
-    mov edx, VOLUME_TYPED_DATA_SECTORS
-    call volume_read_sector_run
-    jc .Ltyped_data_reject
     mov r13d, VOLUME_TYPED_DATA_FIRST
 .Ltyped_data_sector:
     mov r15, [rbx + VOLUME_STATE]
@@ -236,11 +247,17 @@ volume_validate_typed_slot_data:
     dec r15
     jmp .Ltyped_data_lookup
 .Ltyped_data_check:
-    lea rax, [r13 - VOLUME_TYPED_DATA_FIRST]
-    shl rax, 9
-    lea rsi, [rbp + rax]
+    mov rdi, [rbx + VOLUME_BASE]
+    add rdi, r13
+    mov rsi, rbp
     test r15, r15
     jz .Ltyped_data_gap
+    mov edx, [r14 + VOLUME_LENGTH_FIELD]
+    add edx, VOLUME_SECTOR_BYTES - 1
+    shr edx, 9
+    call volume_read_sector_run
+    jc .Ltyped_data_reject
+    mov rsi, rbp
     mov rdi, r14
     call volume_check_typed_extent
     jc .Ltyped_data_reject
@@ -248,7 +265,9 @@ volume_validate_typed_slot_data:
     shr eax, 9
     jmp .Ltyped_data_next
 .Ltyped_data_gap:
-    mov rdi, rsi
+    call volume_read_sector
+    jc .Ltyped_data_reject
+    mov rdi, rbp
     mov ecx, VOLUME_SECTOR_BYTES / 8
     xor eax, eax
     repe scasq
@@ -256,7 +275,7 @@ volume_validate_typed_slot_data:
     mov eax, 1
 .Ltyped_data_next:
     add r13d, eax
-    cmp r13d, VOLUME_SLOT_SECTORS
+    cmp r13, [rbx + VOLUME_SLOT_PAYLOAD]
     jb .Ltyped_data_sector
     mov rdi, rbp
     call frame_free

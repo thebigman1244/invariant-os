@@ -11,7 +11,7 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import disk
-from directory_volume import recover_volume
+from directory_volume import create_volume as create_typed_volume, recover_volume
 from generations import create_volume
 import install
 from language.compiler import compile_source
@@ -121,6 +121,28 @@ class InstalledDiskTests(unittest.TestCase):
             image.flush()
             self.assertTrue(disk.restore_installed_gpt(image))
         self.assertEqual(self.image.read_bytes(), before)
+
+    def test_expanded_gpt_repair_and_conflicting_canonical_layout(self):
+        _, snapshot = recover_volume(self.volume)
+        volume = create_typed_volume(snapshot, expanded=True)
+        self.write_image(volume)
+        with self.image.open("r+b") as image:
+            self.assertEqual(disk.installed_gpt_geometry(image), (2, len(volume)))
+            primary, alternate, table_lba = disk.GPT_LOCATIONS[0]
+            standard_table = disk.gpt_table(installed=True)
+            disk.write_at(image, table_lba, standard_table)
+            disk.write_at(image, primary,
+                          disk.gpt_header(primary, alternate, table_lba, standard_table))
+            image.flush()
+            with self.assertRaisesRegex(ValueError, "Conflicting installed GPT geometry"):
+                disk.restore_installed_gpt(image)
+            disk.write_at(image, primary, b"X")
+            image.flush()
+            self.assertEqual(disk.installed_gpt_geometry(image), (1, len(volume)))
+            self.assertTrue(disk.restore_installed_gpt(image))
+            image.flush()
+            self.assertEqual(disk.installed_gpt_geometry(image), (2, len(volume)))
+        self.assertEqual(disk.read_installed_volume(self.image), volume)
 
     def test_legacy_generation_round_trip_and_bad_volume_rejection(self):
         for bad in (volume_image({"test": b"legacy flat"}), self.volume[:-1],
