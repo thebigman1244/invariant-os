@@ -54,6 +54,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Ring-3 UDP grant | Profile 30 checks ownership, length and span rejection before I/O, single use, exact payload copy, and unchanged output on checksum or capacity failure |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Surface pointer focus | Profile 31 verifies owner-only clicks and local motion, release beyond the tile, focus clearing, clipped pointer pixels and fault cleanup, and no-VGA denial |
+| Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
 | Native typed loops | Zero iterations, nested calls and state updates, timer containment, and a successful launch after timeout |
@@ -64,8 +65,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 98 host unit tests
-and 89 verification pass markers at code commit `b08fd52`. The markers cover
+The [development tracker](development-state.json) records 104 host unit tests
+and 90 verification pass markers at code commit `d835a76`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -105,6 +106,19 @@ EOF, invalid spans, and repeated failures followed by successful launches.
 An assembly task checks that the read handle cannot write, open a different
 file, or request a scoped launch. The task can still read its source after
 those denials. The transcript is `native-language-input.txt`.
+
+The output fixture transforms a 4,096-byte source and commits the result.
+A second program commits four binary bytes from a nonzero page offset.
+The launcher exports two consecutive generations. The test checks both
+logical snapshots, confirms the other files are unchanged, and opens
+the result after a read-only cold boot. It exercises out-of-scope and
+absent targets, invalid spans, revoked handles, and repeated failed
+admission. The transcript is `native-language-output.txt`.
+
+Separate QEMU runs check a full 4,096-byte file with mixed newlines and an
+empty result from the native normalizer, and deny scoped output launches without publishing a new
+generation. The transcripts are `normalize-newlines-qemu.txt` and
+`language-output-deny.txt`.
 
 Separate QEMU probes verified code execution and usercopy from the second
 read-execute page, rejected syscall writes into that page, and confirmed
