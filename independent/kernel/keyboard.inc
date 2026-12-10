@@ -2,7 +2,7 @@
 # This bootstrap driver polls with IRQ1 and the auxiliary port disabled.
 .equ KBD_WORKSPACE, 106000
 .equ KBD_READY, KBD_WORKSPACE
-.equ KBD_SHIFT, KBD_WORKSPACE + 1
+.equ KBD_MODIFIERS, KBD_WORKSPACE + 1
 .equ KBD_SKIP, KBD_WORKSPACE + 2
 .equ KBD_DATA, 0x60
 .equ KBD_STATUS, 0x64
@@ -12,6 +12,18 @@
 .equ KBD_OUTPUT_ERROR, (1 << 6) | (1 << 7)
 .equ KBD_WAIT_LIMIT, 8192
 .equ KBD_DRAIN_LIMIT, 32
+
+.if INVARIANT_DESKTOP
+.equ KBD_SHIFT_MASK, 0x03
+.equ KBD_ALT_LEFT, 1 << 2
+.equ KBD_ALT_RIGHT, 1 << 3
+.equ KBD_ALT_MASK, KBD_ALT_LEFT | KBD_ALT_RIGHT
+.equ KBD_TAB_DOWN, 1 << 4
+.equ KBD_TAB_CONSUMED, 1 << 5
+.equ KBD_TAB_MASK, KBD_TAB_DOWN | KBD_TAB_CONSUMED
+.equ KBD_WINDOW_FORWARD, 0x100
+.equ KBD_WINDOW_REVERSE, 0x101
+.endif
 
 # R12 handoff. Clear carry once the first port and scanning are configured.
 keyboard_init:
@@ -152,8 +164,9 @@ keyboard_wait_reply:
     clc
     ret
 
-# Return one ASCII make event in EAX, or zero. Modifier presses/releases and
-# unsupported sequences are consumed up to the same bounded drain budget.
+# Return an ASCII or desktop key event in EAX, or zero. Only the desktop
+# input pump consumes the internal window switch events. Modifier edges
+# and unsupported sequences share the bounded drain budget.
 keyboard_poll:
     mov r8, [r12 + CTX_WORKSPACE]
     cmp byte ptr [r8 + KBD_READY], 1
@@ -189,11 +202,25 @@ keyboard_poll:
     je .Lkbd_right_make
     cmp al, 0xb6
     je .Lkbd_right_break
+.if INVARIANT_DESKTOP
+    cmp al, 0x38
+    je .Lkbd_alt_left_make
+    cmp al, 0xb8
+    je .Lkbd_alt_left_break
+    cmp al, 0x0f
+    je .Lkbd_tab_make
+    cmp al, 0x8f
+    je .Lkbd_tab_break
+.endif
     movzx edx, al
     cmp edx, 0x39
     ja .Lkbd_poll_continue
     lea rax, [rip + keyboard_unshifted]
-    cmp byte ptr [r8 + KBD_SHIFT], 0
+.if INVARIANT_DESKTOP
+    test byte ptr [r8 + KBD_MODIFIERS], KBD_SHIFT_MASK
+.else
+    cmp byte ptr [r8 + KBD_MODIFIERS], 0
+.endif
     je .Lkbd_translate
     lea rax, [rip + keyboard_shifted]
 .Lkbd_translate:
@@ -214,6 +241,10 @@ keyboard_poll:
     cmp byte ptr [r8 + KBD_SKIP], 0x80
     jne .Lkbd_skip_sequence
     mov byte ptr [r8 + KBD_SKIP], 0
+    cmp al, 0x38
+    je .Lkbd_alt_right_make
+    cmp al, 0xb8
+    je .Lkbd_alt_right_break
     cmp al, 0x4b
     je .Lkbd_left_arrow
     cmp al, 0x4d
@@ -238,19 +269,57 @@ keyboard_poll:
     mov byte ptr [r8 + KBD_SKIP], 5
     jmp .Lkbd_poll_continue
 .Lkbd_left_make:
-    or byte ptr [r8 + KBD_SHIFT], 1
+    or byte ptr [r8 + KBD_MODIFIERS], 1
     jmp .Lkbd_poll_continue
 .Lkbd_left_break:
-    and byte ptr [r8 + KBD_SHIFT], 0xfe
+    and byte ptr [r8 + KBD_MODIFIERS], 0xfe
     jmp .Lkbd_poll_continue
 .Lkbd_right_make:
-    or byte ptr [r8 + KBD_SHIFT], 2
+    or byte ptr [r8 + KBD_MODIFIERS], 2
     jmp .Lkbd_poll_continue
 .Lkbd_right_break:
-    and byte ptr [r8 + KBD_SHIFT], 0xfd
+    and byte ptr [r8 + KBD_MODIFIERS], 0xfd
     jmp .Lkbd_poll_continue
 
 .if INVARIANT_DESKTOP
+.Lkbd_alt_left_make:
+    or byte ptr [r8 + KBD_MODIFIERS], KBD_ALT_LEFT
+    jmp .Lkbd_alt_make
+.Lkbd_alt_right_make:
+    or byte ptr [r8 + KBD_MODIFIERS], KBD_ALT_RIGHT
+.Lkbd_alt_make:
+    # A Tab which was already down cannot begin a shortcut on typematic make.
+    test byte ptr [r8 + KBD_MODIFIERS], KBD_TAB_DOWN
+    jz .Lkbd_poll_continue
+    or byte ptr [r8 + KBD_MODIFIERS], KBD_TAB_CONSUMED
+    jmp .Lkbd_poll_continue
+.Lkbd_alt_left_break:
+    and byte ptr [r8 + KBD_MODIFIERS], 0xff ^ KBD_ALT_LEFT
+    jmp .Lkbd_poll_continue
+.Lkbd_alt_right_break:
+    and byte ptr [r8 + KBD_MODIFIERS], 0xff ^ KBD_ALT_RIGHT
+    jmp .Lkbd_poll_continue
+
+.Lkbd_tab_make:
+    test byte ptr [r8 + KBD_MODIFIERS], KBD_TAB_CONSUMED
+    jnz .Lkbd_poll_continue
+    or byte ptr [r8 + KBD_MODIFIERS], KBD_TAB_DOWN
+    test byte ptr [r8 + KBD_MODIFIERS], KBD_ALT_MASK
+    jz .Lkbd_plain_tab
+    # Keep swallowing repeats until Tab breaks, even when Alt breaks first.
+    or byte ptr [r8 + KBD_MODIFIERS], KBD_TAB_CONSUMED
+    mov eax, KBD_WINDOW_FORWARD
+    test byte ptr [r8 + KBD_MODIFIERS], KBD_SHIFT_MASK
+    jz .Lkbd_event
+    mov eax, KBD_WINDOW_REVERSE
+    ret
+.Lkbd_plain_tab:
+    mov eax, 9
+    ret
+.Lkbd_tab_break:
+    and byte ptr [r8 + KBD_MODIFIERS], 0xff ^ KBD_TAB_MASK
+    jmp .Lkbd_poll_continue
+
 .equ KBD_ESCAPE, 27
 .else
 .equ KBD_ESCAPE, 0

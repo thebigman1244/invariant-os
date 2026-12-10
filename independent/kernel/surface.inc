@@ -20,6 +20,9 @@
 .equ SURFACE_DESKTOP_X, 24
 .equ SURFACE_DESKTOP_STEP, 152
 .equ SURFACE_DESKTOP_Y, 24
+.equ SURFACE_FOCUS_GAP, 8
+.equ SURFACE_FOCUS_HEIGHT, 4
+.equ SURFACE_FOCUS_COLOR, 0x00e89459
 .equ SURFACE_MIN_WIDTH, SURFACE_DESKTOP_X + TASK_DESKTOP_APP_LIMIT * SURFACE_DESKTOP_STEP + (SURFACE_LIMIT << SURFACE_SCALE_SHIFT)
 .if TASK_DESKTOP_APP_LIMIT + 1 > SURFACE_SLOTS
 .error "desktop windows exceed the surface table"
@@ -256,10 +259,12 @@ surface_present:
 .if INVARIANT_DESKTOP
     cmp dword ptr [rdi + SURFACE_VISIBLE], 0
     jne .Lsurface_present_visible
+    mov dword ptr [rdi + SURFACE_VISIBLE], 1
     call surface_change_focus
 .Lsurface_present_visible:
-.endif
+.else
     mov dword ptr [rdi + SURFACE_VISIBLE], 1
+.endif
     mov esi, 1
     call surface_render_tile
     xor eax, eax
@@ -446,3 +451,58 @@ surface_render_tile:
     pop rbp
     pop rbx
     ret
+
+
+.if INVARIANT_DESKTOP
+# Change only the compositor's cue. Pixels uploaded to a surface remain
+# unpublished until its owner presents them. Restore the cursor once before
+# writing the strips, then sample the new backing under it.
+# RDI is the old focused record, RSI is the new one.
+surface_render_focus_change:
+    sub rsp, 24
+    mov [rsp], rdi
+    mov [rsp + 8], rsi
+    call console_pointer_restore
+    mov rdi, [rsp]
+    mov eax, SURFACE_BACKGROUND
+    call .Lsurface_focus_strip
+    mov rdi, [rsp + 8]
+    mov eax, SURFACE_FOCUS_COLOR
+    call .Lsurface_focus_strip
+    sfence
+    call console_pointer_repaint
+    add rsp, 24
+    ret
+
+.Lsurface_focus_strip:
+    test rdi, rdi
+    jz .Lsurface_focus_skip
+    cmp dword ptr [rdi + SURFACE_VISIBLE], 1
+    jne .Lsurface_focus_skip
+    mov edx, [rdi + SURFACE_Y]
+    sub edx, SURFACE_FOCUS_GAP
+    jb .Lsurface_focus_skip
+    mov r8d, [rdi + SURFACE_WIDTH]
+    shl r8d, SURFACE_SCALE_SHIFT
+    mov r10d, [r12 + CTX_FB_STRIDE]
+    shl r10d, 2
+    imul rdx, r10
+    mov r11d, [rdi + SURFACE_X]
+    lea rdx, [rdx + r11 * 4]
+    add rdx, [rbx + FB_VIRTUAL_ADDRESS]
+    cmp dword ptr [r12 + CTX_FB_FORMAT], 0
+    jne .Lsurface_focus_color_ready
+    bswap eax
+    shr eax, 8
+.Lsurface_focus_color_ready:
+    mov r9d, SURFACE_FOCUS_HEIGHT
+.Lsurface_focus_row:
+    mov rdi, rdx
+    mov ecx, r8d
+    rep stosd
+    add rdx, r10
+    dec r9d
+    jnz .Lsurface_focus_row
+.Lsurface_focus_skip:
+    ret
+.endif

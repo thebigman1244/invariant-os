@@ -14,7 +14,7 @@ from build import assemble
 from console_qemu import capture_frame, copy_output, qmp_call, serial_commands
 from directory_volume import Entry, EntryType, Snapshot, create_volume
 from run_qemu import EXPORT_EXIT_STATUS, ROOT, command
-from surface_input_qemu import click, send_motion
+from surface_input_qemu import TIP, click, send_left_button, send_motion
 
 READY = b"INV desktop: graphical session ready"
 CLOSED = b"INV desktop: closed"
@@ -28,6 +28,9 @@ SECOND_WINDOW = (328, 24)
 PARKED = (152, 162)
 SCALE = 4
 SIDE = 32 * SCALE
+CUE_TOP = 16
+CUE_HEIGHT = 4
+WINDOW_ORIGINS = (LAUNCHER, COUNTER, SECOND_WINDOW)
 
 BACKGROUND = bytes.fromhex("17202b")
 INK = bytes.fromhex("192836")
@@ -67,6 +70,12 @@ def region(frame, x, y, width, height):
 
 def counter_region(frame, origin=COUNTER):
     return region(frame, *origin, SIDE, SIDE)
+
+
+def focus_is(frame, target):
+    return all(region(frame, origin[0], CUE_TOP, SIDE, CUE_HEIGHT)
+               == (ORANGE if origin == target else BACKGROUND) * (SIDE * CUE_HEIGHT)
+               for origin in WINDOW_ORIGINS)
 
 
 def glyph_at(frame, origin, x, y, foreground):
@@ -175,12 +184,18 @@ def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False,
         click(monitor)
         move(PARKED)
 
-    def key(name):
+    def key(*names):
         qmp_call(monitor, "send-key", {
-            "keys": [{"type": "qcode", "data": name}],
+            "keys": [{"type": "qcode", "data": name} for name in names],
             "hold-time": 20,
         })
         sleep(0.09)
+
+    # The shortcut does not turn into the launcher's ordinary Tab action.
+    one_window_action = quit_focus if missing else open_focus
+    key("alt", "tab")
+    await_frame("only-window-focus", lambda frame: focus_is(frame, LAUNCHER)
+                and pixel(frame, *one_window_action) == ORANGE)
 
     def quit_with_keyboard():
         key("tab")
@@ -231,7 +246,7 @@ def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False,
     # Focus the counter without activating either control, then use the keyboard.
     press(COUNTER, 3, 5)
     key("spc")
-    await_frame("counter-two", lambda frame: counter_color(frame) == BLUE
+    await_frame("counter-two", lambda frame: focus_is(frame, COUNTER) and counter_color(frame) == BLUE
                 and counter_digit(frame, PAPER) == DIGITS[2], save=True)
 
     key("esc")
@@ -320,11 +335,56 @@ def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False,
     key("spc")
     await_frame("independent-counter-pair", lambda frame: counter_has_value(frame, 2)
                 and counter_has_value(frame, 1, SECOND_WINDOW), save=True)
+
+    key("alt", "tab")
+    await_frame("keyboard-focus-forward", lambda frame: focus_is(frame, SECOND_WINDOW))
+    key("spc")
+    await_frame("keyboard-input-second-counter", lambda frame: counter_has_value(frame, 2)
+                and counter_has_value(frame, 2, SECOND_WINDOW))
+
+    key("shift_r", "alt_r", "tab")
+    await_frame("keyboard-focus-reverse", lambda frame: focus_is(frame, COUNTER))
+    key("spc")
+    await_frame("keyboard-input-first-counter", lambda frame: focus_is(frame, COUNTER)
+                and counter_has_value(frame, 3) and counter_has_value(frame, 2, SECOND_WINDOW),
+                save=True)
+
+    key("shift", "alt", "tab")
+    await_frame("keyboard-focus-launcher", lambda frame: focus_is(frame, LAUNCHER)
+                and pixel(frame, *open_focus) == ORANGE)
+    key("alt", "tab")
+    await_frame("keyboard-focus-back-to-first", lambda frame: focus_is(frame, COUNTER))
+
+    # Moving off the old cue must restore background from the cursor backing.
+    cue_hotspot = (COUNTER[0] + 48, CUE_TOP + 1)
+    move(cue_hotspot)
+    await_frame("cursor-over-focus-cue", lambda frame: pixel(frame, *cue_hotspot) == TIP)
+    key("alt", "tab")
+    move(PARKED)
+    await_frame("keyboard-focus-cue-erased-under-cursor", lambda frame: focus_is(frame, SECOND_WINDOW))
+
+    # A keyboard switch is ignored while this window owns a left-button press.
+    move(screen_point(SECOND_WINDOW, 6, 25))
+    send_left_button(monitor, True)
+    try:
+        key("alt", "tab")
+        await_frame("keyboard-focus-held-by-press", lambda frame: focus_is(frame, SECOND_WINDOW))
+    finally:
+        send_left_button(monitor, False)
+    move(PARKED)
+    await_frame("held-press-release-to-original-window", lambda frame: counter_has_value(frame, 3)
+                and counter_has_value(frame, 3, SECOND_WINDOW))
+
+    key("alt", "tab")
+    await_frame("keyboard-focus-wrap", lambda frame: focus_is(frame, LAUNCHER)
+                and pixel(frame, *open_focus) == ORANGE)
     press(SECOND_WINDOW, 28, 5)
-    await_frame("second-slot-cleared", lambda frame: counter_has_value(frame, 2)
-                and counter_region(frame, SECOND_WINDOW) == blank_counter)
-    press(COUNTER, 28, 5)
-    await_frame("both-slots-cleared", child_absent)
+    await_frame("second-slot-cleared", lambda frame: focus_is(frame, LAUNCHER)
+                and counter_has_value(frame, 3) and counter_region(frame, SECOND_WINDOW) == blank_counter)
+    key("shift", "alt", "tab")
+    await_frame("keyboard-focus-skips-closed-slot", lambda frame: focus_is(frame, COUNTER))
+    key("esc")
+    await_frame("both-slots-cleared", lambda frame: child_absent(frame) and focus_is(frame, LAUNCHER))
 
     quit_with_keyboard()
     return initial[:2]
@@ -394,7 +454,7 @@ def desktop_session(configuration, image, scratch, timeout, evidence, *, headles
         print("PASS installed desktop wraps and launches a custom root app, skipping directories and unrelated files",
               flush=True)
     else:
-        print(f"PASS installed desktop runs two independent apps, enforces quota, preserves focus and reclaims windows "
+        print(f"PASS installed desktop runs two independent apps, switches focus, enforces quota and reclaims windows "
               f"({width}x{height})",
               flush=True)
 

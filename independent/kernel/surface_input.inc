@@ -54,6 +54,22 @@ surface_poll_input:
 surface_change_focus:
     cmp [rbx + SURFACE_INPUT_FOCUS], rdi
     je .Lsurface_focus_done
+.if INVARIANT_DESKTOP
+    # Pointer routing still needs the hit record, coordinates and event.
+    push rax
+    push rdi
+    push rsi
+    push rdx
+    push r8
+    mov rsi, rdi
+    mov rdi, [rbx + SURFACE_INPUT_FOCUS]
+    call surface_render_focus_change
+    pop r8
+    pop rdx
+    pop rsi
+    pop rdi
+    pop rax
+.endif
     mov [rbx + SURFACE_INPUT_FOCUS], rdi
     mov qword ptr [rbx + SURFACE_INPUT_HEAD], 0
 .if INVARIANT_DESKTOP
@@ -75,12 +91,21 @@ surface_input_tick:
 .if INVARIANT_DESKTOP
     test eax, eax
     jz .Lsurface_tick_mouse
+    cmp eax, KBD_WINDOW_FORWARD
+    je .Lsurface_tick_switch
+    cmp eax, KBD_WINDOW_REVERSE
+    je .Lsurface_tick_switch
     cmp qword ptr [rbx + SURFACE_INPUT_FOCUS], 0
     je .Lsurface_tick_mouse
     mov r8, rax
     bts r8, SURFACE_INPUT_VALID
     bts r8, SURFACE_INPUT_KEYBOARD
     call surface_queue_event
+    jmp .Lsurface_tick_mouse
+.Lsurface_tick_switch:
+    sub eax, KBD_WINDOW_FORWARD
+    mov edi, eax
+    call surface_cycle_focus
 .Lsurface_tick_mouse:
 .endif
     call mouse_poll
@@ -238,3 +263,42 @@ surface_clamp_local:
     cmp edx, ecx
     cmova edx, ecx
     ret
+
+
+.if INVARIANT_DESKTOP
+# EDI is zero for the next window and one for the previous window.
+# Keep pointer press/release paired by ignoring shortcuts during capture.
+surface_cycle_focus:
+    cmp qword ptr [rbx + SURFACE_INPUT_CAPTURE], 0
+    jne .Lsurface_cycle_done
+    lea r8, [rbx + SURFACE_TABLE]
+    lea r9, [r8 + TASK_DESKTOP_APP_LIMIT * SURFACE_RECORD_BYTES]
+    mov rax, [rbx + SURFACE_INPUT_FOCUS]
+    test rax, rax
+    jnz .Lsurface_cycle_have_start
+    mov rax, r9
+    test edi, edi
+    cmovnz rax, r8
+.Lsurface_cycle_have_start:
+    mov ecx, TASK_DESKTOP_APP_LIMIT + 1
+.Lsurface_cycle_next:
+    test edi, edi
+    jnz .Lsurface_cycle_previous
+    add rax, SURFACE_RECORD_BYTES
+    cmp rax, r9
+    cmova rax, r8
+    jmp .Lsurface_cycle_check
+.Lsurface_cycle_previous:
+    sub rax, SURFACE_RECORD_BYTES
+    cmp rax, r8
+    cmovb rax, r9
+.Lsurface_cycle_check:
+    cmp dword ptr [rax + SURFACE_VISIBLE], 1
+    je .Lsurface_cycle_found
+    loop .Lsurface_cycle_next
+.Lsurface_cycle_done:
+    ret
+.Lsurface_cycle_found:
+    mov rdi, rax
+    jmp surface_change_focus
+.endif
