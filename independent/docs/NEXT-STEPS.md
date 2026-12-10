@@ -21,6 +21,8 @@ The native console accepts PS/2 or UART input and displays output in the
 QEMU window and on serial. Its `run` command starts a validated IVX1 or IVX2 child
 from the selected root volume. The built-in line editor now runs as a
 separate task with scoped terminal and file access.
+On V5 it can edit and save the same 16 KiB sources that the guest
+assembler can read.
 
 The console can now create or replace designated state on an explicitly
 writable volume copy and export it after a clean exit. It can also copy a

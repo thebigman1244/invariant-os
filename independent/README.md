@@ -195,7 +195,8 @@ This scope excludes directories and files in nested folders. Typed
 regular files can each use up to 8, 16, or 32 contiguous sectors on V3,
 V4, or V5 respectively. `cat` streams
 supported text beyond the first sector. The `write` command is limited by the console's command-line
-length. The editor opens and saves typed text files up to 4,096 bytes.
+length. The editor opens and saves text up to 16 KiB on V5 and
+4 KiB on V3 or V4.
 A save still needs enough contiguous space in the volume. If it fails,
 the editor keeps the text available to print, undo, or discard.
 
@@ -266,9 +267,10 @@ for recovery.
 
 ### Native text editor
 
-Enter `edit state.txt` at the `invariant>` prompt to open the file. File names
-must already exist. The editor accepts printable ASCII with LF or CRLF line
-endings, up to 512 bytes on flat volumes and 4,096 bytes on typed volumes.
+Enter `edit state.txt` at the `invariant>` prompt to open an existing file.
+The editor accepts printable ASCII and horizontal tabs with LF or CRLF
+line endings. The document limit is 512 bytes on flat volumes, 4 KiB
+on V3 and V4, and 16 KiB on V5.
 On an explicitly writable generation volume, it can
 save changes to `hello.txt` or `state.txt` on a flat volume, or to an
 existing direct file child of the selected writable directory on a typed
@@ -285,8 +287,28 @@ volume. Other readable ASCII files open in view-only mode.
 | `q` | Discard buffered edits and return to the console |
 | `?` | Show command help |
 
+An append or replacement command, including its line number and separators,
+can contain up to 4,104 bytes on a typed volume. You can delete a longer
+line or replace it with shorter text. A tab displays as four spaces and
+is saved as a literal tab.
+
 For the writable console example above, enter `edit state.txt`, then
 `r 1 first revision`, `a second line`, and `w`. The save commits a
 generation within the guest's temporary copy. Enter `exit` from the console
 to export that copy. Empty buffers can be saved on writable typed volumes.
 Flat volumes require at least one byte per file.
+
+#### Edit and assemble the V5 example
+
+From `independent/` in the QEMU bundle, start the console with the V5
+editor example.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/v5-native-editor-seed.raw --export-volume build/v5-native-editor-saved.raw
+```
+
+Enter `grant /notes`, then `edit /notes/wide.asm`. At the editor prompt,
+enter `r 5  mov edi,73` using two spaces before `mov`, then `w`.
+Back at the console, enter `run assembler.ivx /notes/wide.asm /notes/wide.ivx`
+and `run /notes/wide.ivx`. The edited program exits with status 73.
+Enter `exit` to export the saved source and executable.

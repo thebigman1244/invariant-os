@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- The native editor opens, edits, and atomically saves V5 text files up to 16 KiB, including tab-indented assembly source.
+
 - The guest assembler accepts 16 KiB of IVX2 source on V5 and spreads source, output, and metadata across nine private data pages.
 
 - Both standalone assemblers support `.ascii` and `.asciz` lists with escaped text. QEMU exercises the console's original usage, newline, and erase strings.

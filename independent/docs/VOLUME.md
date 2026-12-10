@@ -132,9 +132,9 @@ format-1 or format-2 volume. The output buffer is used only for an entry.
 
 The editor launch transfers the selected file's read handle and any
 authorized replacement handle to the child. The editor accepts up to
-4,096 bytes on typed volumes or 512 bytes on flat volumes. It receives no
-directory open or create grant. A save uses syscall 17 under the
-transferred handle.
+16 KiB on V5, 4 KiB on V3 and V4, or 512 bytes on flat volumes. It receives no
+directory open or create grant. It saves up to one page through syscall 17
+and uses syscall 43 for larger saves under the same replacement grant.
 
 Path reads can use the task's code, stack, or data pages. Directory and
 bulk-read output must fit entirely within the writable stack page or one
