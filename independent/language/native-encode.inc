@@ -1,4 +1,5 @@
 .equ NAS_REGISTER_NAMES, 68
+.equ NAS_OPCODE_ESCAPE, 1 << 16
 
 # RDI/RSI mnemonic span, RDX/RCX operand span, R8 logical destination
 # (zero in the measuring pass). Return encoded length in RAX or carry.
@@ -14,20 +15,20 @@ native_encode:
     mov r15, rcx
     mov rbp, r8
     mov rbx, rsp
-    call native_word_key
+    call native_mnemonic_key
     jc .Lencode_bad
     lea rdi, [rip + native_mnemonics]
 .Lencode_lookup:
-    mov edx, [rdi]
-    test edx, edx
+    mov rdx, [rdi]
+    test rdx, rdx
     jz .Lencode_bad
-    cmp eax, edx
+    cmp rax, rdx
     je .Lencode_found
-    add rdi, 8
+    add rdi, 12
     jmp .Lencode_lookup
 .Lencode_found:
-    movzx ecx, byte ptr [rdi + 4]
-    movzx r13d, word ptr [rdi + 5]
+    movzx ecx, byte ptr [rdi + 8]
+    movzx r13d, word ptr [rdi + 9]
     cmp ecx, 2
     jb .Lencode_fixed
     je .Lencode_stack
@@ -37,6 +38,7 @@ native_encode:
     je .Lencode_interrupt
     cmp ecx, 7
     je .Lencode_increment
+    ja .Lencode_pair
 
     mov byte ptr [rbx], r13b
     inc rbx
@@ -153,6 +155,8 @@ native_encode:
 .Lencode_increment_memory:
     call native_memory
     jc .Lencode_bad
+    xor r15d, r15d
+.Lencode_memory_group:
     test ecx, ecx
     jz .Lencode_bad
 
@@ -161,21 +165,25 @@ native_encode:
     shr r12d, 11
     and r12d, 7
     cmp ecx, 32
-    je .Lencode_memory
+    je .Lencode_memory_with_suffix
     cmp ecx, 64
     je .Lencode_increment_qword
     cmp ecx, 16
     je .Lencode_increment_word
-    or r12d, 0x30
-    jmp .Lencode_memory
+    # The group extension is not an actual byte register. Select the
+    # opcode here so extension codes 4..7 never force a bare REX.
+    dec r13b
+    xor ecx, ecx
+    jmp .Lencode_memory_with_suffix
 .Lencode_increment_qword:
     or r12d, 0x10
-    jmp .Lencode_memory
+    jmp .Lencode_memory_with_suffix
 .Lencode_increment_word:
     or r12d, 0x20
-    jmp .Lencode_memory
+    jmp .Lencode_memory_with_suffix
 
 .Lencode_pair:
+    mov [rsp + NAS_INSTRUCTION_BYTES + 16], ecx
     mov rdi, r14
     mov rsi, r14
 .Lencode_find_comma:
@@ -188,6 +196,9 @@ native_encode:
 .Lencode_comma:
     lea r14, [rsi + 1]
     call native_trim
+    cmp dword ptr [rsp + NAS_INSTRUCTION_BYTES + 16], 8
+    je .Lencode_shift
+    ja .Lencode_extend
     call native_register
     jc .Lencode_left_memory
     mov r12d, eax
@@ -277,12 +288,73 @@ native_encode:
     mov edx, [rsp + NAS_INSTRUCTION_BYTES + 4]
     mov r8d, [rsp + NAS_INSTRUCTION_BYTES + 12]
     xor ecx, ecx  # The explicit width already set the prefix and REX.W.
-    call native_emit_memory
+    jmp .Lencode_memory_with_suffix
+
+.Lencode_shift:
+    call native_register
+    jc .Lencode_shift_memory
+    mov r12d, eax
+    call .Lencode_shift_count
     jc .Lencode_bad
-    test edx, edx
-    jz .Lencode_store_immediate
-    mov r12d, r15d
-    jmp .Lencode_rel32_with_suffix
+    mov eax, r12d
+    and eax, 0x30
+    cmp eax, 0x30
+    jne .Lencode_register_group
+    dec r13b
+    jmp .Lencode_register_group
+.Lencode_shift_memory:
+    call native_memory
+    jc .Lencode_bad
+    mov [rsp + NAS_INSTRUCTION_BYTES], eax
+    mov [rsp + NAS_INSTRUCTION_BYTES + 4], edx
+    mov [rsp + NAS_INSTRUCTION_BYTES + 8], ecx
+    mov [rsp + NAS_INSTRUCTION_BYTES + 12], r8d
+    call .Lencode_shift_count
+    jc .Lencode_bad
+    mov eax, [rsp + NAS_INSTRUCTION_BYTES]
+    mov edx, [rsp + NAS_INSTRUCTION_BYTES + 4]
+    mov ecx, [rsp + NAS_INSTRUCTION_BYTES + 8]
+    mov r8d, [rsp + NAS_INSTRUCTION_BYTES + 12]
+    jmp .Lencode_memory_group
+
+.Lencode_extend:
+    call native_register
+    jc .Lencode_bad
+    mov r12d, eax
+    mov rdi, r14
+    mov rsi, r15
+    call native_trim
+    call native_register
+    jc .Lencode_extend_memory
+    mov r14d, eax
+    mov ecx, eax
+    call native_register_width
+    call .Lencode_extend_width
+    jc .Lencode_bad
+    mov edi, r14d
+    mov esi, r12d
+    call native_rex_mixed
+    jc .Lencode_bad
+    and r14d, 7
+    and r12d, 7
+    lea eax, [r14 + r12 * 8 + 0xc0]
+    call native_emit_opcode
+    mov [rbx], al
+    inc rbx
+    jmp .Lencode_done
+.Lencode_extend_memory:
+    call native_memory
+    jc .Lencode_bad
+    test ecx, ecx
+    jnz .Lencode_extend_memory_width
+    cmp r13b, 0x63
+    jne .Lencode_bad
+    mov ecx, 32  # MOVSXD can infer the dword source.
+.Lencode_extend_memory_width:
+    call .Lencode_extend_width
+    jc .Lencode_bad
+    xor ecx, ecx  # Validate the source above, then encode the destination width.
+    jmp .Lencode_memory
 
 .Lencode_right_nonregister:
     cmp r13b, 0x89
@@ -302,10 +374,17 @@ native_encode:
 .Lencode_memory_read:
     or r13b, 2  # MOV/CMP with a register destination.
 .Lencode_memory:
+    xor r15d, r15d
+.Lencode_memory_with_suffix:
     call native_emit_memory
     jc .Lencode_bad
     test edx, edx
-    jnz .Lencode_rel32
+    jz .Lencode_memory_tail
+    mov r12d, r15d
+    jmp .Lencode_rel32_with_suffix
+.Lencode_memory_tail:
+    test r15d, r15d
+    jnz .Lencode_store_immediate
     jmp .Lencode_done
 
 .Lencode_move_literal:
@@ -438,6 +517,85 @@ native_encode:
     pop rbx
     ret
 
+# Consume a count from the RHS span in R14..R15. Keep the nonbyte
+# opcode in R13B; an immediate count other than one sets R15D to one.
+.Lencode_shift_count:
+    mov rdi, r14
+    mov rsi, r15
+    call native_trim
+    call native_word_key
+    jc .Lencode_shift_literal
+    cmp eax, 0x6c63  # cl
+    jne .Lencode_shift_literal
+    mov r13b, 0xd3
+    xor r15d, r15d
+    ret
+.Lencode_shift_literal:
+    call native_operand_value
+    jc .Lencode_shift_bad
+    cmp rax, 255
+    ja .Lencode_shift_bad
+    test edx, edx
+    jz .Lencode_shift_valid
+    test eax, eax
+    jnz .Lencode_shift_bad
+.Lencode_shift_valid:
+    cmp eax, 1
+    jne .Lencode_shift_imm8
+    mov r13b, 0xd1
+    xor r15d, r15d
+    ret
+.Lencode_shift_imm8:
+    mov r13b, 0xc1
+    mov r14d, eax
+    mov r15d, 1
+    clc
+    ret
+.Lencode_shift_bad:
+    stc
+    ret
+
+# ECX is the source width. Keep the destination register ID in R12D and
+# select the byte or word source opcode in R13 for MOVZX/MOVSX.
+.Lencode_extend_width:
+    cmp r13b, 0x63
+    je .Lencode_extend_dword
+    cmp r12d, 48
+    jae .Lencode_extend_bad
+    or r13d, NAS_OPCODE_ESCAPE
+    cmp ecx, 8
+    je .Lencode_extend_ok
+    cmp ecx, 16
+    jne .Lencode_extend_bad
+    cmp r12d, 32
+    jae .Lencode_extend_bad
+    inc r13b
+    jmp .Lencode_extend_ok
+.Lencode_extend_dword:
+    cmp ecx, 32
+    jne .Lencode_extend_bad
+    cmp r12d, 16
+    jb .Lencode_extend_bad
+    cmp r12d, 32
+    jae .Lencode_extend_bad
+.Lencode_extend_ok:
+    clc
+    ret
+.Lencode_extend_bad:
+    stc
+    ret
+
+# Emit the opcode selected in R13, including its optional 0F escape.
+native_emit_opcode:
+    test r13d, NAS_OPCODE_ESCAPE
+    jz .Lnative_opcode_byte
+    mov byte ptr [rbx], 0x0f
+    inc rbx
+.Lnative_opcode_byte:
+    mov [rbx], r13b
+    inc rbx
+    ret
+
 # ECX is the operand width. R13B selects the opcode while the upper
 # byte retains its extension. Return the bits in R14D and size in R15D.
 .Lencode_prepare_immediate:
@@ -507,11 +665,16 @@ native_encode:
 
 # EDI and ESI encode the r/m and reg fields. Address-only r/m fields
 # have no width bits. The indexed entry also receives REX.X in EDX.
+native_rex_mixed:
+    xor edx, edx
+    mov ecx, esi
+    jmp .Lnative_rex_class
 native_rex:
     xor edx, edx
 native_rex_indexed:
     mov ecx, edi
     or ecx, esi
+.Lnative_rex_class:
     and ecx, 0x30
     cmp ecx, 0x20
     jne .Lnative_rex_width
@@ -588,16 +751,22 @@ native_register:
     clc
     ret
 
-# Pack a one-to-four-byte ASCII token for the case-insensitive tables.
+# Pack a bounded ASCII token for the case-insensitive tables.
+native_mnemonic_key:
+    mov edx, 5
+    jmp .Lnative_key_size
 native_word_key:
-    mov rdx, rsi
-    sub rdx, rdi
-    dec rdx
-    cmp rdx, 3
+    mov edx, 3
+.Lnative_key_size:
+    mov r8, rsi
+    sub r8, rdi
+    dec r8
+    cmp r8, rdx
     ja .Lnative_key_bad
+    mov edx, r8d
     xor r8d, r8d
 .Lnative_key_byte:
-    shl r8d, 8
+    shl r8, 8
     movzx eax, byte ptr [rdi + rdx]
     cmp al, 'A'
     jb .Lnative_key_pack
@@ -605,10 +774,10 @@ native_word_key:
     ja .Lnative_key_pack
     or al, 32
 .Lnative_key_pack:
-    or r8d, eax
+    or r8, rax
     dec edx
     jns .Lnative_key_byte
-    mov eax, r8d
+    mov rax, r8
     clc
     ret
 .Lnative_key_bad:
@@ -986,15 +1155,15 @@ native_equ_term:
     stc
     ret
 
-# Four-byte mnemonic, encoding form, and up to two opcode bytes.
+# Eight-byte mnemonic key, encoding form, and up to two opcode bytes.
 # ALU pairs and INC/DEC use the second byte for the group ModRM base.
 .macro native_mnemonic word, form, first, second=0
 .Lnative_mnemonic_name\@:
     .ascii "\word"
-    .if (. - .Lnative_mnemonic_name\@) > 4
-        .error "native mnemonic table name exceeds four bytes"
+    .if (. - .Lnative_mnemonic_name\@) > 6
+        .error "native mnemonic table name exceeds six bytes"
     .endif
-    .zero 4 - (. - .Lnative_mnemonic_name\@)
+    .zero 8 - (. - .Lnative_mnemonic_name\@)
     .byte \form, \first, \second, 0
 .endm
 
@@ -1015,6 +1184,13 @@ native_mnemonics:
     native_mnemonic test, 3, 0x85, 0xc0
     native_mnemonic inc, 7, 0xff, 0xc0
     native_mnemonic dec, 7, 0xff, 0xc8
+    native_mnemonic shl, 8, 0, 0xe0
+    native_mnemonic sal, 8, 0, 0xe0
+    native_mnemonic shr, 8, 0, 0xe8
+    native_mnemonic sar, 8, 0, 0xf8
+    native_mnemonic movzx, 9, 0xb6
+    native_mnemonic movsx, 9, 0xbe
+    native_mnemonic movsxd, 9, 0x63
     native_mnemonic jmp, 4, 0xe9
     native_mnemonic call, 4, 0xe8
     native_mnemonic jo, 5, 0x0f, 0x80
@@ -1040,7 +1216,7 @@ native_mnemonics:
     native_mnemonic jle, 5, 0x0f, 0x8e
     native_mnemonic jg, 5, 0x0f, 0x8f
     native_mnemonic int, 6, 0xcd
-    .long 0
+    .quad 0
 .purgem native_mnemonic
 
 native_register_names:

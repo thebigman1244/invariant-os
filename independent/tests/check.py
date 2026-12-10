@@ -49,6 +49,7 @@ from native_narrow_memory_qemu import check_native_narrow_memory
 from native_narrow_register_qemu import check_native_narrow_register
 from native_rip_immediate_qemu import check_native_rip_immediate
 from native_rip_qemu import check_native_rip
+from native_shift_extend_qemu import check_native_shift_extend
 from output_qemu import check_output
 from directory_qemu import check_directory_volumes
 from surface_input_qemu import check_surface_input
@@ -730,6 +731,8 @@ def main():
             check_native_rip_immediate(configuration, scratch / "native-rip-immediate", console_image,
                                        clang, args.timeout, args.evidence_dir)
             check_native_local_labels(configuration, scratch / "native-local-labels", console_image,
+                                      clang, args.timeout, args.evidence_dir)
+            check_native_shift_extend(configuration, scratch / "native-shift-extend", console_image,
                                       clang, args.timeout, args.evidence_dir)
             check_native_constants(configuration, scratch / "native-constants", console_image,
                                    clang, args.timeout, args.evidence_dir)

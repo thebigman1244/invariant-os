@@ -336,9 +336,9 @@ native_emit_memory:
     and eax, 7
     lea eax, [rcx + rax * 8]
     or eax, r9d
-    mov [rbx], r13b
-    mov [rbx + 1], al
-    add rbx, 2
+    call native_emit_opcode
+    mov [rbx], al
+    inc rbx
     cmp ecx, 4
     jne .Lmemory_emit_disp
     mov [rbx], r8b
@@ -366,9 +366,9 @@ native_emit_memory:
     mov eax, r12d
     and eax, 7
     lea eax, [rax * 8 + 5]
-    mov [rbx], r13b
-    mov [rbx + 1], al
-    add rbx, 2
+    call native_emit_opcode
+    mov [rbx], al
+    inc rbx
     mov edi, r10d
     mov esi, r8d
     mov edx, 1

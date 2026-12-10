@@ -66,6 +66,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest byte and word memory immediates | Virtio ring initialization stores, neighboring bytes, 16-bit prefix order, short and full word immediates, linked execution, and rejection preserving output |
 | Guest byte and word registers | All 36 added names, the console byte classifier, high-byte and REX rules, width-matched memory, RIP-relative relocations, and cold boot |
 | Guest local labels and unary operations | Original console labels and edits, register and memory widths, carry preservation, sign and parity branches, linked cold boot, and preserved output on rejection |
+| Guest shifts and extending moves | Shift count forms and flags, sign and zero extension, original console instructions, RIP-relative relocation, and cold boot |
 | Guest RIP-relative memory immediates | All four operand widths, instruction-end relocation in both module orders, protected code pages, and unchanged output on rejection |
 | Guest assembler indexed operands | All four scales, SIB and REX.X restrictions, hosted parity, linked execution, and cold boot |
 | Guest assembler memory operands | Scoped binary load/store and comparison, exact hosted standalone and linked bytes, malformed SIB rejection, and cold boot |
@@ -83,8 +84,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 138 host unit tests
-and 108 verification pass markers at code commit `3d1df55`. The markers cover
+The [development tracker](development-state.json) records 140 host unit tests
+and 109 verification pass markers at code commit `4109cb1`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -250,6 +251,14 @@ the exported programs match hosted bytes and run after cold boot.
 Malformed sources and objects preserve the previous output. The
 transcript is `native-assembler-local-labels.txt`.
 
+The shift and extension fixture executes the original console byte-read,
+digit-conversion, and jump-table offset instructions. It checks masked
+shift counts, signed and unsigned results, and the adjacent memory
+bytes. A guest-linked pair verifies an immediate RIP-relative shift
+whose count byte follows the displacement. Invalid operands and objects
+preserve the prior output. The transcript is
+`native-assembler-shift-extend.txt`.
+
 The bundled page copy separately verifies exact short and full-page binary
 copies, refusal of an oversized source, and use of the saved executable
 after a cold boot. The transcript is `native-memory-copy-example.txt`.
@@ -264,9 +273,11 @@ handles or changing the volume. The transcript is `atomic-output.txt`.
 
 The IVX2 assembler fixture compiles an exact 8,192-byte source, recovers
 an exact hosted-identical 8,192-byte executable, and runs it from the
-second code page after reboot. A late profile directive, an invalid page
-count, and an oversized output preserve the existing file. The official
-fixture and the bundled example have separate transcripts,
+second code page after reboot. An oversized output preserves the existing
+file. A separate volume tests late profile directives and invalid page
+counts, keeping space for the assembler, both full-size inputs, and the
+full-size output in the boundary fixture. The official fixture and the
+bundled example have separate transcripts,
 `native-assembler-ivx2.txt` and `native-wide-assembly-example.txt`.
 
 The guest-linker fixture first assembles both modules, then links them

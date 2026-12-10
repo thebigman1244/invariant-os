@@ -123,6 +123,9 @@ are available when no operand or address needs a REX prefix.
 | `lea` | A 32-bit or 64-bit destination register and a memory operand |
 | `add`, `sub`, `and`, `or`, `xor`, `test` | Two registers of the same width, or a register or qualified memory destination and an immediate |
 | `inc`, `dec` | One register or explicitly sized memory operand |
+| `shl`, `sal`, `shr`, `sar` | A register or explicitly sized memory destination, with a literal or named count or `cl` |
+| `movzx`, `movsx` | A wider register destination and a byte or word source. A memory source needs an explicit size. |
+| `movsxd` | A 64-bit register destination and a 32-bit register or memory source |
 | `push`, `pop` | One 64-bit register |
 | `jmp`, `call`, `je`, `jne`, `jl`, `jle`, `jg`, `jge`, `jb`, `jbe`, `ja`, `jae`, `jo`, `jno`, `js`, `jns`, `jp`, `jnp` | A direct label |
 | `int` | The syscall vector `0x80` as a literal or named constant |
@@ -132,6 +135,12 @@ are available when no operand or address needs a REX prefix.
 `jae` test unsigned order. `jo` and `jno` test overflow. `js` and
 `jns` test the sign flag. `jp` and `jnp` test parity. `inc` and
 `dec` leave the carry flag unchanged.
+
+Machine-instruction shift counts accept values from 0 through 255.
+The CPU uses the low six bits for a 64-bit destination and the low five
+bits for other widths. The assembler uses the compact opcode for a
+literal or named count of one. Shifts at an explicit RIP-relative
+memory destination include any trailing count byte in the displacement base.
 
 Literals use decimal or the `0x` hexadecimal prefix with an optional sign.
 An N-bit destination accepts values from `-(2**(N - 1))` through `2**N - 1`.
