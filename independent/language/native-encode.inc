@@ -66,7 +66,7 @@ native_encode:
     jne .Lencode_bad
     mov edx, [NAS_METADATA + NAS_RELOC_CURSOR]
     lea ecx, [rdx + 8]
-    cmp ecx, NAS_END
+    cmp ecx, NAS_LEGACY_END
     ja .Lencode_bad
     mov [NAS_METADATA + NAS_RELOC_CURSOR], ecx
     inc dword ptr [NAS_METADATA + NAS_RELOC_COUNT]
@@ -225,7 +225,7 @@ native_encode:
     test rbp, rbp
     jz .Lencode_success
     lea rcx, [rbp + rax]
-    cmp rcx, 0x40005000
+    cmp ecx, [NAS_METADATA + NAS_OUTPUT_LIMIT]
     ja .Lencode_bad
     mov rdi, rbp
     mov rsi, rsp

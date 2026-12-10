@@ -182,35 +182,72 @@ vfs_replace_file:
     push r15
     cmp rdx, PAGE_SIZE
     ja .Lvfs_replace_bounds
+    mov ecx, VFS_RIGHT_TYPED_REPLACE
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
     je .Lvfs_replace_find
+    mov ecx, VFS_RIGHT_REPLACE
     cmp rdx, VOLUME_SECTOR_BYTES
     ja .Lvfs_replace_bounds
     test rdx, rdx
     jz .Lvfs_replace_bounds
 .Lvfs_replace_find:
     mov rbp, rdx
-    call vfs_find
-    test rdx, rdx
-    jz .Lvfs_replace_denied
-    mov ecx, VFS_RIGHT_REPLACE
-    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
-    jne .Lvfs_replace_right
-    mov ecx, VFS_RIGHT_TYPED_REPLACE
-.Lvfs_replace_right:
-    cmp [rdx + VFS_HANDLE_RIGHTS], rcx
-    jne .Lvfs_replace_denied
-    mov r15, [rdx + VFS_HANDLE_INDEX]
-    call vfs_check_generation_writer
-    jc .Lvfs_replace_io
-    mov r14, [rbx + VOLUME_GENERATION]
-    inc r14
-    js .Lvfs_replace_io
+    call .Lvfs_replace_prepare
+    test rax, rax
+    js .Lvfs_replace_done
     lea rdi, [rbx + VFS_IO_BUFFER]
     mov rdx, rbp
     call copy_from_user
     jc .Lvfs_replace_fault
+    jmp .Lvfs_replace_commit
 
+# V4 replacement from two readable, page-contained user slices. RDI holds
+# the handle, RSI/RDX the first slice, and R10/R8 the second slice.
+.if VFS_IO_BYTES < 2 * PAGE_SIZE
+    .error "paired replacement exceeds the VFS staging buffer"
+.endif
+vfs_replace_pair:
+    push rbp
+    push r14
+    push r15
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lvfs_replace_bounds
+    cmp qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_EXPANDED_SLOT_SECTORS
+    jne .Lvfs_replace_bounds
+    lea rax, [rdx - 1]
+    cmp rax, PAGE_SIZE - 1
+    ja .Lvfs_replace_bounds
+    lea rax, [r8 - 1]
+    cmp rax, PAGE_SIZE - 1
+    ja .Lvfs_replace_bounds
+    sub rsp, 16
+    mov [rsp], r10
+    mov [rsp + 8], r8
+    mov rbp, rdx
+    mov ecx, VFS_RIGHT_TYPED_REPLACE
+    call .Lvfs_replace_prepare
+    test rax, rax
+    js .Lvfs_replace_pair_done
+
+    lea rdi, [rbx + VFS_IO_BUFFER]
+    mov rdx, rbp
+    call copy_from_user
+    jc .Lvfs_replace_pair_fault
+    lea rdi, [rbx + VFS_IO_BUFFER + rbp]
+    mov rsi, [rsp]
+    mov rdx, [rsp + 8]
+    call copy_from_user
+    jc .Lvfs_replace_pair_fault
+    add rbp, [rsp + 8]
+    add rsp, 16
+    jmp .Lvfs_replace_commit
+.Lvfs_replace_pair_fault:
+    mov rax, -14
+.Lvfs_replace_pair_done:
+    add rsp, 16
+    jmp .Lvfs_replace_done
+
+.Lvfs_replace_commit:
     call vfs_revoke_handles
     mov rdi, r15
     lea rsi, [rbx + VFS_IO_BUFFER]
@@ -240,6 +277,31 @@ vfs_replace_file:
     pop r15
     pop r14
     pop rbp
+    ret
+
+# RDI handle, ECX required right. Return errno or zero, with the checked
+# index in R15 and the expected new generation in R14.
+.Lvfs_replace_prepare:
+    push rcx
+    call vfs_find
+    pop rcx
+    test rdx, rdx
+    jz .Lvfs_replace_prepare_denied
+    cmp [rdx + VFS_HANDLE_RIGHTS], rcx
+    jne .Lvfs_replace_prepare_denied
+    mov r15, [rdx + VFS_HANDLE_INDEX]
+    call vfs_check_generation_writer
+    jc .Lvfs_replace_prepare_io
+    mov r14, [rbx + VOLUME_GENERATION]
+    inc r14
+    js .Lvfs_replace_prepare_io
+    xor eax, eax
+    ret
+.Lvfs_replace_prepare_denied:
+    mov rax, -13
+    ret
+.Lvfs_replace_prepare_io:
+    mov rax, -5
     ret
 
 # RDI source and RSI length. The only initial creation grant is state.txt.

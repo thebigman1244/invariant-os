@@ -1,7 +1,7 @@
-"""Bootstrap the IVX1 tool that assembles source inside Invariant OS."""
+"""Bootstrap the IVX2 tool that assembles source inside Invariant OS."""
 
 from build_native_tool import build_tool
 
 
 if __name__ == "__main__":
-    build_tool("native-assembler.s", __doc__, includes=("native-encode.inc",))
+    build_tool("native-assembler.s", __doc__, includes=("native-encode.inc",), data_pages=5)

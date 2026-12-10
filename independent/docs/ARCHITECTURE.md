@@ -65,8 +65,9 @@ Its child receives a separate address space, no trusted built-in role, and
 no implicit VFS or IPC grants. A scoped console launch can transfer up to two
 selected read handles and one optional typed replacement handle. The
 replacement handle covers a single existing file in the selected writable
-directory. The executable is still checked by
-the common volume gate. V3 images fit one 4 KiB page. V4 can hold an IVX2
+directory. On V4, a single transaction can replace that file from two
+page-contained buffers after validating and staging both. The executable
+is still checked by the common volume gate. V3 images fit one 4 KiB page. V4 can hold an IVX2
 image spanning up to two pages. IVX1 retains its single code page. A development build can deny volume launches. The current
 policy and its future authentication requirements are described in
 [owner-authorized execution](OWNER-AUTHORIZED-EXECUTION.md).
