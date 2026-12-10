@@ -305,8 +305,9 @@ def check_profile(configuration, scratch, console, clang, timeout, evidence, efi
             or image != link_ivko(head, archive)):
         raise RuntimeError("the V6 native launch chain changed unrelated data or differs from the hosted linker")
     launch = decode_ivko(unit)
-    counts = tuple(sum(fixup.kind == kind for fixup in launch.relocations) for kind in Kind)
-    if launch.version != 2 or counts != (1, 16, 1):
+    counts = tuple(sum(fixup.kind == kind for fixup in launch.relocations)
+                   for kind in (Kind.CALL32, Kind.DIFF32, Kind.LEA32))
+    if launch.version != 2 or len(launch.relocations) != 18 or counts != (1, 16, 1):
         raise RuntimeError("the original catalog did not assemble as the expected 18 typed relocations")
     verify_generated_inputs(pack, artifacts)
     complete = artifacts["complete.pack"]

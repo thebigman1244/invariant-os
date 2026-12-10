@@ -494,6 +494,20 @@ The same build session publishes an exact 16 KiB IVKO v2 object. The
 bad headers and aliased output leave the previous generation intact.
 See `native-disk-v6-max.txt`.
 
+The CPU fixture uses the V6 guest assembler and linker to build the
+original CPU setup and fault code and generate 256 fixed-width interrupt
+slots. It checks each slot against the original layout and verifies the
+final guest-linked bytes with the hosted linker. One 5,104-byte probe
+checks normalized and resumable frames for vectors 3, 32, 128, 255, and
+a general protection fault carrying a selector error. A second,
+7,894-byte probe initializes the original CPU and memory code and invokes
+the original panic handler through a real null-pointer page fault.
+The guest packs this image into a 20,304-byte installer payload. The
+installed disk cold-boots read-only and QEMU confirms HLT with interrupts
+disabled. This probe runs at CPL0. The full scheduler and user-fault
+path are covered by the separate bootstrap-kernel QEMU cases.
+See `native-cpu-trace.txt`.
+
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It
 compares both durable image generations with the hosted compiler and

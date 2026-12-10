@@ -288,9 +288,7 @@ invalid_context:
     lea rsi, [rip + handoff_error]
     call serial_string
     jmp idle
-print_newline:
-    lea rsi, [rip + newline]
-    jmp serial_string
+.include "kernel/print-newline.inc"
 
 .include "boot/serial.inc"
 .include "kernel/cpu.inc"

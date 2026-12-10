@@ -37,6 +37,11 @@ class Kind(IntEnum):
     CALL32 = 0
     DIFF32 = 1
     LEA32 = 2
+    JMP32 = 3
+    JCC32 = 4
+
+
+BRANCH_KINDS = (Kind.CALL32, Kind.JMP32, Kind.JCC32)
 
 
 @dataclass(frozen=True)
@@ -48,7 +53,7 @@ class Relocation:
 
     @property
     def prefix_bytes(self):
-        return (1, 0, 3)[self.kind]
+        return (1, 0, 3, 1, 2)[self.kind]
 
 
 @dataclass(frozen=True)
@@ -169,7 +174,7 @@ def decode_v2_relocations(code, imports, count, read_field):
             rhs = reference(rhs, flags & RIGHT_IMPORT)
         else:
             if flags or rhs:
-                raise LinkError("CALL32 and LEA32 require canonical flags and right term")
+                raise LinkError(f"{kind.name} requires canonical flags and a zero right term")
             lhs = reference(lhs, True)
 
         relocation = Relocation(offset, kind, lhs, rhs)
@@ -180,6 +185,10 @@ def decode_v2_relocations(code, imports, count, read_field):
             raise LinkError("nonzero relocation placeholder")
         if kind == Kind.CALL32 and code[start] != 0xe8:
             raise LinkError("CALL32 requires a near call")
+        if kind == Kind.JMP32 and code[start] != 0xe9:
+            raise LinkError("JMP32 requires a near jump")
+        if kind == Kind.JCC32 and (code[start] != 0x0f or code[start + 1] & 0xf0 != 0x80):
+            raise LinkError("JCC32 requires a near conditional jump")
         if kind == Kind.LEA32:
             rex, opcode, modrm = code[start:offset]
             if rex not in (0x48, 0x4c) or opcode != 0x8d or modrm & 0xc7 != 5:
@@ -227,7 +236,7 @@ def encode_ivko(module):
                 flags = import_lhs * LEFT_IMPORT | import_rhs * RIGHT_IMPORT
             else:
                 if not import_lhs or import_rhs:
-                    raise LinkError("CALL32 and LEA32 require exactly one named import")
+                    raise LinkError("PC-relative relocations require exactly one named import")
                 flags = 0
             result.extend(V2_RELOCATION.pack(item.offset, item.kind, flags, lhs, rhs))
     except StructError as error:
@@ -315,8 +324,8 @@ def link_ivko(head, second):
             place = base + fixup.offset
             if place - fixup.prefix_bytes < header_bytes:
                 raise LinkError("relocation overlaps the IVK1 header")
-            if fixup.kind == Kind.CALL32 and definitions[fixup.lhs].address_only:
-                raise LinkError("CALL32 target is an address-only boundary")
+            if fixup.kind in BRANCH_KINDS and definitions[fixup.lhs].address_only:
+                raise LinkError(f"{fixup.kind.name} target is an address-only boundary")
             origin = address(fixup.rhs) if fixup.kind == Kind.DIFF32 else place + 4
             value = address(fixup.lhs) - origin
             if not -(1 << 31) <= value < 1 << 31:

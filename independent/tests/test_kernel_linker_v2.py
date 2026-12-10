@@ -127,6 +127,47 @@ class KernelLinkerV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(LinkError, "disjoint"):
             decode_ivko(bytes(raw))
 
+    def test_external_jump_kinds_preserve_opcodes_and_reach_executable_targets(self):
+        jump = b"\xe9" + bytes(4)
+        conditionals = tuple(bytes((0x0f, 0x80 + condition)) + bytes(4) for condition in range(16))
+        head = KernelObject(HEADER_TEMPLATE + jump, 16, exports=(("entry", 16),),
+                            imports=("tail",), relocations=(Relocation(17, Kind.JMP32, "tail"),))
+        peer = KernelObject(b"".join(conditionals), exports=(("tail", 0),), imports=("entry",),
+                            relocations=tuple(Relocation(index * 6 + 2, Kind.JCC32, "entry")
+                                              for index in range(16)))
+        first, second = map(encode_ivko, (head, peer))
+        image = link_ivko(first, second)
+        base = len(head.code)
+        self.assertEqual(image[16], 0xe9)
+        self.assertEqual(21 + signed(image, 17), base)
+        for index, instruction in enumerate(conditionals):
+            offset = base + 6 * index
+            self.assertEqual(image[offset:offset + 2], instruction[:2])
+            self.assertEqual(offset + 6 + signed(image, offset + 2), 16)
+
+        with self.assertRaisesRegex(LinkError, "address-only boundary"):
+            link_ivko(first, encode_ivko(replace(peer, exports=(("tail", len(peer.code)),))))
+        with self.assertRaisesRegex(LinkError, "address-only boundary"):
+            link_ivko(encode_ivko(replace(head, exports=(("entry", 0),))), second)
+
+    def test_external_jump_rejects_invalid_wire_encoding(self):
+        cases = ((Kind.JMP32, b"\xe9", 0xe8, "near jump"),
+                 (Kind.JCC32, b"\x0f\x85", 0x7f, "near conditional jump"))
+        for kind, opcode, invalid_opcode, reason in cases:
+            with self.subTest(kind=kind):
+                module = KernelObject(opcode + bytes(4), imports=("target",),
+                                      relocations=(Relocation(len(opcode), kind, "target"),))
+                raw = encode_ivko(module)
+                for index, replacement, expected in (
+                    (OBJECT_HEADER.size + len(opcode) - 1, invalid_opcode, reason),
+                    (len(raw) - 5, 1, "canonical"),
+                    (len(raw) - 2, 1, "canonical"),
+                ):
+                    mutant = bytearray(raw)
+                    mutant[index] = replacement
+                    with self.assertRaisesRegex(LinkError, expected):
+                        decode_ivko(bytes(mutant))
+
     def test_header_and_both_boundary_call_targets_fail_closed(self):
         head = KernelObject(HEADER_TEMPLATE + RET, 16, (("image_start", 0),))
         header_patch = replace(head, imports=("tail",),
