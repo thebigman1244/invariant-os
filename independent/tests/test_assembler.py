@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from language.assembler import AssemblyError, assemble_source
+from language.assembler import AssemblyError, IVX2_HEADER, IVX2_IMAGE_LIMIT, assemble_object, assemble_source
 from language.compiler import HEADER, IMAGE_LIMIT, SOURCE_LIMIT
 
 
@@ -127,6 +127,33 @@ finish: ud2
             assemble_source(task(maximum_body + "\nnop"))
         with self.assertRaisesRegex(AssemblyError, "source exceeds 65536 characters"):
             assemble_source(" " * (SOURCE_LIMIT + 1))
+
+    def test_ivx2_header_and_entry_in_second_page(self):
+        source = "# wide task\n.IVX2\t5 ; data pages\n.entry start\nearly: ret\n"
+        source += "mov r8,0\n" * 817 + "start: ret\n"
+        image = assemble_source(source)
+        self.assertEqual(len(image), IVX2_IMAGE_LIMIT)
+        self.assertEqual(IVX2_HEADER.unpack_from(image), (b"IVX2", 2, len(image), len(image) - 1, 5))
+        self.assertEqual(image[IVX2_HEADER.size], 0xc3)
+        self.assertEqual(image[-1], 0xc3)
+        with self.assertRaisesRegex(AssemblyError, "IVX2 executable exceeds 8192 bytes"):
+            assemble_source(source + "nop\n")
+
+    def test_ivx2_requires_one_leading_directive(self):
+        for value in ("", "0", "6", "01", "+3", "1 2"):
+            with self.subTest(value=value), self.assertRaisesRegex(AssemblyError, "data page count"):
+                assemble_source(f".ivx2 {value}\n" + task("ret"))
+        for misplaced in (".entry start\n.ivx2 1\nstart: ret", ".ivx2 1\n.ivx2 2\n" + task("ret")):
+            with self.subTest(source=misplaced), self.assertRaisesRegex(AssemblyError, "first directive"):
+                assemble_source(misplaced)
+        with self.assertRaisesRegex(AssemblyError, "standalone executable"):
+            assemble_object(".ivx2 1\n" + task("ret"))
+
+    def test_ivx2_preserves_relative_branch_encodings(self):
+        source = task("call worker\nret\nworker: jmp start\n")
+        legacy = assemble_source(source)
+        extended = assemble_source(".ivx2 1\n" + source)
+        self.assertEqual(extended[IVX2_HEADER.size:], legacy[HEADER.size:])
 
     def test_cli_output_is_atomic_and_sample_is_reproducible(self):
         language = Path(__file__).resolve().parents[1] / "language"

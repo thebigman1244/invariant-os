@@ -1,9 +1,10 @@
-"""Assemble Intel-style x86-64 source into an IVX1 image or IVXO object."""
+"""Assemble Intel-style x86-64 source into an IVX image or IVXO object."""
 
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
 import re
+from struct import Struct
 
 if __package__:
     from .compiler import HEADER, IMAGE_LIMIT, SOURCE_LIMIT, jump_placeholder, patch_jump, write_image
@@ -19,6 +20,8 @@ class AssemblyError(ValueError):
 
 LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 INTEGER = re.compile(r"[+-]?(?:[0-9]+|0[xX][0-9a-fA-F]+)")
+IVX2_HEADER = Struct("<4sIIII")
+IVX2_IMAGE_LIMIT = 2 * IMAGE_LIMIT
 
 REGISTERS = {
     name: (width, index)
@@ -192,11 +195,27 @@ def _assemble(source, relocatable):
     externs_declared = {}
     fixups = []
     entry = None
+    data_pages = None
+    header_size = HEADER.size
+    image_limit = IMAGE_LIMIT
+    first_line = True
     for line, raw in enumerate(source.splitlines(), 1):
         text = raw.partition("#")[0].partition(";")[0].strip()
         if not text:
             continue
         try:
+            directive = text.split()
+            if directive[0].lower() == ".ivx2":
+                if not first_line or relocatable:
+                    raise AssemblyError(".ivx2 must be the first directive in a standalone executable")
+                if len(directive) != 2 or directive[1] not in ("1", "2", "3", "4", "5"):
+                    raise AssemblyError(".ivx2 requires a data page count from 1 to 5")
+                data_pages = int(directive[1])
+                header_size = IVX2_HEADER.size
+                image_limit = IVX2_IMAGE_LIMIT
+                first_line = False
+                continue
+            first_line = False
             if ":" in text:
                 name, text = (part.strip() for part in text.split(":", 1))
                 label_name(name)
@@ -228,8 +247,10 @@ def _assemble(source, relocatable):
                 declarations[name] = line
             else:
                 emit(op, operands, code, fixups, line)
-                if HEADER.size + len(code) > IMAGE_LIMIT:
-                    raise AssemblyError(f"executable exceeds one {IMAGE_LIMIT}-byte page")
+                if header_size + len(code) > image_limit:
+                    if data_pages is None:
+                        raise AssemblyError(f"executable exceeds one {IMAGE_LIMIT}-byte page")
+                    raise AssemblyError(f"IVX2 executable exceeds {image_limit} bytes")
         except AssemblyError as error:
             raise AssemblyError(f"{line}: {error}") from error
 
@@ -270,11 +291,15 @@ def _assemble(source, relocatable):
         module = ObjectModule(bytes(code), entry_offset, exports,
                               tuple(externs_declared), tuple(relocations))
         return encode_object(module)
-    return HEADER.pack(b"IVX1", 1, HEADER.size + len(code), HEADER.size + entry_offset) + code
+    if data_pages is not None:
+        return IVX2_HEADER.pack(
+            b"IVX2", 2, header_size + len(code), header_size + entry_offset, data_pages,
+        ) + code
+    return HEADER.pack(b"IVX1", 1, header_size + len(code), header_size + entry_offset) + code
 
 
 def assemble_source(source: str) -> bytes:
-    """Assemble a standalone IVX1 executable."""
+    """Assemble a standalone IVX1 or explicitly requested IVX2 executable."""
     return _assemble(source, relocatable=False)
 
 

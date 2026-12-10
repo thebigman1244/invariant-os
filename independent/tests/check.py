@@ -19,6 +19,7 @@ from time import monotonic, sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
+from atomic_output_qemu import check_atomic_output
 from build import ROOT, assemble_kernel, build
 from console_qemu import check_console, check_denied_volume_launch, check_export
 from desktop_qemu import check_desktop
@@ -33,6 +34,7 @@ from linker_qemu import check_linked_console
 from locals_qemu import check_locals_console
 from loops_qemu import check_loops_console
 from native_assembler_qemu import check_native_assembler
+from native_assembler_v2_qemu import check_native_assembler_v2
 from native_compiler_qemu import check_native_compiler
 from native_functions_qemu import check_native_functions
 from native_install_qemu import check_native_install
@@ -705,6 +707,8 @@ def main():
                          args.timeout, args.evidence_dir)
             check_native_assembler(configuration, scratch / "native-assembler", console_image,
                                    clang, args.timeout, args.evidence_dir)
+            check_native_assembler_v2(configuration, scratch / "native-assembler-ivx2", console_image,
+                                      clang, args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_compiler(configuration, scratch / "native-compiler", console_image,
@@ -737,6 +741,9 @@ def main():
                                   args.timeout, args.evidence_dir)
             check_wide_volume(configuration, scratch / "wide-volume", console_image, clang,
                               args.timeout, args.evidence_dir)
+            check_atomic_output(configuration, scratch / "atomic-output", console_image, clang,
+                                args.timeout, args.evidence_dir,
+                                deny_image=scratch / "volume-launch-denied" / "boot" / "invariant-os.img")
             check_desktop(configuration, scratch / "desktop", clang, args.timeout, args.evidence_dir)
 
 

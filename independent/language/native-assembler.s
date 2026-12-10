@@ -1,11 +1,16 @@
 .intel_syntax noprefix
 .text
 
+.equ NAS_PAGE_BYTES, 4096
+.equ NAS_DATA_PAGES, 5
+.equ NAS_LEGACY_BYTES, 2048
 .equ NAS_SOURCE, 0x40004000
-.equ NAS_SOURCE_BYTES, 2048
+.equ NAS_SOURCE_BYTES, 2 * NAS_PAGE_BYTES
 .equ NAS_OUTPUT, NAS_SOURCE + NAS_SOURCE_BYTES
-.equ NAS_END, 0x40005000
+.equ NAS_LEGACY_END, NAS_OUTPUT + NAS_LEGACY_BYTES
+.equ NAS_OUTPUT_END, NAS_OUTPUT + 2 * NAS_PAGE_BYTES
 .equ NAS_EXEC_CODE, NAS_OUTPUT + 16
+.equ NAS_EXT_CODE, NAS_OUTPUT + 20
 .equ NAS_OBJECT_CODE, NAS_OUTPUT + 28
 .equ NAS_LABEL_LIMIT, 64
 .equ NAS_LABEL_STRIDE, 16
@@ -19,7 +24,7 @@
 .equ NAS_EXPORT, 0
 .equ NAS_IMPORT, 1
 
-# The scheduled IVX1 ABI enters with a private stack at 0x40003000.
+# Dedicated metadata follows the two source pages and two output pages.
 .equ NAS_INPUT_HANDLE, 0
 .equ NAS_OUTPUT_HANDLE, 8
 .equ NAS_SOURCE_END, 16
@@ -34,19 +39,23 @@
 .equ NAS_IMPORT_COUNT, 68
 .equ NAS_RELOC_CURSOR, 72
 .equ NAS_RELOC_COUNT, 76
-.equ NAS_LABELS, 80
+.equ NAS_OUTPUT_LIMIT, 80
+.equ NAS_TARGET_PAGES, 84
+.equ NAS_LABELS, 96
 .equ NAS_DECLARATIONS, NAS_LABELS + NAS_LABEL_LIMIT * NAS_LABEL_STRIDE
 .equ NAS_METADATA_BYTES, NAS_DECLARATIONS + NAS_DECL_LIMIT * NAS_DECL_STRIDE
-.equ NAS_METADATA, 0x40003000 - NAS_METADATA_BYTES
+.equ NAS_METADATA, NAS_OUTPUT_END
+.if NAS_METADATA_BYTES > NAS_PAGE_BYTES
+    .error "native assembler metadata exceeds its data page"
+.endif
 
 native_image:
-    .long 0x31585649, 1, native_image_end - native_image
-    .long native_main - native_image
+    .long 0x32585649, 2, native_image_end - native_image  # IVX2 tool
+    .long native_main - native_image, NAS_DATA_PAGES
 
 native_main:
     cld
-    sub rsp, NAS_METADATA_BYTES
-    mov r12, rsp
+    mov r12d, NAS_METADATA
     test rdi, rdi
     jz .Lio_error
     test rsi, rsi
@@ -55,30 +64,39 @@ native_main:
     mov [r12 + NAS_OUTPUT_HANDLE], rsi
     xor esi, esi
     mov edx, NAS_SOURCE
-    mov r10d, NAS_SOURCE_BYTES
-    mov eax, 13
-    int 0x80
-    test rax, rax
-    js .Lio_error
-    cmp rax, NAS_SOURCE_BYTES
-    ja .Lio_error
-    lea rax, [rax + NAS_SOURCE]
-    mov [r12 + NAS_SOURCE_END], rax
-    jne .Lfirst_pass
+    mov r10d, NAS_PAGE_BYTES
+    call native_read
+    jc .Lio_error
+    lea r13, [rax + NAS_SOURCE]
+    cmp eax, NAS_PAGE_BYTES
+    jb .Lsource_ready
+    mov esi, NAS_PAGE_BYTES
+    mov edx, NAS_SOURCE + NAS_PAGE_BYTES
+    mov r10d, NAS_PAGE_BYTES
+    call native_read
+    jc .Lio_error
+    add r13, rax
+    cmp eax, NAS_PAGE_BYTES
+    jb .Lsource_ready
 
     # Check EOF without overwriting any source bytes.
-    mov rdi, [r12 + NAS_INPUT_HANDLE]
     mov esi, NAS_SOURCE_BYTES
     mov edx, NAS_OUTPUT
     mov r10d, 1
-    mov eax, 13
-    int 0x80
-    test rax, rax
-    js .Lio_error
+    call native_read
+    jc .Lio_error
+    test eax, eax
     jnz .Lassembly_error
 
-.Lfirst_pass:
+.Lsource_ready:
+    mov [r12 + NAS_SOURCE_END], r13
     call native_select_mode
+    jc .Lassembly_error
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_EXT_CODE
+    je .Lfirst_pass
+    cmp qword ptr [r12 + NAS_SOURCE_END], NAS_SOURCE + NAS_LEGACY_BYTES
+    ja .Lassembly_error
+.Lfirst_pass:
     mov qword ptr [r12 + NAS_ENTRY_START], 0
     mov dword ptr [r12 + NAS_PASS], 1
     lea rax, [r12 + NAS_LABELS]
@@ -132,7 +150,16 @@ native_main:
     mov dword ptr [rsi + 4], 1
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
     je .Lobject_header
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_EXT_CODE
+    je .Lextended_header
     mov dword ptr [rsi], 0x31585649  # IVX1
+    jmp .Lexecutable_header
+.Lextended_header:
+    mov dword ptr [rsi], 0x32585649  # IVX2
+    mov dword ptr [rsi + 4], 2
+    mov eax, [r12 + NAS_TARGET_PAGES]
+    mov [rsi + 16], eax
+.Lexecutable_header:
     sub r13d, NAS_OUTPUT
     sub r14d, NAS_OUTPUT
     mov [rsi + 8], r13d
@@ -157,6 +184,13 @@ native_main:
     mov rdi, [r12 + NAS_OUTPUT_HANDLE]
     mov edx, r13d
     mov eax, 17
+    cmp edx, NAS_PAGE_BYTES
+    jbe .Lcommit
+    lea r8d, [rdx - NAS_PAGE_BYTES]
+    mov edx, NAS_PAGE_BYTES
+    mov r10d, NAS_OUTPUT + NAS_PAGE_BYTES
+    mov eax, 42
+.Lcommit:
     int 0x80
     cmp rax, r13
     jne .Lio_error
@@ -171,6 +205,20 @@ native_main:
     mov eax, 1
     int 0x80
     ud2
+
+# Read one chunk from the source handle. A negative result or a count
+# greater than requested sets carry.
+native_read:
+    mov rdi, [r12 + NAS_INPUT_HANDLE]
+    mov eax, 13
+    int 0x80
+    cmp rax, r10
+    ja .Lread_bad
+    clc
+    ret
+.Lread_bad:
+    stc
+    ret
 
 # Use R13 for the source cursor, R14 for its end, and R15 for the output
 # cursor. The first pass records labels and sizes. Only the second emits.
@@ -273,7 +321,7 @@ native_pass:
     cmp rax, 9
     ja .Lpass_error
     lea r15, [r15 + rax + 1]
-    cmp r15, NAS_END
+    cmp r15d, [r12 + NAS_OUTPUT_LIMIT]
     ja .Lpass_error
     jmp .Lnext_line
 
@@ -348,10 +396,11 @@ native_pass:
     pop rbx
     ret
 
-# Consume an exact .object mode line before either pass.
+# Consume a leading .object or .ivx2 mode line before either pass.
 native_select_mode:
     mov dword ptr [r12 + NAS_CODE_START], NAS_EXEC_CODE
     mov dword ptr [r12 + NAS_SOURCE_START], NAS_SOURCE
+    mov dword ptr [r12 + NAS_OUTPUT_LIMIT], NAS_LEGACY_END
     mov r13d, NAS_SOURCE
     mov r14, [r12 + NAS_SOURCE_END]
 .Lselect_mode_line:
@@ -360,13 +409,18 @@ native_select_mode:
     call native_read_line
     cmp rdi, rsi
     je .Lselect_mode_line
-    sub rsi, rdi
-    cmp rsi, 7
-    jne .Lselect_mode_done
+    mov rdx, rsi
+    sub rdx, rdi
+    cmp edx, 7
+    jb .Lselect_mode_done
     cmp byte ptr [rdi], '.'
     jne .Lselect_mode_done
     mov eax, [rdi + 1]
     or eax, 0x20202020
+    cmp eax, 0x32787669  # ivx2
+    je .Lselect_extended
+    cmp edx, 7
+    jne .Lselect_mode_done
     cmp eax, 0x656a626f  # obje
     jne .Lselect_mode_done
     mov ax, [rdi + 5]
@@ -374,8 +428,33 @@ native_select_mode:
     cmp ax, 0x7463      # ct
     jne .Lselect_mode_done
     mov dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
+    jmp .Lselect_source_start
+.Lselect_extended:
+    cmp byte ptr [rdi + 5], ' '
+    je .Lselect_page_count
+    cmp byte ptr [rdi + 5], 9
+    jne .Lselect_mode_bad
+.Lselect_page_count:
+    add rdi, 6
+    call native_trim
+    sub rsi, rdi
+    cmp rsi, 1
+    jne .Lselect_mode_bad
+    movzx eax, byte ptr [rdi]
+    sub eax, '1'
+    cmp eax, 4
+    ja .Lselect_mode_bad
+    inc eax
+    mov [r12 + NAS_TARGET_PAGES], eax
+    mov dword ptr [r12 + NAS_CODE_START], NAS_EXT_CODE
+    mov dword ptr [r12 + NAS_OUTPUT_LIMIT], NAS_OUTPUT_END
+.Lselect_source_start:
     mov [r12 + NAS_SOURCE_START], r13d
 .Lselect_mode_done:
+    clc
+    ret
+.Lselect_mode_bad:
+    stc
     ret
 
 # Consume one physical line. Return its trimmed, comment-free span.
@@ -404,6 +483,8 @@ native_read_line:
     jmp .Lscan_line
 .Lline_scanned:
     lea r13, [rsi + 1]
+    cmp rsi, r14
+    cmovae r13, r14
     test rbx, rbx
     cmovnz rsi, rbx
     jmp native_trim
@@ -512,7 +593,7 @@ native_emit_symbols:
     add rdi, 4
 .Lemit_symbol_name:
     lea rdx, [rdi + rcx + 1]
-    cmp edx, NAS_END
+    cmp edx, NAS_LEGACY_END
     ja .Lemit_symbols_bad
     test r8b, r8b
     jnz .Lemit_symbol_copy
