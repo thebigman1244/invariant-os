@@ -54,6 +54,7 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 35, select typed writable directory | RDI canonical absolute directory path pointer, RSI byte count | Zero or a negative error |
 | 39, launch with source | RDI owned read handle for IVX1, RSI distinct owned read handle for the source | Child PID or a negative error. Available to console init. |
 | 40, launch with source and output | RDI owned read handle for IVX1, RSI distinct owned read handle for the source, RDX distinct owned typed replacement handle for the output | Child PID or a negative error. Available to console init. |
+| 41, launch with two sources and output | RDI owned read handle for IVX1, RSI owned read handle for first source, RDX owned typed replacement handle, R10 owned read handle for second source | Child PID or a negative error. Available to console init. The four handles must be distinct. |
 
 On a successful syscall 39, the child starts with the source handle in
 RDI. The kernel transfers that handle to the child. Console init retains
@@ -70,6 +71,9 @@ handle through syscall 16, which applies the selected directory scope
 and requires an existing regular file. An invalid grant or failed
 spawn leaves ownership with the console. The normal replacement
 transaction revokes volume handles once it starts, including both grants.
+Syscall 41 transfers a separately selected second read handle and passes
+its ID in the child's RDX. It leaves all ownership with init if it cannot
+launch the child.
 
 On typed volumes, console init can select a writable directory with syscall
 35. The path must name an existing directory on a writable, flush-capable

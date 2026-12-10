@@ -68,12 +68,11 @@ The compiler emits native typed loops and checked byte loads and stores
 within a private 4 KiB page. A console launch can transfer a selected
 read-only source handle and an optional scoped output handle. Native tasks
 can read the source and replace the output within one page. A native
-assembler now parses source, resolves labels, and emits standalone IVX1
-inside the guest. Its bootstrap uses Clang, and the Invariant Language
-compiler and IVXO tools still run on the host. Implement native object
-generation and linking and replace the assembler's bootstrap dependency
-as part of the self-hosting toolchain. Clang still builds the loader and
-kernel.
+assembler produces standalone IVX1 or IVXO inside the guest, and a
+native linker resolves two IVXO modules. The native tools and system
+loader and kernel still bootstrap through Clang. The Invariant Language
+compiler remains on the host. Self-hosting still needs native compilation
+and support for building the system's own source and images.
 
 Maintain the [owner-authorized execution design](OWNER-AUTHORIZED-EXECUTION.md)
 when adding process or executable-memory entry points. The current kernel

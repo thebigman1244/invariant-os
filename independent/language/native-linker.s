@@ -1,0 +1,597 @@
+.intel_syntax noprefix
+.text
+
+.equ NL_OUTPUT, 0x40002000
+.equ NL_OUTPUT_LIMIT, 0x40002800
+.equ NL_PRIMARY_DATA, 0x40004000
+.equ NL_SECONDARY_DATA, 0x40004800
+.equ NL_OBJECT_LIMIT, 2048
+.equ NL_OBJECT_HEADER, 28
+.equ NL_IMAGE_HEADER, 16
+.equ NL_NO_ENTRY, 0xffffffff
+.equ NL_REGISTER_COUNT, 32
+
+# Both bitmaps cover every possible byte offset in one bounded module.
+.equ NL_METADATA, NL_OUTPUT_LIMIT
+.equ NL_OBJECT, 0
+.equ NL_SIZE, 8
+.equ NL_CODE_OUT, 16
+.equ NL_EXPORTS, 24
+.equ NL_IMPORTS, 32
+.equ NL_RELOCS, 40
+.equ NL_PRIMARY, NL_METADATA
+.equ NL_SECONDARY, NL_METADATA + 48
+.equ NL_ENTRY, NL_METADATA + 96
+.equ NL_OUT_END, NL_METADATA + 104
+.equ NL_OUTPUT_HANDLE, NL_METADATA + 112
+.equ NL_SECOND_HANDLE, NL_METADATA + 120
+.equ NL_STARTS, NL_METADATA + 256
+.equ NL_BRANCHES, NL_STARTS + 256
+
+nl_image:
+    .long 0x31585649, 1, nl_image_end - nl_image
+    .long nl_main - nl_image
+
+nl_main:
+    cld
+    test rdi, rdi
+    jz .Lnl_io
+    test rsi, rsi
+    jz .Lnl_io
+    test rdx, rdx
+    jz .Lnl_io
+    mov [NL_OUTPUT_HANDLE], rsi
+    mov [NL_SECOND_HANDLE], rdx
+    mov qword ptr [NL_ENTRY], 0
+    mov qword ptr [NL_OUT_END], NL_OUTPUT + NL_IMAGE_HEADER
+
+    mov r8d, NL_PRIMARY_DATA
+    call nl_read
+    jc .Lnl_bad
+    test rax, rax
+    js .Lnl_io
+    mov qword ptr [NL_PRIMARY + NL_OBJECT], NL_PRIMARY_DATA
+    mov [NL_PRIMARY + NL_SIZE], rax
+    mov rdi, [NL_SECOND_HANDLE]
+    mov r8d, NL_SECONDARY_DATA
+    call nl_read
+    jc .Lnl_bad
+    test rax, rax
+    js .Lnl_io
+    mov qword ptr [NL_SECONDARY + NL_OBJECT], NL_SECONDARY_DATA
+    mov [NL_SECONDARY + NL_SIZE], rax
+
+    mov r12d, NL_PRIMARY
+    call nl_validate
+    jc .Lnl_bad
+    mov r12d, NL_SECONDARY
+    call nl_validate
+    jc .Lnl_bad
+    cmp qword ptr [NL_ENTRY], 0
+    je .Lnl_bad
+
+    # Resolve names and apply fixups using the peer module's exports.
+    mov r13d, NL_PRIMARY
+    call nl_link
+    jc .Lnl_bad
+    xchg r12, r13
+    call nl_link
+    jc .Lnl_bad
+
+    mov esi, NL_OUTPUT
+    mov r12, [NL_OUT_END]
+    sub r12d, esi
+    mov ecx, [NL_ENTRY]
+    sub ecx, esi
+    mov dword ptr [rsi], 0x31585649
+    mov dword ptr [rsi + 4], 1
+    mov [rsi + 8], r12d
+    mov [rsi + 12], ecx
+    mov rdi, [NL_OUTPUT_HANDLE]
+    mov edx, r12d
+    mov eax, 17
+    int 0x80
+    cmp rax, r12
+    jne .Lnl_io
+    xor edi, edi
+    jmp .Lnl_exit
+.Lnl_bad:
+    mov edi, 1
+    jmp .Lnl_exit
+.Lnl_io:
+    mov edi, 2
+.Lnl_exit:
+    mov eax, 1
+    int 0x80
+    ud2
+
+# RDI read handle, R8 private destination. RAX is size or a negative I/O
+# result; carry reports a payload beyond the native object size limit.
+nl_read:
+    xor esi, esi
+    mov rdx, r8
+    mov r10d, NL_OBJECT_LIMIT
+    mov eax, 13
+    int 0x80
+    cmp rax, NL_OBJECT_LIMIT
+    jne .Lread_done
+    mov esi, NL_OBJECT_LIMIT
+    mov edx, NL_OUTPUT
+    mov r10d, 1
+    mov eax, 13
+    int 0x80
+    test rax, rax
+    js .Lread_done
+    jnz .Lread_overflow
+    mov eax, NL_OBJECT_LIMIT
+.Lread_done:
+    clc
+    ret
+.Lread_overflow:
+    stc
+    ret
+
+# R12 selects the module. Validate its header, code and record layout before
+# other passes can use pointers. The two bitmaps are reused for each module.
+nl_validate:
+    push rbx
+    push rbp
+    push r13
+    push r14
+    push r15
+    mov rbx, [r12 + NL_OBJECT]
+    mov rax, [r12 + NL_SIZE]
+    cmp rax, NL_OBJECT_HEADER + 1
+    jb .Lvalidate_bad
+    cmp rax, NL_OBJECT_LIMIT
+    ja .Lvalidate_bad
+    cmp dword ptr [rbx], 0x4f585649  # IVXO
+    jne .Lvalidate_bad
+    cmp dword ptr [rbx + 4], 1
+    jne .Lvalidate_bad
+    mov ecx, [rbx + 8]
+    test ecx, ecx
+    jz .Lvalidate_bad
+    sub eax, NL_OBJECT_HEADER
+    cmp ecx, eax
+    ja .Lvalidate_bad
+    cmp dword ptr [rbx + 16], 256
+    ja .Lvalidate_bad
+    cmp dword ptr [rbx + 20], 256
+    ja .Lvalidate_bad
+    cmp dword ptr [rbx + 24], 816
+    ja .Lvalidate_bad
+
+    mov rax, [NL_OUT_END]
+    lea rdx, [rax + rcx]
+    cmp rdx, NL_OUTPUT_LIMIT
+    ja .Lvalidate_bad
+    mov [r12 + NL_CODE_OUT], rax
+    mov [NL_OUT_END], rdx
+    lea r13, [rbx + NL_OBJECT_HEADER]
+    lea r14, [r13 + rcx]
+    mov [r12 + NL_EXPORTS], r14
+
+    mov edi, NL_STARTS
+    mov ecx, 512 / 8
+    xor eax, eax
+    rep stosq
+    mov rdi, r13
+    mov rdx, r14
+    call nl_decode
+    jc .Lvalidate_bad
+
+    mov eax, [rbx + 12]
+    cmp eax, NL_NO_ENTRY
+    je .Lrecords
+    cmp eax, [rbx + 8]
+    jae .Lvalidate_bad
+    bt dword ptr [NL_STARTS], eax
+    jnc .Lvalidate_bad
+    cmp qword ptr [NL_ENTRY], 0
+    jne .Lvalidate_bad
+    add rax, [r12 + NL_CODE_OUT]
+    mov [NL_ENTRY], rax
+
+.Lrecords:
+    mov r15, r14
+    mov r14, [r12 + NL_SIZE]
+    add r14, rbx
+    mov ebp, [rbx + 16]
+.Lvalidate_exports:
+    test ebp, ebp
+    jz .Lvalidate_import_start
+    lea rdi, [r15 + 5]
+    cmp rdi, r14
+    ja .Lvalidate_bad
+    mov eax, [r15]
+    cmp eax, [rbx + 8]
+    jae .Lvalidate_bad
+    bt dword ptr [NL_STARTS], eax
+    jnc .Lvalidate_bad
+    movzx ecx, byte ptr [r15 + 4]
+    call nl_symbol
+    jc .Lvalidate_bad
+    mov r15, rax
+    dec ebp
+    jmp .Lvalidate_exports
+.Lvalidate_import_start:
+    mov [r12 + NL_IMPORTS], r15
+    mov ebp, [rbx + 20]
+.Lvalidate_imports:
+    test ebp, ebp
+    jz .Lvalidate_reloc_start
+    cmp r15, r14
+    jae .Lvalidate_bad
+    lea rdi, [r15 + 1]
+    movzx ecx, byte ptr [r15]
+    call nl_symbol
+    jc .Lvalidate_bad
+    mov r15, rax
+    dec ebp
+    jmp .Lvalidate_imports
+.Lvalidate_reloc_start:
+    mov [r12 + NL_RELOCS], r15
+    mov eax, [rbx + 24]
+    lea rax, [r15 + rax * 8]
+    cmp rax, r14
+    jne .Lvalidate_bad
+
+.Lvalidate_relocs:
+    cmp r15, r14
+    je .Lvalidate_locals
+    mov eax, [r15]
+    cmp eax, [rbx + 8]
+    jae .Lvalidate_bad
+    mov ecx, [r15 + 4]
+    cmp ecx, [rbx + 20]
+    jae .Lvalidate_bad
+    # Clearing the bit rejects duplicate relocations and leaves local
+    # branches behind for their separate target check.
+    btr dword ptr [NL_BRANCHES], eax
+    jnc .Lvalidate_bad
+    cmp dword ptr [r13 + rax], 0
+    jne .Lvalidate_bad
+    add r15, 8
+    jmp .Lvalidate_relocs
+
+.Lvalidate_locals:
+    xor edx, edx
+    mov ecx, [rbx + 8]
+.Lvalidate_local:
+    bt dword ptr [NL_BRANCHES], edx
+    jnc .Lvalidate_next_local
+    movsxd rax, dword ptr [r13 + rdx]
+    lea rax, [rax + rdx + 4]
+    cmp rax, rcx
+    jae .Lvalidate_bad
+    bt dword ptr [NL_STARTS], eax
+    jnc .Lvalidate_bad
+.Lvalidate_next_local:
+    inc edx
+    cmp edx, ecx
+    jb .Lvalidate_local
+    mov rdi, [r12 + NL_CODE_OUT]
+    mov rsi, r13
+    rep movsb
+    clc
+    jmp .Lvalidate_done
+.Lvalidate_bad:
+    stc
+.Lvalidate_done:
+    pop r15
+    pop r14
+    pop r13
+    pop rbp
+    pop rbx
+    ret
+
+# Validate a counted ASCII symbol and return the next record address.
+# RDI symbol, ECX length, R14 checked end of the object.
+nl_symbol:
+    lea rax, [rcx - 1]
+    cmp rax, 62
+    ja .Lsymbol_bad
+    lea r11, [rdi + rcx]
+    cmp r11, r14
+    ja .Lsymbol_bad
+
+    mov rsi, rdi
+    mov al, [rsi]
+    cmp al, '_'
+    je .Lsymbol_advance
+    or al, 32
+    sub al, 'a'
+    cmp al, 25
+    ja .Lsymbol_bad
+.Lsymbol_advance:
+    inc rsi
+    cmp rsi, r11
+    je .Lsymbol_reserved
+    mov al, [rsi]
+    cmp al, '_'
+    je .Lsymbol_advance
+    sub al, '0'
+    cmp al, 9
+    jbe .Lsymbol_advance
+    add al, '0'
+    or al, 32
+    sub al, 'a'
+    cmp al, 25
+    jbe .Lsymbol_advance
+    jmp .Lsymbol_bad
+
+.Lsymbol_reserved:
+    cmp ecx, 4
+    ja .Lsymbol_ok
+    xor eax, eax
+.Lsymbol_key:
+    shl eax, 8
+    mov al, [rdi + rcx - 1]
+    or al, 32
+    dec ecx
+    jnz .Lsymbol_key
+    lea rdi, [rip + nl_registers]
+    mov ecx, NL_REGISTER_COUNT
+    repne scasd
+    je .Lsymbol_bad
+.Lsymbol_ok:
+    mov rax, r11
+    clc
+    ret
+.Lsymbol_bad:
+    stc
+    ret
+
+# Match the host assembler's instruction_layout encodings. RDI..RDX is a
+# code span; mark instruction and rel32 operand starts in separate bitmaps.
+nl_decode:
+    mov r8, rdi
+    mov r9, rdx
+    mov r10, rdi
+.Ldecode_next:
+    mov rax, r10
+    sub rax, r8
+    bts dword ptr [NL_STARTS], eax
+    mov rdi, r10
+    movzx edx, byte ptr [rdi]
+    xor esi, esi
+    lea eax, [rdx - 0x40]
+    cmp eax, 15
+    ja .Ldecode_opcode
+    test eax, eax
+    jz .Ldecode_invalid
+    test al, 2
+    jnz .Ldecode_invalid
+    mov esi, edx
+    inc rdi
+    cmp rdi, r9
+    jae .Ldecode_invalid
+    movzx edx, byte ptr [rdi]
+
+.Ldecode_opcode:
+    lea rcx, [rdi + 1]
+    lea eax, [rdx - 0xb8]
+    cmp eax, 7
+    jbe .Ldecode_immediate
+    lea eax, [rdx - 0x50]
+    cmp eax, 15
+    jbe .Ldecode_stack
+    cmp dl, 0x89
+    je .Ldecode_registers
+    cmp dl, 0x01
+    je .Ldecode_registers
+    cmp dl, 0x29
+    je .Ldecode_registers
+    cmp dl, 0x31
+    je .Ldecode_registers
+    cmp dl, 0x39
+    je .Ldecode_registers
+    cmp dl, 0x85
+    je .Ldecode_registers
+    test esi, esi
+    jnz .Ldecode_invalid
+    cmp dl, 0x90
+    je .Ldecode_end
+    cmp dl, 0xc3
+    je .Ldecode_end
+    mov al, dl
+    and al, 0xfe
+    cmp al, 0xe8
+    je .Ldecode_branch
+    cmp rcx, r9
+    jae .Ldecode_invalid
+    mov al, [rcx]
+    inc rcx
+    cmp dl, 0xcd
+    je .Ldecode_interrupt
+    cmp dl, 0x0f
+    jne .Ldecode_invalid
+    cmp al, 0x0b
+    je .Ldecode_end
+    sub al, 0x80
+    cmp al, 7
+    jbe .Ldecode_branch
+    sub al, 12
+    cmp al, 3
+    jbe .Ldecode_branch
+    jmp .Ldecode_invalid
+
+.Ldecode_interrupt:
+    cmp al, 0x80
+    jne .Ldecode_invalid
+    jmp .Ldecode_end
+.Ldecode_branch:
+    mov rax, rcx
+    sub rax, r8
+    bts dword ptr [NL_BRANCHES], eax
+    add rcx, 4
+    jmp .Ldecode_end
+.Ldecode_immediate:
+    test esi, 4
+    jnz .Ldecode_invalid
+    add rcx, 4
+    test esi, 8
+    jz .Ldecode_end
+    add rcx, 4
+    jmp .Ldecode_end
+.Ldecode_stack:
+    test esi, esi
+    jz .Ldecode_end
+    cmp esi, 0x41
+    je .Ldecode_end
+    jmp .Ldecode_invalid
+.Ldecode_registers:
+    cmp rcx, r9
+    jae .Ldecode_invalid
+    cmp byte ptr [rcx], 0xc0
+    jb .Ldecode_invalid
+    inc rcx
+.Ldecode_end:
+    cmp rcx, r9
+    mov r10, rcx
+    jb .Ldecode_next
+    ja .Ldecode_invalid
+    clc
+    ret
+.Ldecode_invalid:
+    stc
+    ret
+
+# Validate module-local uniqueness, reject peer export conflicts, resolve
+# all imports, and apply relocations to the private output. R12 is the
+# module being linked and R13 its peer.
+nl_link:
+    push rbx
+    push r15
+    sub rsp, 8
+    mov rbx, [r12 + NL_EXPORTS]
+.Llink_exports:
+    cmp rbx, [r12 + NL_IMPORTS]
+    jae .Llink_imports
+    lea rsi, [rbx + 5]
+    movzx edx, byte ptr [rbx + 4]
+    call nl_find_own_export
+    cmp rax, rbx
+    jne .Llink_bad
+    call nl_find_peer_export
+    test rax, rax
+    jnz .Llink_bad
+    lea rbx, [rsi + rdx]
+    jmp .Llink_exports
+.Llink_imports:
+    cmp rbx, [r12 + NL_RELOCS]
+    jae .Llink_reloc_start
+    lea rsi, [rbx + 1]
+    movzx edx, byte ptr [rbx]
+    mov rdi, [r12 + NL_IMPORTS]
+    mov rcx, [r12 + NL_RELOCS]
+    xor r8d, r8d
+    call nl_find
+    cmp rax, rbx
+    jne .Llink_bad
+    call nl_find_own_export
+    test rax, rax
+    jnz .Llink_bad
+    call nl_find_peer_export
+    test rax, rax
+    jz .Llink_bad
+    lea rbx, [rsi + rdx]
+    jmp .Llink_imports
+
+.Llink_reloc_start:
+    mov r15, [r12 + NL_OBJECT]
+    add r15, [r12 + NL_SIZE]
+.Llink_reloc:
+    cmp rbx, r15
+    jae .Llink_ok
+    mov ecx, [rbx + 4]
+    mov rdi, [r12 + NL_IMPORTS]
+.Llink_import_index:
+    movzx edx, byte ptr [rdi]
+    inc rdi
+    test ecx, ecx
+    jz .Llink_target
+    add rdi, rdx
+    dec ecx
+    jmp .Llink_import_index
+.Llink_target:
+    mov rsi, rdi
+    call nl_find_peer_export
+    test rax, rax
+    jz .Llink_bad
+    mov eax, [rax]
+    add rax, [r13 + NL_CODE_OUT]
+    mov edx, [rbx]
+    add rdx, [r12 + NL_CODE_OUT]
+    sub rax, rdx
+    sub eax, 4
+    mov [rdx], eax
+    add rbx, 8
+    jmp .Llink_reloc
+
+.Llink_ok:
+    clc
+    jmp .Llink_done
+.Llink_bad:
+    stc
+.Llink_done:
+    lea rsp, [rsp + 8]
+    pop r15
+    pop rbx
+    ret
+
+nl_find_own_export:
+    mov rdi, [r12 + NL_EXPORTS]
+    mov rcx, [r12 + NL_IMPORTS]
+    mov r8d, 4
+    jmp nl_find
+nl_find_peer_export:
+    mov rdi, [r13 + NL_EXPORTS]
+    mov rcx, [r13 + NL_IMPORTS]
+    mov r8d, 4
+
+# Search the checked record span RDI..RCX for the name RSI/EDX. R8 is the
+# offset to the record's length byte. Return the first record or zero;
+# preserve the name arguments for the next lookup.
+nl_find:
+    push rsi
+    mov r9, rcx
+    mov r10, rsi
+.Lfind_next:
+    cmp rdi, r9
+    jae .Lfind_missing
+    movzx eax, byte ptr [rdi + r8]
+    lea r11, [rdi + r8 + 1]
+    cmp eax, edx
+    jne .Lfind_advance
+    push rdi
+    mov rdi, r11
+    mov rsi, r10
+    mov ecx, edx
+    repe cmpsb
+    pop rdi
+    je .Lfind_hit
+.Lfind_advance:
+    lea rdi, [r11 + rax]
+    jmp .Lfind_next
+.Lfind_hit:
+    mov rax, rdi
+    jmp .Lfind_done
+.Lfind_missing:
+    xor eax, eax
+.Lfind_done:
+    pop rsi
+    ret
+
+nl_registers:
+    .ascii "eax\0ecx\0edx\0ebx\0esp\0ebp\0esi\0edi\0"
+    .ascii "r8d\0r9d\0r10dr11dr12dr13dr14dr15d"
+    .ascii "rax\0rcx\0rdx\0rbx\0rsp\0rbp\0rsi\0rdi\0"
+    .ascii "r8\0\0r9\0\0r10\0r11\0r12\0r13\0r14\0r15\0"
+nl_registers_end:
+.if (nl_registers_end - nl_registers) != NL_REGISTER_COUNT * 4
+    .error "native linker register table size mismatch"
+.endif
+
+nl_image_end:

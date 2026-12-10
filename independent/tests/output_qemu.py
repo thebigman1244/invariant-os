@@ -102,7 +102,7 @@ def check_output(configuration, scratch, image, timeout, evidence):
     inspect = (b"run inspect.ivx /notes/out.bin", b"Exit status 0x004a")
     unscoped = (b"run slice.ivx source.bin", b"Exit status 0x004b")
     cant_run = b"Cannot run file"
-    usage = b"Usage: run <program> [<source> [<output>]]"
+    usage = b"Usage: run <program> [<source> [<output> [<aux-source>]]]"
     invalid_image = (b"run /protected.bin source.bin /notes/slice.bin", cant_run)
     unused_grant = (b"run inspect.ivx /notes/out.bin /notes/slice.bin", b"Exit status 0x004a")
     write_log = installed_session(launcher, [
@@ -113,7 +113,7 @@ def check_output(configuration, scratch, image, timeout, evidence):
         (b"run transform.ivx source.bin /notes/missing.bin", cant_run),
         (b"cat /notes/missing.bin", b"Cannot open file"),
         (b"run transform.ivx source.bin out.bin", usage),
-        (transform + b" extra", usage),
+        (transform + b" extra another", usage),
         (transform, b"Exit status 0x0049"),
         inspect,
         # Failed admission and exit without a commit must both close the grants.

@@ -60,8 +60,8 @@ checks, including handle ownership and instance grants.
 
 The volume route validates and maps the same kernel-owned IVX1 snapshot.
 Its child receives a separate address space, no trusted built-in role, and
-no implicit VFS or IPC grants. A scoped console launch can transfer one
-selected read handle and an optional typed replacement handle. The
+no implicit VFS or IPC grants. A scoped console launch can transfer up to two
+selected read handles and one optional typed replacement handle. The
 replacement handle covers a single existing file in the selected writable
 directory. The executable is still checked by
 the common volume gate. Typed volumes can hold an IVX1 image up to one

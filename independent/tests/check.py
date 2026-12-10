@@ -34,6 +34,7 @@ from locals_qemu import check_locals_console
 from loops_qemu import check_loops_console
 from native_assembler_qemu import check_native_assembler
 from native_install_qemu import check_native_install
+from native_linker_qemu import check_native_linker
 from output_qemu import check_output
 from directory_qemu import check_directory_volumes
 from surface_input_qemu import check_surface_input
@@ -700,6 +701,8 @@ def main():
                          args.timeout, args.evidence_dir)
             check_native_assembler(configuration, scratch / "native-assembler", console_image,
                                    clang, args.timeout, args.evidence_dir)
+            check_native_linker(configuration, scratch / "native-linker", console_image,
+                                clang, args.timeout, args.evidence_dir)
             check_export(configuration, scratch / "console-export", console_image,
                          args.timeout, args.evidence_dir)
             check_directory_volumes(configuration, scratch / "typed-volume", console_image,
