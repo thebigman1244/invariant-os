@@ -3,9 +3,9 @@
 The host assembler converts a small Intel-style x86-64 subset into either
 a standalone IVX1 executable or a relocatable IVXO object. The linker combines
 IVXO objects into an IVX1 executable. Those tools run on host Python.
-The native assembler runs inside Invariant OS and emits standalone IVX1
-from a selected source file. Clang bootstraps that tool and still builds
-the operating system's loader and kernel.
+The guest assembler emits standalone IVX1 or IVXO. The guest linker
+combines two selected IVXO modules in the guest. Clang bootstraps both
+native tools and still builds the operating system's loader and kernel.
 
 ## Run the example
 
@@ -64,7 +64,8 @@ The guest assembler supports the instruction table below for standalone
 IVX1. It accepts ASCII identifiers, spaces and tabs, LF and CRLF lines,
 and both comment styles. It resolves forward and backward branches in
 two passes. The source and completed IVX1 can each be up to 2,048 bytes,
-with up to 64 labels. Object directives and IVXO linking remain host-side.
+with up to 64 labels. Start the source with `.object` to emit IVXO
+instead of a standalone executable.
 Status 1 indicates malformed, unresolved, or oversized source. A source
 error preserves the prior output. Status 2 indicates a source or output
 grant or I/O failure.
@@ -111,7 +112,49 @@ The assembler supports register operands, literals, and direct label
 branches in a single code section. Memory operands and data directives are
 outside the supported instruction subset.
 
-## Assemble and link multiple modules
+## Assemble and link modules in the guest
+
+To produce IVXO, put `.object` on the first nonempty, noncomment line.
+Then use the same `.global` and `.extern` directives as the host
+assembler. An object may declare an entry point. Exactly one object
+in the link must declare it.
+
+From `independent/`, create a typed volume with both tools and both
+source files.
+
+```sh
+mkdir -p build/native-link-tree/notes
+python3 tools/build_native_assembler.py build/native-link-tree/assembler.ivx
+python3 tools/build_native_linker.py build/native-link-tree/linker.ivx
+{ printf '.object\n'; cat language/examples/linked-main.asm; } > build/native-link-tree/main.asm
+{ printf '.object\n'; cat language/examples/linked-add.asm; } > build/native-link-tree/add.asm
+: > build/native-link-tree/notes/main.ivo
+: > build/native-link-tree/notes/add.ivo
+: > build/native-link-tree/notes/linked.ivx
+python3 tools/mkvolume.py build/native-link.raw --tree build/native-link-tree --expanded
+python3 tools/build.py --console
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/native-link.raw --export-volume build/native-link-saved.raw
+```
+
+In the guest, assemble the two modules, link them, and run the result.
+
+```text
+run assembler.ivx main.asm /notes/main.ivo
+run assembler.ivx add.asm /notes/add.ivo
+run linker.ivx /notes/main.ivo /notes/linked.ivx /notes/add.ivo
+run /notes/linked.ivx
+exit
+```
+
+The linker reads the two input objects in the order given, with the
+output path between them. Each object and the final image can be up to
+2,048 bytes. Status 0 means the guest saved the linked image. Status 1
+means invalid objects or an unresolved link, and status 2 means a grant
+or I/O failure. Invalid input preserves the previous output. The sample
+executable exits with status 73. The QEMU bundle includes the
+preformatted example at `independent/build/examples/native-link.raw`.
+
+## Assemble and link multiple modules on the host
 
 Use `--object` for modules. Declare a defined label with `.global name` to
 export it. Declare `.extern name` to branch to a global label in another

@@ -54,6 +54,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Ring-3 UDP grant | Profile 30 checks ownership, length and span rejection before I/O, single use, exact payload copy, and unchanged output on checksum or capacity failure |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Surface pointer focus | Profile 31 verifies owner-only clicks and local motion, release beyond the tile, focus clearing, clipped pointer pixels and fault cleanup, and no-VGA denial |
+| Guest object assembly and linking | Exact IVXO and both linked images, malformed and unresolved rejection, and execution after a read-only cold boot |
 | Guest assembler | Exact hosted byte parity, checked source boundary, malformed-input preservation, and execution after cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
@@ -67,7 +68,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 104 host unit tests
-and 91 verification pass markers at code commit `bd5d492`. The markers cover
+and 92 verification pass markers at code commit `6d98f91`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -139,6 +140,13 @@ Separate QEMU runs compare all register names and supported opcode forms
 with the hosted assembler and exercise the bundle's preformatted example.
 The transcripts are `native-assembler-forms.txt` and
 `native-assembler-example.txt`.
+
+The guest-linker fixture first assembles both modules, then links them
+in each order. Both objects and both executables match the hosted
+toolchain byte for byte. Missing grants, an incomplete object, and an
+unresolved import preserve the previous executable. The guest reboots
+the exported disk read-only and runs the saved result. The transcript
+is `native-linker.txt`.
 
 The editor suite checks undo after append, replacement, and deletion. A
 failed line command and a rejected empty-file save preserve the pending
