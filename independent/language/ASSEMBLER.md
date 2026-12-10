@@ -328,16 +328,18 @@ when either term is imported. Two local symbols are resolved during
 assembly. `lea r64, [rip + symbol]` can use an imported symbol. A V2
 object can export its endpoint, and the headed object can export offset
 zero as the image base. Both boundaries can be used in address
-computations. They are invalid call targets.
+computations. They are invalid branch targets.
 
 Each eight-byte V2 relocation holds a 16-bit field offset, an 8-bit kind,
 an 8-bit flag field, and two 16-bit operands. Kind 0 is a near call.
 Kind 1 is a signed difference. Kind 2 is a 64-bit RIP-relative LEA.
-For a call or LEA, flags and the second operand are zero and the first
-operand is an import index. A difference uses flag bits 0 and 1 to
-mark which operands refer to imports. Each other operand is a local
-payload offset. Unused flag bits are zero. Both instruction relocations
-are relative to the end of their four-byte fields. Difference records
+Kind 3 is a near jump and kind 4 is a near conditional jump. The
+`--kernel` assembler emits kinds 3 and 4 for direct branches to imports.
+For instruction relocations, flags and the second operand are zero and
+the first operand is an import index. A difference uses flag bits 0 and
+1 to mark which operands refer to imports. Each other operand is a local
+payload offset. Unused flag bits are zero. Instruction relocations are
+relative to the end of their four-byte fields. Difference records
 store exactly the signed first address minus the second.
 
 The linker accepts up to 28 imports and exports combined and 256
@@ -490,6 +492,28 @@ private user mappings, run the original heap checks and render the
 original GOP calibration. The probe halts after reporting success.
 Follow the [V6 installation workflow](../docs/INSTALLATION.md#install-the-privileged-memory-probe)
 to boot the packaged image from an installed disk.
+
+### Build the CPU probe
+
+The CPU seed uses the same kernel assembler, bundler, linker, and disk
+packager. It also contains `vector-table.ivx`, which reads a 16-byte
+`IVCV` manifest with version, slot width, and exception error-code mask.
+The tool emits all 256 vector slots and one external jump to the common
+handler. The manifest in the seed uses the layout from
+`kernel/cpu-layout.inc`.
+
+Run the read-only CPU probe shipped in the QEMU bundle from
+`independent/`.
+
+```sh
+python3 tools/run_qemu.py --installed-disk build/installed/native-cpu.raw
+```
+
+The probe exercises the original panic handler and intentionally halts
+after printing page fault vector 14. Press Ctrl+C to close QEMU.
+Use the [CPU test](../tests/native_cpu_qemu.py)
+for the full V6 build sequence, including the separate interrupt-return
+probe.
 
 ### Run the two-page example
 

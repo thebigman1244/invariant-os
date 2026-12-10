@@ -2,6 +2,13 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added kernel assembler and linker support for external jump and
+  conditional-branch relocations. The guest builds the original CPU
+  setup and fault code, generates all 256 interrupt slots, and installs
+  a combined CPU and memory probe that cold-boots in QEMU.
+- Extended the planned owner-authorized execution design with launch
+  commit and rollback requirements for per-instance grants.
+
 - Added a kernel assembler profile for privileged instruction forms and
   16 KiB IVKO v2 objects. The guest now assembles, links, and installs
   the original frame allocator, paging, heap, and framebuffer probe.

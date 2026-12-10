@@ -183,12 +183,28 @@ native_encode:
     xor r8d, r8d
     cmp r13b, 0xe8
     je .Lencode_kernel_reloc_kind
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp r13b, 0xe9
+    je .Lencode_kernel_jmp
+    mov eax, r13d
+    and eax, 0xf0ff
+    cmp eax, 0x800f
+    je .Lencode_kernel_jcc
+.endif
     cmp r13b, 0x8d
     jne .Lencode_bad
     lea rax, [rsp + 3]
     cmp rbx, rax
     jne .Lencode_bad
     mov r8d, NAS_KERNEL_RELOC_LEA
+.ifdef INVARIANT_NATIVE_KERNEL
+    jmp .Lencode_kernel_reloc_kind
+.Lencode_kernel_jmp:
+    mov r8d, NAS_KERNEL_RELOC_JMP
+    jmp .Lencode_kernel_reloc_kind
+.Lencode_kernel_jcc:
+    mov r8d, NAS_KERNEL_RELOC_JCC
+.endif
 .Lencode_kernel_reloc_kind:
     movzx r9d, word ptr [r10 + NAS_DECL_INDEX]
     mov eax, ebx
@@ -224,6 +240,10 @@ native_encode:
     je .Lencode_unary_group
     cmp ecx, 20
     je .Lencode_sfence
+    cmp ecx, 21
+    je .Lencode_descriptor_table
+    cmp ecx, 22
+    je .Lencode_task_register
 .endif
     cmp ecx, 16
     je .Lencode_setc
@@ -251,6 +271,37 @@ native_encode:
     mov byte ptr [rbx + 2], 0xf8
     add rbx, 3
     jmp .Lencode_done
+
+.Lencode_descriptor_table:
+    mov rdi, r14
+    mov rsi, r15
+    call native_memory
+    jc .Lencode_bad
+    test ecx, ecx
+    jnz .Lencode_bad
+    mov r12d, r13d
+    mov r13d, NAS_OPCODE_ESCAPE | 0x01
+    jmp .Lencode_memory
+
+.Lencode_task_register:
+    mov rdi, r14
+    mov rsi, r15
+    call native_register
+    jc .Lencode_bad
+    sub eax, 32
+    cmp eax, 15
+    ja .Lencode_bad
+    test eax, 8
+    jz .Lencode_task_opcode
+    mov byte ptr [rbx], 0x41
+    inc rbx
+.Lencode_task_opcode:
+    and eax, 7
+    or al, 0xd8  # ModRM /3, register operand
+    mov word ptr [rbx], 0x000f
+    mov [rbx + 2], al
+    add rbx, 3
+    jmp .Lencode_done
 .endif
 .Lencode_raw_fixed:
     xor ecx, ecx
@@ -271,7 +322,12 @@ native_encode:
     xor esi, esi
     call native_rex
     jc .Lencode_bad
+.ifdef INVARIANT_NATIVE_KERNEL
+    mov byte ptr [rbx], 0x0f
+    mov [rbx + 1], r13b
+.else
     mov word ptr [rbx], 0x920f
+.endif
     and r12d, 7
     or r12d, 0xc0
     mov [rbx + 2], r12b
@@ -340,9 +396,16 @@ native_encode:
     jc .Lencode_bad
     test edx, edx
     jnz .Lencode_bad
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp rax, 255
+    ja .Lencode_bad
+    mov byte ptr [rbx], 0xcd
+    mov [rbx + 1], al
+.else
     cmp rax, 128
     jne .Lencode_bad
     mov word ptr [rbx], 0x80cd
+.endif
     add rbx, 2
     jmp .Lencode_done
 .Lencode_stack:
@@ -573,6 +636,9 @@ native_encode:
     mov r12d, eax
     mov rdi, r14
     mov rsi, r15
+    call native_trim
+    call native_register
+    jnc .Lencode_bit_register
     call native_encode_value
     jc .Lencode_bad
     test edx, edx
@@ -593,6 +659,26 @@ native_encode:
     add rbx, 4
     jmp .Lencode_done
 
+.Lencode_bit_register:
+    cmp eax, 31
+    ja .Lencode_bad
+    mov edx, eax
+    xor edx, r12d
+    test edx, 0x10
+    jnz .Lencode_bad
+    mov r14d, eax
+    mov edi, r12d
+    mov esi, eax
+    call native_rex
+    and r12d, 7
+    and r14d, 7
+    lea eax, [r12 + r14 * 8 + 0xc0]
+    mov byte ptr [rbx], 0x0f
+    mov [rbx + 1], r13b
+    mov [rbx + 2], al
+    add rbx, 3
+    jmp .Lencode_done
+
 .Lencode_movabs:
     call native_register
     jc .Lencode_bad
@@ -607,6 +693,8 @@ native_encode:
     jmp .Lencode_move_literal
 
 .Lencode_control_operands:
+    call native_segment_name
+    jnc .Lencode_to_segment
     call native_control_name
     jnc .Lencode_to_control
     push rdi
@@ -648,6 +736,56 @@ native_encode:
 .Lencode_control_fallback:
     mov ecx, 3
     jmp .Lencode_general_pair
+
+.Lencode_to_segment:
+    mov r12d, eax
+    mov rdi, r14
+    mov rsi, r15
+    call native_trim
+    call native_register
+    jc .Lencode_bad
+    sub eax, 32
+    cmp eax, 15
+    ja .Lencode_bad
+    mov byte ptr [rbx], 0x66
+    inc rbx
+    test eax, 8
+    jz .Lencode_segment_opcode
+    mov byte ptr [rbx], 0x41
+    inc rbx
+.Lencode_segment_opcode:
+    and eax, 7
+    lea eax, [rax + r12 * 8 + 0xc0]
+    mov byte ptr [rbx], 0x8e
+    mov [rbx + 1], al
+    add rbx, 2
+    jmp .Lencode_done
+
+# CS is never a destination for MOV. The index is the segment encoding.
+native_segment_name:
+    lea rax, [rdi + 2]
+    cmp rax, rsi
+    jne .Lsegment_name_bad
+    mov ax, [rdi]
+    or ax, 0x2020
+    lea r8, [rip + native_segment_names]
+    xor ecx, ecx
+.Lsegment_name_next:
+    cmp ax, [r8 + rcx * 2]
+    je .Lsegment_name_ok
+    inc ecx
+    cmp ecx, 6
+    jb .Lsegment_name_next
+.Lsegment_name_bad:
+    stc
+    ret
+.Lsegment_name_ok:
+    mov eax, ecx
+    clc
+    ret
+
+native_segment_names:
+    .ascii "es\0\0ssdsfsgs"
 
 # RDI..RSI is a trimmed name. This profile admits CR0, CR2, and CR3.
 native_control_name:
@@ -2034,7 +2172,11 @@ native_mnemonics:
 .ifdef INVARIANT_NATIVE_INCLUDE
     native_mnemonic clc, 10, 0xf8
     native_mnemonic stc, 10, 0xf9
+.ifdef INVARIANT_NATIVE_KERNEL
+    native_mnemonic setc, 16, 0x92
+.else
     native_mnemonic setc, 16, 0
+.endif
     native_mnemonic cld, 10, 0xfc
     native_mnemonic cli, 10, 0xfa
     native_mnemonic hlt, 10, 0xf4
@@ -2062,6 +2204,13 @@ native_mnemonics:
     native_mnemonic adc, 3, 0x11, 0xd0
     native_mnemonic xchg, 3, 0x87
     native_mnemonic sfence, 20, 0xae, 0x0f
+    native_mnemonic lgdt, 21, 2
+    native_mnemonic lidt, 21, 3
+    native_mnemonic ltr, 22, 0
+    native_mnemonic retfq, 10, 0x48, 0xcb
+    native_mnemonic iretq, 10, 0x48, 0xcf
+    native_mnemonic int3, 10, 0xcc
+    native_mnemonic sete, 16, 0x94
 .endif
     native_mnemonic in, 13, 0xec
     native_mnemonic out, 13, 0xee

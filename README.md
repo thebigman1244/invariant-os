@@ -206,9 +206,10 @@ exit. Current coverage is single-CPU with a limited syscall and device surface.
 See [security scope](SECURITY.md). A separate development image can deny
 volume launches at startup, from the desktop, and from the console,
 including commands with scoped file arguments. The planned owner-authorized mode
-will require installation-specific package approval and will offer fresh
-authorization for each launch in strict mode. The planned Invariant Authority
-app depends on verified boot and a protected approval and authentication path.
+will bind installation-specific package approval to the exact executable and
+its authorized capabilities. Strict mode will require fresh authorization for
+each launch. The planned Invariant Authority app depends on verified boot
+and a protected approval and authentication path.
 The kernel will still check each application instance’s capability grants.
 Guest build tools can write executables through scoped file grants. The planned
 mode will require a separate approval decision for the compiled artifact.
@@ -234,9 +235,9 @@ See the [testing guide](independent/docs/TESTING.md).
 The [next-steps document](independent/docs/NEXT-STEPS.md) tracks work on
 storage, native applications, graphics, networking, installation, and the
 self-hosted toolchain. It also tracks the prerequisites for
-owner-authorized execution, including authenticated policy storage and
-verified boot. See the [changelog](CHANGELOG.md) and
-[contributing guide](CONTRIBUTING.md).
+owner-authorized execution, including launch-time capability commit,
+authenticated policy storage, and verified boot. See the
+[changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md).
 
 Invariant OS is licensed under the [MIT License](LICENSE). The earlier
 Debian/KDE prototype is preserved in the

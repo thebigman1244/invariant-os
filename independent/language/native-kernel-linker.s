@@ -11,6 +11,8 @@
 .equ KL_CALL32, 0
 .equ KL_DIFF32, 1
 .equ KL_LEA32, 2
+.equ KL_JMP32, 3
+.equ KL_JCC32, 4
 .equ KL_LEFT_IMPORT, 1
 .equ KL_RIGHT_IMPORT, 2
 .equ KL_IMPORT_FLAGS, KL_LEFT_IMPORT | KL_RIGHT_IMPORT
@@ -479,16 +481,12 @@ kl_parse:
 .Lparse_fixup_v2:
     movzx eax, word ptr [KL_INPUT]
     movzx ecx, byte ptr [KL_INPUT + 2]
+    cmp ecx, KL_JCC32
+    ja .Lparse_bad
     cmp ecx, KL_DIFF32
     je .Lparse_difference
-    ja .Lparse_lea
-    mov edx, 1
-    jmp .Lparse_pc_relative
-.Lparse_lea:
-    cmp ecx, KL_LEA32
-    jne .Lparse_bad
-    mov edx, 3
-.Lparse_pc_relative:
+    lea rdx, [rip + kl_relocation_prefixes]
+    movzx edx, byte ptr [rdx + rcx]
     cmp byte ptr [KL_INPUT + 3], 0
     jne .Lparse_bad
     cmp word ptr [KL_INPUT + 6], 0
@@ -547,15 +545,26 @@ kl_parse:
     cmp r10d, 4
     je .Lparse_fixup_checked
     cmp r10d, 5
-    jne .Lparse_lea_prefix
-    cmp byte ptr [KL_INPUT], 0xe8
-    jne .Lparse_bad
-    jmp .Lparse_fixup_checked
-.Lparse_lea_prefix:
+    je .Lparse_near_prefix
+    cmp r10d, 6
+    je .Lparse_jcc_prefix
     # Accept REX.W with optional R, then LEA with a RIP-relative ModRM.
     mov eax, [KL_INPUT]
     and eax, 0x00c7fffb
     cmp eax, 0x00058d48
+    jne .Lparse_bad
+    jmp .Lparse_fixup_checked
+.Lparse_near_prefix:
+    cmp byte ptr [r13 + 2], KL_JMP32
+    sete al
+    add al, 0xe8
+    cmp byte ptr [KL_INPUT], al
+    jne .Lparse_bad
+    jmp .Lparse_fixup_checked
+.Lparse_jcc_prefix:
+    movzx eax, word ptr [KL_INPUT]
+    and eax, 0xf0ff
+    cmp eax, 0x800f
     jne .Lparse_bad
 .Lparse_fixup_checked:
     add r13, 8
@@ -592,6 +601,13 @@ kl_parse:
     pop rbp
     pop rbx
     ret
+
+# Instruction bytes before each relocation field, indexed by wire kind.
+kl_relocation_prefixes:
+    .byte 1, 0, 3, 1, 2
+.if (. - kl_relocation_prefixes) != KL_JCC32 + 1
+    .error "IVKO relocation kinds do not match the prefix table"
+.endif
 
 # R12 current module. Resolve imports and replace the fixup
 # records with final global offsets and displacements.
@@ -649,8 +665,8 @@ kl_resolve:
     call kl_import_value
     test edx, edx
     jns .Lresolve_pc_targets
-    cmp byte ptr [rbx + 2], KL_CALL32
-    je .Lresolve_bad
+    cmp byte ptr [rbx + 2], KL_LEA32
+    jne .Lresolve_bad
     and edx, ~KL_BOUNDARY
 .Lresolve_pc_targets:
     mov r15d, edx

@@ -5,6 +5,8 @@ experimental console and desktop can run structurally valid IVX1 or IVX2 files
 from disk. A development build option denies volume-based launches while
 keeping cataloged embedded programs available. Installation signing identity,
 owner approval, fresh launch authorization, and verified boot remain future work.
+Stage A is underway. The existing launch and memory boundaries are the basis
+for Stage B. An enforcing installation is still a design target.
 
 ## Security invariant and threat model
 
@@ -189,11 +191,28 @@ to make the task runnable and count the launch. Preparation and publication
 run with interrupts masked on the current single CPU. Early bootstrap probes
 use their separately audited execution path.
 
-A future protected launch transaction must serialize the final policy check,
-single-use grant consumption, and publication. A policy change or preparation
-failure must leave no runnable task or transferred authority. Denial and
-failure tests should retry using the same task and capability slots to verify
-rollback, including guest exit after a successful launch.
+### Launch transaction
+
+Use two kernel decision points. At admission, verify the immutable executable
+snapshot and establish the approved scope before reserving task resources. At
+publication, confirm that policy and revocation state still match the decision.
+For strict mode, check the grant's expiry and consume it in the same
+synchronization boundary that publishes the child. If an owner must interact
+with the approval interface, keep that interaction outside the scheduler's
+interrupt-masked section. Recheck the identity and policy when the request
+returns.
+
+Keep proposed grants private until the launch commits. Today scoped launch
+changes handle ownership before calling `tasks_publish`, whose first
+publication of a valid prepared task cannot fail on the current single CPU.
+Before adding a fallible final policy decision, either move those ownership
+changes into the commit section or give the preparation path explicit
+rollback. A denied request must leave the caller's handles intact and release
+any reserved task, address-space, PID, and display resources. Test that the
+same slots can be reused. Also test a revocation between admission and
+publication and concurrent attempts with one grant. A later multicore
+scheduler will need synchronization around both policy state and task
+publication. Local interrupt masking protects only the current CPU.
 
 Keep shared libraries, scripts, plugins, JIT, debugging writes, and runtime
 code generation unavailable in strict configurations until their admission
@@ -241,6 +260,15 @@ new identity and explicit reapproval. An owner who loses every valid key and
 all recovery material may lose the ability to unlock encrypted data or
 administer the installation. Universal passwords or shared recovery keys would
 undermine per-install ownership.
+
+An enforcing installer must establish the installation identity, initial
+policy, and a recovery method before it enables ordinary launches. Separate
+the credential used for routine approval from the authority that can replace
+the trust anchors. Record key purpose and trust epoch so a retired key is
+accepted only where an authenticated transition explicitly allows it. Test a
+cloned VM as a separate installation, as well as restoration of an existing
+installation to an older snapshot. Those operations have different identity
+and rollback requirements.
 
 ## Trusted boot and owner interaction
 

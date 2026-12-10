@@ -126,9 +126,11 @@ offsets and sizes. The default allow and deny catalog probes now compile
 and pack their IVX1 inputs in V6 before assembling and linking the original
 process probe and init services. A separate V6 path builds, packages and
 installs the original frame allocator, paging, heap, MMIO and framebuffer
-core. The complete kernel still needs guest-produced CPU tables and
-handlers, privileged process and scheduler modules, drivers, and the
-entry code that connects them.
+core. The CPU probe extends that path with the original descriptor table
+setup and kernel fault handler plus a guest-generated interrupt table.
+Build the privileged process and scheduler modules next so the CPU fault
+handler can exercise the real CPL3 termination path. The complete kernel
+still needs guest-built drivers and the entry code that connects them.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4
@@ -158,6 +160,10 @@ exercise their rejection and cleanup in QEMU before exposing them in an
 enforcing configuration. Scheduled launches now install grants before making
 the task runnable. When adding strict launch decisions, use that boundary to
 validate and consume a single-use authorization before publication.
+Move scoped handle ownership changes into that commit section, or make them
+reversible, before adding a policy check that can fail after task preparation.
+Test policy revocation during preparation and reuse of the reserved resources
+after a denied launch.
 
 Preserve the boundary between writing a program and launching it as the
 guest toolchain grows. A compiler with a writable destination can publish
