@@ -38,7 +38,6 @@ sum:
     lea r9, [r13 + rbp]
     xor ecx, ecx
     xor ebx, ebx
-    mov edi, 1
 sum_next:
     lea r8, [r13 + rcx * 4]
     cmp r8, r9
@@ -48,7 +47,7 @@ sum_next:
     ja failure
     mov edx, dword ptr [r13 + rcx * 4]
     add rbx, rdx
-    add ecx, edi
+    add ecx, 1
     jmp sum_next
 
 publish:

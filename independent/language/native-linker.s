@@ -387,12 +387,22 @@ nl_decode:
     je .Ldecode_memory_only
     cmp dl, 0x01
     je .Ldecode_registers
+    cmp dl, 0x09
+    je .Ldecode_registers
+    cmp dl, 0x21
+    je .Ldecode_registers
     cmp dl, 0x29
     je .Ldecode_registers
     cmp dl, 0x31
     je .Ldecode_registers
     cmp dl, 0x85
     je .Ldecode_registers
+    cmp dl, 0x81
+    je .Ldecode_alu_immediate
+    cmp dl, 0x83
+    je .Ldecode_alu_immediate
+    cmp dl, 0xf7
+    je .Ldecode_alu_immediate
     test esi, esi
     jnz .Ldecode_invalid
     cmp dl, 0x90
@@ -440,6 +450,38 @@ nl_decode:
     add rcx, 4
     test esi, 8
     jz .Ldecode_end
+    add rcx, 4
+    jmp .Ldecode_end
+.Ldecode_alu_immediate:
+    test esi, 6  # REX.R/X do not encode operands in these register forms.
+    jnz .Ldecode_invalid
+    cmp rcx, r9
+    jae .Ldecode_invalid
+    movzx eax, byte ptr [rcx]
+    cmp al, 0xc0
+    jb .Ldecode_invalid
+    and eax, 0x38
+    inc rcx
+    cmp dl, 0xf7
+    je .Ldecode_test_immediate
+    cmp eax, 0x10  # Exclude ADC and SBB from the supported Group 1 forms.
+    je .Ldecode_invalid
+    cmp eax, 0x18
+    je .Ldecode_invalid
+    cmp dl, 0x83
+    je .Ldecode_consume_byte
+    lea rdi, [rcx + 4]
+    cmp rdi, r9
+    ja .Ldecode_invalid
+    mov eax, [rcx]
+    add eax, 128
+    cmp eax, 255
+    jbe .Ldecode_invalid  # Use 83 when the signed immediate fits one byte.
+    mov rcx, rdi
+    jmp .Ldecode_end
+.Ldecode_test_immediate:
+    test eax, eax
+    jnz .Ldecode_invalid  # Only TEST uses the supported /0 encoding.
     add rcx, 4
     jmp .Ldecode_end
 .Ldecode_stack:

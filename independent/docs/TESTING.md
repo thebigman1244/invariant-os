@@ -61,6 +61,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest object assembly and linking | Exact IVXO and both linked images, malformed and unresolved rejection, and execution after a read-only cold boot |
 | Guest RIP-relative assembly | Forward and backward labels, external memory references, both link orders, code-page protection, and rejection before output publication |
 | Guest named constants | Exact hosted IVX2 and IVXO bytes, checked arithmetic and grouping bounds, kernel declarations, the console's original file-close routine, preserved output on rejection, and cold boot |
+| Guest register-immediate ALU | Short and full immediates, both register widths, the console's character filter, exact IVX2 and IVXO bytes, and preserved output when assembly or linking rejects input |
 | Guest assembler indexed operands | All four scales, SIB and REX.X restrictions, hosted parity, linked execution, and cold boot |
 | Guest assembler memory operands | Scoped binary load/store and comparison, exact hosted standalone and linked bytes, malformed SIB rejection, and cold boot |
 | Guest IVX2 assembler | Exact 8,192-byte source and output, hosted byte parity, invalid profile and output rejection, and execution from the second code page after reboot |
@@ -191,6 +192,15 @@ signed division and shifts, and eight nested groups. Division by zero,
 signed division overflow, shift overflow and invalid shift counts, and
 a ninth group preserve the prior executable. The transcript is
 `native-assembler-constants.txt`.
+
+The register-immediate fixture assembles both forms of the add, subtract,
+logic, and compare immediates, and the full-width `test` immediate. It
+checks the console's existing character filter and runs an independently
+assembled module pair through the guest linker. Both executables run
+again after cold boot. The linkers validate instruction lengths, allowed
+opcode extensions, and canonical prefixes and immediate sizes. Invalid
+sources and objects preserve the previous output. The transcript is
+`native-assembler-alu.txt`.
 
 The bundled page copy separately verifies exact short and full-page binary
 copies, refusal of an oversized source, and use of the saved executable

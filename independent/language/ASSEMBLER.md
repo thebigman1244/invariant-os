@@ -112,9 +112,9 @@ the same width.
 | Instructions | Operands |
 | --- | --- |
 | `mov` | Two registers of the same width, a register and an integer literal or named constant, or a register and a memory operand in either order |
-| `cmp` | Two registers of the same width, or a register and a memory operand in either order |
+| `cmp` | Two registers of the same width, a register and an immediate, or a register and a memory operand in either order |
 | `lea` | A 32-bit or 64-bit destination register and a memory operand |
-| `add`, `sub`, `xor`, `test` | Two registers of the same width |
+| `add`, `sub`, `and`, `or`, `xor`, `test` | Two registers of the same width or a register and an immediate |
 | `push`, `pop` | One 64-bit register |
 | `jmp`, `call`, `je`, `jne`, `jl`, `jle`, `jg`, `jge`, `jb`, `jbe`, `ja`, `jae`, `jo`, `jno` | A direct label |
 | `int` | The syscall vector `0x80` as a literal or named constant |
@@ -128,6 +128,14 @@ Literals use decimal or the `0x` hexadecimal prefix with an optional sign.
 An N-bit destination accepts values from `-(2**(N - 1))` through `2**N - 1`.
 Negative values are stored in two's complement. Arithmetic and stack use
 follow x86-64 behavior and are the assembly programmer's responsibility.
+
+For arithmetic, bitwise operations, comparisons, and `test`, an
+immediate can be a literal or an earlier constant. A 32-bit register
+accepts a signed or unsigned 32-bit value. A 64-bit register accepts a
+signed 32-bit value that the CPU sign-extends. The assembler emits an
+8-bit immediate when sign extension produces the same operand, and
+otherwise emits a 32-bit immediate. The `test` instruction always uses
+a 32-bit immediate. These forms take a register destination.
 
 ### Named constants
 
@@ -174,7 +182,7 @@ start:
 ```
 
 A named value uses the same operand bounds as a literal. Names can replace
-the immediate in `mov` or `int` and the final displacement in a
+the immediate in the instructions above and the final displacement in a
 base-register address. RIP-relative operands still reference instruction
 labels or IVXO imports.
 

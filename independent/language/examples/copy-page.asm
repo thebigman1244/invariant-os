@@ -39,15 +39,14 @@ copy:
     xor ecx, ecx
     mov r8, r13
     mov r9, r14
-    mov edi, COPY_STRIDE
 copy_next:
     cmp rcx, rbp
     jae publish
     mov rax, qword ptr [r8]
     mov qword ptr [r9], rax
-    add r8, rdi
-    add r9, rdi
-    add rcx, rdi
+    add r8, COPY_STRIDE
+    add r9, COPY_STRIDE
+    add rcx, COPY_STRIDE
     jmp copy_next
 
 publish:

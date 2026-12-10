@@ -190,7 +190,7 @@ native_encode:
     cmp r13b, 0x39
     je .Lencode_parse_right_memory
     cmp r13b, 0x8d
-    jne .Lencode_bad
+    jne .Lencode_alu_literal
 .Lencode_parse_right_memory:
     call native_memory
     jc .Lencode_move_literal
@@ -206,7 +206,7 @@ native_encode:
 
 .Lencode_move_literal:
     cmp r13b, 0x89
-    jne .Lencode_bad
+    jne .Lencode_alu_literal
     call native_operand_value
     jc .Lencode_bad
     test r12d, 16
@@ -246,6 +246,59 @@ native_encode:
 .Lencode_qword:
     mov [rbx], r14
     add rbx, 8
+    jmp .Lencode_done
+
+.Lencode_alu_literal:
+    test r13d, 0xff00
+    jz .Lencode_bad
+    call native_operand_value
+    jc .Lencode_bad
+
+    # Negative magnitudes must fit an i32 in either width. Positive
+    # literals may use all 32 bits only for a 32-bit destination.
+    test edx, edx
+    jz .Lencode_alu_positive
+    mov r8d, 0x80000000
+    cmp rax, r8
+    ja .Lencode_bad
+    neg eax
+    jmp .Lencode_alu_emit
+.Lencode_alu_positive:
+    mov r8d, 0xffffffff
+    test r12d, 16
+    jz .Lencode_alu_positive_limit
+    shr r8d, 1
+.Lencode_alu_positive_limit:
+    cmp rax, r8
+    ja .Lencode_bad
+.Lencode_alu_emit:
+    mov r14d, eax
+    mov edi, r12d
+    xor esi, esi
+    call native_rex
+
+    mov eax, r13d
+    shr eax, 8
+    and r12d, 7
+    or eax, r12d
+    mov [rbx + 1], al
+    cmp r13b, 0x85
+    je .Lencode_test_literal
+    movsx eax, r14b
+    cmp eax, r14d
+    jne .Lencode_alu_dword
+    mov byte ptr [rbx], 0x83
+    mov [rbx + 2], r14b
+    add rbx, 3
+    jmp .Lencode_done
+.Lencode_alu_dword:
+    mov byte ptr [rbx], 0x81
+    jmp .Lencode_store_alu_dword
+.Lencode_test_literal:
+    mov byte ptr [rbx], 0xf7
+.Lencode_store_alu_dword:
+    mov [rbx + 2], r14d
+    add rbx, 6
 .Lencode_done:
     mov rax, rbx
     sub rax, rsp
@@ -715,6 +768,7 @@ native_equ_term:
     ret
 
 # Four-byte mnemonic, encoding form, and up to two opcode bytes.
+# ALU pairs use the second byte for the register-immediate ModRM base.
 .macro native_mnemonic word, form, first, second=0
 .Lnative_mnemonic_name\@:
     .ascii "\word"
@@ -733,11 +787,13 @@ native_mnemonics:
     native_mnemonic pop, 2, 0x58
     native_mnemonic mov, 3, 0x89
     native_mnemonic lea, 3, 0x8d
-    native_mnemonic add, 3, 0x01
-    native_mnemonic sub, 3, 0x29
-    native_mnemonic xor, 3, 0x31
-    native_mnemonic cmp, 3, 0x39
-    native_mnemonic test, 3, 0x85
+    native_mnemonic add, 3, 0x01, 0xc0
+    native_mnemonic or, 3, 0x09, 0xc8
+    native_mnemonic and, 3, 0x21, 0xe0
+    native_mnemonic sub, 3, 0x29, 0xe8
+    native_mnemonic xor, 3, 0x31, 0xf0
+    native_mnemonic cmp, 3, 0x39, 0xf8
+    native_mnemonic test, 3, 0x85, 0xc0
     native_mnemonic jmp, 4, 0xe9
     native_mnemonic call, 4, 0xe8
     native_mnemonic jo, 5, 0x0f, 0x80
