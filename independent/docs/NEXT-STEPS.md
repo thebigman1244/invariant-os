@@ -92,6 +92,11 @@ authenticated artifact identity, durable policy with rollback protection,
 and verified boot. Invariant Authority will also need a protected input
 and display path.
 
+Verify that every scoped launch form reaches the same kernel decision and
+releases its file handles after denial. As new execution routes are added,
+exercise their rejection and cleanup in QEMU before exposing them in an
+enforcing configuration.
+
 Preserve the boundary between writing a program and launching it as the
 guest toolchain grows. A compiler with a writable destination can publish
 new executable bytes there. A future enforcing loader must require approval

@@ -194,13 +194,23 @@ def check_atomic_output(configuration, scratch, image, clang, timeout, evidence,
 
     denied = b""
     if deny_image is not None:
+        denied_marker = b"INV launch: volume executable denied by build policy"
+        # Repeat each variant more than the eight available handle slots.
+        scoped_launches = [
+            (b"run writer.ivx commit.txt", denied_marker),
+            (publish, denied_marker),
+            (publish + b" preflight.txt", denied_marker),
+        ] * 9
         denied, unchanged = session("v4-denied", deny_image, v4, [
             grant,
-            (publish, b"Cannot run file"),
+            *scoped_launches,
             inspect_old,
         ])
-        if unchanged != v4 or b"INV launch: volume executable denied by build policy" not in denied:
-            raise RuntimeError("deny-policy application launch reached the atomic writer")
+        attempts = len(scoped_launches)
+        if (unchanged != v4 or denied.count(denied_marker) != attempts
+                or denied.count(b"Cannot run file") != attempts
+                or b"Exit status 0x" in denied):
+            raise RuntimeError("scoped launch denial executed a child or changed the volume")
     if evidence:
         (evidence / "atomic-output.txt").write_bytes(warm + cold + legacy + denied)
     print("PASS V4 atomic 8192-byte output, span and ownership checks, replay denial, V3 and cold boot",

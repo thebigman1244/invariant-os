@@ -182,8 +182,10 @@ after a cold boot. The transcript is `native-memory-copy-example.txt`.
 The paired-output fixture verifies that a failed second range leaves the
 file and replacement handle usable. It then commits both 4 KiB ranges as
 one generation and verifies exact bytes after a read-only cold boot. It
-also checks invalid counts, wrong handles, replay, V3 rejection, and
-the volume-deny build. The transcript is `atomic-output.txt`.
+also checks invalid counts, wrong handles, replay, and V3 rejection. In
+the volume-deny build, it checks that all three scoped launch variants
+reach the kernel deny decision nine times each, without exhausting
+handles or changing the volume. The transcript is `atomic-output.txt`.
 
 The IVX2 assembler fixture compiles an exact 8,192-byte source, recovers
 an exact hosted-identical 8,192-byte executable, and runs it from the
