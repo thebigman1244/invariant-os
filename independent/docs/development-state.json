@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "376b0dfca642edd98c087606449af1c770def33c",
+  "latest_verified_code_commit": "08556b43239570342e86ea24d0653cd80afd50dc",
   "status": "in_development",
-  "current_milestone": "16 KiB V5 native editing and save-to-assembly workflow",
+  "current_milestone": "pathname-bound include for the guest assembler",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -177,7 +177,11 @@
     "the built-in editor can open, change, undo, and atomically save an exact 16384-byte source on V5 using ten private data pages",
     "the V5 installed-disk test preserves tabs and a CRLF seam, saves a separate empty file, and assembles and cold-runs the saved source",
     "a full V5 volume rejects a valid 16384-byte save while preserving the editor's buffer and undo snapshot and leaving the committed disk byte-identical",
-    "the downloadable V5 editor fixture runs in the graphical console with PS/2 Tab and Backspace and reproducible cold execution"
+    "the downloadable V5 editor fixture runs in the graphical console with PS/2 Tab and Backspace and reproducible cold execution",
+    "the hosted assembler and the opt-in V5 guest assembler expand one explicitly supplied source dependency before encoding",
+    "the console passes the existing auxiliary read handle and syscall 44 binds the whole include path to that exact owned object",
+    "QEMU verifies Clang parity with real boot ABI constants, wrong-directory denials, malformed or nested include rejection, direct pathname rights, and cold execution",
+    "the default V4-capable guest assembler stays byte-for-byte identical"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -214,7 +218,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 148,
+    "host_unit_tests": 151,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -282,8 +286,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "d8d67bcd150015d51b2d7b6964ec8d8c7ab05202e5edcb4bb830469f4855dc06",
-      "KERNEL.BIN": "5761457e98f0326c74891878209c453325a05624db9c2d5cb7c00175af0dddb6",
-      "invariant-os.img": "1260d36bfb4161f614b33ea5e37095905d89268372753308b62ac2f70389af8b"
+      "KERNEL.BIN": "ecbd80bad7e9648448a1bbf8d5d9bcabeeae5f79bbb2c065bad9052e10865469",
+      "invariant-os.img": "a3e73e63a5a38917bde4d39434a1c26a9c055c6790abb6bfc8fd30cfc098cf87"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.56,
@@ -334,7 +338,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 115,
+    "integrated_pass_markers": 116,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -645,7 +649,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "b05b28223aeda9ef54461ff2c339c245c272f1b061670de5229f6931bde31945",
+      "installed_image_sha256": "96600ea4cf2f0e2382a644d6c549c90dc45dc7368f6faf86a6056b8293110785",
       "framebuffer_pixels": [
         1280,
         800
@@ -1190,6 +1194,26 @@
       "full_volume_transcript": "v5-native-editor-full-volume.txt",
       "framebuffer_capture": "v5-native-editor-screen.png",
       "suite_marker": "V5 native editor saves and reopens exact 16 KiB with CRLF and tabs, preserves undo, saves an empty file, and assembles runnable output"
+    },
+    "qemu_native_assembler_include": {
+      "pathname_match_syscall": 44,
+      "max_guest_dependencies": 1,
+      "native_tool_bytes": 8534,
+      "native_tool_sha256": "c645c3d1d69ceeff4f2c6cac45171691f4bc7bcd08bf7a2e26bc900ee1e5e661",
+      "default_tool_unchanged": true,
+      "source_bytes": 165,
+      "dependency_bytes": 1301,
+      "output_bytes": 49,
+      "clang_host_guest_sha256": "0b41ba0e4fb551a52d334eb84c458226a91a99da616473154ef61471fdce48da",
+      "seed_volume_sha256": "c8127e8ae7f4238a491c8974c108b9b2ee2e89a94123caffea6051780f02d5f6",
+      "verified_cold_exit_status": 73,
+      "three_directory_ancestry_verified": true,
+      "denied_build_export_unchanged": true,
+      "transcript": "native-assembler-include.txt",
+      "bundle_transcript": "native-assembler-include-bundle.txt",
+      "deep_path_transcript": "native-include-deep-path.txt",
+      "deny_transcript": "native-assembler-include-denied.txt",
+      "suite_marker": "native assembler includes the scoped dependency, matches Clang, rejects alternate paths and malformed directives, checks syscall rights, and runs after cold boot"
     }
   },
   "work_directory": "independent",
