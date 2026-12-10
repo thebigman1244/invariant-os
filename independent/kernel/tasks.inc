@@ -19,10 +19,14 @@
 .equ TASKS_RECORDS, TASKS_BASE + 128
 .equ SERVICE_INIT_PID, 1
 .equ SERVICE_VOLUME_PID, 5
-.equ TASKS_VOLUME_STATUS, TASKS_RECORDS + 16 * 128
-.equ TASKS_CONSOLE_FOREGROUND, TASKS_VOLUME_STATUS + 8
 .equ TASK_CAPACITY, 16
-.equ TASK_STRIDE, 128
+.equ TASK_STRIDE_SHIFT, 8
+.equ TASK_STRIDE, 1 << TASK_STRIDE_SHIFT
+.equ TASKS_VOLUME_STATUS, TASKS_RECORDS + TASK_CAPACITY * TASK_STRIDE
+.equ TASKS_CONSOLE_FOREGROUND, TASKS_VOLUME_STATUS + 8
+.if TASKS_CONSOLE_FOREGROUND + 8 > TASKS_BASE + TASKS_WORKSPACE_BYTES
+.error "task records exceed their workspace"
+.endif
 
 .equ TASK_PID, 0
 .equ TASK_STATE, 8
@@ -31,14 +35,19 @@
 .equ TASK_CODE, 32
 .equ TASK_USER_STACK, 40
 .equ TASK_KERNEL_STACK, 48
-.equ TASK_EXIT_STATUS, 56
-.equ TASK_WAIT_PID, 64
-.equ TASK_TICKS_LEFT, 72
-.equ TASK_PREEMPTIONS, 80
-.equ TASK_WAKE_TICK, 88
-.equ TASK_NET_GRANT, 96
-.equ TASK_ROLE, 104
-.equ TASK_IMAGE_ID, 108
+.equ TASK_USER_DATA, TASK_KERNEL_STACK + 8
+.equ TASK_FRAME_END, TASK_USER_DATA + VM_USER_DATA_MAX_PAGES * 8
+.equ TASK_EXIT_STATUS, TASK_FRAME_END
+.equ TASK_WAIT_PID, TASK_EXIT_STATUS + 8
+.equ TASK_TICKS_LEFT, TASK_WAIT_PID + 8
+.equ TASK_PREEMPTIONS, TASK_TICKS_LEFT + 8
+.equ TASK_WAKE_TICK, TASK_PREEMPTIONS + 8
+.equ TASK_NET_GRANT, TASK_WAKE_TICK + 8
+.equ TASK_ROLE, TASK_NET_GRANT + 8
+.equ TASK_IMAGE_ID, TASK_ROLE + 4
+.if TASK_IMAGE_ID + 4 > TASK_STRIDE
+.error "task fields exceed the record stride"
+.endif
 
 .equ TASK_UNUSED, 0
 .equ TASK_RUNNABLE, 1
@@ -56,6 +65,7 @@
 # or CPU exception; these UP paths have no lock held across IRETQ.
 .equ TASK_SAVE_RDI, 8 * 8
 .equ TASK_SAVE_RSI, 9 * 8
+.equ TASK_SAVE_RDX, 11 * 8
 .equ TASK_SAVE_RAX, 14 * 8
 .equ TASK_SAVE_RIP, 15 * 8
 .equ TASK_SAVE_CS, 16 * 8
@@ -255,6 +265,25 @@ tasks_spawn_volume:
     call vm_zero_frame
     jc .Ltask_spawn_rollback
     mov [rbp + TASK_KERNEL_STACK], rax
+
+    mov ecx, [rsp + 8]
+    mov r14d, 1
+    cmp ecx, IMAGE_VOLUME_IVX
+    je .Ltask_alloc_data
+    mov r14d, VM_USER_DATA_MAX_PAGES
+    cmp ecx, IMAGE_EDITOR
+    jne .Ltask_prepare_context
+.Ltask_alloc_data:
+    xor r13d, r13d
+.Ltask_alloc_data_page:
+    call vm_zero_frame
+    jc .Ltask_spawn_rollback
+    mov [rbp + TASK_USER_DATA + r13 * 8], rax
+    inc r13d
+    cmp r13d, r14d
+    jb .Ltask_alloc_data_page
+.Ltask_prepare_context:
+    mov rax, [rbp + TASK_KERNEL_STACK]
     lea rdx, [rax + PAGE_SIZE - 16 - TASK_SAVE_WORKSPACE]
     mov [rbp + TASK_CONTEXT], rdx
     mov [rdx + TASK_SAVE_WORKSPACE], rbx
@@ -268,6 +297,7 @@ tasks_spawn_volume:
     mov [rdx + TASK_SAVE_RIP], rcx
     mov rdi, [rbp + TASK_CODE]
     mov rsi, [rbp + TASK_USER_STACK]
+    lea rdx, [rbp + TASK_USER_DATA]
     call vm_create_user
     test rax, rax
     jz .Ltask_spawn_rollback
@@ -329,8 +359,8 @@ tasks_release_resources:
     adc ebp, 0
 .Ltask_release_skip:
     add r14d, 8
-    cmp r14d, TASK_KERNEL_STACK
-    jbe .Ltask_release_next
+    cmp r14d, TASK_FRAME_END
+    jb .Ltask_release_next
     neg ebp
     pop r14
     pop r13
@@ -346,14 +376,14 @@ tasks_schedule:
     jz .Ltask_pick_next
     mov rcx, r13
     sub rcx, rdx
-    shr rcx, 7
+    shr rcx, TASK_STRIDE_SHIFT
 .Ltask_pick_next:
     xor r8d, r8d
 .Ltask_pick_loop:
     inc ecx
     and ecx, TASK_CAPACITY - 1
     mov rdi, rcx
-    shl rdi, 7
+    shl rdi, TASK_STRIDE_SHIFT
     add rdi, rdx
     cmp qword ptr [rdi + TASK_STATE], TASK_RUNNABLE
     je .Ltask_pick_found

@@ -155,17 +155,24 @@ vm_set_page:
 
 .equ VM_USER_CODE, 0x40000000
 .equ VM_USER_STACK_TOP, 0x40003000
+.equ VM_USER_DATA, 0x40004000
+.equ VM_USER_DATA_MAX_PAGES, 5
+.equ VM_USER_DATA_PTE, (VM_USER_DATA - VM_USER_CODE) / PAGE_SIZE
 
 # Build a private CPL3 mapping at a separate 1 GiB slot. Only the shared
 # supervisor subtree remains visible under the low identity addresses.
-# RDI: owned code frame, RSI: owned stack frame; RAX: new CR3 or zero.
+# RDI and RSI are the owned code and stack frames. RDX is an optional array
+# of VM_USER_DATA_MAX_PAGES owned frames with unused slots zeroed.
+# Return new CR3 in RAX or zero on failure.
 vm_create_user:
     push rbx
     push r13
     push r14
-    sub rsp, 32
+    push r15
+    sub rsp, 40
     mov r13, rdi
     mov r14, rsi
+    mov r15, rdx
     xor ebx, ebx
 .Lvm_user_allocate:
     call vm_zero_frame
@@ -203,6 +210,21 @@ vm_create_user:
     or r14, 7
     bts r14, 63  # User read/write; no execute
     mov [rcx + 2 * 8], r14
+    test r15, r15
+    jz .Lvm_user_finish_mapping
+    xor edx, edx
+.Lvm_user_map_data:
+    mov rax, [r15 + rdx * 8]
+    test rax, rax
+    jz .Lvm_user_next_data
+    or rax, 7
+    bts rax, 63
+    mov [rcx + rdx * 8 + VM_USER_DATA_PTE * 8], rax
+.Lvm_user_next_data:
+    inc edx
+    cmp edx, VM_USER_DATA_MAX_PAGES
+    jb .Lvm_user_map_data
+.Lvm_user_finish_mapping:
     mov rax, rdi
     jmp .Lvm_user_create_done
 
@@ -216,14 +238,15 @@ vm_create_user:
 .Lvm_user_empty:
     xor eax, eax
 .Lvm_user_create_done:
-    add rsp, 32
+    add rsp, 40
+    pop r15
     pop r14
     pop r13
     pop rbx
     ret
 
 # RDI is the inactive root returned by vm_create_user. Release only the four
-# private tables. The caller owns the backing code and stack frames.
+# private tables. The caller owns the backing code, stack and data frames.
 vm_destroy_user:
     mov rax, cr3
     cmp rax, rdi

@@ -87,13 +87,15 @@ user memory, -13 for a caller other than init, and -95 for a mounted
 format-1 or format-2 volume. The output buffer is used only for an entry.
 
 The editor launch transfers the selected file's read handle and any
-authorized replacement handle to the child. The editor accepts files up
-to 512 bytes and receives no directory open or create grant. A save uses
-syscall 17 under the transferred handle.
+authorized replacement handle to the child. The editor accepts up to
+4,096 bytes on typed volumes or 512 bytes on flat volumes. It receives no
+directory open or create grant. A save uses syscall 17 under the
+transferred handle.
 
-Path reads can use the task's code or stack page. Directory and bulk-read
-output must fit entirely within the writable stack page. A failed check copies
-no bytes. File data is verified against its CRC before read or launch.
+Path reads can use the task's code, stack, or data pages. Directory and
+bulk-read output must fit entirely within the writable stack page or one
+owned data page. A failed span check copies no bytes. File data is
+verified against its CRC before read or launch.
 
 Init looks for the optional `service.ivx` and waits for its child. To try the
 same program used by the VM test, run these from `independent/` after building:
@@ -107,9 +109,10 @@ python3 tools/run_qemu.py --volume build/root.img
 The program exits with status 73, recorded as hex `49` in the serial log.
 Flat volumes hold executables up to 512 bytes. Typed volumes can hold an
 executable image up to 4,096 bytes, including its IVX1 header.
-The scheduler maps the code and stack in a separate address space and gives
-the child no VFS or IPC capability. The driver supports sector writes and
-flushes. Standalone format-1 volumes support read operations only.
+The scheduler maps private code, stack, and a writable non-executable data
+page for the child. It starts without VFS or IPC capability. The driver
+supports sector writes and flushes. Standalone format-1 volumes support
+read operations only.
 
 ## Recoverable generation volume
 

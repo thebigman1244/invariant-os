@@ -122,6 +122,11 @@ console_launch_editor:
     mov [rcx + TASK_SAVE_RDI], rdi
     mov rsi, [rsp + 8]
     mov [rcx + TASK_SAVE_RSI], rsi
+    mov r8d, offset VOLUME_SECTOR_BYTES
+    mov edi, PAGE_SIZE
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    cmove r8d, edi
+    mov [rcx + TASK_SAVE_RDX], r8
     mov [rbp + VFS_HANDLE_OWNER], rax
     test r15, r15
     jz .Lconsole_editor_focus

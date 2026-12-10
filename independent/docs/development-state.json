@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "21859e1e7464c0b3b57a6d9d234c0a8638dbf52b",
+  "latest_verified_code_commit": "15c804b9a8bcd2a074f7c62a4d9ad82781798be8",
   "status": "in_development",
-  "current_milestone": "kernel launch catalog binds exact embedded spans to trusted roles",
+  "current_milestone": "private NX data pages and full-page typed documents in the native editor",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -62,9 +62,12 @@
     "native installation rejects malformed payloads, dirty targets, ambiguous marked targets, and unmarked targets without changing any target bytes",
     "V3 mounts contiguous file extents up to 4096 bytes within an eight-sector data budget, validating ownership, logical CRC and all padding",
     "typed copy, replace, rename and remove operate on full extents; previous generations and other file data remain intact",
-    "native console streams typed text beyond one sector and launches full-page IVX1; the editor explicitly rejects files above 512 bytes",
+    "native console streams typed text beyond one sector and launches full-page IVX1",
     "stable internal executable slots bind exact embedded start and length to a role before scheduled-task allocation",
-    "volume IVX1 has no trusted role and lacks terminal output, keyboard input, state creation and service spawn authority"
+    "volume IVX1 has no trusted role and lacks terminal output, keyboard input, state creation and service spawn authority",
+    "volume-launched IVX1 tasks receive one zeroed private writable NX data page and the native editor receives five",
+    "user-copy validates one whole owned data page and rejects boundary crossings without a partial copy",
+    "native editor saves an exact 4096-byte CRLF document on an installed disk, preserves undo on failure, and reopens the document after cold boot"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -84,7 +87,7 @@
     "writable policy allows console init to create state.txt and console init or its foreground editor to replace authorized hello.txt or state.txt",
     "ordinary volume attachments are read-only and export requires an explicit destination that does not exist",
     "graphical text and keyboard verified in QEMU q35 at 1280x800",
-    "editor opens printable ASCII with LF or CRLF and saves 1 to 512 bytes on flat volumes or 0 to 512 bytes on permitted typed files",
+    "editor opens printable ASCII with LF or CRLF and saves 1 to 512 bytes on flat volumes or 0 to 4096 bytes on permitted typed files",
     "cp can only create a new state.txt on a writable generation volume",
     "mv and rm require init on a writable generation volume and touch only state.txt and state-backup.txt; the previous slot can retain removed bytes",
     "typed regular-file mutations and new copy destinations are restricted to direct children of one session-selected directory on a writable typed copy",
@@ -144,6 +147,7 @@
       "read-only-kernel",
       "truncated-header",
       "undefined-instruction",
+      "user-data",
       "user-execute-stack",
       "user-framebuffer-read",
       "user-supervisor-read",
@@ -168,8 +172,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "8966ea491b3775cc550a99ade0d659357a4830e405790bc2e2a1918bc00e71b6",
-      "KERNEL.BIN": "aecd05a398cd09355a1b1f2e3f3f838f97682e465b1355bdaa285850d9e7d58a",
-      "invariant-os.img": "b4a3f83de6a5bb7f090a4a8150652333e8ab8cb0cf5adfa79db4a60c9dc5c667"
+      "KERNEL.BIN": "052deac9d9980bcef829f2b344093757798057f3e7ec03819f607e26ea5425c2",
+      "invariant-os.img": "5a652c153a6f1acd7cc54ec492a63bb57e5b9229fc9ac43c75a7ab9d68ab95c7"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.33,
@@ -220,7 +224,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 78,
+    "integrated_pass_markers": 81,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -510,6 +514,25 @@
         "native-headless-console.txt"
       ],
       "separate_profile_32_console_with_volume_denial": true
+    },
+    "qemu_private_data": {
+      "profile": 33,
+      "profile_marker": "INV task: private NX data pages checked",
+      "profile_transcript": "user-data.txt",
+      "volume_task_marker": "private IVX1 data is writable, zeroed on reuse, and non-executable",
+      "volume_task_transcript": "task-data-nx.txt",
+      "nx_fault_status": "0x010e",
+      "volume_task_data_pages": 1,
+      "editor_data_pages": 5
+    },
+    "qemu_full_page_editor": {
+      "typed_limit_bytes": 4096,
+      "flat_limit_bytes": 512,
+      "suite_marker": "native editor full-page installed-disk save, undo, cold boot and size/space denials",
+      "transcript": "large-native-editor.txt",
+      "extracted_volume": "large-native-editor.raw",
+      "standalone_installed_disk_cold_boot": true,
+      "out_of_space_preserves_disk_and_undo": true
     }
   },
   "work_directory": "independent",

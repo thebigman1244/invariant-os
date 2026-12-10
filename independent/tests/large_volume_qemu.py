@@ -59,7 +59,9 @@ def check_large_volume(configuration, scratch, console_image, clang, timeout, ev
     exported = installed_session(launcher + ["--image", str(console_image), "--volume", str(source),
                                              "--export-volume", str(output)], [
         (b"cat manual.txt", b"Tail in second sector."),
-        (b"edit manual.txt", b"File exceeds 512 bytes"),
+        (b"edit manual.txt", b"Text editor (read-only)", b"edit> "),
+        (b"p", b"Tail in second sector.", b"edit> "),
+        (b"q", b"Canceled"),
         (b"run app.ivx", b"Exit status 0x0049"),
         (b"cp app.ivx /notes/app.ivx", b"Copied"),
         (b"cp manual.txt /notes/first.txt", b"Copied"),

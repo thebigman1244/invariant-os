@@ -5,32 +5,41 @@
 .equ EDITOR_PUTCHAR, 20
 .equ EDITOR_GETCHAR, 21
 
-.equ EDITOR_FILE_BYTES, 512
-.equ EDITOR_COMMAND_BYTES, 520
-.equ EDITOR_COMMAND_OFFSET, EDITOR_FILE_BYTES
-.equ EDITOR_SCRATCH_OFFSET, EDITOR_COMMAND_OFFSET + EDITOR_COMMAND_BYTES
-.equ EDITOR_UNDO_OFFSET, EDITOR_SCRATCH_OFFSET + EDITOR_FILE_BYTES
-.equ EDITOR_UNDO_SIZE, EDITOR_UNDO_OFFSET + EDITOR_FILE_BYTES
-.equ EDITOR_STACK_BYTES, EDITOR_UNDO_SIZE + 8
+.equ EDITOR_COMMAND_OVERHEAD, 8
+.equ EDITOR_COMMAND_OFFSET, PAGE_SIZE
+.equ EDITOR_UNDO_LENGTH_OFFSET, EDITOR_COMMAND_OFFSET + PAGE_SIZE + EDITOR_COMMAND_OVERHEAD
+.equ EDITOR_SCRATCH_OFFSET, 3 * PAGE_SIZE
+.equ EDITOR_UNDO_OFFSET, 4 * PAGE_SIZE
+.if EDITOR_UNDO_LENGTH_OFFSET + 8 > EDITOR_SCRATCH_OFFSET
+.error "editor command and undo metadata exceed their pages"
+.endif
+.if EDITOR_UNDO_OFFSET + PAGE_SIZE > VM_USER_DATA_MAX_PAGES * PAGE_SIZE
+.error "editor buffers exceed the private data mapping"
+.endif
 
-# RDI and RSI are owned read and optional replace handles. The document,
-# command, transaction scratch, and undo buffers live on the editor's stack.
-# R15 is their base, R14 the document length, and R12 the replace handle.
+# RDI and RSI are owned read and optional replace handles. RDX is the
+# mounted format's maximum file size. R15 points to five private data pages.
+# Keep the document page-aligned for whole-file I/O. The command spans
+# pages two and three, with the undo length just past its maximum extent.
+# R14 holds the document length, R12 the replace handle, and R11 the limit.
 editor_start:
-    sub rsp, EDITOR_STACK_BYTES
-    mov r15, rsp
-    mov qword ptr [r15 + EDITOR_UNDO_SIZE], -1
+    mov r15d, VM_USER_DATA
+    mov r11, rdx
+    cmp r11, VOLUME_SECTOR_BYTES
+    je .Leditor_read
+    cmp r11, PAGE_SIZE
+    jne .Leditor_read_error
+.Leditor_read:
+    mov qword ptr [r15 + EDITOR_UNDO_LENGTH_OFFSET], -1
     mov r12, rsi
     mov ebx, 1  # Ignore the LF if the shell entered on CR.
     mov eax, EDITOR_READ
     xor esi, esi
     mov rdx, r15
-    mov r10d, EDITOR_FILE_BYTES + 1
+    mov r10, r11
     int 0x80
     test rax, rax
     js .Leditor_read_error
-    cmp rax, EDITOR_FILE_BYTES
-    ja .Leditor_open_full
     mov r14, rax
     xor ecx, ecx
 .Leditor_validate:
@@ -96,7 +105,8 @@ editor_start:
     jb .Leditor_input
     cmp al, 126
     ja .Leditor_input
-    cmp r13d, EDITOR_COMMAND_BYTES
+    lea ecx, [r11 + EDITOR_COMMAND_OVERHEAD]
+    cmp r13d, ecx
     jae .Leditor_overflow
     mov [r15 + r13 + EDITOR_COMMAND_OFFSET], al
     inc r13d
@@ -166,7 +176,7 @@ editor_start:
     je .Leditor_append_capacity
     inc r10
 .Leditor_append_capacity:
-    cmp r10, EDITOR_FILE_BYTES
+    cmp r10, r11
     ja .Leditor_file_full
     call editor_remember
     lea rax, [r14 + rcx + 1]
@@ -207,7 +217,7 @@ editor_start:
     ja .Leditor_bad_command
     imul ecx, ecx, 10
     add ecx, eax
-    cmp ecx, EDITOR_FILE_BYTES
+    cmp ecx, r11d
     ja .Leditor_missing_line
     inc r8
     dec r9
@@ -263,7 +273,7 @@ editor_start:
     lea r10, [rdi + r9]
     add r10, r14
     sub r10, rdx
-    cmp r10, EDITOR_FILE_BYTES
+    cmp r10, r11
     ja .Leditor_file_full
     mov rcx, rdi
     lea rdi, [r15 + EDITOR_SCRATCH_OFFSET]
@@ -287,11 +297,11 @@ editor_start:
 .Leditor_undo:
     test r12, r12
     jz .Leditor_readonly
-    mov rcx, [r15 + EDITOR_UNDO_SIZE]
+    mov rcx, [r15 + EDITOR_UNDO_LENGTH_OFFSET]
     lea rsi, [rip + editor_no_undo]
     test rcx, rcx
     js .Leditor_report
-    mov qword ptr [r15 + EDITOR_UNDO_SIZE], -1
+    mov qword ptr [r15 + EDITOR_UNDO_LENGTH_OFFSET], -1
     mov r14, rcx
     mov rdi, r15
     lea rsi, [r15 + EDITOR_UNDO_OFFSET]
@@ -353,9 +363,6 @@ editor_start:
     call editor_puts
     xor edi, edi
     jmp .Leditor_exit
-.Leditor_open_full:
-    lea rsi, [rip + editor_file_full]
-    jmp .Leditor_start_error
 .Leditor_read_error:
     lea rsi, [rip + editor_read_error]
     jmp .Leditor_start_error
@@ -381,6 +388,9 @@ editor_start:
     jmp .Leditor_report
 .Leditor_file_full:
     lea rsi, [rip + editor_file_full]
+    cmp r11, PAGE_SIZE
+    je .Leditor_report
+    lea rsi, [rip + editor_flat_file_full]
     jmp .Leditor_report
 .Leditor_empty_buffer:
     lea rsi, [rip + editor_empty_buffer]
@@ -405,7 +415,7 @@ editor_remember:
     push rdi
     push rsi
     push rcx
-    mov [r15 + EDITOR_UNDO_SIZE], r14
+    mov [r15 + EDITOR_UNDO_LENGTH_OFFSET], r14
     lea rdi, [r15 + EDITOR_UNDO_OFFSET]
     mov rsi, r15
     mov rcx, r14
@@ -462,7 +472,8 @@ editor_binary: .asciz "Not an ASCII text file\r\n"
 editor_too_long: .asciz "Input too long\r\n"
 editor_bad_command: .asciz "Invalid command. Enter ? for help.\r\n"
 editor_missing_line: .asciz "No such line\r\n"
-editor_file_full: .asciz "File exceeds 512 bytes\r\n"
+editor_file_full: .asciz "File exceeds 4096 bytes\r\n"
+editor_flat_file_full: .asciz "File exceeds 512 bytes\r\n"
 editor_empty_buffer: .asciz "Empty buffer\r\n"
 editor_empty_save: .asciz "Cannot save an empty file\r\n"
 editor_save_error: .asciz "Save failed. Buffer kept.\r\n"
