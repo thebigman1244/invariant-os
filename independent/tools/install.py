@@ -43,9 +43,11 @@ def build_installed_disk(output: Path, clang: str, volume_path: Path | None = No
         if volume is None:
             if desktop:
                 counter = assemble(ROOT / "userland" / "counter.s", clang, temporary, desktop=True)
+                status = assemble(ROOT / "userland" / "status_window.s", clang, temporary, desktop=True)
                 volume = create_volume(Snapshot((
                     Entry(2, 1, EntryType.FILE, "counter.ivx", counter),
-                ), 3))
+                    Entry(3, 1, EntryType.FILE, "status.ivx", status),
+                ), 4))
             else:
                 volume = default_install_volume()
         write_disk(output, loader, kernel, volume=volume)

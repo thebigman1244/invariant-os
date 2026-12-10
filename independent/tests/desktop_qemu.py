@@ -10,8 +10,9 @@ import sys
 from threading import Thread
 from time import monotonic, sleep
 
+from build import assemble
 from console_qemu import capture_frame, copy_output, qmp_call, serial_commands
-from directory_volume import Snapshot, create_volume
+from directory_volume import Entry, EntryType, Snapshot, create_volume
 from run_qemu import EXPORT_EXIT_STATUS, ROOT, command
 from surface_input_qemu import click, send_motion
 
@@ -32,6 +33,17 @@ INK = bytes.fromhex("192836")
 BLUE = bytes.fromhex("365a79")
 ORANGE = bytes.fromhex("e89459")
 PAPER = bytes.fromhex("f5e9d4")
+
+DIGITS = (0x7b6f, 0x749a, 0x72a3, 0x39a3, 0x49ed, 0x38cf, 0x2ace, 0x24a7, 0x2aaa, 0x39aa)
+CUSTOM_APP = "A1-b_c.2-Long.App_Name-27_Z.ivx"
+
+# Expected 3 by 5 bitmap masks for the launcher names and status text.
+GLYPHS = {
+    ' ': 0x0000, '-': 0x01c0, '.': 0x2000, '1': 0x749a, '2': 0x72a3, '7': 0x24a7, 'A': 0x5bea,
+    'L': 0x7249, 'N': 0x5bfd, 'S': 0x388e, 'Z': 0x72a7, '_': 0x7000, 'a': 0x6b70, 'b': 0x3b59,
+    'c': 0x6270, 'e': 0x63f0, 'g': 0x4f70, 'm': 0x5be8, 'n': 0x5b58, 'o': 0x2b50, 'p': 0x1758,
+    'r': 0x1358, 's': 0x38b0, 't': 0x64ba, 'u': 0x6b68,
+}
 
 
 def screen_point(origin, x, y):
@@ -56,20 +68,47 @@ def counter_region(frame):
     return region(frame, *COUNTER, SIDE, SIDE)
 
 
-def counter_digit(frame, foreground):
+def glyph_at(frame, origin, x, y, foreground):
     mask = 0
     for row in range(5):
         for column in range(3):
-            if pixel(frame, *screen_point(COUNTER, 26 + column, 12 + row)) == foreground:
+            if pixel(frame, *screen_point(origin, x + column, y + row)) == foreground:
                 mask |= 1 << (row * 3 + column)
     return mask
+
+
+def counter_digit(frame, foreground):
+    return glyph_at(frame, COUNTER, 26, 12, foreground)
+
+
+def visible_text(frame, origin, x, y, text, foreground):
+    return all(glyph_at(frame, origin, x + index * 4, y, foreground) == GLYPHS[character]
+               for index, character in enumerate(text))
+
+
+def app_name_visible(frame, stem):
+    return all(visible_text(frame, LAUNCHER, 1, 7 + row * 5, stem[row * 8:row * 8 + 8].ljust(8), INK)
+               for row in range(4))
+
+
+def status_value(frame, y):
+    digits = []
+    for x in range(3, 28, 4):
+        mask = glyph_at(frame, COUNTER, x, y, PAPER)
+        if mask:
+            if mask not in DIGITS:
+                return None
+            digits.append(str(DIGITS.index(mask)))
+        elif digits:
+            return None
+    return int("".join(digits)) if digits else None
 
 
 def counter_color(frame):
     return pixel(frame, *screen_point(COUNTER, 3, 11))
 
 
-def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False):
+def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False, custom=False):
     screenshot = scratch / "desktop.ppm"
 
     def await_frame(stage, predicate, *, save=False):
@@ -87,14 +126,35 @@ def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False)
             sleep(0.06)
 
     blank_counter = BACKGROUND * (SIDE * SIDE)
-    def launcher_visible(frame):
-        return pixel(frame, *screen_point(LAUNCHER, 1, 1)) == INK
 
-    count_focus = screen_point(LAUNCHER, 2, 11)
-    quit_focus = screen_point(LAUNCHER, 2, 21)
-    initial = await_frame("launcher", lambda frame: launcher_visible(frame)
-                          and pixel(frame, *count_focus) == ORANGE
-                          and counter_region(frame) == blank_counter, save=not missing)
+    def launcher_visible(frame):
+        return visible_text(frame, LAUNCHER, 8, 1, "Apps", PAPER)
+
+    def child_absent(frame):
+        return launcher_visible(frame) and counter_region(frame) == blank_counter
+
+    open_focus = screen_point(LAUNCHER, 0, 27)
+    quit_focus = screen_point(LAUNCHER, 16, 27)
+    previous = screen_point(LAUNCHER, 0, 0)
+    following = screen_point(LAUNCHER, 31, 0)
+    name = CUSTOM_APP[:-4] if custom else "counter"
+
+    if missing:
+        initial = await_frame(
+            "missing-counter", lambda frame: child_absent(frame)
+            and visible_text(frame, LAUNCHER, 1, 7, "No app", INK)
+            and pixel(frame, *quit_focus) == ORANGE,
+            save=True,
+        )
+    else:
+        initial = await_frame(
+            "custom-launcher" if custom else "launcher",
+            lambda frame: child_absent(frame) and app_name_visible(frame, name)
+            and pixel(frame, *open_focus) == ORANGE
+            and pixel(frame, *previous) == (INK if custom else BLUE)
+            and pixel(frame, *following) == (INK if custom else BLUE),
+            save=True,
+        )
     pointer = initial[0] // 2, initial[1] // 2
 
     def move(point):
@@ -117,32 +177,44 @@ def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False)
     def quit_with_keyboard():
         key("tab")
         await_frame("quit-focus", lambda frame: pixel(frame, *quit_focus) == ORANGE
-                    and pixel(frame, *count_focus) == PAPER)
+                    and pixel(frame, *open_focus) == BLUE)
         key("ret")
 
-    press(LAUNCHER, 4, 15)
     if missing:
-        # Both corners of the N in “No app” are on. The normal A and the
-        # D in “Denied” have their upper-right pixel off.
-        missing_label = screen_point(LAUNCHER, 2, 3), screen_point(LAUNCHER, 4, 3)
-        await_frame("missing-counter", lambda frame: counter_region(frame) == blank_counter
-                    and all(pixel(frame, *point) == PAPER for point in missing_label), save=True)
+        press(LAUNCHER, 4, 29)
+        await_frame("empty-open-unavailable", lambda frame: child_absent(frame)
+                    and visible_text(frame, LAUNCHER, 1, 7, "No app", INK))
+        key("ret")
+        return initial[:2]
+
+    if custom:
+        key("right")
+        key("left")
+        await_frame("custom-selection", lambda frame: child_absent(frame) and app_name_visible(frame, name))
+
+    press(LAUNCHER, 4, 29)
+    zero = await_frame("counter-open", lambda frame: launcher_visible(frame) and counter_color(frame) == BLUE
+                       and counter_digit(frame, PAPER) == DIGITS[0], save=not custom)
+    if pixel(zero, COUNTER[0] - 1, COUNTER[1] + 20) != BACKGROUND:
+        raise RuntimeError("counter window drew outside its assigned bounds")
+    if custom:
+        press(COUNTER, 6, 25)
+        await_frame("custom-app-open", lambda frame: counter_color(frame) == ORANGE
+                    and counter_digit(frame, INK) == DIGITS[1], save=True)
+        key("esc")
+        await_frame("custom-app-closed", lambda frame: child_absent(frame) and app_name_visible(frame, name))
         quit_with_keyboard()
         return initial[:2]
 
-    zero = await_frame("counter-open", lambda frame: launcher_visible(frame) and counter_color(frame) == BLUE
-                       and counter_digit(frame, PAPER) == 0x7b6f, save=True)
-    if pixel(zero, COUNTER[0] - 1, COUNTER[1] + 20) != BACKGROUND:
-        raise RuntimeError("counter window drew outside its assigned bounds")
     zero_window = counter_region(zero)
 
     press(COUNTER, 6, 25)
     one = await_frame("counter-one", lambda frame: counter_color(frame) == ORANGE
-                      and counter_digit(frame, INK) == 0x749a, save=True)
+                      and counter_digit(frame, INK) == DIGITS[1], save=True)
     one_window = counter_region(one)
 
     # The launcher now owns focus. A real Space key must not change the counter.
-    press(LAUNCHER, 4, 5)
+    press(LAUNCHER, 12, 3)
     key("spc")
     unfocused = capture_frame(monitor, screenshot)
     if counter_region(unfocused) != one_window:
@@ -152,13 +224,13 @@ def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False)
     press(COUNTER, 3, 5)
     key("spc")
     await_frame("counter-two", lambda frame: counter_color(frame) == BLUE
-                and counter_digit(frame, PAPER) == 0x72a3, save=True)
+                and counter_digit(frame, PAPER) == DIGITS[2], save=True)
 
     key("esc")
     await_frame("counter-closed", lambda frame: launcher_visible(frame)
                 and counter_region(frame) == blank_counter)
 
-    press(LAUNCHER, 4, 5)
+    press(LAUNCHER, 12, 3)
     key("ret")
     await_frame("counter-reopened", lambda frame: counter_region(frame) == zero_window)
 
@@ -166,12 +238,34 @@ def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False)
     await_frame("counter-closed-by-pointer", lambda frame: launcher_visible(frame)
                 and counter_region(frame) == blank_counter)
 
-    press(LAUNCHER, 4, 5)
+    key("right")
+    await_frame("status-selected", lambda frame: child_absent(frame) and app_name_visible(frame, "status"))
+    key("right")
+    await_frame("catalog-wrap-forward", lambda frame: child_absent(frame) and app_name_visible(frame, "counter"))
+    key("left")
+    await_frame("catalog-wrap-backward", lambda frame: child_absent(frame) and app_name_visible(frame, "status"))
+    press(LAUNCHER, 3, 3)
+    await_frame("counter-selected-again", lambda frame: child_absent(frame) and app_name_visible(frame, "counter"))
+    press(LAUNCHER, 28, 3)
+    await_frame("status-selected-again", lambda frame: child_absent(frame) and app_name_visible(frame, "status"))
+    key("ret")
+    status = await_frame("status-open", lambda frame: visible_text(frame, COUNTER, 1, 3, "Status", PAPER)
+                         and status_value(frame, 15) == 5 and status_value(frame, 26) is not None, save=True)
+    before = status_value(status, 26)
+
+    def status_advanced(frame):
+        seconds = status_value(frame, 26)
+        return status_value(frame, 15) == 5 and seconds is not None and seconds > before
+
+    await_frame("status-advanced", status_advanced, save=True)
+    key("esc")
+    await_frame("status-closed", lambda frame: child_absent(frame) and app_name_visible(frame, "status"))
+
     quit_with_keyboard()
     return initial[:2]
 
 
-def desktop_session(configuration, image, scratch, timeout, evidence, *, headless=False, missing=False):
+def desktop_session(configuration, image, scratch, timeout, evidence, *, headless=False, missing=False, custom=False):
     scratch.mkdir()
     transcript = bytearray()
     with socket.socket() as listener, (scratch / "qemu-error.log").open("wb") as errors:
@@ -198,7 +292,8 @@ def desktop_session(configuration, image, scratch, timeout, evidence, *, headles
                             raise RuntimeError("desktop QEMU did not provide its QMP greeting")
                         qmp_call(monitor, "qmp_capabilities")
                         read_until(READY, 0)
-                        width, height = check_desktop_actions(monitor, scratch, timeout, evidence, missing=missing)
+                        width, height = check_desktop_actions(monitor, scratch, timeout, evidence,
+                                                              missing=missing, custom=custom)
                         read_until(CLOSED, 0)
                 read_until(IDLE, 0)
                 if FRAME_COUNT not in transcript or (headless and READY in transcript):
@@ -217,14 +312,25 @@ def desktop_session(configuration, image, scratch, timeout, evidence, *, headles
                         process.wait()
                 reader.join(timeout=5)
     if evidence is not None:
-        stage = "headless" if headless else "missing-counter" if missing else "installed"
+        if headless:
+            stage = "headless"
+        elif missing:
+            stage = "missing-counter"
+        elif custom:
+            stage = "custom-catalog"
+        else:
+            stage = "installed"
         (evidence / f"desktop-{stage}.txt").write_bytes(transcript)
     if headless:
         print("PASS headless installed desktop reports unavailable and exits cleanly", flush=True)
     elif missing:
         print("PASS installed desktop displays missing-app error without a child window", flush=True)
+    elif custom:
+        print("PASS installed desktop wraps and launches a custom root app, skipping directories and unrelated files",
+              flush=True)
     else:
-        print(f"PASS installed desktop pointer launch, keyboard focus, counter, relaunch and cleanup ({width}x{height})",
+        print(f"PASS installed desktop discovers Counter and Status, routes input, measures uptime and reclaims windows "
+              f"({width}x{height})",
               flush=True)
 
 
@@ -243,3 +349,17 @@ def check_desktop(configuration, scratch, clang, timeout, evidence):
                     "--volume", str(missing_volume), str(missing_image)],
                    check=True, capture_output=True, timeout=timeout)
     desktop_session(configuration, missing_image, scratch / "missing", timeout, evidence, missing=True)
+
+    binary = assemble(ROOT / "userland/counter.s", clang, scratch, desktop=True)
+    custom_volume = scratch / "custom-volume.raw"
+    custom_volume.write_bytes(create_volume(Snapshot((
+        Entry(2, 1, EntryType.FILE, "notes.txt", b"A root file outside the app catalog"),
+        Entry(3, 1, EntryType.DIRECTORY, "decoy.ivx"),
+        Entry(4, 3, EntryType.FILE, "nested.ivx", binary),
+        Entry(5, 1, EntryType.FILE, CUSTOM_APP, binary),
+    ), 6)))
+    custom_image = scratch / "desktop-custom.raw"
+    subprocess.run([sys.executable, str(ROOT / "tools/install.py"), "--desktop", "--clang", clang,
+                    "--volume", str(custom_volume), str(custom_image)],
+                   check=True, capture_output=True, timeout=timeout)
+    desktop_session(configuration, custom_image, scratch / "custom", timeout, evidence, custom=True)

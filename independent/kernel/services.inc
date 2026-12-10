@@ -28,6 +28,7 @@
 .equ SURFACE_PRESENT_SYSCALL, 33
 .equ SURFACE_RELEASE_SYSCALL, 34
 .equ SURFACE_INPUT_SYSCALL, 37
+.equ DESKTOP_UPTIME_SYSCALL, 38
 .equ SURFACE_TEST_SYNC_SYSCALL, 0x7ff0
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -97,6 +98,10 @@ task_service_dispatch:
 .elseif INVARIANT_TEST == 31
     cmp rax, SURFACE_TEST_SYNC_SYSCALL
     je surface_input_fixture_sync
+.endif
+.if INVARIANT_DESKTOP
+    cmp rax, DESKTOP_UPTIME_SYSCALL
+    je desktop_uptime
 .endif
 .if INVARIANT_TEST == 30
     cmp rax, NET_EXCHANGE_SYSCALL

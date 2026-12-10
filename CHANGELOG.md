@@ -2,6 +2,7 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added desktop app discovery and a native Status app with live session time.
 - Added an opt-in desktop boot mode with a launcher, one owned IVX1 app window, and focused pointer and keyboard input on QEMU.
 
 - Added private writable, non-executable data pages for volume programs and the native editor. The editor can open, edit, undo, and save documents up to 4,096 bytes on typed volumes.

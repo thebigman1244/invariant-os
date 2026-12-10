@@ -1,8 +1,10 @@
 # Native desktop
 
-The desktop is a separate Invariant OS session for x86-64 QEMU. Its
-launcher opens one native application window at a time. The supplied
-disk contains `/counter.ivx`, an IVX1 app that draws its own counter.
+The desktop is a separate Invariant OS session for x86-64 QEMU. On
+startup, its launcher lists regular root files ending in lowercase `.ivx`
+and opens one native application window at a time. The supplied disk
+contains Counter and Status. Status displays its process ID and elapsed
+desktop session time.
 
 Run these commands from `independent/` on macOS with the usual
 [host prerequisites](../README.md#host-tools).
@@ -18,18 +20,23 @@ with the desktop. Rendering and input were verified at 1280×800.
 
 | Action | Pointer | Keyboard |
 | --- | --- | --- |
-| Open the counter | Click **Count** in the launcher | Focus the launcher, select **Count** with Tab, then press Enter |
+| Browse apps | Click **<** or **>** in the launcher | Focus the launcher and press Left or Right |
+| Open the selected app | Click **Open** | Select **Open** with Tab, then press Enter |
 | Increment the counter | Click **Add** | Press Space or Enter with the counter focused |
-| Close the counter | Click **X** | Press Esc with the counter focused |
-| Exit the desktop | Click **Quit** in the launcher | Focus the launcher, select **Quit** with Tab, then press Enter |
+| Close an app | Click **X** | Press Esc with the app focused |
+| Exit the desktop after closing the app | Click **Quit** in the launcher | Focus the launcher, use Tab to select **Quit** if needed, then press Enter |
 
-Click a window to focus it. Reopening the counter starts it at zero.
+Click a window to focus it. Reopening Counter starts its count at zero.
+The launcher omits the `.ivx` suffix when the filename has a stem.
+Longer names wrap across up to four lines. A disk without any
+matching root files shows **No app**. The kernel checks the selected
+file through its usual launch gate.
 The desktop requires a GOP display and PS/2 input. With no GOP display,
 it reports that the session is unavailable and exits cleanly.
 
 To exercise the volume launch policy, add `--deny-volume-exec` to the
 installer command and use a new disk path. On that image, selecting
-**Count** displays **Denied** and the launcher can still quit.
+**Open** displays **Denied** and the launcher can still quit.
 
 The desktop uses the same installed disk format as the console. For a
 text console, build or install the console image and follow the

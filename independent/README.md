@@ -91,8 +91,8 @@ For the native workflow, host-only fallback, and export commands, see the
 ## Native desktop
 
 Use the desktop installed image to open the graphical launcher and its
-bundled counter. The desktop and console are separate boot modes. Follow
-the [desktop setup and controls](docs/DESKTOP.md).
+bundled Counter and Status apps. The desktop and console are separate
+boot modes. Follow the [desktop setup and controls](docs/DESKTOP.md).
 
 ## Native console
 

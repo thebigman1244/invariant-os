@@ -211,7 +211,10 @@ An unavailable input scene returns `-19`.
 | 38 | Event valid |
 
 The separate desktop boot mode starts a cataloged launcher with a display
-grant. It opens `/counter.ivx` and invokes the normal volume launch gate.
+grant. It enumerates up to eight regular root files through syscall 14
+and keeps names ending in lowercase `.ivx` as launch candidates. The
+launcher opens the selected file through the VFS and invokes the normal
+volume launch gate on the resulting handle.
 An admitted child receives its own display grant for that task instance.
 It starts without a trusted built-in role or inherited VFS or IPC grants.
 The kernel assigns fixed tiles to the launcher and one child and keeps the
@@ -219,10 +222,14 @@ GOP aperture supervisor-only. Releasing a surface or ending its owner
 clears the tile and reclaims its frame.
 
 The desktop routes PS/2 pointer events in surface-local coordinates and
-ASCII key events to the focused owner. For a keyboard event, bit 39 tags
-it as a key, bit 38 marks validity, and bits 0–7 carry the character.
+keyboard events to the focused owner. For a keyboard event, bit 39 tags
+it as a key and bit 38 marks validity. Bits 0–7 carry an ASCII character
+or the desktop navigation code 0x80 for Left or 0x81 for Right.
 An initial present focuses the new surface. A click on a visible surface
 gives that surface focus. Closing a focused child restores launcher focus.
+Desktop syscall 38 returns elapsed whole seconds derived from scheduler
+ticks since the scene started. It requires the calling task's display
+grant. Status uses it together with the process identity syscall.
 The desktop requires GOP and PS/2 devices and exits cleanly if it cannot
 start them. See the [desktop setup and controls](DESKTOP.md).
 
