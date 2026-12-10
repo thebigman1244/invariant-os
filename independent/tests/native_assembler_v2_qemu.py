@@ -47,7 +47,7 @@ def check_native_assembler_v2(configuration, scratch, image, clang, timeout, evi
     template = ".entry start\nstart: nop\n"
     malformed_profiles = {
         "zero.asm": ".ivx2 0\n" + template,
-        "eight.asm": ".ivx2 8\n" + template,
+        "ten.asm": ".ivx2 10\n" + template,
         "late.asm": ".entry start\n.ivx2 5\nstart: nop\n",
     }
     notes = Entry(2, 1, EntryType.DIRECTORY, "notes")

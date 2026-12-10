@@ -159,7 +159,7 @@ vm_set_page:
 .equ VM_USER_CODE_MAX_PAGES, 4
 .equ VM_USER_STACK_TOP, 0x40003000
 .equ VM_USER_DATA, 0x40004000
-.equ VM_USER_DATA_MAX_PAGES, 7
+.equ VM_USER_DATA_MAX_PAGES, 9
 .equ VM_USER_DATA_PTE, (VM_USER_DATA - VM_USER_CODE) / PAGE_SIZE
 .if VM_USER_DATA + VM_USER_DATA_MAX_PAGES * PAGE_SIZE >= VM_USER_CODE_EXT
 .error "user data extent leaves no guard before extended code"

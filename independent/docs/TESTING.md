@@ -75,7 +75,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest assembler | Exact hosted byte parity, checked source boundary, malformed-input preservation, and execution after cold boot |
 | Two-buffer native output | Exact 8,192-byte atomic publication, invalid second-buffer rollback, rights and replay denial, V3 rejection, and cold boot |
 | V5 guest output | Exact 16,384-byte replacement, late-slice rejection with same-grant retry, short slices in descriptor order, V4 rejection, and cold boot |
-| V5 guest assembler | Exact 16,384-byte standalone IVX2, host byte parity, negative and oversized padding rejection, and cold boot from an entry on page four |
+| V5 guest assembler | Exact 16,384-byte source and IVX2 output, source text spanning page boundaries, rejection at end of input, and cold boot from an entry on page four |
 | Guest initialized data | Byte parity with Clang, all eight console table entries, signed offsets, integer width boundaries, unchanged output on rejection, and cold boot |
 | Guest string data | Byte parity with Clang and the original console strings, quote-aware comments, empty and escaped literals, unchanged output on rejection, and cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
@@ -313,7 +313,7 @@ and direct and mutual recursion preserve the existing output. The
 read-only cold boot runs the exported 512-slot program. The transcript
 is `native-compiler-functions.txt`.
 
-The IVX2 fixture verifies that all seven requested pages are independently
+The IVX2 fixture verifies that all nine requested pages are independently
 writable and zeroed again on relaunch. It checks instruction-fetch denial
 on the last page, an unmapped fourth page when requesting three, and the
 legacy IVX1 one-page limit. Invalid page requests and header offsets are

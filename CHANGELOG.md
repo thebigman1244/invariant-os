@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- The guest assembler accepts 16 KiB of IVX2 source on V5 and spreads source, output, and metadata across nine private data pages.
+
 - Both standalone assemblers support `.ascii` and `.asciz` lists with escaped text. QEMU exercises the console's original usage, newline, and erase strings.
 
 - Added numeric data directives and 32-bit local label differences to both standalone assemblers. The guest can build the relative offset tables used by the console.

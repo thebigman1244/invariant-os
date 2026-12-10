@@ -603,18 +603,18 @@ mov qword ptr [rip + near], -1
             assemble_source(" " * (SOURCE_LIMIT + 1))
 
     def test_ivx2_header_and_entry_in_fourth_page(self):
-        source = "# wide task\n.IVX2\t7 ; data pages\n.entry start\nearly: ret\n"
+        source = "# wide task\n.IVX2\t9 ; data pages\n.entry start\nearly: ret\n"
         source += "mov r8,0\n" * 1636 + "nop\nnop\nstart: ret\n"
         image = assemble_source(source)
         self.assertEqual(len(image), IVX2_IMAGE_LIMIT)
-        self.assertEqual(IVX2_HEADER.unpack_from(image), (b"IVX2", 2, len(image), len(image) - 1, 7))
+        self.assertEqual(IVX2_HEADER.unpack_from(image), (b"IVX2", 2, len(image), len(image) - 1, 9))
         self.assertEqual(image[IVX2_HEADER.size], 0xc3)
         self.assertEqual(image[-1], 0xc3)
         with self.assertRaisesRegex(AssemblyError, "IVX2 executable exceeds 16384 bytes"):
             assemble_source(source + "nop\n")
 
     def test_ivx2_requires_one_leading_directive(self):
-        for value in ("", "0", "8", "01", "+3", "1 2", "７"):
+        for value in ("", "0", "10", "01", "+3", "1 2", "７"):
             with self.subTest(value=value), self.assertRaisesRegex(AssemblyError, "data page count"):
                 assemble_source(f".ivx2 {value}\n" + task("ret"))
         for misplaced in (".entry start\n.ivx2 1\nstart: ret", ".ivx2 1\n.ivx2 2\n" + task("ret")):

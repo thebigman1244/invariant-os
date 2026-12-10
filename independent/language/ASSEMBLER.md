@@ -39,7 +39,7 @@ status in RDI. The trailing `ud2` traps if the exit call returns.
 
 From `independent/`, bootstrap the native tool and put it beside the
 assembly source on a V4 or V5 volume. The assembler itself uses two code
-pages and seven private data pages. The target must already exist in the
+pages and nine private data pages. The target must already exist in the
 console's writable directory. This example creates an empty target.
 
 ```sh
@@ -68,8 +68,9 @@ two passes. The source and completed IVX1 can each be up to 2,048 bytes,
 with up to 64 labels. Start the source with `.object` to emit IVXO
 instead of a standalone executable. Start with `.ivx2 3` to emit IVX2
 with three private data pages. The count must be a single digit from
-1 to 7. Include `.entry` as for IVX1. The guest accepts up to 8,192 bytes
-of IVX2 source and emits up to 16,384 bytes. It saves up to 4,096 bytes
+1 to 9. Include `.entry` as for IVX1. The guest reads up to 16,384 bytes
+of IVX2 source and emits up to 16,384 bytes on V5. V4 files are limited
+to 8,192 bytes. The guest saves up to 4,096 bytes
 with a single-buffer replacement, and up to 8,192 bytes with an atomic
 two-buffer replacement on a writable V4 or V5 volume. Larger output
 requires a writable V5 volume and commits all slices together.
@@ -101,9 +102,10 @@ and choose a new export path.
 python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-assembler-v5-seed.raw --export-volume build/native-assembler-v5-saved.raw
 ```
 
-Enter `run assembler.ivx four.asm /notes/four.ivx` to publish a 16,384-byte
-executable. Enter `run /notes/four.ivx` to start on the fourth code page
-and call a helper on the first. It exits with status 73. Enter `exit`
+Enter `run assembler.ivx four.asm /notes/four.ivx` to assemble a
+16,384-byte source and publish a 16,384-byte executable. Enter
+`run /notes/four.ivx` to start on the fourth code page and call helpers
+on the first page and at the end of the image. It exits with status 73. Enter `exit`
 to save the updated volume.
 
 ### Run the console table example

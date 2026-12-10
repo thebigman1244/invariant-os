@@ -2,7 +2,7 @@
 .text
 
 .equ NAS_PAGE_BYTES, 4096
-.equ NAS_SOURCE_PAGES, 2
+.equ NAS_SOURCE_PAGES, 4
 .equ NAS_OUTPUT_PAGES, 4
 .equ NAS_DATA_PAGES, NAS_SOURCE_PAGES + NAS_OUTPUT_PAGES + 1
 .equ NAS_LEGACY_BYTES, 2048
@@ -73,25 +73,21 @@ native_main:
     jz .Lio_error
     mov [r12 + NAS_INPUT_HANDLE], rdi
     mov [r12 + NAS_OUTPUT_HANDLE], rsi
-    xor esi, esi
-    mov edx, NAS_SOURCE
+    xor r13d, r13d
+.Lsource_page:
+    mov esi, r13d
+    lea edx, [r13 + NAS_SOURCE]
     mov r10d, NAS_PAGE_BYTES
     call native_read
     jc .Lio_error
-    lea r13, [rax + NAS_SOURCE]
+    add r13d, eax
     cmp eax, NAS_PAGE_BYTES
     jb .Lsource_ready
-    mov esi, NAS_PAGE_BYTES
-    mov edx, NAS_SOURCE + NAS_PAGE_BYTES
-    mov r10d, NAS_PAGE_BYTES
-    call native_read
-    jc .Lio_error
-    add r13, rax
-    cmp eax, NAS_PAGE_BYTES
-    jb .Lsource_ready
+    cmp r13d, NAS_SOURCE_BYTES
+    jb .Lsource_page
 
-    # Check EOF without overwriting any source bytes.
-    mov esi, NAS_SOURCE_BYTES
+    # Probe EOF after a full buffer without overwriting any source bytes.
+    mov esi, r13d
     mov edx, NAS_OUTPUT
     mov r10d, 1
     call native_read
@@ -100,6 +96,7 @@ native_main:
     jnz .Lassembly_error
 
 .Lsource_ready:
+    add r13d, NAS_SOURCE
     mov [r12 + NAS_SOURCE_END], r13
     call native_select_mode
     jc .Lassembly_error
