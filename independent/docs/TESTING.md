@@ -526,6 +526,19 @@ removed, that disk boots read-only and verifies the same user-mode fault,
 gate restoration, and frame cleanup. See `native-process-trace.txt`,
 `native-process-profile*.txt`, and `native-process-cold.txt`.
 
+The V6 scheduler fixture assembles the original task registry, control,
+and interrupt units. It also assembles a desktop registry variant.
+The headed fixture admits only its bundled init and worker images and
+implements spawn and wait. The boot checks hidden PID reservations,
+duplicate denial, one-time publication, and frame reclamation. Two
+scheduler runs each execute three rounds of receivers, senders, and
+faulting children. The workload checks real PIT preemption, idle sleep,
+IPC blocking and wakeup, user fault status, and release of owned frames.
+The test compares the guest linkage with the hosted linker, installs
+the exact guest payload, and repeats the workload on a read-only cold
+boot without installer media. See `native-scheduled-trace.txt` and
+`native-scheduled-cold.txt`.
+
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It
 compares both durable image generations with the hosted compiler and

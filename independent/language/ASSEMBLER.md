@@ -532,6 +532,18 @@ commands, exact frame checks, and expected outcomes. The
 [installer workflow](../docs/INSTALLATION.md#install-the-guest-built-process-probe)
 boots the fault profile from the disk written by the native installer.
 
+### Build the scheduled-task kernel
+
+The scheduled-task seed contains the original task registry, scheduler
+control, saved-frame handlers, paging, and CPU sources. The guest builds
+five archive members and a headed probe, links a 12,094-byte IVK1 image,
+and writes the installer payload in the same V6 session. Build inputs
+are in `build/examples/native-scheduled-seed.raw` in the QEMU bundle.
+The [verification fixture](../tests/native_scheduled_qemu.py) records
+the console commands and checks exact linkage and native installation.
+The [installed probe](../docs/INSTALLATION.md#boot-the-installed-scheduled-task-probe)
+runs the scheduler workload directly.
+
 ### Run the two-page example
 
 From `independent/` in the QEMU bundle, start the console with the

@@ -139,41 +139,7 @@ process_exec:
     stc
     ret
 
-process_restore_gate:
-    mov edi, PROCESS_GATE
-    lea rsi, [rip + cpu_vector_syscall]
-    jmp cpu_install_irq
-
-process_install_gate:
-    push rbx
-    # Disable firmware fast system-call entry points before entering CPL3.
-    mov ecx, 0xc0000080
-    rdmsr
-    and eax, -2
-    wrmsr
-    mov eax, 1
-    cpuid
-    bt edx, 11
-    jnc .Lprocess_set_gate
-    mov ecx, 0x174
-    xor eax, eax
-    xor edx, edx
-    wrmsr
-.Lprocess_set_gate:
-    mov rbx, [r12 + CTX_WORKSPACE]
-    movabs rax, 0x00cff3000000ffff
-    mov [rbx + CPU_GDT + (PROCESS_USER_DATA & PROCESS_SELECTOR_MASK)], rax
-    movabs rax, 0x00affb000000ffff
-    mov [rbx + CPU_GDT + (PROCESS_USER_CODE & PROCESS_SELECTOR_MASK)], rax
-    lea rdi, [rbx + CPU_IDT + PROCESS_GATE * 16]
-    lea rsi, [rip + process_syscall]
-    xor edx, edx
-    call cpu_write_gate
-    mov byte ptr [rdi + 5], 0xee  # User-callable interrupt gate
-    pop rbx
-    mov edi, TIMER_VECTOR
-    lea rsi, [rip + process_timer_interrupt]
-    jmp cpu_install_irq
+.include "kernel/process-gates.inc"
 
 # RDI points to an empty record, RSI gives its identity. Records own their
 # backing frames immediately, so the caller can unwind partial construction.
@@ -377,20 +343,7 @@ process_syscall:
     mov r12, [rsp + 56]
     jmp process_resume_kernel
 
-# R12 is the normalized frame, and this vector arrived through the active
-# task's ring-0 stack. Complete the process with an internal fault status.
-process_fault:
-    mov rcx, [r12 + 56]
-    cmp qword ptr [rcx + TASKS_ACTIVE], 0
-    jne task_fault
-    lea rsi, [rip + process_fault_message]
-    call serial_string
-    call cpu_report_fault
-    mov edi, [r12]
-    add edi, 256
-    mov rcx, [r12 + 56]
-    mov r12, [r12 + 64]
-    jmp process_resume_kernel
+.include "kernel/process-fault.inc"
 
 # IRQ0 runs with IF clear on the task's trusted TSS stack.
 process_timer_interrupt:
@@ -441,5 +394,6 @@ process_resume_kernel:
     pop rbx
     ret
 
-process_fault_message: .asciz "INV process: terminated on vector=0x"
+.include "kernel/process-fault-message.inc"
+
 process_timeout_message: .asciz "INV process: terminated at PIT tick budget\r\n"

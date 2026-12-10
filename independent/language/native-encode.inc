@@ -319,7 +319,11 @@ native_encode:
     mov rdi, r14
     mov rsi, r15
     call native_register
+.ifdef INVARIANT_NATIVE_KERNEL
+    jc .Lencode_setcc_memory
+.else
     jc .Lencode_bad
+.endif
     mov ecx, eax
     and ecx, 0x30
     cmp ecx, 0x30
@@ -340,6 +344,18 @@ native_encode:
     mov [rbx + 2], r12b
     add rbx, 3
     jmp .Lencode_done
+.ifdef INVARIANT_NATIVE_KERNEL
+.Lencode_setcc_memory:
+    call native_memory
+    jc .Lencode_bad
+    cmp ecx, 8
+    jne .Lencode_bad
+    # SETcc has a byte memory operand and a fixed ModRM reg field of zero.
+    xor ecx, ecx
+    xor r12d, r12d
+    or r13d, NAS_OPCODE_ESCAPE
+    jmp .Lencode_memory
+.endif
 .Lencode_prefix:
     mov rdi, r14
     mov rsi, r15
@@ -886,6 +902,10 @@ native_raw_register_pair:
 .endif
 
 .Lencode_left_memory:
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp r13b, 0x87
+    je .Lencode_parse_left_memory
+.endif
     cmp r13b, 0x89
     je .Lencode_parse_left_memory
     test r13d, 0xff00
@@ -903,6 +923,10 @@ native_raw_register_pair:
     call native_trim
     call native_register
     jc .Lencode_memory_literal
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp r13b, 0x87
+    je .Lencode_memory_register
+.endif
     cmp r13b, 0x89
     je .Lencode_memory_register
     cmp r13b, 0x39
@@ -916,6 +940,10 @@ native_raw_register_pair:
     jmp .Lencode_memory
 
 .Lencode_memory_literal:
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp r13b, 0x87
+    je .Lencode_bad
+.endif
     # An immediate cannot infer the memory width.
     mov ecx, [rsp + NAS_INSTRUCTION_BYTES + 8]
     test ecx, ecx
@@ -1012,6 +1040,12 @@ native_raw_register_pair:
 
 .Lencode_right_nonregister:
 .ifdef INVARIANT_NATIVE_KERNEL
+    cmp r13b, 0x87
+    je .Lencode_parse_right_memory
+    cmp r13b, 0x09
+    je .Lencode_extra_memory
+    cmp r13b, 0x29
+    je .Lencode_extra_memory
     cmp r13b, 0x21
     je .Lencode_extra_memory
     cmp r13b, 0x01
@@ -1038,7 +1072,12 @@ native_raw_register_pair:
     jae .Lencode_bad
     jmp .Lencode_memory
 .Lencode_memory_read:
-    or r13b, 2  # MOV/CMP with a register destination.
+.ifdef INVARIANT_NATIVE_KERNEL
+    # XCHG has no separate register-destination opcode.
+    cmp r13b, 0x87
+    je .Lencode_memory
+.endif
+    or r13b, 2  # Select the register-destination form.
 .Lencode_memory:
     xor r15d, r15d
 .Lencode_memory_with_suffix:

@@ -2,6 +2,11 @@
 
 ## Invariant OS 0.2.0 development
 
+- The guest builds the scheduled-task registry, scheduler, and interrupt
+  handlers from the original kernel sources. The installed probe exercises
+  PID reservation and publication, timer preemption, IPC wakeups, fault
+  isolation, and frame reclamation.
+
 - The V6 native disk packager accepts a dense 18 KiB kernel with a 4 KiB EFI
   application. The guest packages its 10,000-byte process probe, and the
   native installer writes a disk that cold-boots and verifies the original

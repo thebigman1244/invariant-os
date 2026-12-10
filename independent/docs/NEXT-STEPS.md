@@ -134,9 +134,11 @@ Four guest-built images boot and cover normal CPL3 exit, two protection
 faults, and a PIT timeout. The V6 packager now supports up to 18 KiB and
 prepares the demonstrated 10,000-byte fault image for cold boot from its
 own installed disk. Support the full kernel size through a bounded
-transport for larger payloads. The complete kernel still needs
-guest-built scheduled tasks, services, drivers, and the entry code that
-connects them.
+transport for larger payloads. The guest-built scheduled-task kernel now runs a ring-3
+workload with the original registry, scheduler, IRQ handlers, and
+admission path. Its fixture implements only spawn and wait. Split and
+build the production service dispatcher and its VFS and device
+dependencies, then connect them to the full kernel entry path.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4

@@ -196,6 +196,14 @@ timeout paths, syscall gate restoration, and frame reclamation. The probe
 uses a catalog containing just the early template. The separate launch
 catalog tests cover the other built-in and volume classes.
 
+The installed guest-built scheduler probe verifies that a rejected image
+leaves frame ownership intact, a prepared PID stays hidden while
+reserved, and a published task reaches the original scheduler. It
+exercises cleanup after normal task exit and user-mode faults. This
+workload uses a scoped test dispatcher and carries no file handles.
+Ownership transfer across the production service dispatcher is a
+separate requirement for strict launch authorization.
+
 ### Launch transaction
 
 Use two kernel decision points. At admission, verify the immutable executable

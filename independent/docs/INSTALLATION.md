@@ -118,6 +118,21 @@ This probe intentionally triggers a user-mode page fault. It exits after
 reporting that the original process fault path, IPC, and frame reclamation
 passed.
 
+### Boot the installed scheduled-task probe
+
+The bundle includes an installed copy of the guest-built scheduler at
+`build/installed/native-scheduled.raw`. From `independent/`, boot it
+read-only to run the scheduler and IPC workload.
+
+```sh
+python3 tools/run_qemu.py --installed-disk build/installed/native-scheduled.raw
+```
+
+The original fault handlers report six intentional user-mode faults
+before the probe reports success. To reproduce the installed disk, pass
+`build/evidence/native-scheduled-export.raw` and `/notes/INSTALL.BIN`
+to `tools/native_install.py --payload-volume` with a new destination.
+
 ### Host-only fallback
 
 `python3 tools/install.py build/host-installed.raw` assembles the boot files
