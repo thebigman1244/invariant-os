@@ -114,11 +114,10 @@ applications. Open two apps side by side using the
 
 The [guest compiler](independent/language/README.md#compile-inside-invariant-os)
 compiles status tasks inside Invariant OS with up to 4 KiB each for source
-and output. The hosted compiler also supports typed functions. Both support
+and output. The guest and hosted compilers support typed functions,
 checked integer arithmetic, Boolean comparisons, typed branches, loops,
-and bounded byte
-access in a private data page. Console launches can grant a task up to two
-read-only inputs and one replace-only output. The
+and bounded byte access in a private data page. Console launches can
+grant a task up to two read-only inputs and one replace-only output. The
 [native assembler and linker](independent/language/ASSEMBLER.md#assemble-and-link-modules-in-the-guest)
 build and link modules inside the guest. The
 [native newline normalizer](independent/language/README.md#output-files)

@@ -70,14 +70,13 @@ read-only source handle and an optional scoped output handle. Native tasks
 can read the source and replace the output within one page. A native
 assembler produces standalone IVX1 or IVXO inside the guest, and a
 native linker resolves two IVXO modules. A guest compiler emits IVX1
-for the core Invariant task grammar, including scoped file I/O. IVX2
-gives the compiler separate 4 KiB source and output pages and a private
-metadata page. The hosted compiler still supplies user-defined functions. A
-native tool can now use two code pages from a V4 volume, giving the compiler
-room to implement that function support. Guest-generated output still uses
-one-page replacement. The native tools, loader, and kernel bootstrap through Clang. Self-hosting still needs
-the rest of the language and support for building the system's own
-source and images.
+for the core Invariant task grammar, including typed functions, forward
+calls, and scoped file I/O. The compiler uses two code pages from a V4
+volume, separate 4 KiB source and output pages, and three pages for
+compiler metadata. Guest-generated output still uses one-page
+replacement. The native tools, loader, and kernel bootstrap through
+Clang. Self-hosting still needs enough language and toolchain support
+to build the system's own source and images.
 
 Maintain the [owner-authorized execution design](OWNER-AUTHORIZED-EXECUTION.md)
 when adding process or executable-memory entry points. The current kernel

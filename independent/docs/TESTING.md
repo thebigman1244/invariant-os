@@ -56,6 +56,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Ring-3 UDP grant | Profile 30 checks ownership, length and span rejection before I/O, single use, exact payload copy, and unchanged output on checksum or capacity failure |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Surface pointer focus | Profile 31 verifies owner-only clicks and local motion, release beyond the tile, focus clearing, clipped pointer pixels and fault cleanup, and no-VGA denial |
+| Guest typed functions | Host byte parity, typed forward calls, cycle and type rejection, exact stack and routine limits, scoped input, and read-only reboot |
 | Guest Invariant compiler | Hosted IVX1 byte parity at the 4,096-byte source and output limits, typed branches and loops, rejection preservation, and read-only cold boot |
 | Guest object assembly and linking | Exact IVXO and both linked images, malformed and unresolved rejection, and execution after a read-only cold boot |
 | Guest assembler | Exact hosted byte parity, checked source boundary, malformed-input preservation, and execution after cold boot |
@@ -71,7 +72,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 104 host unit tests
-and 95 verification pass markers at code commit `87d9a4f`. The markers cover
+and 96 verification pass markers at code commit `21e0d12`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -162,6 +163,15 @@ and runs it against the sample and a full 4 KiB page containing every byte
 value. The executable matches the hosted output and the published copy
 matches the expected transformation. The transcript is
 `native-compiler-example.txt`.
+
+The guest function fixture checks forward calls with typed arguments and
+results, locals, calls inside loops and branches, and a file read inside
+a function. Three accepted executables match hosted output byte for byte.
+The compiler accepts 512 stack slots and 64 routines including the task,
+and rejects one more of either. Invalid types, misplaced termination,
+and direct and mutual recursion preserve the existing output. The
+read-only cold boot runs the exported 512-slot program. The transcript
+is `native-compiler-functions.txt`.
 
 The IVX2 fixture verifies that all five requested pages are independently
 writable and zeroed again on relaunch. It checks instruction-fetch denial

@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "87d9a4f71c6ad4f1b7cf59fa615cd7c8118fee09",
+  "latest_verified_code_commit": "21e0d12cef274210a19eba68209606d6e7fd8941",
   "status": "in_development",
-  "current_milestone": "8 KiB V4 files and two-page native executables",
+  "current_milestone": "typed functions and stack-bounded calls in the guest compiler",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -107,7 +107,10 @@
     "guest-native compilation accepts 4096-byte source and produces a byte-identical 4096-byte hosted IVX1 image that runs after cold boot",
     "V4 accepts 8192-byte files while the V3 file and IVX1 executable limits remain 4096 bytes",
     "QEMU verifies a two-page IVX2 executable crossing its code-page seam, rejecting a write to its last page, and rejecting instruction fetch from writable data",
-    "QEMU verifies exact two-page V4 reads and scoped copy across cold boot, with oversized editor refusal and stock volume-policy denial"
+    "QEMU verifies exact two-page V4 reads and scoped copy across cold boot, with oversized editor refusal and stock volume-policy denial",
+    "guest compilation supports typed functions with forward calls, local frames, zero-argument routines, optional file grants, and byte-identical hosted output",
+    "QEMU verifies exact 512-slot and 64-routine limits, rejection of cycles and oversized call graphs, and cold-boot execution without changing previous output after errors",
+    "the two-page compiler compiles and runs a function-based uppercase copy over all 4096 bytes of a private data page"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -264,7 +267,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 95,
+    "integrated_pass_markers": 96,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -781,10 +784,10 @@
       "transcript": "native-compiler.txt",
       "ready_to_run_volume_transcript": "native-compiler-example.txt",
       "suite_marker": "guest compilation matches hosted IVX1 through the 4096-byte limit, preserves output on rejection, and runs after cold boot",
-      "ordinary_boot_artifacts_match_previous_checkpoint": false,
-      "native_tool_ivx2_bytes": 3173,
-      "native_tool_ivx2_sha256": "dee7edd5e8349d7a465b4183eb4311e15d0427ca39d74a653a908ffe116d80d1",
-      "native_tool_data_pages": 3
+      "ordinary_boot_artifacts_match_previous_checkpoint": true,
+      "native_tool_ivx2_bytes": 4696,
+      "native_tool_ivx2_sha256": "52406314256543a7f0c07738d63e08d41b9cab2691ca7c8ce2a678966fc43caf",
+      "native_tool_data_pages": 5
     },
     "qemu_ivx2_data_pages": {
       "maximum_volume_data_pages": 5,
@@ -811,6 +814,28 @@
       "transcript": "wide-volume.txt",
       "installed_transcript": "wide-volume-installed.txt",
       "build_denial_transcript": "wide-volume-denied.txt"
+    },
+    "qemu_guest_typed_functions": {
+      "maximum_functions": 63,
+      "maximum_routines_including_task": 64,
+      "maximum_generated_stack_slots": 512,
+      "verified_generation_sequences": [
+        [
+          2,
+          3
+        ],
+        [
+          2
+        ]
+      ],
+      "compiled_program_exit_statuses": [
+        2,
+        36,
+        73
+      ],
+      "transcript": "native-compiler-functions.txt",
+      "function_example_transcript": "native-compiler-example.txt",
+      "suite_marker": "guest typed functions match hosted IVX1, enforce the exact stack and routine limits, preserve output on invalid calls, and run after cold boot"
     }
   },
   "work_directory": "independent",

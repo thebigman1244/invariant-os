@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added typed functions to the guest compiler. Guest compilation handles forward calls, typed arguments and results, local frames, and bounded call graphs.
+
 - Expanded V4 files and volume-launched IVX2 executables to 8 KiB. The console copies and reads large V4 files while the editor rejects documents beyond its 4 KiB editing limit.
 
 - Added IVX2 volume programs with up to five private data pages. The guest compiler uses three to accept 4 KiB source files and emit up to 4 KiB of IVX1.

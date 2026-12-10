@@ -235,17 +235,20 @@ The executable including its header fits in one 4,096-byte page.
 
 ## Compile inside Invariant OS
 
-The guest compiler accepts one `task status` block. It supports signed
-64-bit literals, checked arithmetic, comparisons, typed locals, conditionals,
-loops, private byte access, and scoped file I/O. It currently accepts up
-to 4,096 bytes of ASCII source, up to 12 levels of control flow, and up to
-64 local declarations and 64 operand slots. It produces an IVX1 image of
-at most 4,096 bytes. It runs as an IVX2 task with separate source,
-output, and compiler metadata pages. User-defined functions still use
-the hosted compiler.
+The guest compiler accepts function declarations followed by one
+`task status` block. It supports signed 64-bit literals, checked arithmetic,
+comparisons, typed locals, conditionals, loops, private byte access, scoped
+file I/O, and typed calls and returns. It accepts up to 4,096 bytes of
+ASCII source, 12 levels of control flow nesting, and 63 functions plus
+the task. Each routine can declare up to 64 locals and use up to 64
+operand slots. The compiler rejects recursive call cycles and call chains
+that exceed the 4 KiB task stack. It emits IVX1 of up to 4,096 bytes. The
+compiler itself is a two-page IVX2 program and requires a V4 volume.
 
 From `independent/`, bootstrap the tool and prepare a typed volume with
 the [uppercase example](examples/uppercase.iv) and two empty targets.
+The program uses a forward call to transform each byte and scoped file
+operations to read and publish the copy.
 
 ```sh
 mkdir -p build/native-compile-tree/notes
