@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "b4d6c6206d06ad524c091b77ec0bbf8f357204db",
+  "latest_verified_code_commit": "35e4e786c9e3c214c69c13fb487b449c35788e0b",
   "status": "in_development",
-  "current_milestone": "scheduled task publication after launch grants",
+  "current_milestone": "constant-based conditional assembly in the guest",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -186,7 +186,10 @@
     "QEMU rejects missing, malformed, cyclic, and too-deep include packs before publishing output, and runs the byte-identical result after cold boot",
     "scheduled launches reserve the PID and prepare a private context before publishing a runnable task",
     "the console, editor, desktop, and network fixture install their scoped launch grants before publication",
-    "QEMU verifies prepared-task lookup isolation, duplicate PID rejection, publication accounting, and cleanup after allocation failure"
+    "QEMU verifies prepared-task lookup isolation, duplicate PID rejection, publication accounting, and cleanup after allocation failure",
+    "the optional native assembler evaluates nested constant-based conditions, signed comparisons, and assembly-time assertions",
+    "the native conditional fixture assembles original filesystem guards, rolls back when a guard becomes active, and runs the Clang-identical result after cold boot",
+    "conditionals resolve constants across an explicitly granted source pack and preserve the original default assembler bytes"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -223,7 +226,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 156,
+    "host_unit_tests": 161,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -343,7 +346,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 117,
+    "integrated_pass_markers": 118,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -1203,14 +1206,14 @@
     "qemu_native_assembler_include": {
       "pathname_match_syscall": 44,
       "max_guest_dependencies": 1,
-      "native_tool_bytes": 9353,
-      "native_tool_sha256": "542a1110adcf541560747c9c862244049ddc6d1dad78e642d5e761d533560fee",
+      "native_tool_bytes": 10097,
+      "native_tool_sha256": "c08bf5f3e4a0e68cb84bf12eb4351cb8bba3fe1394da18483b44f91ba3edd851",
       "default_tool_unchanged": true,
       "source_bytes": 165,
       "dependency_bytes": 1301,
       "output_bytes": 49,
       "clang_host_guest_sha256": "0b41ba0e4fb551a52d334eb84c458226a91a99da616473154ef61471fdce48da",
-      "seed_volume_sha256": "665a5e5aa953f72418f81e57d17507436cc6a2ba78ba0d74e52d2d94ab59f647",
+      "seed_volume_sha256": "2a992e6c9247dffc4e36e82b38405c3e07077a8ed448a05a4f66f41b9df57a74",
       "verified_cold_exit_status": 73,
       "three_directory_ancestry_verified": true,
       "denied_build_export_unchanged": true,
@@ -1226,7 +1229,7 @@
       "pack_sha256": "ac0302cd37f0162c75454aac989aab692a4240919f4d99c1b12373729e7fb321",
       "output_bytes": 52,
       "clang_host_guest_sha256": "9b4a21890bdd93fe5e231a799b49875f788e201b1a4947e61dd0360fc10bbe46",
-      "seed_volume_sha256": "a0ce675583015a893956b67132a0fcea33edcf98a5a88f726798885340f5f815",
+      "seed_volume_sha256": "f420ab0f5c3695b8809e7a930314f35f0993fb0a77d9dfb0b7331d67d9de6fe9",
       "initial_generation": 1,
       "published_generation": 2,
       "verified_cold_exit_status": 73,
@@ -1250,6 +1253,18 @@
       ],
       "partial_allocation_rollback": true,
       "scope_denial_transcript": "native-assembler-include-pack-denied.txt"
+    },
+    "qemu_native_assembler_conditionals": {
+      "source_bytes": 2512,
+      "maximum_conditional_depth": 16,
+      "native_tool_bytes": 10097,
+      "native_tool_sha256": "c08bf5f3e4a0e68cb84bf12eb4351cb8bba3fe1394da18483b44f91ba3edd851",
+      "output_bytes": 43,
+      "clang_host_guest_sha256": "115066235b74793f103c4762da444b478c069bcf14b4767d60f2cd75df5d2163",
+      "seed_volume_sha256": "bf6130c3ec6747eb0199d299fdfd9310210dd8e504227766dc1ea9a77fd5f64f",
+      "verified_cold_exit_status": 73,
+      "transcript": "native-assembler-conditionals.txt",
+      "suite_marker": "native assembler conditionals match Clang, select live filesystem guards, preserve output on rejection, and run after cold boot"
     }
   },
   "work_directory": "independent",

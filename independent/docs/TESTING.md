@@ -93,8 +93,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 156 host unit tests
-and 117 verification pass markers at code commit `b4d6c62`. The markers cover
+The [development tracker](development-state.json) records 161 host unit tests
+and 118 verification pass markers at code commit `35e4e78`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
