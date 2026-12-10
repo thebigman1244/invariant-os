@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added optional scaled indexes to the host and guest assemblers and checked their encodings in both linkers. The bundled record-summing program uses indexed loads over scoped binary input.
+
 - Added base-plus-displacement loads, stores, comparisons, and address calculation to the host and guest assemblers. Both linkers validate the new object encodings.
 
 - Added scoped atomic replacement from two page-contained buffers on V4. The host and guest assemblers accept `.ivx2` and can emit standalone executables up to 8 KiB.

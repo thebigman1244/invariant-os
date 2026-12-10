@@ -38,7 +38,8 @@ status in RDI. The trailing `ud2` traps if the exit call returns.
 ## Assemble inside Invariant OS
 
 From `independent/`, bootstrap the native tool and put it beside the
-assembly source on a typed volume. The target must already exist in the
+assembly source on a V4 volume. The assembler itself uses two code pages.
+The target must already exist in the
 console's writable directory. This example creates an empty target.
 
 ```sh
@@ -134,19 +135,22 @@ outside the supported instruction subset.
 
 ### Memory operands
 
-Write a 64-bit base register in brackets, optionally followed by a plus
-or minus and an integer displacement. The displacement must fit a signed
-32-bit integer. The register operand determines the operation's width.
-An explicit `dword ptr` or `qword ptr` must match it. The supported form
-uses a single base register and excludes scaled indexes and RIP-relative
-addresses. The assembler selects the shortest valid encoding. The linker
-validates its instruction boundaries before resolving relocations.
+Write a 64-bit base register in brackets. You can add a 64-bit index
+register with scale 1, 2, 4, or 8. Omit the scale for 1. A final plus or
+minus displacement must fit a signed 32-bit integer. The register operand
+determines the operation's width. An explicit `dword ptr` or `qword ptr`
+must match it. R12 can be an index. RSP can serve only as a base. Every
+address needs a base register. RIP-relative addresses remain outside the
+supported subset. The assembler selects the shortest valid encoding and
+the linker checks instruction boundaries before resolving relocations.
 
 ```asm
 mov rax, [r13]
 mov qword ptr [rsp - 8], rax
 cmp eax, dword ptr [r12 + 128]
 lea rsi, [r12 + 4096]
+mov edx, dword ptr [r13 + rcx * 4]
+lea r8, [rbp + r12 * 8 - 128]
 ```
 
 The conditional aliases `jz`, `jnz`, `jc`, and `jnc` encode the same
@@ -161,6 +165,18 @@ using the console image and a new export path, then run these commands.
 ```text
 run assembler.ivx copy.asm /notes/copy.ivx
 run /notes/copy.ivx short.bin /notes/result.bin
+exit
+```
+
+The [record sum example](examples/sum-records.asm) uses scaled-index
+loads to sum up to one page of unsigned 32-bit little-endian values. It
+writes one unsigned 64-bit little-endian result and rejects a trailing
+partial record. Attach the bundled `build/examples/native-indexed-sum.raw`
+as a writable V4 volume, then enter these commands.
+
+```text
+run assembler.ivx sum.asm /notes/sum.ivx
+run /notes/sum.ivx numbers.bin /notes/result.bin
 exit
 ```
 

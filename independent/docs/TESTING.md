@@ -59,6 +59,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest typed functions | Host byte parity, typed forward calls, cycle and type rejection, exact stack and routine limits, scoped input, and read-only reboot |
 | Guest Invariant compiler | Hosted IVX1 byte parity at the 4,096-byte source and output limits, typed branches and loops, rejection preservation, and read-only cold boot |
 | Guest object assembly and linking | Exact IVXO and both linked images, malformed and unresolved rejection, and execution after a read-only cold boot |
+| Guest assembler indexed operands | All four scales, SIB and REX.X restrictions, hosted parity, linked execution, and cold boot |
 | Guest assembler memory operands | Scoped binary load/store and comparison, exact hosted standalone and linked bytes, malformed SIB rejection, and cold boot |
 | Guest IVX2 assembler | Exact 8,192-byte source and output, hosted byte parity, invalid profile and output rejection, and execution from the second code page after reboot |
 | Guest assembler | Exact hosted byte parity, checked source boundary, malformed-input preservation, and execution after cold boot |
@@ -75,7 +76,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 115 host unit tests
-and 99 verification pass markers at code commit `7a45b82`. The markers cover
+and 100 verification pass markers at code commit `4e0cd6a`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -152,9 +153,17 @@ The memory-operand fixture verifies register-width checks and canonical
 encodings for RSP/R12, RBP/R13, and both displacement sizes. The guest
 assembler builds and runs a scoped file transform and emits two IVXO
 modules using memory operands. The guest linker resolves a call between the
-modules, rejects an indexed SIB outside the supported subset, and
+modules, rejects a malformed SIB with scale bits and no index, and
 preserves the prior executable. Both saved programs run after cold boot.
 The transcript is `native-assembler-memory.txt`.
+
+The indexed-operand fixture assembles an array transform and two IVXO
+modules with scaled addressing in the guest. It checks R12 as a real
+index, RSP as a base, signed displacement boundaries, and hosted-byte
+parity. The linker rejects a SIB with a missing required base. Invalid
+sources and objects preserve the previous executable. Both exported
+programs run after cold boot. The transcript is
+`native-assembler-indexed.txt`.
 
 The bundled page copy separately verifies exact short and full-page binary
 copies, refusal of an oversized source, and use of the saved executable
