@@ -23,7 +23,7 @@ class LinkError(ValueError):
 
 
 def validate_module(module):
-    starts, branch_offsets = instruction_layout(module.code)
+    starts, relative_offsets = instruction_layout(module.code)
     if module.entry is not None and module.entry not in starts:
         raise LinkError("entry does not identify an instruction start")
     for name, offset in module.exports:
@@ -37,15 +37,15 @@ def validate_module(module):
     for offset, _ in module.relocations:
         if offset in relocated:
             raise LinkError(f"duplicate relocation at code offset {offset}")
-        if offset not in branch_offsets:
-            raise LinkError(f"relocation at code offset {offset} is outside a branch operand")
+        if offset not in relative_offsets:
+            raise LinkError(f"relocation at code offset {offset} is outside a branch operand or RIP-relative address")
         if module.code[offset:offset + 4] != bytes(4):
             raise LinkError(f"relocation at code offset {offset} has a nonzero placeholder")
         relocated.add(offset)
-    for offset in branch_offsets - relocated:
+    for offset in relative_offsets - relocated:
         displacement, = struct.unpack_from("<i", module.code, offset)
         if offset + 4 + displacement not in starts:
-            raise LinkError(f"local branch at code offset {offset} leaves its instruction layout")
+            raise LinkError(f"local branch or RIP-relative reference at code offset {offset} leaves its instruction layout")
 
 
 def link_objects(objects: Iterable[bytes]) -> bytes:

@@ -113,7 +113,7 @@ finish: ud2
 
     def test_memory_decoder_rejects_noncanonical_or_truncated_forms(self):
         cases = (
-            "8d c0", "8b c0", "3b c0", "8b 05 00 00 00 00",
+            "8d c0", "8b c0", "3b c0", "41 8b 05 00 00 00 00",
             "8b 04", "8b 04 64", "8b 44 24", "8b 40 00",
             "8b 80 7f 00 00 00", "8b 80 01 00",
             "42 8b 00", "42 89 c0", "42 b8 00 00 00 00", "42 50",
@@ -128,6 +128,28 @@ finish: ud2
             with self.subTest(alias=alias):
                 self.assertEqual(assemble_source(task(f"{alias} start")), assemble_source(task(f"{canonical} start")))
 
+    def test_rip_references_use_signed_displacements_from_instruction_end(self):
+        source = """.entry start
+early: nop
+start: lea r9, [RIP + late]
+mov eax, dword ptr [rip + early]
+cmp qword ptr [rip + late], r11
+late: ret
+"""
+        image = assemble_source(source)
+        code = image[HEADER.size:]
+        self.assertEqual(code, bytes.fromhex(
+            "90 4c 8d 0d 0d 00 00 00 8b 05 f2 ff ff ff 4c 39 1d 00 00 00 00 c3"
+        ))
+        self.assertEqual(instruction_layout(code), ({0, 1, 8, 14, 21}, {4, 10, 17}))
+
+    def test_rip_relative_syntax_requires_a_plain_case_sensitive_symbol(self):
+        for operand in ("[rip]", "[rip - start]", "[rip + start + 1]", "[rip + rax]",
+                        "[rip + 1]", "[rip + start * 2]"):
+            with self.subTest(operand=operand), self.assertRaises(AssemblyError):
+                assemble_source(task(f"lea rax, {operand}"))
+        with self.assertRaisesRegex(AssemblyError, "undefined RIP-relative label"):
+            assemble_source(task("mov rax, [rip + Start]"))
     def test_comments_case_and_label_aliases_are_deterministic(self):
         formatted = ".ENTRY Start # declaration\n\nStart: ; alias\nSame:\tMOV\tEDI, 0x49\n"
         self.assertEqual(assemble_source(formatted), assemble_source(task("mov edi, 73")))

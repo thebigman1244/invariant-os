@@ -7,7 +7,7 @@ native_encode:
     push r13
     push r14
     push r15
-    sub rsp, 24
+    sub rsp, 32
     mov r14, rdx
     mov r15, rcx
     mov rbp, r8
@@ -43,21 +43,22 @@ native_encode:
     mov [rbx], al
     inc rbx
 .Lencode_branch_target:
-    cmp r14, r15
+    mov rdi, r14
+    mov rsi, r15
+.Lencode_rel32:
+    cmp rdi, rsi
     je .Lencode_bad
     xor eax, eax
     test rbp, rbp
-    jz .Lencode_branch_store
-    mov rdi, r14
-    mov rsi, r15
+    jz .Lencode_rel32_store
     call native_resolve_label
-    jc .Lencode_external_branch
+    jc .Lencode_external_rel32
     lea rdx, [rbx + 4]
     sub rdx, rsp
     add rdx, rbp
     sub rax, rdx
-    jmp .Lencode_branch_store
-.Lencode_external_branch:
+    jmp .Lencode_rel32_store
+.Lencode_external_rel32:
     cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OBJECT_CODE
     jne .Lencode_bad
     call native_find_declaration
@@ -78,7 +79,7 @@ native_encode:
     movzx eax, word ptr [r10 + NAS_DECL_INDEX]
     mov [rdx + 4], eax
     xor eax, eax
-.Lencode_branch_store:
+.Lencode_rel32_store:
     mov [rbx], eax
     add rbx, 4
     jmp .Lencode_done
@@ -170,6 +171,7 @@ native_encode:
     mov [rsp + 12], eax
     mov [rsp + 16], edx
     mov [rsp + 20], ecx
+    mov [rsp + 24], r8d
     mov rdi, r14
     mov rsi, r15
     call native_trim
@@ -179,6 +181,7 @@ native_encode:
     mov eax, [rsp + 12]
     mov edx, [rsp + 16]
     mov ecx, [rsp + 20]
+    mov r8d, [rsp + 24]
     jmp .Lencode_memory
 
 .Lencode_right_nonregister:
@@ -197,6 +200,8 @@ native_encode:
 .Lencode_memory:
     call native_emit_memory
     jc .Lencode_bad
+    test edx, edx
+    jnz .Lencode_rel32
     jmp .Lencode_done
 
 .Lencode_move_literal:
@@ -259,7 +264,7 @@ native_encode:
 .Lencode_bad:
     stc
 .Lencode_return:
-    lea rsp, [rsp + 24]
+    lea rsp, [rsp + 32]
     pop r15
     pop r14
     pop r13

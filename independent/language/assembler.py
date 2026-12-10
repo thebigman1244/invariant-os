@@ -26,6 +26,10 @@ MEMORY = re.compile(
     r"(?:([+-])[ \t]*(0x[0-9a-f]+|[0-9]+)[ \t]*)?\]",
     re.IGNORECASE | re.ASCII,
 )
+RIP_MEMORY = re.compile(
+    r"(?:(dword|qword)[ \t]+ptr[ \t]*)?\[[ \t]*rip[ \t]*\+[ \t]*([a-z_][a-z0-9_]*)[ \t]*\]",
+    re.IGNORECASE | re.ASCII,
+)
 IVX2_HEADER = Struct("<4sIIII")
 IVX2_IMAGE_LIMIT = 2 * IMAGE_LIMIT
 
@@ -68,6 +72,7 @@ class Fixup:
     line: int
     label: str
     displacement: int
+    kind: str = "branch"
 
 
 def register(text):
@@ -122,15 +127,24 @@ def memory_instruction(op, destination, source):
     if opcode is None or "[" in other:
         raise AssemblyError(f"{op} requires a supported register and memory operand")
     width, index = register(other)
-    address = MEMORY.fullmatch(memory)
+    relative = RIP_MEMORY.fullmatch(memory)
+    address = relative or MEMORY.fullmatch(memory)
     if address is None:
         raise AssemblyError(f"invalid memory operand {memory!r}")
-    qualifier, base_text, index_text, scale_text, sign, digits = address.groups()
+    qualifier = address[1]
+    if qualifier and width != {"dword": 32, "qword": 64}[qualifier.lower()]:
+        raise AssemblyError("memory operand width must match its register")
+    if relative:
+        label = relative[2]
+        if label.lower() in REGISTERS:
+            raise AssemblyError("RIP-relative memory requires a symbol, not a register")
+        modrm = ((index & 7) << 3) | 5
+        return rex(width, index, 0) + bytes((opcode, modrm)), label
+
+    _, base_text, index_text, scale_text, sign, digits = address.groups()
     base_width, base = register(base_text)
     if base_width != 64:
         raise AssemblyError("memory base must be a 64-bit register")
-    if qualifier and width != {"dword": 32, "qword": 64}[qualifier.lower()]:
-        raise AssemblyError("memory operand width must match its register")
     sib_index = 0
     scale = 0
     if index_text:
@@ -158,7 +172,7 @@ def memory_instruction(op, destination, source):
         sib = b"\x24"
     rm = 4 if sib else base_field
     modrm = (mode << 6) | ((index & 7) << 3) | rm
-    return rex(width, index, base, sib_index) + bytes((opcode, modrm)) + sib + displacement_bytes
+    return rex(width, index, base, sib_index) + bytes((opcode, modrm)) + sib + displacement_bytes, None
 
 
 def label_name(text):
@@ -178,7 +192,11 @@ def emit(op, operands, code, fixups, line):
         code.extend(FIXED_OPS[op])
     elif op in MEMORY_OPS and (op == "lea" or any("[" in operand for operand in operands)):
         require_operands(op, operands, 2)
-        code.extend(memory_instruction(op, *operands))
+        encoding, label = memory_instruction(op, *operands)
+        if label is None:
+            code.extend(encoding)
+        else:
+            fixups.append(Fixup(line, label, jump_placeholder(code, encoding), "RIP-relative"))
     elif op in REGISTER_OPS:
         require_operands(op, operands, 2)
         code.extend(register_instruction(op, *operands))
@@ -216,6 +234,10 @@ def memory_instruction_end(code, opcode, start, prefix):
     if mode == 3:
         raise AssemblyError(f"unsupported memory addressing at code offset {start}")
     offset = opcode + 2
+    if mode == 0 and rm == 5:
+        if prefix & 3:
+            raise AssemblyError(f"invalid prefix on RIP-relative memory at code offset {start}")
+        return offset + 4, offset
     base = rm
     if rm == 4:
         if offset == len(code):
@@ -238,7 +260,7 @@ def memory_instruction_end(code, opcode, start, prefix):
         raise AssemblyError(f"noncanonical zero displacement at code offset {start}")
     if mode == 2 and -128 <= int.from_bytes(code[offset:end], "little", signed=True) <= 127:
         raise AssemblyError(f"noncanonical displacement at code offset {start}")
-    return end
+    return end, None
 
 
 def instruction_layout(code):
@@ -263,7 +285,9 @@ def instruction_layout(code):
         if first in REGISTER_ENCODINGS and len(two) == 2 and two[1] >= 0xc0:
             end = opcode + 2
         elif first in MEMORY_ENCODINGS and len(two) == 2:
-            end = memory_instruction_end(code, opcode, start, prefix)
+            end, displacement = memory_instruction_end(code, opcode, start, prefix)
+            if displacement is not None:
+                displacements.add(displacement)
         elif 0xb8 <= first <= 0xbf and not (prefix & 4):
             end = opcode + 1 + (8 if prefix & 8 else 4)
         elif 0x50 <= first <= 0x5f and prefix in (0, 0x41):
@@ -379,7 +403,7 @@ def _assemble(source, relocatable):
                 raise AssemblyError(f"{fixup.line}: too many external branches")
             relocations.append((fixup.displacement, fixup.label))
         else:
-            raise AssemblyError(f"{fixup.line}: undefined branch label {fixup.label!r}")
+            raise AssemblyError(f"{fixup.line}: undefined {fixup.kind} label {fixup.label!r}")
     if relocatable:
         if not code:
             raise AssemblyError("object has no instructions")

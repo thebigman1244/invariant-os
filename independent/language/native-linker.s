@@ -26,7 +26,7 @@
 .equ NL_OUTPUT_HANDLE, NL_METADATA + 112
 .equ NL_SECOND_HANDLE, NL_METADATA + 120
 .equ NL_STARTS, NL_METADATA + 256
-.equ NL_BRANCHES, NL_STARTS + 256
+.equ NL_REL32_FIELDS, NL_STARTS + 256
 
 nl_image:
     .long 0x31585649, 1, nl_image_end - nl_image
@@ -247,8 +247,8 @@ nl_validate:
     cmp ecx, [rbx + 20]
     jae .Lvalidate_bad
     # Clearing the bit rejects duplicate relocations and leaves local
-    # branches behind for their separate target check.
-    btr dword ptr [NL_BRANCHES], eax
+    # rel32 references behind for their separate target check.
+    btr dword ptr [NL_REL32_FIELDS], eax
     jnc .Lvalidate_bad
     cmp dword ptr [r13 + rax], 0
     jne .Lvalidate_bad
@@ -259,7 +259,7 @@ nl_validate:
     xor edx, edx
     mov ecx, [rbx + 8]
 .Lvalidate_local:
-    bt dword ptr [NL_BRANCHES], edx
+    bt dword ptr [NL_REL32_FIELDS], edx
     jnc .Lvalidate_next_local
     movsxd rax, dword ptr [r13 + rdx]
     lea rax, [rax + rdx + 4]
@@ -402,7 +402,7 @@ nl_decode:
     mov al, dl
     and al, 0xfe
     cmp al, 0xe8
-    je .Ldecode_branch
+    je .Ldecode_rel32
     cmp rcx, r9
     jae .Ldecode_invalid
     mov al, [rcx]
@@ -415,21 +415,24 @@ nl_decode:
     je .Ldecode_end
     sub al, 0x80
     cmp al, 7
-    jbe .Ldecode_branch
+    jbe .Ldecode_rel32
     sub al, 12
     cmp al, 3
-    jbe .Ldecode_branch
+    jbe .Ldecode_rel32
     jmp .Ldecode_invalid
 
 .Ldecode_interrupt:
     cmp al, 0x80
     jne .Ldecode_invalid
     jmp .Ldecode_end
-.Ldecode_branch:
+.Ldecode_rel32:
+    lea rdi, [rcx + 4]
+    cmp rdi, r9
+    ja .Ldecode_invalid
     mov rax, rcx
     sub rax, r8
-    bts dword ptr [NL_BRANCHES], eax
-    add rcx, 4
+    bts dword ptr [NL_REL32_FIELDS], eax
+    mov rcx, rdi
     jmp .Ldecode_end
 .Ldecode_immediate:
     test esi, 6  # Neither REX.R nor REX.X has a role in mov reg, immediate.
@@ -496,6 +499,14 @@ nl_decode:
 .Ldecode_no_sib:
     test esi, 2
     jnz .Ldecode_invalid
+    test r11d, r11d
+    jnz .Ldecode_displacement
+    cmp eax, 5
+    jne .Ldecode_end
+    # Direct mode 00, r/m 5 is RIP relative. There is no base to extend.
+    test esi, 1
+    jnz .Ldecode_invalid
+    jmp .Ldecode_rel32
 .Ldecode_displacement:
     test r11d, r11d
     jz .Ldecode_no_displacement
@@ -520,7 +531,7 @@ nl_decode:
     jmp .Ldecode_invalid
 .Ldecode_no_displacement:
     cmp eax, 5
-    je .Ldecode_invalid  # RIP-relative without SIB, or missing base with SIB.
+    je .Ldecode_invalid  # SIB mode 00, base 5 denotes a missing base.
 .Ldecode_end:
     cmp rcx, r9
     mov r10, rcx

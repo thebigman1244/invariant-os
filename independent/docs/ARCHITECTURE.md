@@ -84,7 +84,8 @@ separate writable, non-executable data page.
 The [IVX1 assembler](../language/ASSEMBLER.md)
 runs on host Python and emits IVX1 or relocatable IVXO objects from a
 bounded Intel-style x86-64 subset, including memory operands with a
-base, an optional scaled index, and an integer displacement. The host linker resolves explicit
+base, an optional scaled index, and an integer displacement, and
+RIP-relative references to symbols. The host linker resolves explicit
 imports to exports, patches relative branch displacements, and uses the
 single nominated entry to emit IVX1. The guest loader consumes the final
 executable.
