@@ -165,8 +165,10 @@ regular files at the root. Ordinary attachments are read-only. See the
 
 `--tree` creates a V3 volume by default. Add `--expanded` for V4, which
 supports 32 KiB of shared data and 8 KiB files. Add `--large` for V5, which
-supports 60 KiB of shared data and 16 KiB files. Each typed format holds up
-to eight records, including directories. Existing volumes remain supported.
+supports 60 KiB of shared data and 16 KiB files. V3–V5 hold up to eight
+records, including directories. Use `--v6` for a detached read-only volume
+with up to 64 records and 64 KiB files. See the
+[detached V6 format](docs/DIRECTORY-VOLUME.md#detached-read-only-v6).
 
 ```sh
 python3 tools/mkvolume.py build/expanded.raw --tree build/tree --expanded
@@ -176,6 +178,11 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/
 Use `--export-volume build/expanded-copy.raw` with this last command for
 a writable private copy and export. A clean exit preserves the original layout and
 publishes to the new destination.
+
+The QEMU bundle includes `build/examples/v6-detached.raw`. Attach it with
+`--volume` and enter `cat generation.txt` to see the selected generation.
+Enter `run verify-full.ivx /d1/d2/d3/d4/d5/d6/d7/max.bin` to check all
+65,536 bytes through a scoped file handle. The program exits with status 73.
 
 ### Create a directory on a typed volume
 

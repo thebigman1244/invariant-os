@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "4e71a59e9eb8cccf812093cfb66a8c0111cc0554",
+  "latest_verified_code_commit": "d148cbbd3b3e460387c247665c471fa420549421",
   "status": "in_development",
-  "current_milestone": "native sparse installer payload and detached V6 host codec",
+  "current_milestone": "detached read-only V6 mount and scoped reads",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -205,7 +205,10 @@
     "raw binary includes embed original compiled IVX program bytes across a page boundary from a scoped pack",
     "the guest packages original EFI and IVK1 files into one scoped sparse installer payload",
     "the installer writes and cold-boots the exact guest-built target and rejects corrupt payloads without target writes",
-    "the detached V6 host codec verifies kernel-sized and 64 KiB files and recovers after torn or corrupt commits"
+    "the detached V6 host codec verifies kernel-sized and 64 KiB files and recovers after torn or corrupt commits",
+    "the detached V6 formatter and QEMU runner support read-only guest mounts with up to 64 records and 64 KiB files",
+    "scoped QEMU tasks compare every large-file byte, including unaligned sector reads, user page bounds, and EOF",
+    "the guest falls back from corrupt V6 generations, rejects duplicates, and preserves the backing volume while denying writes"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -242,7 +245,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 197,
+    "host_unit_tests": 198,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -310,8 +313,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "d8d67bcd150015d51b2d7b6964ec8d8c7ab05202e5edcb4bb830469f4855dc06",
-      "KERNEL.BIN": "73b9980bfe1908c5dda3877ab08edb79fc37daa2c3479e70bb2410229ffcb9b4",
-      "invariant-os.img": "2c16f036474bdfdf826d15b50bdc25fedd54c8ad58534b83f2e35160f0cafbff"
+      "KERNEL.BIN": "412ef7d652e81cac4875496782feaa4e98ebb167ea9d1924e6227ee6fb60cb0b",
+      "invariant-os.img": "2497ed5a7cbf88267f722eb3c249f231fade8766fe49942626998d5c7fb6f62a"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.56,
@@ -362,7 +365,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 126,
+    "integrated_pass_markers": 127,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -1419,7 +1422,28 @@
         39623,
         65536
       ],
-      "host_tests": 4
+      "host_tests": 5
+    },
+    "qemu_detached_v6": {
+      "volume_bytes": 2125312,
+      "volume_sha256": "7bba75e07f37c65af88274dd5f4ac95bb38da19232a3b528a03e13e7ad25e552",
+      "selected_generation": 2,
+      "fixture_records": 63,
+      "maximum_records_verified": 64,
+      "structural_transcript": "v6-detached-structural.txt",
+      "exact_files": {
+        "kernel.bin": {
+          "bytes": 39623,
+          "sha256": "900f9c19777696ace7c8513803716c1fa0d34f6c4d7de1de0259a7c2d9eaf32e"
+        },
+        "max.bin": {
+          "bytes": 65536,
+          "sha256": "16334e1bfab31aa50e1331874705407dd4150a9932d881e11282a4dc07cef6a7"
+        }
+      },
+      "verified_read_passes": 6,
+      "transcript": "v6-detached.txt",
+      "suite_marker": "detached V6 exact large-file reads, recovery, and write and export denials"
     }
   },
   "work_directory": "independent",
