@@ -3,19 +3,37 @@
 
 .equ SECTOR, 512
 .equ PAGE, 4096
-.equ OUTPUT_PAGES, 4
+.equ DATA_PAGES, 9
+.equ KERNEL_LIMIT, 2 * PAGE
 .equ EFI_INPUT, 0x40004000
 .equ KERNEL_INPUT, EFI_INPUT + PAGE
-.equ OUTPUT, KERNEL_INPUT + PAGE
-.equ TEMP, OUTPUT + OUTPUT_PAGES * PAGE
-.equ DATA_PAGES, 2 + OUTPUT_PAGES + 1
+.equ OUTPUT, KERNEL_INPUT + KERNEL_LIMIT
+.equ DATA_END, EFI_INPUT + DATA_PAGES * PAGE
+# The output may use part of the final page. Its last two sectors are
+# private scratch for sector construction and transaction metadata.
+.equ TEMP, DATA_END - 2 * SECTOR
+.equ OUTPUT_BYTES, TEMP - OUTPUT
 .equ GPT_TABLE_CRC, TEMP + SECTOR
 .equ ZERO_SECTOR_CRC, GPT_TABLE_CRC + 4
 .equ V5_HEADER_CRC, ZERO_SECTOR_CRC + 4
+.equ EFI_HANDLE, TEMP + SECTOR + 16
 .equ HEADER_BYTES, 24
 .equ RECORD_BYTES, SECTOR + 8
 .equ FIXED_RECORDS, 17
-.equ FILE_SECTORS, (OUTPUT_PAGES * PAGE - HEADER_BYTES) / RECORD_BYTES - FIXED_RECORDS
+.equ FILE_SECTORS, (OUTPUT_BYTES - HEADER_BYTES) / RECORD_BYTES - FIXED_RECORDS
+.equ LEGACY_OUTPUT_PAGES, 4
+.equ LEGACY_FILE_SECTORS, (LEGACY_OUTPUT_PAGES * PAGE - HEADER_BYTES) / RECORD_BYTES - FIXED_RECORDS
+.equ COMMIT_LIMIT, 512
+.equ SYS_EXIT, 1
+.equ SYS_READ, 13
+.equ SYS_REPLACE_SLICES, 43
+.equ SYS_STREAM_BEGIN, 45
+.equ SYS_STREAM_APPEND, 46
+.equ SYS_STREAM_COMMIT, 47
+.equ SYS_STREAM_ABORT, 48
+.if FILE_SECTORS < (PAGE + KERNEL_LIMIT) / SECTOR || FILE_SECTORS + 5 > SECTOR / 4
+    .error "installer payload and single-sector FAT chain bounds disagree"
+.endif
 .equ LAST_LBA, 131071
 .equ BACKUP_TABLE, LAST_LBA - 32
 .equ ESP_FIRST, 2048
@@ -44,14 +62,17 @@ entry:
     test rdx, rdx
     jz .Lio
     mov r12, rsi
+    mov [EFI_HANDLE], rdi
     push rdx
     mov edx, EFI_INPUT
+    mov r8d, PAGE
     call read_artifact
     pop rdi
     test rax, rax
     js .Lio
     mov r13d, eax
     mov edx, KERNEL_INPUT
+    mov r8d, KERNEL_LIMIT
     call read_artifact
     test rax, rax
     js .Lio
@@ -82,7 +103,7 @@ entry:
 
     cmp r14d, 16
     jbe .Linvalid
-    cmp r14d, PAGE
+    cmp r14d, KERNEL_LIMIT
     ja .Linvalid
     cmp dword ptr [KERNEL_INPUT], 0x314b5649
     jne .Linvalid
@@ -107,7 +128,7 @@ entry:
     # GPT CRC covers all 32 table sectors, including the empty tail.
     mov edi, OUTPUT
     xor eax, eax
-    mov ecx, OUTPUT_PAGES * PAGE / 8
+    mov ecx, OUTPUT_BYTES / 8
     rep stosq
     lea rsi, [rip + gpt_table]
     mov edi, OUTPUT
@@ -248,7 +269,62 @@ entry:
     call checksum
     mov [OUTPUT + 16], eax
 
-    sub rsp, OUTPUT_PAGES * 16
+    mov rdi, r12
+    mov esi, r13d
+    mov rdx, [EFI_HANDLE]
+    mov eax, SYS_STREAM_BEGIN
+    int 0x80
+    cmp rax, -30
+    je .Llegacy
+    cmp rax, -38
+    je .Llegacy
+    test rax, rax
+    jle .Lio
+    mov r15, rax
+    xor ebp, ebp
+.Lstream_next:
+    mov ebx, r13d
+    sub ebx, ebp
+    mov eax, PAGE
+    cmp ebx, eax
+    cmova ebx, eax
+    mov rdi, r15
+    lea esi, [OUTPUT + rbp]
+    mov edx, ebx
+    mov r10d, ebp
+    mov eax, SYS_STREAM_APPEND
+    int 0x80
+    cmp rax, rbx
+    jne .Lstream_abort
+    add ebp, ebx
+    cmp ebp, r13d
+    jb .Lstream_next
+
+    mov ebx, COMMIT_LIMIT
+.Lstream_commit:
+    mov rdi, r15
+    mov eax, SYS_STREAM_COMMIT
+    int 0x80
+    test rax, rax
+    jz .Lsuccess
+    cmp rax, 1
+    jne .Lstream_abort
+    dec ebx
+    jnz .Lstream_commit
+.Lstream_abort:
+    mov rdi, r15
+    mov eax, SYS_STREAM_ABORT
+    int 0x80
+    jmp .Lio
+
+.Llegacy:
+    # Non-streaming volumes retain the original input and record limits.
+    cmp r14d, PAGE
+    ja .Linvalid
+    lea eax, [rbx + rbp]
+    cmp eax, LEGACY_FILE_SECTORS
+    ja .Linvalid
+    sub rsp, LEGACY_OUTPUT_PAGES * 16
     mov rsi, rsp
     mov rdi, rsp
     mov r8d, OUTPUT
@@ -266,11 +342,12 @@ entry:
     sub r9d, ecx
     jnz .Lslice
     mov rdi, r12
-    mov eax, 43
+    mov eax, SYS_REPLACE_SLICES
     int 0x80
-    add rsp, OUTPUT_PAGES * 16
+    add rsp, LEGACY_OUTPUT_PAGES * 16
     cmp rax, r13
     jne .Lio
+.Lsuccess:
     xor edi, edi
     jmp .Lexit
 .Linvalid:
@@ -279,26 +356,36 @@ entry:
 .Lio:
     mov edi, 2
 .Lexit:
-    mov eax, 1
+    mov eax, SYS_EXIT
     int 0x80
     ud2
 
-# RDI owns the read handle; RDX is its one-page destination.
+# RDI owns the read handle, EDX is the destination, and R8D is its
+# page-multiple capacity. Return capacity + 1 for a larger artifact.
 read_artifact:
     xor esi, esi
+    mov r9d, edx
     mov r10d, PAGE
-    mov eax, 13
-    int 0x80
-    cmp rax, PAGE
-    jne .Lread_return
-    mov esi, PAGE
-    mov edx, TEMP
-    mov r10d, 1
-    mov eax, 13
+.Lread_page:
+    lea edx, [r9 + rsi]
+    mov eax, SYS_READ
     int 0x80
     test rax, rax
     js .Lread_return
-    add rax, PAGE
+    add esi, eax
+    cmp rax, PAGE
+    jb .Lread_size
+    cmp esi, r8d
+    jb .Lread_page
+    mov edx, TEMP
+    mov r10d, 1
+    mov eax, SYS_READ
+    int 0x80
+    test rax, rax
+    js .Lread_return
+    add esi, eax
+.Lread_size:
+    mov eax, esi
 .Lread_return:
     ret
 

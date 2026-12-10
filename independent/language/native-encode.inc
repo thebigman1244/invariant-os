@@ -219,6 +219,12 @@ native_encode:
     cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], 0
     jns .Lencode_bad
 .Lencode_raw_allowed:
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp ecx, 17
+    je .Lencode_unary_group
+    cmp ecx, 20
+    je .Lencode_sfence
+.endif
     cmp ecx, 16
     je .Lencode_setc
     cmp ecx, 11
@@ -227,6 +233,25 @@ native_encode:
     cmp ecx, 14
     je .Lencode_loop
     jmp .Lencode_pair
+.ifdef INVARIANT_NATIVE_KERNEL
+.Lencode_unary_group:
+    mov rdi, r14
+    mov rsi, r15
+    call native_register
+    jc .Lencode_bad
+    cmp eax, 31
+    ja .Lencode_bad
+    mov r12d, eax
+    xor r15d, r15d
+    jmp .Lencode_register_group
+.Lencode_sfence:
+    cmp r14, r15
+    jne .Lencode_bad
+    mov word ptr [rbx], 0xae0f
+    mov byte ptr [rbx + 2], 0xf8
+    add rbx, 3
+    jmp .Lencode_done
+.endif
 .Lencode_raw_fixed:
     xor ecx, ecx
     test r13w, 0xff00
@@ -265,6 +290,15 @@ native_encode:
     add rbx, 3
     jmp .Lencode_done
 .Lencode_rep_byte:
+.ifdef INVARIANT_NATIVE_KERNEL
+    movabs rcx, 0x64736f7473  # stosd
+    cmp rax, rcx
+    jne .Lencode_rep_move
+    mov word ptr [rbx], 0xabf3
+    add rbx, 2
+    jmp .Lencode_done
+.Lencode_rep_move:
+.endif
     movabs rcx, 0x6273766f6d  # movsb
     cmp rax, rcx
     jne .Lencode_bad
@@ -428,6 +462,15 @@ native_encode:
 .ifdef INVARIANT_NATIVE_INCLUDE
     cmp ecx, 12
     je .Lencode_imul
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp ecx, 18
+    je .Lencode_bit_operation
+    cmp ecx, 19
+    je .Lencode_movabs
+    cmp r13b, 0x89
+    je .Lencode_control_operands
+.Lencode_general_pair:
+.endif
     cmp ecx, 13
     je .Lencode_port
     cmp ecx, 15
@@ -488,10 +531,148 @@ native_encode:
     and r14d, 7
     and r12d, 7
     lea eax, [r14 + r12 * 8 + 0xc0]
+.ifdef INVARIANT_NATIVE_KERNEL
+    mov byte ptr [rbx], 0x0f
+    mov [rbx + 1], r13b
+.else
     mov word ptr [rbx], 0xaf0f
+.endif
     mov [rbx + 2], al
     add rbx, 3
     jmp .Lencode_done
+.ifdef INVARIANT_NATIVE_KERNEL
+.Lencode_bit_operation:
+    call native_register
+    jnc .Lencode_bit_immediate
+    call native_memory
+    jc .Lencode_bad
+    cmp ecx, 64
+    jne .Lencode_bad
+    mov [rsp + NAS_INSTRUCTION_BYTES], eax
+    mov [rsp + NAS_INSTRUCTION_BYTES + 4], edx
+    mov [rsp + NAS_INSTRUCTION_BYTES + 12], r8d
+    mov rdi, r14
+    mov rsi, r15
+    call native_trim
+    call native_register
+    jc .Lencode_bad
+    cmp eax, 16
+    jb .Lencode_bad
+    cmp eax, 31
+    ja .Lencode_bad
+    mov r12d, eax
+    mov eax, [rsp + NAS_INSTRUCTION_BYTES]
+    mov edx, [rsp + NAS_INSTRUCTION_BYTES + 4]
+    mov r8d, [rsp + NAS_INSTRUCTION_BYTES + 12]
+    mov ecx, 64
+    or r13d, NAS_OPCODE_ESCAPE
+    jmp .Lencode_memory
+.Lencode_bit_immediate:
+    cmp eax, 31
+    ja .Lencode_bad
+    mov r12d, eax
+    mov rdi, r14
+    mov rsi, r15
+    call native_encode_value
+    jc .Lencode_bad
+    test edx, edx
+    jnz .Lencode_bad
+    cmp rax, 255
+    ja .Lencode_bad
+    mov r14d, eax
+    mov edi, r12d
+    xor esi, esi
+    call native_rex
+    mov word ptr [rbx], 0xba0f
+    movzx eax, r13b
+    add al, 0x3d
+    and r12d, 7
+    or eax, r12d
+    mov [rbx + 2], al
+    mov [rbx + 3], r14b
+    add rbx, 4
+    jmp .Lencode_done
+
+.Lencode_movabs:
+    call native_register
+    jc .Lencode_bad
+    lea edx, [rax - 16]
+    cmp edx, 15
+    ja .Lencode_bad
+    mov r12d, eax
+    mov rdi, r14
+    mov rsi, r15
+    call native_trim
+    mov r13b, 0x89
+    jmp .Lencode_move_literal
+
+.Lencode_control_operands:
+    call native_control_name
+    jnc .Lencode_to_control
+    push rdi
+    push rsi
+    mov rdi, r14
+    mov rsi, r15
+    call native_trim
+    call native_control_name
+    pop rsi
+    pop rdi
+    jc .Lencode_control_fallback
+    mov r12d, eax
+    mov r13b, 0x20
+    jmp .Lencode_control_gpr
+.Lencode_to_control:
+    mov r12d, eax
+    mov r13b, 0x22
+    mov rdi, r14
+    mov rsi, r15
+    call native_trim
+.Lencode_control_gpr:
+    call native_register
+    jc .Lencode_bad
+    sub eax, 16
+    cmp eax, 15
+    ja .Lencode_bad
+    test eax, 8
+    jz .Lencode_control_opcode
+    mov byte ptr [rbx], 0x41
+    inc rbx
+.Lencode_control_opcode:
+    and eax, 7
+    lea eax, [rax + r12 * 8 + 0xc0]
+    mov byte ptr [rbx], 0x0f
+    mov [rbx + 1], r13b
+    mov [rbx + 2], al
+    add rbx, 3
+    jmp .Lencode_done
+.Lencode_control_fallback:
+    mov ecx, 3
+    jmp .Lencode_general_pair
+
+# RDI..RSI is a trimmed name. This profile admits CR0, CR2, and CR3.
+native_control_name:
+    lea rax, [rdi + 3]
+    cmp rax, rsi
+    jne .Lcontrol_name_bad
+    mov ax, [rdi]
+    or ax, 0x2020
+    cmp ax, 0x7263
+    jne .Lcontrol_name_bad
+    movzx eax, byte ptr [rdi + 2]
+    sub eax, '0'
+    jz .Lcontrol_name_ok
+    sub eax, 2
+    cmp eax, 1
+    ja .Lcontrol_name_bad
+    add eax, 2
+.Lcontrol_name_ok:
+    clc
+    ret
+.Lcontrol_name_bad:
+    stc
+    ret
+
+.endif
 .Lencode_port:
     call native_raw_register_pair
     jc .Lencode_bad
@@ -651,6 +832,18 @@ native_raw_register_pair:
     jmp .Lencode_memory
 
 .Lencode_right_nonregister:
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp r13b, 0x21
+    je .Lencode_extra_memory
+    cmp r13b, 0x01
+    jne .Lencode_standard_memory
+.Lencode_extra_memory:
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
+    je .Lencode_parse_right_memory
+    cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+    je .Lencode_parse_right_memory
+.Lencode_standard_memory:
+.endif
     cmp r13b, 0x89
     je .Lencode_parse_right_memory
     cmp r13b, 0x39
@@ -1711,9 +1904,16 @@ native_equ_space:
 
 native_equ_term:
 .ifdef INVARIANT_NATIVE_INCLUDE
-    # In a raw expression, bare hex can spell any 64-bit bit pattern.
+    # Bare hex in raw output and kernel-profile V2 can spell any 64-bit bit pattern.
     cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+.ifdef INVARIANT_NATIVE_KERNEL
+    je .Lequ_wide_literal
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
+.endif
     jne .Lequ_checked_term
+.ifdef INVARIANT_NATIVE_KERNEL
+.Lequ_wide_literal:
+.endif
     lea rax, [rdi + 2]
     cmp rax, rsi
     jae .Lequ_checked_term
@@ -1722,6 +1922,30 @@ native_equ_term:
     cmp ax, 0x7830
     je native_immediate
 .Lequ_checked_term:
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
+    jne .Lequ_unsigned_name
+    cmp rdi, rsi
+    jae .Lequ_unsigned_name
+    movzx eax, byte ptr [rdi]
+    cmp al, '-'
+    je .Lequ_lookup_signed_name
+    cmp al, '+'
+    jne .Lequ_unsigned_name
+.Lequ_lookup_signed_name:
+    push rax
+    inc rdi
+    call native_find_constant
+    lea rdi, [rdi - 1]
+    pop rdx
+    jc .Lequ_unsigned_name
+    cmp dl, '-'
+    jne .Lequ_term_ok
+    neg rax
+    jo .Lequ_term_bad
+    jmp .Lequ_term_ok
+.Lequ_unsigned_name:
+.endif
     sub rsp, 8
 .endif
     call native_operand_value
@@ -1819,6 +2043,26 @@ native_mnemonics:
     native_mnemonic rdtsc, 10, 0x0f, 0x31
     native_mnemonic rep, 11, 0xf3, 0x48
     native_mnemonic imul, 12, 0xaf, 0x0f
+.ifdef INVARIANT_NATIVE_KERNEL
+    native_mnemonic cmova, 12, 0x47, 0x0f
+    native_mnemonic cmovb, 12, 0x42, 0x0f
+    native_mnemonic bsf, 12, 0xbc, 0x0f
+    native_mnemonic div, 17, 0xf7, 0xf0
+    native_mnemonic not, 17, 0xf7, 0xd0
+    native_mnemonic bt, 18, 0xa3, 0x0f
+    native_mnemonic bts, 18, 0xab, 0x0f
+    native_mnemonic btr, 18, 0xb3, 0x0f
+    native_mnemonic cmovnz, 12, 0x45, 0x0f
+    native_mnemonic cpuid, 10, 0x0f, 0xa2
+    native_mnemonic rdmsr, 10, 0x0f, 0x32
+    native_mnemonic wrmsr, 10, 0x0f, 0x30
+    native_mnemonic stosq, 10, 0x48, 0xab
+    native_mnemonic neg, 17, 0xf7, 0xd8
+    native_mnemonic movabs, 19, 0x89
+    native_mnemonic adc, 3, 0x11, 0xd0
+    native_mnemonic xchg, 3, 0x87
+    native_mnemonic sfence, 20, 0xae, 0x0f
+.endif
     native_mnemonic in, 13, 0xec
     native_mnemonic out, 13, 0xee
     native_mnemonic loop, 14, 0xe2

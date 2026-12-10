@@ -12,15 +12,22 @@ from language.assembler import IVX2_HEADER, IVX2_IMAGE_LIMIT
 from language.compiler import HEADER, IMAGE_LIMIT, write_image
 
 
-def build_tool(source_name, description, *, includes=(), data_pages=None, supports_include=False):
+def build_tool(source_name, description, *, includes=(), data_pages=None, supports_include=False,
+               supports_kernel=False):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("output", type=Path, help="destination IVX image")
     parser.add_argument("--clang", default="clang")
-    if supports_include:
-        parser.add_argument("--with-include", action="store_true",
-                            help="enable scoped includes, conditionals, macros, and kernel object output")
+    if supports_include or supports_kernel:
+        profile = parser.add_mutually_exclusive_group()
+        if supports_include:
+            profile.add_argument("--with-include", action="store_true",
+                                 help="enable scoped includes, conditionals, macros, and kernel object output")
+        if supports_kernel:
+            profile.add_argument("--kernel", action="store_true",
+                                 help="enable larger IVKO v2 objects and kernel instructions without source macros")
     args = parser.parse_args()
-    with_include = supports_include and args.with_include
+    kernel = supports_kernel and args.kernel
+    with_include = kernel or (supports_include and args.with_include)
     clang = shutil.which(args.clang)
     if clang is None:
         parser.error(f"assembly tool not found: {args.clang}")
@@ -34,10 +41,11 @@ def build_tool(source_name, description, *, includes=(), data_pages=None, suppor
             temporary = Path(folder)
             if with_include:
                 wrapper = temporary / source.name
-                wrapper.write_text(
-                    f'.equ INVARIANT_NATIVE_INCLUDE, 1\n.include "language/{source.name}"\n',
-                    encoding="ascii",
-                )
+                defines = [".equ INVARIANT_NATIVE_INCLUDE, 1"]
+                if kernel:
+                    defines.append(".equ INVARIANT_NATIVE_KERNEL, 1")
+                wrapper.write_text("\n".join((*defines, f'.include "language/{source.name}"', "")),
+                                   encoding="ascii")
                 source = wrapper
             image = assemble(source, clang, temporary)
         header_size = HEADER.size if data_pages is None else IVX2_HEADER.size
