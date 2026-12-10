@@ -63,6 +63,25 @@
 .equ NAS_AUX_HANDLE, NAS_METADATA_BYTES
 .equ NAS_AUX_PROBE, NAS_AUX_HANDLE + 8
 .equ NAS_INCLUDE_PATH_BYTES, 256
+.equ NAS_INCLUDE_PACK_MAGIC, 0x3130434e49564e49  # INVINC01
+.equ NAS_INCLUDE_PACK_HEADER, 16
+.equ NAS_INCLUDE_PACK_ENTRY, 8
+.equ NAS_INCLUDE_PACK_LIMIT, 32
+.equ NAS_INCLUDE_DEPTH_LIMIT, 8
+.equ NAS_INCLUDE_EXPANSION_LIMIT, 128
+# The label-table area is free until both source files have been expanded.
+.equ NAS_INCLUDE_PACK_COUNT, NAS_LABELS
+.equ NAS_INCLUDE_DEPTH, NAS_INCLUDE_PACK_COUNT + 4
+.equ NAS_INCLUDE_EXPANSIONS, NAS_INCLUDE_DEPTH + 4
+.equ NAS_INCLUDE_PATH_START, NAS_INCLUDE_EXPANSIONS + 4
+.equ NAS_INCLUDE_PATH_LENGTH, NAS_INCLUDE_PATH_START + 4
+.equ NAS_INCLUDE_TEXT, NAS_INCLUDE_PATH_LENGTH + 4
+.equ NAS_INCLUDE_SELECTED, NAS_INCLUDE_TEXT + 4
+.equ NAS_INCLUDE_FRAMES, NAS_INCLUDE_SELECTED + 4  # end and record, each dword
+.equ NAS_INCLUDE_SCRATCH, NAS_INCLUDE_FRAMES + (NAS_INCLUDE_DEPTH_LIMIT + 1) * 8
+.if NAS_INCLUDE_SCRATCH + NAS_INCLUDE_PATH_BYTES > NAS_DECLARATIONS
+    .error "native include workspace exceeds the unused label table"
+.endif
 .if NAS_AUX_PROBE + 1 > NAS_PAGE_BYTES
     .error "native include state exceeds the metadata page"
 .endif
@@ -269,15 +288,30 @@ native_read_owned:
     ret
 
 .ifdef INVARIANT_NATIVE_INCLUDE
-# Select at most one physical include line after the main file's mode.
-# A second include or one inside its replacement reaches the ordinary
-# passes, where it cannot be recognized as an assembly directive.
+# Expand after selecting the main file's mode. Each active frame records
+# its adjusted source end and its pack entry. R13/R14 walk the active file.
 native_expand_include:
     mov r13d, [r12 + NAS_SOURCE_START]
-    mov r14, [r12 + NAS_SOURCE_END]
+    mov r14d, [r12 + NAS_SOURCE_END]
+    mov r15d, NAS_LEGACY_BYTES
+    mov eax, NAS_SOURCE_BYTES
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_EXT_CODE
+    cmove r15d, eax
+    mov dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], 0
+    mov dword ptr [r12 + NAS_INCLUDE_DEPTH], 0
+    mov dword ptr [r12 + NAS_INCLUDE_EXPANSIONS], 0
+    mov [r12 + NAS_INCLUDE_FRAMES], r14d
 .Linclude_find_line:
     cmp r13, r14
-    jae .Linclude_success
+    jb .Linclude_read_line
+    mov eax, [r12 + NAS_INCLUDE_DEPTH]
+    test eax, eax
+    jz .Linclude_success
+    dec eax
+    mov [r12 + NAS_INCLUDE_DEPTH], eax
+    mov r14d, [r12 + NAS_INCLUDE_FRAMES + rax * 8]
+    jmp .Linclude_find_line
+.Linclude_read_line:
     mov rbp, r13
     call native_read_line
     lea rax, [rdi + 8]
@@ -313,86 +347,122 @@ native_expand_include:
     sub rdx, rdi
     cmp rdx, NAS_INCLUDE_PATH_BYTES
     ja .Linclude_invalid
-
-    # The counted path may straddle source pages. Use a contiguous
-    # scratch span and reject quote tokens within the one literal.
-    mov rsi, rdi
+    mov [r12 + NAS_INCLUDE_PATH_START], edi
+    mov [r12 + NAS_INCLUDE_PATH_LENGTH], edx
     mov rcx, rdx
     mov al, '"'
     repne scasb
     je .Linclude_invalid
-    mov edi, NAS_OUTPUT
+
+    # Native lines stop on CR and LF individually. Consume both bytes
+    # of a CRLF only when they belong to the active source file.
+    cmp r13, r14
+    jae .Linclude_load
+    cmp byte ptr [r13 - 1], 13
+    jne .Linclude_load
+    cmp byte ptr [r13], 10
+    jne .Linclude_load
+    inc r13
+.Linclude_load:
+    cmp dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], 0
+    jne .Linclude_pack_entry
+    call native_read_auxiliary
+    jc .Linclude_invalid
+    cmp ebx, 8
+    jb .Linclude_direct
+    movabs rax, NAS_INCLUDE_PACK_MAGIC
+    cmp [NAS_OUTPUT], rax
+    jne .Linclude_direct
+    call native_validate_include_pack
+    jc .Linclude_invalid
+    mov [r12 + NAS_INCLUDE_PACK_COUNT], eax
+.Linclude_pack_entry:
+    call native_find_include_entry
+    jc .Linclude_invalid
+    cmp dword ptr [r12 + NAS_INCLUDE_EXPANSIONS], NAS_INCLUDE_EXPANSION_LIMIT
+    jae .Linclude_invalid
+    inc dword ptr [r12 + NAS_INCLUDE_EXPANSIONS]
+
+    # A path may repeat after return, but not while its frame is active.
+    mov eax, [r12 + NAS_INCLUDE_DEPTH]
+    cmp eax, NAS_INCLUDE_DEPTH_LIMIT
+    jae .Linclude_invalid
+.Linclude_cycle_check:
+    test eax, eax
+    jz .Linclude_pack_text
+    cmp [r12 + NAS_INCLUDE_FRAMES + rax * 8 + 4], r10d
+    je .Linclude_invalid
+    dec eax
+    jmp .Linclude_cycle_check
+.Linclude_pack_text:
+    mov [r12 + NAS_INCLUDE_SELECTED], r10d
+    movzx edx, word ptr [r10 + 4]
+    add edx, NAS_OUTPUT
+    movzx ebx, word ptr [r10 + 6]
+    jmp .Linclude_splice
+
+.Linclude_direct:
+    cmp ebx, r15d
+    ja .Linclude_invalid
+    # The path may cross a source-page seam. Keep the auxiliary bytes
+    # intact in output scratch while matching a page-contained copy.
+    mov esi, [r12 + NAS_INCLUDE_PATH_START]
+    mov edx, [r12 + NAS_INCLUDE_PATH_LENGTH]
+    lea rdi, [r12 + NAS_INCLUDE_SCRATCH]
     mov rcx, rdx
     rep movsb
-    mov esi, NAS_OUTPUT
+    lea rsi, [r12 + NAS_INCLUDE_SCRATCH]
     mov rdi, [r12 + NAS_AUX_HANDLE]
     mov eax, 44
     int 0x80
     test rax, rax
     jnz .Linclude_invalid
-
-    # The line reader stops at CR and LF independently. Remove both
-    # bytes of a CRLF terminator before splicing in the auxiliary.
-    cmp r13, r14
-    jae .Linclude_source_limit
-    cmp byte ptr [r13 - 1], 13
-    jne .Linclude_source_limit
-    cmp byte ptr [r13], 10
-    jne .Linclude_source_limit
-    inc r13
-.Linclude_source_limit:
-    mov r15d, NAS_LEGACY_BYTES
-    mov eax, NAS_SOURCE_BYTES
-    cmp dword ptr [r12 + NAS_CODE_START], NAS_EXT_CODE
-    cmove r15d, eax
-    xor ebx, ebx
-.Linclude_read_page:
-    mov esi, ebx
-    lea edx, [rbx + NAS_OUTPUT]
-    mov r10d, r15d
-    sub r10d, ebx
-    mov eax, NAS_PAGE_BYTES
-    cmp r10d, eax
-    cmova r10d, eax
-    mov rdi, [r12 + NAS_AUX_HANDLE]
-    call native_read_owned
-    jc .Linclude_invalid
-    add ebx, eax
-    cmp eax, r10d
-    jb .Linclude_splice
-    cmp ebx, r15d
-    jb .Linclude_read_page
-    mov esi, ebx
-    lea edx, [r12 + NAS_AUX_PROBE]
-    mov r10d, 1
-    mov rdi, [r12 + NAS_AUX_HANDLE]
-    call native_read_owned
-    jc .Linclude_invalid
-    test eax, eax
-    jnz .Linclude_invalid
+    mov dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], -1
+    mov edx, NAS_OUTPUT
 
 .Linclude_splice:
-    mov rcx, r14
-    sub rcx, r13                # Unchanged main-file suffix length.
+    mov [r12 + NAS_INCLUDE_TEXT], edx
+    mov rcx, [r12 + NAS_SOURCE_END]
+    sub rcx, r13
     xor r9d, r9d
     test rcx, rcx
     jz .Linclude_new_end
     test ebx, ebx
     jz .Linclude_new_end
-    mov al, [rbx + NAS_OUTPUT - 1]
+    mov al, [rdx + rbx - 1]
     cmp al, 10
     je .Linclude_new_end
     cmp al, 13
     je .Linclude_new_end
-    inc r9d                    # Separate unterminated auxiliary text.
+    inc r9d
 .Linclude_new_end:
     lea rdi, [rbp + rbx]
     add rdi, r9
     lea rax, [rdi + rcx]
-    add r15d, NAS_SOURCE
-    cmp rax, r15
+    lea r8, [r15 + NAS_SOURCE]
+    cmp rax, r8
     ja .Linclude_invalid
     mov [r12 + NAS_SOURCE_END], rax
+
+    # Every ancestor includes the spliced span. Shift all active ends
+    # by the growth or contraction before starting the new frame.
+    cmp dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], -1
+    je .Linclude_move_suffix
+    mov r8, rdi
+    sub r8, r13
+    mov eax, [r12 + NAS_INCLUDE_DEPTH]
+    mov edx, eax
+.Linclude_update_frames:
+    add [r12 + NAS_INCLUDE_FRAMES + rax * 8], r8d
+    dec eax
+    jns .Linclude_update_frames
+    inc edx
+    mov [r12 + NAS_INCLUDE_DEPTH], edx
+    mov [r12 + NAS_INCLUDE_FRAMES + rdx * 8], edi
+    mov eax, [r12 + NAS_INCLUDE_SELECTED]
+    mov [r12 + NAS_INCLUDE_FRAMES + rdx * 8 + 4], eax
+    mov r14, rdi
+.Linclude_move_suffix:
     mov rsi, r13
     cmp rdi, rsi
     jbe .Linclude_move_forward
@@ -407,18 +477,208 @@ native_expand_include:
     rep movsb
 .Linclude_copy_aux:
     mov rdi, rbp
-    mov esi, NAS_OUTPUT
+    mov esi, [r12 + NAS_INCLUDE_TEXT]
     mov ecx, ebx
     rep movsb
     test r9d, r9d
-    jz .Linclude_success
+    jz .Linclude_resume
     mov byte ptr [rdi], 10
+.Linclude_resume:
+    cmp dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], -1
+    je .Linclude_success
+    mov r13, rbp
+    jmp .Linclude_find_line
 .Linclude_success:
     clc
     ret
 .Linclude_invalid:
     stc
     ret
+
+# Read only the one explicitly granted auxiliary handle. A complete
+# source pack may use all four staging pages even for legacy output.
+native_read_auxiliary:
+    mov rdi, [r12 + NAS_AUX_HANDLE]
+    test rdi, rdi
+    jz .Linclude_invalid
+    xor ebx, ebx
+.Linclude_read_page:
+    mov esi, ebx
+    lea edx, [rbx + NAS_OUTPUT]
+    mov r10d, NAS_SOURCE_BYTES
+    sub r10d, ebx
+    mov eax, NAS_PAGE_BYTES
+    cmp r10d, eax
+    cmova r10d, eax
+    call native_read_owned
+    jc .Linclude_invalid
+    add ebx, eax
+    cmp eax, r10d
+    jb .Linclude_success
+    cmp ebx, NAS_SOURCE_BYTES
+    jb .Linclude_read_page
+    mov esi, ebx
+    lea edx, [r12 + NAS_AUX_PROBE]
+    mov r10d, 1
+    call native_read_owned
+    jc .Linclude_invalid
+    test eax, eax
+    jnz .Linclude_invalid
+    clc
+    ret
+
+# Once the pack is validated, matching the complete normalized spelling
+# against a stored path also verifies the canonical path syntax.
+native_find_include_entry:
+    mov r11d, [r12 + NAS_INCLUDE_PATH_START]
+    mov edx, [r12 + NAS_INCLUDE_PATH_LENGTH]
+    xor r8d, r8d
+    cmp byte ptr [r11], '/'
+    je .Linclude_lookup
+    inc edx
+    inc r8d
+.Linclude_lookup:
+    mov r9d, [r12 + NAS_INCLUDE_PACK_COUNT]
+    mov r10d, NAS_OUTPUT + NAS_INCLUDE_PACK_HEADER
+.Linclude_lookup_entry:
+    movzx ecx, word ptr [r10 + 2]
+    cmp ecx, edx
+    jne .Linclude_lookup_next
+    sub ecx, r8d
+    movzx edi, word ptr [r10]
+    lea edi, [rdi + r8 + NAS_OUTPUT]
+    mov esi, r11d
+    repe cmpsb
+    je .Linclude_success
+.Linclude_lookup_next:
+    add r10d, NAS_INCLUDE_PACK_ENTRY
+    dec r9d
+    jnz .Linclude_lookup_entry
+    jmp .Linclude_invalid
+
+# Reject noncanonical packs before any entry can supply source. EBX is
+# the actual size. R14D advances over the only permitted payload layout.
+native_validate_include_pack:
+    push rbp
+    push r13
+    push r14
+    push r15
+    cmp ebx, NAS_INCLUDE_PACK_HEADER
+    jb .Linclude_pack_bad
+    cmp [NAS_OUTPUT + 12], ebx
+    jne .Linclude_pack_bad
+    cmp word ptr [NAS_OUTPUT + 10], 0
+    jne .Linclude_pack_bad
+    movzx ebp, word ptr [NAS_OUTPUT + 8]
+    lea eax, [rbp - 1]
+    cmp eax, NAS_INCLUDE_PACK_LIMIT - 1
+    ja .Linclude_pack_bad
+    lea r14d, [rbp * NAS_INCLUDE_PACK_ENTRY + NAS_INCLUDE_PACK_HEADER]
+    cmp r14d, ebx
+    ja .Linclude_pack_bad
+    mov r13d, NAS_OUTPUT + NAS_INCLUDE_PACK_HEADER
+    lea r15d, [r14 + NAS_OUTPUT]
+.Linclude_pack_record:
+    movzx edx, word ptr [r13]
+    cmp edx, r14d
+    jne .Linclude_pack_bad
+    movzx esi, word ptr [r13 + 2]
+    lea eax, [rsi - 1]
+    cmp eax, NAS_INCLUDE_PATH_BYTES - 1
+    ja .Linclude_pack_bad
+    add r14d, esi
+    movzx eax, word ptr [r13 + 4]
+    cmp eax, r14d
+    jne .Linclude_pack_bad
+    movzx eax, word ptr [r13 + 6]
+    add r14d, eax
+    cmp r14d, ebx
+    ja .Linclude_pack_bad
+    lea edi, [rdx + NAS_OUTPUT]
+    call native_validate_include_path
+    jc .Linclude_pack_bad
+
+    cmp r13d, NAS_OUTPUT + NAS_INCLUDE_PACK_HEADER
+    je .Linclude_pack_next
+    movzx edi, word ptr [r13]
+    add edi, NAS_OUTPUT
+    movzx esi, word ptr [r13 - NAS_INCLUDE_PACK_ENTRY]
+    add esi, NAS_OUTPUT
+    movzx r8d, word ptr [r13 + 2]
+    movzx r9d, word ptr [r13 - NAS_INCLUDE_PACK_ENTRY + 2]
+    mov ecx, r9d
+    cmp ecx, r8d
+    cmova ecx, r8d
+    repe cmpsb
+    jb .Linclude_pack_next
+    jne .Linclude_pack_bad
+    cmp r9d, r8d
+    jae .Linclude_pack_bad
+.Linclude_pack_next:
+    add r13d, NAS_INCLUDE_PACK_ENTRY
+    cmp r13d, r15d
+    jb .Linclude_pack_record
+    cmp r14d, ebx
+    jne .Linclude_pack_bad
+    mov eax, ebp
+    clc
+    jmp .Linclude_pack_return
+.Linclude_pack_bad:
+    stc
+.Linclude_pack_return:
+    pop r15
+    pop r14
+    pop r13
+    pop rbp
+    ret
+
+# Validate one bounded absolute volume path without reading past it.
+native_validate_include_path:
+    cmp byte ptr [rdi], '/'
+    jne .Linclude_invalid
+    lea rdx, [rdi + rsi]
+    inc rdi
+    xor r8d, r8d
+.Linclude_path_component:
+    inc r8d
+    cmp r8d, 8
+    ja .Linclude_invalid
+    mov rsi, rdi
+.Linclude_path_character:
+    cmp rdi, rdx
+    jae .Linclude_path_component_end
+    mov al, [rdi]
+    cmp al, '/'
+    je .Linclude_path_component_end
+    cmp al, 0x21
+    jb .Linclude_invalid
+    cmp al, 0x7e
+    ja .Linclude_invalid
+    cmp al, 92
+    je .Linclude_invalid
+    cmp al, '"'
+    je .Linclude_invalid
+    inc rdi
+    jmp .Linclude_path_character
+.Linclude_path_component_end:
+    mov rcx, rdi
+    sub rcx, rsi
+    lea eax, [rcx - 1]
+    cmp eax, 30
+    ja .Linclude_invalid
+    cmp byte ptr [rsi], '.'
+    jne .Linclude_path_next
+    cmp ecx, 1
+    je .Linclude_invalid
+    cmp ecx, 2
+    jne .Linclude_path_next
+    cmp byte ptr [rsi + 1], '.'
+    je .Linclude_invalid
+.Linclude_path_next:
+    cmp rdi, rdx
+    je .Linclude_success
+    inc rdi
+    jmp .Linclude_path_component
 .endif
 
 # Use R13 for the source cursor, R14 for its end, and R15 for the output

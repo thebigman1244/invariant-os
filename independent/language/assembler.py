@@ -8,9 +8,11 @@ from struct import Struct
 
 if __package__:
     from .compiler import HEADER, IMAGE_LIMIT, SOURCE_LIMIT, jump_placeholder, patch_jump, write_image
+    from .include_pack import DEPTH_LIMIT, EXPANSION_LIMIT, PACK_LIMIT, canonical_include_path, decode_include_pack
     from .objectfile import ObjectModule, RELOCATION_LIMIT, SYMBOL, SYMBOL_LIMIT, encode_object
 else:
     from compiler import HEADER, IMAGE_LIMIT, SOURCE_LIMIT, jump_placeholder, patch_jump, write_image
+    from include_pack import DEPTH_LIMIT, EXPANSION_LIMIT, PACK_LIMIT, canonical_include_path, decode_include_pack
     from objectfile import ObjectModule, RELOCATION_LIMIT, SYMBOL, SYMBOL_LIMIT, encode_object
 
 
@@ -501,13 +503,10 @@ def strip_comment(line):
 
 
 def include_path(name):
-    path = "/" + name.removeprefix("/")
-    parts = path[1:].split("/")
-    if (len(path) > 256 or len(parts) > 8
-            or any(not 1 <= len(part) <= 31 or part in (".", "..")
-                   or any(not "!" <= char <= "~" or char in '"\\' for char in part) for part in parts)):
-        raise AssemblyError("invalid typed volume include path")
-    return path
+    try:
+        return canonical_include_path(name)
+    except ValueError as error:
+        raise AssemblyError(str(error)) from error
 
 
 def assembly_lines(source, include_file):
@@ -552,6 +551,51 @@ def assembly_lines(source, include_file):
                 raise AssemblyError(f"{location}: nested .include is unsupported")
             if text:
                 yield location, text
+
+
+def packed_assembly_lines(source, image):
+    try:
+        members = decode_include_pack(image)
+    except ValueError as error:
+        raise AssemblyError(str(error)) from error
+    expanded_length = len(source)
+    expansions = 0
+
+    def expand(current, active, outer_suffix=False):
+        nonlocal expanded_length, expansions
+        for line, physical in enumerate(PHYSICAL_LINE.finditer(current), 1):
+            text = strip_comment(physical[0].rstrip("\r\n"))
+            if not text:
+                continue
+            location = f"{active[-1]}:{line}" if active else line
+            if not INCLUDE_DIRECTIVE.match(text):
+                yield location, text
+                continue
+            try:
+                directive = INCLUDE_LITERAL.fullmatch(text)
+                if directive is None:
+                    raise AssemblyError(".include expects one quoted typed volume path")
+                path = include_path(directive[1])
+                if path not in members:
+                    raise AssemblyError(f"no source granted for {path!r}")
+                if path in active:
+                    raise AssemblyError(f"include cycle at {path!r}")
+                if len(active) == DEPTH_LIMIT or expansions == EXPANSION_LIMIT:
+                    raise AssemblyError("include pack expansion limit exceeded")
+                dependency = members[path].decode("utf-8")
+                suffix = outer_suffix or physical.end() < len(current)
+                if dependency and suffix and not dependency.endswith(("\r", "\n")):
+                    dependency += "\n"
+                expanded_length += len(dependency) - len(physical[0])
+                if expanded_length > SOURCE_LIMIT:
+                    raise AssemblyError(f"expanded source exceeds {SOURCE_LIMIT} characters")
+            except (AssemblyError, UnicodeError) as error:
+                raise AssemblyError(f"{location}: {error}") from error
+            expansions += 1
+            yield location, None
+            yield from expand(dependency, (*active, path), suffix)
+
+    yield from expand(source, ())
 
 
 def string_data(op, text, available, image_limit):
@@ -820,9 +864,13 @@ def instruction_boundaries(code):
     return starts, relative_ends
 
 
-def _assemble(source, relocatable, include_file):
+def _assemble(source, relocatable, include_file, include_pack):
     if len(source) > SOURCE_LIMIT:
         raise AssemblyError(f"source exceeds {SOURCE_LIMIT} characters")
+    if include_pack is not None and include_file is not None:
+        raise AssemblyError("supply a direct include or an include pack")
+    lines = (assembly_lines(source, include_file) if include_pack is None
+             else packed_assembly_lines(source, include_pack))
     code = bytearray()
     labels = {}
     constants = {}
@@ -835,7 +883,7 @@ def _assemble(source, relocatable, include_file):
     header_size = HEADER.size
     image_limit = IMAGE_LIMIT
     first_line = True
-    for line, text in assembly_lines(source, include_file):
+    for line, text in lines:
         if text is None:
             first_line = False
             continue
@@ -971,14 +1019,18 @@ def _assemble(source, relocatable, include_file):
     return HEADER.pack(b"IVX1", 1, header_size + len(code), header_size + entry_offset) + code
 
 
-def assemble_source(source: str, *, include_file: tuple[str, str] | None = None) -> bytes:
+def assemble_source(
+    source: str, *, include_file: tuple[str, str] | None = None, include_pack: bytes | None = None,
+) -> bytes:
     """Assemble a standalone IVX1 or explicitly requested IVX2 executable."""
-    return _assemble(source, relocatable=False, include_file=include_file)
+    return _assemble(source, relocatable=False, include_file=include_file, include_pack=include_pack)
 
 
-def assemble_object(source: str, *, include_file: tuple[str, str] | None = None) -> bytes:
+def assemble_object(
+    source: str, *, include_file: tuple[str, str] | None = None, include_pack: bytes | None = None,
+) -> bytes:
     """Assemble a module with explicit symbol declarations."""
-    return _assemble(source, relocatable=True, include_file=include_file)
+    return _assemble(source, relocatable=True, include_file=include_file, include_pack=include_pack)
 
 
 def main():
@@ -986,8 +1038,10 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--object", action="store_true", help="emit a relocatable IVXO module")
-    parser.add_argument("--include", nargs=2, metavar=("VOLUME_PATH", "FILE"),
-                        help="supply one explicitly named include from a local file")
+    dependencies = parser.add_mutually_exclusive_group()
+    dependencies.add_argument("--include", nargs=2, metavar=("VOLUME_PATH", "FILE"),
+                              help="supply one explicitly named include from a local file")
+    dependencies.add_argument("--include-pack", type=Path, help="supply a native include pack")
     args = parser.parse_args()
     try:
         if args.source.resolve() == args.output.resolve():
@@ -995,6 +1049,7 @@ def main():
         with args.source.open("rb") as stream:
             source = stream.read(SOURCE_LIMIT * 4 + 1).decode("utf-8")
         include_file = None
+        include_pack = None
         if args.include:
             name, path = args.include
             dependency = Path(path)
@@ -1002,8 +1057,13 @@ def main():
                 raise AssemblyError("included source and output must be different files")
             with dependency.open("rb") as stream:
                 include_file = (name, stream.read(SOURCE_LIMIT * 4 + 1).decode("utf-8"))
+        if args.include_pack is not None:
+            if args.include_pack.resolve() == args.output.resolve():
+                raise AssemblyError("include pack and output must be different files")
+            with args.include_pack.open("rb") as stream:
+                include_pack = stream.read(PACK_LIMIT + 1)
         assemble = assemble_object if args.object else assemble_source
-        write_image(args.output, assemble(source, include_file=include_file))
+        write_image(args.output, assemble(source, include_file=include_file, include_pack=include_pack))
     except (AssemblyError, OSError, UnicodeError) as error:
         parser.exit(1, f"{args.source}: {error}\n")
 
