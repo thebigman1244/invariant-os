@@ -10,6 +10,12 @@
 .equ NC_HEADER_BYTES, 16
 .equ NC_TRAP_BYTES, 14
 .equ NC_BODY_END, NC_OUTPUT_END - NC_TRAP_BYTES
+.equ NC_REPLACE_SYSCALL, 17
+.equ NC_STREAM_BEGIN, 45
+.equ NC_STREAM_APPEND, 46
+.equ NC_STREAM_COMMIT, 47
+.equ NC_STREAM_ABORT, 48
+.equ NC_STREAM_COMMIT_LIMIT, 512
 
 # The third private data page holds fixed compiler metadata.
 .equ NC_METADATA, NC_OUTPUT_END
@@ -112,12 +118,54 @@ nc_main:
     mov dword ptr [rsi + 4], 1
     mov [rsi + 8], ebx
     mov dword ptr [rsi + 12], NC_HEADER_BYTES
+
+    # The complete IVX1 occupies one page. V6 binds both scoped handles
+    # before publishing it, and older volumes retain the original writer.
     mov rdi, [r12 + NC_OUTPUT_HANDLE]
+    mov esi, ebx
+    mov rdx, [r12 + NC_INPUT_HANDLE]
+    mov eax, NC_STREAM_BEGIN
+    int 0x80
+    cmp rax, -30
+    je .Lnc_legacy_publish
+    cmp rax, -38
+    je .Lnc_legacy_publish
+    test rax, rax
+    jle .Lnc_io
+    mov r14, rax
+    mov rdi, r14
+    mov esi, NC_OUTPUT
     mov edx, ebx
-    mov eax, 17
+    xor r10d, r10d
+    mov eax, NC_STREAM_APPEND
+    int 0x80
+    cmp rax, rbx
+    jne .Lnc_stream_abort
+    mov r15d, NC_STREAM_COMMIT_LIMIT
+.Lnc_stream_commit:
+    mov rdi, r14
+    mov eax, NC_STREAM_COMMIT
+    int 0x80
+    test rax, rax
+    jz .Lnc_published
+    cmp rax, 1
+    jne .Lnc_stream_abort
+    dec r15d
+    jnz .Lnc_stream_commit
+.Lnc_stream_abort:
+    mov rdi, r14
+    mov eax, NC_STREAM_ABORT
+    int 0x80
+    jmp .Lnc_io
+.Lnc_legacy_publish:
+    mov rdi, [r12 + NC_OUTPUT_HANDLE]
+    mov esi, NC_OUTPUT
+    mov edx, ebx
+    mov eax, NC_REPLACE_SYSCALL
     int 0x80
     cmp rax, rbx
     jne .Lnc_io
+.Lnc_published:
     xor edi, edi
     jmp .Lnc_exit
 .Lnc_bad:

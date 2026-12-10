@@ -37,7 +37,7 @@ def module_profile() -> bytes:
     return b"".join(lines)
 
 
-def kernel_source_pack(*, full_serial: bool = False) -> bytes:
+def kernel_source_pack(*, full_serial: bool = False, empty_ivx: bool = False) -> bytes:
     files = {
         "boot/abi.inc": (ROOT / "boot/abi.inc").read_bytes(),
         "kernel/module-profile.inc": module_profile(),
@@ -54,8 +54,11 @@ def kernel_source_pack(*, full_serial: bool = False) -> bytes:
             raise ValueError("expected the serial_hex64 boundary in boot/serial.inc")
         files["boot/serial-prefix.inc"] = prefix + b"\n"
     for name in ("status", "overflow"):
-        source = (ROOT / "userland" / f"{name}.iv").read_text(encoding="utf-8")
-        files[f"{name}.ivx"] = compile_source(source)
+        payload = b""
+        if not empty_ivx:
+            source = (ROOT / "userland" / f"{name}.iv").read_text(encoding="utf-8")
+            payload = compile_source(source)
+        files[f"{name}.ivx"] = payload
     return encode_include_pack(files)
 
 
@@ -64,11 +67,12 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--full-serial", action="store_true",
                         help="pack the original serial unit for multi-object linking")
+    parser.add_argument("--empty-ivx", action="store_true", help="reserve slots for guest-compiled IVX1 payloads")
     args = parser.parse_args()
     try:
         if args.output.resolve() in {(ROOT / name).resolve() for name in INPUT_PATHS}:
             raise ValueError("pack output must differ from the kernel sources")
-        write_image(args.output, kernel_source_pack(full_serial=args.full_serial))
+        write_image(args.output, kernel_source_pack(full_serial=args.full_serial, empty_ivx=args.empty_ivx))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 
