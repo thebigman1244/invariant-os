@@ -2,6 +2,7 @@
 
 import argparse
 from dataclasses import dataclass
+from operator import eq, ge, gt, le, lt, ne
 from pathlib import Path
 import re
 from struct import Struct
@@ -37,6 +38,9 @@ CONSTANT_ATOM = re.compile(UNSIGNED_INTEGER + "|" + LABEL.pattern)
 CONSTANT_SIGNED_ATOM = re.compile(INTEGER.pattern + "|" + LABEL.pattern)
 CONSTANT_OPERATOR = re.compile(r"<<|>>|[*/+\-&|]")
 CONSTANT_PRECEDENCE = {"|": 1, "&": 2, "<<": 3, ">>": 3, "+": 4, "-": 4, "*": 5, "/": 5}
+CONDITION_COMPARISON = re.compile(r"==|!=|<=|>=|<|>")
+CONDITION_OPERATORS = {"==": eq, "!=": ne, "<": lt, "<=": le, ">": gt, ">=": ge}
+CONDITION_DEPTH_LIMIT = 16
 SPACES = re.compile(r"[ \t]*")
 WORD_BREAK = re.compile(r"[ \t]+")
 LINE_BREAK = re.compile(r"\r\n|[\r\n]")
@@ -238,6 +242,71 @@ def define_constant(operands, constants):
     if cursor != len(expression):
         raise AssemblyError("invalid constant expression")
     constants[name] = value
+
+
+def condition_value(directive, arguments, constants):
+    if directive in (".ifdef", ".ifndef"):
+        if not SYMBOL.fullmatch(arguments):
+            raise AssemblyError(f"{directive} expects one constant name")
+        return (arguments in constants) == (directive == ".ifdef")
+    left, cursor = constant_expression(arguments, constants)
+    if cursor == len(arguments):
+        return bool(left)
+    comparison = CONDITION_COMPARISON.match(arguments, cursor)
+    if comparison is None:
+        raise AssemblyError("invalid condition expression")
+    right, cursor = constant_expression(arguments, constants, comparison.end())
+    if cursor != len(arguments):
+        raise AssemblyError("invalid condition expression")
+    return CONDITION_OPERATORS[comparison[0]](left, right)
+
+
+@dataclass
+class ConditionalBlock:
+    line: int | str
+    parent_active: bool
+    branch_selected: bool
+    seen_else: bool = False
+
+
+class AssemblyConditions:
+    def __init__(self, constants):
+        self.constants = constants
+        self.blocks = []
+        self.active = True
+
+    def consume(self, line, directive, arguments):
+        if directive in (".if", ".ifdef", ".ifndef"):
+            if len(self.blocks) == CONDITION_DEPTH_LIMIT:
+                raise AssemblyError(f"conditionals exceed {CONDITION_DEPTH_LIMIT} nested blocks")
+            selected = self.active and condition_value(directive, arguments, self.constants)
+            self.blocks.append(ConditionalBlock(line, self.active, selected))
+            self.active = selected
+        elif directive in (".elseif", ".else", ".endif"):
+            if not self.blocks:
+                raise AssemblyError(f"{directive} without an opening conditional")
+            block = self.blocks[-1]
+            if directive != ".elseif" and arguments:
+                raise AssemblyError(f"{directive} expects no arguments")
+            if directive == ".endif":
+                self.blocks.pop()
+                self.active = block.parent_active
+            else:
+                if block.seen_else:
+                    raise AssemblyError(f"{directive} after .else")
+                block.seen_else = directive == ".else"
+                available = block.parent_active and not block.branch_selected
+                self.active = available and (block.seen_else or condition_value(
+                    directive, arguments, self.constants,
+                ))
+                block.branch_selected |= self.active
+        else:
+            return False
+        return True
+
+    def finish(self):
+        if self.blocks:
+            raise AssemblyError(f"{self.blocks[-1].line}: missing .endif")
 
 
 def rex(width, reg, rm, sib_index=0, *, force=False):
@@ -874,6 +943,7 @@ def _assemble(source, relocatable, include_file, include_pack):
     code = bytearray()
     labels = {}
     constants = {}
+    conditions = AssemblyConditions(constants)
     globals_declared = {}
     externs_declared = {}
     fixups = []
@@ -888,8 +958,20 @@ def _assemble(source, relocatable, include_file, include_pack):
             first_line = False
             continue
         try:
-            directive = WORD_BREAK.split(text)
-            if directive[0].lower() == ".ivx2":
+            words = WORD_BREAK.split(text, maxsplit=1)
+            op = words[0].lower()
+            arguments = words[1] if len(words) == 2 else ""
+            if conditions.consume(line, op, arguments) or not conditions.active:
+                first_line = False
+                continue
+            if op == ".error":
+                message = STRING_LITERAL.fullmatch(arguments)
+                if message is None:
+                    raise AssemblyError(".error expects one quoted ASCII string")
+                detail = STRING_ESCAPE.sub(lambda escape: STRING_ESCAPES[escape[1]], message[1])
+                raise AssemblyError(f".error {detail}")
+            if op == ".ivx2":
+                directive = WORD_BREAK.split(text)
                 if not first_line or relocatable:
                     raise AssemblyError(".ivx2 must be the first directive in a standalone executable")
                 if (len(directive) != 2 or len(directive[1]) != 1
@@ -912,9 +994,9 @@ def _assemble(source, relocatable, include_file, include_pack):
                 text = text[prefix.end():].strip(" \t")
                 if not text:
                     continue
-            words = WORD_BREAK.split(text, maxsplit=1)
-            op = words[0].lower()
-            arguments = words[1] if len(words) == 2 else ""
+                words = WORD_BREAK.split(text, maxsplit=1)
+                op = words[0].lower()
+                arguments = words[1] if len(words) == 2 else ""
             if op in (".ascii", ".asciz"):
                 if relocatable:
                     raise AssemblyError(f"{op} requires a standalone executable")
@@ -968,6 +1050,7 @@ def _assemble(source, relocatable, include_file, include_pack):
         except AssemblyError as error:
             raise AssemblyError(f"{line}: {error}") from error
 
+    conditions.finish()
     entry_offset = None
     if entry is None:
         if not relocatable:

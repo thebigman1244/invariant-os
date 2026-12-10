@@ -355,6 +355,43 @@ the immediate in the instructions above and the final displacement in a
 base-register address. RIP-relative operands still reference instruction
 labels or IVXO imports.
 
+### Conditional assembly
+
+The hosted assembler and the guest tool built with `--with-include`
+support `.if`, `.elseif`, `.else`, and `.endif`. Each `.if` or `.elseif`
+accepts a nonzero test or one signed comparison between two constant
+expressions. Comparisons are `==`, `!=`, `<`, `<=`, `>`, and `>=`.
+`.ifdef NAME` and `.ifndef NAME` test whether an earlier active `.equ`
+defined the named constant. Conditional directives occupy their own lines.
+
+```asm
+.equ DATA_BYTES, 4096
+.if DATA_BYTES > 4096
+    .error "buffer exceeds one page"
+.endif
+```
+
+The assembler selects the first true alternative in each block. It checks
+the directive structure in inactive branches and evaluates expressions and
+assembles statements only where active. Blocks can nest up to 16 levels.
+An active `.error` with a quoted message fails assembly. Put `.ivx2 3`
+or the guest's `.object` directive before any conditional in the main source.
+
+Includes expand before the conditional directives are evaluated. Every
+`.include` must resolve from the scoped input even if a later condition
+discards that branch. Compound logical operators such as `&&` and `||`
+are future work.
+
+From `independent/` in the QEMU bundle, boot the filesystem guard example.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-assembler-conditionals-seed.raw --export-volume build/conditionals-saved.raw
+```
+
+Enter `grant /notes`, then `run assembler.ivx conditionals.asm /notes/conditional.ivx`.
+Run `/notes/conditional.ivx` with the `run` command to see exit status 73.
+Enter `exit` to save the volume for a cold boot.
+
 ### Memory operands
 
 Write a 64-bit base register in brackets. You can add a 64-bit index
