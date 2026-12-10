@@ -105,8 +105,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 211 host unit tests
-and 134 verification pass markers at code commit `b658ffc`. The markers cover
+The [development tracker](development-state.json) records 213 host unit tests
+and 136 verification pass markers at code commit `bbac7c2`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -475,6 +475,24 @@ exercises both CPL3 process instances, the four init services, eight
 supervision cycles, and the expected startup volume decision in both
 profiles. See `native-launch-allow-services.txt` and
 `native-launch-deny-services.txt`.
+
+The privileged V6 fixture builds the frame allocator, complete paging,
+heap, MMIO, framebuffer and serial modules in one guest session. The
+linker resolves 37 external calls and the disk packager writes the exact
+16,664-byte sparse payload. The test compares it with the independent
+host disk layout, invokes the installer on the V6 export, and cold-boots
+the resulting disk without installer media. The 4,125-byte image boots
+with and without GOP. It verifies CR3, NX, write protection, private user
+mappings, guard holes, and restored frame ownership after teardown.
+The GOP boot also verifies the original calibration pixels at 1280×800.
+See `native-privileged-trace.txt` and `native-privileged-display.ppm`.
+
+The same build session publishes an exact 16 KiB IVKO v2 object. The
+16,385-byte attempt preserves that result. A separate V6 test uses a
+4 KiB EFI input and an 8 KiB kernel to produce the exact dense
+21,344-byte installer payload, then verifies that invalid lengths,
+bad headers and aliased output leave the previous generation intact.
+See `native-disk-v6-max.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

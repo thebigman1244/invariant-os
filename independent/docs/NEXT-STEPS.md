@@ -124,9 +124,11 @@ a four-module IVK1 probe. It can publish a five-member archive at the
 `kernel/launch.inc`, including imported symbol differences for image
 offsets and sizes. The default allow and deny catalog probes now compile
 and pack their IVX1 inputs in V6 before assembling and linking the original
-process probe and init services. The full kernel still
-needs guest-produced privileged process, memory, and scheduler modules,
-along with the bootstrap that connects them.
+process probe and init services. A separate V6 path builds, packages and
+installs the original frame allocator, paging, heap, MMIO and framebuffer
+core. The complete kernel still needs guest-produced CPU tables and
+handlers, privileged process and scheduler modules, drivers, and the
+entry code that connects them.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4

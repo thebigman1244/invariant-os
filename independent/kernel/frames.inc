@@ -123,16 +123,16 @@ frame_alloc:
 .Lframes_search:
     cmp rdx, FRAME_BITMAP_WORDS
     jae .Lframes_save_exhausted
-    mov rax, [r8 + FRAMES_BUSY_OFFSET + rdx * 8]
+    mov rax, [r8 + rdx * 8 + FRAMES_BUSY_OFFSET]
     not rax
-    and rax, [r8 + FRAMES_ELIGIBLE_OFFSET + rdx * 8]
+    and rax, [r8 + rdx * 8 + FRAMES_ELIGIBLE_OFFSET]
     jnz .Lframes_claim
     inc rdx
     jmp .Lframes_search
 
 .Lframes_claim:
     bsf rcx, rax
-    bts qword ptr [r8 + FRAMES_BUSY_OFFSET + rdx * 8], rcx
+    bts qword ptr [r8 + rdx * 8 + FRAMES_BUSY_OFFSET], rcx
     inc qword ptr [r8 + FRAMES_OWNED_OFFSET]
     mov [r8 + FRAMES_CURSOR_OFFSET], rdx
     shl rdx, 6

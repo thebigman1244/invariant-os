@@ -450,6 +450,47 @@ a V6 replacement transaction. The linker checks complete object records
 and resolves symbols. For each append, provide a distinct existing
 destination within the write scope.
 
+### Build the privileged memory probe
+
+The `--kernel` assembler profile accepts larger IVKO v2 objects up to
+16 KiB and the privileged instruction forms used by the frame allocator,
+paging, MMIO, and framebuffer routines. It supports scoped include packs
+and conditional assembly. Use `--with-include` for workflows that need
+source macros. Both profiles use the existing IVX2 page limits.
+Build the kernel profile with
+`python3 tools/build_native_assembler.py --kernel build/kernel-assembler.ivx`.
+
+From `independent/` in the QEMU bundle, open the V6 seed. The seed
+contains the original kernel sources in scoped packs and the guest-built
+EFI loader for the packaging step.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-privileged-seed.raw --export-volume build/privileged-saved.raw
+```
+
+```text
+grant /notes
+run assembler.ivx head.asm /notes/head.ivko memory.pack
+run assembler.ivx frames.asm /notes/frames.ivko memory.pack
+run assembler.ivx paging.asm /notes/paging.ivko paging.pack
+run assembler.ivx heap.asm /notes/heap.ivko memory.pack
+run assembler.ivx display.asm /notes/display.ivko display.pack
+run assembler.ivx serial.asm /notes/serial.ivko display.pack
+run bundler.ivx /notes/frames.ivko /notes/pair.ivkb /notes/paging.ivko
+run bundler.ivx /notes/pair.ivkb /notes/three.ivkb /notes/heap.ivko
+run bundler.ivx /notes/three.ivkb /notes/four.ivkb /notes/display.ivko
+run bundler.ivx /notes/four.ivkb /notes/five.ivkb /notes/serial.ivko
+run linker.ivx /notes/head.ivko /notes/kernel.bin /notes/five.ivkb
+run native-disk.ivx BOOTX64.EFI /notes/INSTALL.BIN /notes/kernel.bin
+exit
+```
+
+The guest-built image can initialize page tables, create and tear down
+private user mappings, run the original heap checks and render the
+original GOP calibration. The probe halts after reporting success.
+Follow the [V6 installation workflow](../docs/INSTALLATION.md#install-the-privileged-memory-probe)
+to boot the packaged image from an installed disk.
+
 ### Run the two-page example
 
 From `independent/` in the QEMU bundle, start the console with the

@@ -59,6 +59,8 @@ from native_ivkb_qemu import check_native_ivkb
 from native_ivko_qemu import check_native_ivko
 from native_ivko_v2_qemu import check_native_ivko_v2
 from native_launch_qemu import check_native_launch
+from native_privileged_qemu import check_native_privileged
+from native_disk_v6_qemu import check_native_disk_v6
 from native_compiler_v6_qemu import check_native_compiler_v6
 from native_pack_ivx_slot_qemu import check_native_pack_ivx_slot
 from native_linker_qemu import check_native_linker
@@ -215,12 +217,12 @@ def inject_mouse(process, messages):
 
 def run_guest(configuration, image, scratch, memory, marker, timeout, *,
               data_fixture=None, data_readonly=False, capture_display=False,
-              no_vga=False, keyboard_input=False, mouse_input=False):
+              no_vga=False, keyboard_input=False, mouse_input=False, installed_disk=False):
     scratch.mkdir()
     serial = scratch / "serial.log"
     stderr = scratch / "qemu-error.log"
     args = command(configuration, image, scratch, memory, f"file:{serial}",
-                   data_fixture=data_fixture, data_readonly=data_readonly, no_vga=no_vga)
+                   data_fixture=data_fixture, data_readonly=data_readonly, no_vga=no_vga, installed_disk=installed_disk)
     args += ["-qmp", "stdio"]
     with stderr.open("w", encoding="utf-8") as error_stream:
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -791,6 +793,11 @@ def main():
                                     args.timeout, args.evidence_dir)
             check_native_pack_ivx_slot(configuration, scratch / "native-pack-ivx-slot", console_image, clang,
                                       args.timeout, args.evidence_dir)
+            check_native_privileged(configuration, scratch / "native-privileged", console_image, clang,
+                                    args.timeout, args.evidence_dir, run_guest=run_guest,
+                                    verify_calibration=verify_calibration)
+            check_native_disk_v6(configuration, scratch / "native-disk-v6", console_image, clang,
+                                 args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_memory(configuration, scratch / "native-memory", console_image,

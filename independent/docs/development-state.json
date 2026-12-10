@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "b658ffca2fe5776a8461363c1f790f3f89a1ee49",
+  "latest_verified_code_commit": "bbac7c2c797522de22a053cb64da0384ab7dd010",
   "status": "in_development",
-  "current_milestone": "guest-native compilation and scoped IVX pack publication in both launch catalogs",
+  "current_milestone": "guest-built and guest-installed privileged memory and framebuffer kernel",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -226,7 +226,11 @@
     "the production scheduler runs the exact guest-produced CPL3 process and init service bytes through eight supervision cycles",
     "both native launch catalogs compile status and overflow from original Invariant source and build the exact IVX include pack inside V6",
     "the V6 compiler publishes and runs an exact 4096-byte IVX1 and preserves it after rejected larger source and output",
-    "the native IVX slot writer publishes an exact 16384-byte canonical pack and rejects invalid bounds and paths without advancing generation"
+    "the native IVX slot writer publishes an exact 16384-byte canonical pack and rejects invalid bounds and paths without advancing generation",
+    "the kernel assembler profile publishes an exact 16384-byte IVKO v2 without changing either original assembler profile",
+    "the original allocator, paging, heap, MMIO, framebuffer and serial code builds and links inside one V6 guest",
+    "the 4125-byte guest kernel is packaged, installed from a V6 export, and cold boots read-only with the installer detached",
+    "the native V6 disk packager writes the 21344-byte dense payload from simultaneous 4096-byte EFI and 8192-byte kernel inputs"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -263,7 +267,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 211,
+    "host_unit_tests": 213,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -383,7 +387,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 134,
+    "integrated_pass_markers": 136,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -1417,13 +1421,13 @@
       "suite_marker": "native .incbin preserves real IVX bytes across a page, enforces pack scope, and preserves committed output on rejection"
     },
     "qemu_native_install_payload": {
-      "native_tool_bytes": 5182,
-      "native_tool_sha256": "87604f38226b136e5935c08ffca71c42eedb1b0aee0c8049ff7c0dbd57a14f3e",
+      "native_tool_bytes": 5368,
+      "native_tool_sha256": "7069dc5553483ea0785c00192e53d2b9d736c72259b50e11c61770811483dc24",
       "payload_records": 24,
       "payload_bytes": 12504,
       "payload_sha256": "9fba49b8497092f42f24e177198d8603caca449932af5d5c79ee7ad405fa7b2d",
-      "seed_volume_sha256": "a3a2928db28f30556434d38a47e11aaa6e55be2c17419a8d2f2a7b9b3eb1714f",
-      "export_volume_sha256": "fe3eb9bc3f8bee6e40df59a2c5f43e9e0f541f0c9887d689a93f5a550699d01c",
+      "seed_volume_sha256": "93d69e9f4019936b70f3a80d363eeed84fb3f21b5ef2fbd962f225691741b6ea",
+      "export_volume_sha256": "b323e6651e45a0898cd469becb5d714430c9df227c3ad1652e2474f31cec06e6",
       "installed_disk_bytes": 67108864,
       "installed_disk_sha256": "4215bfa8e2a7ec1a060e9c633b3676d27a204b28ba278fb1bad2fb1478eb638f",
       "maximum_records_verified": 31,
@@ -1561,7 +1565,7 @@
         },
         "trace.txt": {
           "bytes": 7514,
-          "sha256": "06841f6e13366eb2e09662232967b2cc75910506df4e42d42e9155b848d62e56"
+          "sha256": "1aab32b09a934a738de91fb58b5c80d0c6334f93047e3052909150f8c8551eba"
         }
       },
       "generation_change": [
@@ -1616,7 +1620,7 @@
         },
         "trace.txt": {
           "bytes": 7250,
-          "sha256": "69933ba45c22a777f65fc30fa0272148b3864e69b53f2459325cde33b9fed13a"
+          "sha256": "bb17fc8b69cd9a75dbba4d666b2e49a69a9fff023117e9831b8a05acb4580a09"
         }
       },
       "generation_change": [
@@ -1684,11 +1688,11 @@
           },
           "trace.txt": {
             "bytes": 4973,
-            "sha256": "814b791836c10d0c6c7095c726f255ba28a19cd9abe51cc96bcc8d3574ca371b"
+            "sha256": "69d97c6b5acfdb72106c54cfc1b2f4f58b2c2bb8b881cb1a55946965dedb6308"
           },
           "services.txt": {
             "bytes": 2439,
-            "sha256": "ea73e4cfb4bb19c8777faa17d618a3e92687ddf46cf7d152cb28eeb4ebffc21d"
+            "sha256": "b6900f3f51fbec072139d437457600a651357c7d734c33fbf7f23c5d062ea43e"
           },
           "seed.raw": {
             "bytes": 2125312,
@@ -1770,11 +1774,11 @@
           },
           "trace.txt": {
             "bytes": 4971,
-            "sha256": "e2660c6947076429dc532906721f47e65a1b447d0d3129fd1ee7b80543180034"
+            "sha256": "74baf32bd49fba2edab64a8666ba1bad1dfcb73d64c33aeb5e1f489aea335d49"
           },
           "services.txt": {
             "bytes": 2439,
-            "sha256": "ac350b71ab77dc92110f41b5d2a38af63b18f81f84356f0a7ce6e31ebadacf6d"
+            "sha256": "20feec918391f6bd2ab094fc606b87c23aa6d9797f7011cc4da03360ea00b92d"
           },
           "seed.raw": {
             "bytes": 2125312,
@@ -1824,7 +1828,7 @@
         },
         "native-compiler-v6.txt": {
           "bytes": 3048,
-          "sha256": "14b03ba4143b7724b98c9156526f03c0db3c49a0ab2bd8f59d7d3e5cef828d44"
+          "sha256": "11773f48363f4c034970526d7c7244b09a46e1c77cb5a2693de09d9272ce243d"
         },
         "native-compiler-v6-program.ivx": {
           "bytes": 4096,
@@ -1849,7 +1853,7 @@
       "artifacts": {
         "native-pack-ivx-slot-bounds.txt": {
           "bytes": 3285,
-          "sha256": "7fb9e7eeee5c025fae53fe2131fc57233c021866926fda34ad1b254d44538699"
+          "sha256": "96a2d06aa57bce10a17d31f37dce476568b7e4d87f4e9ebe44be8df9d49fc46e"
         },
         "native-pack-ivx-slot-bounds-seed.raw": {
           "bytes": 2125312,
@@ -1869,6 +1873,126 @@
         1,
         2
       ]
+    },
+    "qemu_native_privileged": {
+      "artifacts": {
+        "head.ivko": {
+          "bytes": 1684,
+          "sha256": "498587cc03dab0880353f40316748ee7d4be7083ae6cf7fa276eb7dd963d0a08"
+        },
+        "frames.ivko": {
+          "bytes": 963,
+          "sha256": "4ebdc508f98482247627fbfdd7c8ba163d0a82dfe6dfa1fa3f5242f5482aecd8"
+        },
+        "paging.ivko": {
+          "bytes": 1184,
+          "sha256": "894b4daaf253ebcf6d5e05aa40a00165931864d81a1c65ffec4274e3fc97907c"
+        },
+        "heap.ivko": {
+          "bytes": 295,
+          "sha256": "fe87f860e987707c3ae9f7d20d6ef072a9dff7cdd081523c6a6e862d79cf60ee"
+        },
+        "display.ivko": {
+          "bytes": 876,
+          "sha256": "0d23286c26cc8634959f0948834996f493174de227d8df26482ef460d82b7306"
+        },
+        "serial.ivko": {
+          "bytes": 246,
+          "sha256": "7384048231a1e87af9a2209f4121566c2cc6b1d8a8f073052f94c8b548c8c776"
+        },
+        "pair.ivkb": {
+          "bytes": 2179,
+          "sha256": "243ee5a6e97bada06391d33c1fb8b53526798cc04ca8bf38d85296b1596266bd"
+        },
+        "three.ivkb": {
+          "bytes": 2482,
+          "sha256": "fb09d5cee975446f8670ad1096a01905d12624ed66a37a9a340946dd0124107b"
+        },
+        "four.ivkb": {
+          "bytes": 3366,
+          "sha256": "586d0a0e715b78b759b57eea612f051a0c2f39f2b553560faec8c3de31f930e9"
+        },
+        "five.ivkb": {
+          "bytes": 3620,
+          "sha256": "ba6ccfbd5a5278e53704f3b56793ee194bb141004d6c60002d39c4709481bc46"
+        },
+        "kernel.bin": {
+          "bytes": 4125,
+          "sha256": "a6a2392047ea1c94d1565a9df37b4328ae6e9bd36538fe00af19338aca410033"
+        },
+        "INSTALL.BIN": {
+          "bytes": 16664,
+          "sha256": "03f55955566fbe8d8aebb59b14f3152ce38b9195887759f7731cf3e19b1b0825"
+        },
+        "maximum.ivko": {
+          "bytes": 16384,
+          "sha256": "0eaaab98c56cb01101a0c066e336333d138932093ba72afc51b84fe82f552dd5"
+        },
+        "trace.txt": {
+          "bytes": 6666,
+          "sha256": "6714c6805be34d53e501a36b61828234d0528f32d8320e4e20b77c6133caf474"
+        },
+        "seed.raw": {
+          "bytes": 2125312,
+          "sha256": "f963bfd9fd005658b5c9c230b641f255a842c8f4e84d3a1cbdf8132b9b8e7078"
+        },
+        "export.raw": {
+          "bytes": 2125312,
+          "sha256": "82aa5ef8ca45fbefe50883946a6f9f98151e9f644b4aba998e83d7f5435d3b49"
+        },
+        "assembler.ivx": {
+          "bytes": 15441,
+          "sha256": "59d348937c650f82b5346b6ec769830ae23495ce25a44301b536c9d19c6fb37d"
+        },
+        "native-disk.ivx": {
+          "bytes": 5368,
+          "sha256": "7069dc5553483ea0785c00192e53d2b9d736c72259b50e11c61770811483dc24"
+        },
+        "display.ppm": {
+          "bytes": 3072016,
+          "sha256": "f740e00b108b81b0bc450ba0d2e787d0e9b86a23df41d0bd9161adc687458725"
+        },
+        "installed.raw": {
+          "bytes": 67108864,
+          "sha256": "b162819f0673e93b7eafc0844c06b42e8c25e308f2135ad6f820e116e0d2c7a2"
+        }
+      },
+      "generation_change": [
+        1,
+        14
+      ],
+      "call_relocations": 37,
+      "unchanged_bootstrap_profiles": 40,
+      "bootstrap_parity_sha256": "f8be0118d4f429f34494366991ec7980351b3549cd67b07fe23b22b5d812ad66",
+      "assembly_object_limit": 16384,
+      "suite_marker": "V6 builds, links and installs the privileged memory and framebuffer probe, including cold boot"
+    },
+    "qemu_native_disk_v6": {
+      "artifacts": {
+        "native-disk-v6-max.bin": {
+          "bytes": 21344,
+          "sha256": "6d93fc8d7f08ad5e51a9ef7d09f1ec14b0736bd19460db978637e8a04e1c3a06"
+        },
+        "native-disk-v6-max-seed.raw": {
+          "bytes": 2125312,
+          "sha256": "06a1ae0c53b71c5d5bb23e3b44d5e2f7249566a668cf58ab0dbccdcbd0b1e65e"
+        },
+        "native-disk-v6-max-export.raw": {
+          "bytes": 2125312,
+          "sha256": "6eb998e41691186d92275efef4fdaf1c168034e96981f305c70c0a434ab8859b"
+        },
+        "native-disk-v6-max.txt": {
+          "bytes": 3230,
+          "sha256": "dcc71d47ee964af5defe6cfd8112f35e299efe8caa15d51c11d1c74f1f5b7b02"
+        }
+      },
+      "maximum_efi_bytes": 4096,
+      "maximum_kernel_bytes": 8192,
+      "generation_change": [
+        1,
+        2
+      ],
+      "suite_marker": "native V6 disk packer publishes exact 4 KiB EFI and 8 KiB kernel payload and preserves rejections"
     }
   },
   "work_directory": "independent",

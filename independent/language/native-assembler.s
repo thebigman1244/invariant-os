@@ -336,8 +336,8 @@ native_main:
     cmp dword ptr [r12 + NAS_KERNEL_MODE], 0
     jns .Lwrite_legacy
 
-    # The bounded IVKO result fits one page-contained append. V5 and
-    # earlier kernels still publish through the original replacement path.
+    # Stream through page-contained source spans on V6. Legacy volumes
+    # use the original replacement services.
     mov rdi, [r12 + NAS_OUTPUT_HANDLE]
     mov esi, r13d
     mov rdx, [r12 + NAS_INPUT_HANDLE]
@@ -350,6 +350,27 @@ native_main:
     test rax, rax
     jle .Lio_error
     mov r14, rax
+.ifdef INVARIANT_NATIVE_KERNEL
+    xor ebx, ebx
+.Lstream_slice:
+    mov rdi, r14
+    lea esi, [rbx + NAS_OUTPUT]
+    mov edx, r13d
+    sub edx, ebx
+    mov eax, NAS_PAGE_BYTES
+    cmp edx, eax
+    cmova edx, eax
+    mov r15d, edx
+    mov r10d, ebx
+    mov eax, NAS_STREAM_APPEND
+    int 0x80
+    cmp rax, r15
+    jne .Lstream_abort
+    add ebx, r15d
+    cmp ebx, r13d
+    jb .Lstream_slice
+
+.else
     mov rdi, r14
     mov esi, NAS_OUTPUT
     mov edx, r13d
@@ -359,6 +380,7 @@ native_main:
     cmp rax, r13
     jne .Lstream_abort
 
+.endif
     mov r15d, NAS_STREAM_COMMIT_LIMIT
 .Lstream_commit:
     mov rdi, r14
@@ -492,16 +514,19 @@ native_expand_include:
     call native_read_line
     cmp rdi, rsi
     je .Linclude_find_line
+.ifndef INVARIANT_NATIVE_KERNEL
     mov r8d, 1
     call native_macro_block
     jc .Linclude_prepass_invalid
     test eax, eax
     jnz .Linclude_find_line
+.endif
     call native_condition_line
     jc .Linclude_prepass_invalid
     test eax, eax
     jnz .Linclude_find_line
 
+.ifndef INVARIANT_NATIVE_KERNEL
     mov [rsp], rsi
     call native_macro_token
     mov rsi, rdx
@@ -526,6 +551,7 @@ native_expand_include:
     jne .Linclude_splice
     inc r13
     jmp .Linclude_splice
+.endif
 .Linclude_directive:
     cmp dword ptr [r12 + NAS_CODE_START], NAS_OUTPUT
     je .Linclude_find_binary
@@ -827,6 +853,7 @@ native_incbin_normalize:
 .Lincbin_normalized:
     ret
 
+.ifndef INVARIANT_NATIVE_KERNEL
 # Split a horizontal token at whitespace or comma. RDX is its end.
 native_macro_token:
     mov rdx, rdi
@@ -1358,6 +1385,7 @@ native_macro_expand:
     pop rbp
     ret
 
+.endif
 # Record active constants in source order using the same implementation
 # as the assembly passes. Earlier scanned bytes never move during splicing.
 native_include_definition:
@@ -1630,11 +1658,13 @@ native_pass:
     cmp rdi, rsi
     je .Lnext_line
 .ifdef INVARIANT_NATIVE_INCLUDE
+.ifndef INVARIANT_NATIVE_KERNEL
     xor r8d, r8d
     call native_macro_block
     jc .Lpass_error
     test eax, eax
     jnz .Lnext_line
+.endif
     call native_condition_line
     jc .Lpass_error
     test eax, eax
@@ -2681,7 +2711,11 @@ native_emit_kernel_reloc:
     jae .Lkernel_reloc_full
     mov edx, [NAS_METADATA + NAS_RELOC_CURSOR]
     lea ecx, [rdx + 8]
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp ecx, [NAS_METADATA + NAS_OUTPUT_LIMIT]
+.else
     cmp ecx, NAS_LEGACY_END
+.endif
     ja .Lkernel_reloc_full
     mov [rdx], eax
     mov [rdx + 4], r9d
@@ -2743,6 +2777,12 @@ native_select_mode:
     jne .Lselect_legacy_modes
     mov dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
     mov [r12 + NAS_KERNEL_MODE], ecx
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp ecx, NAS_KERNEL_OBJECT_V2
+    jne .Lselect_source_start
+    mov dword ptr [r12 + NAS_OUTPUT_LIMIT], NAS_OUTPUT_END
+    mov dword ptr [r12 + NAS_CONST_BASE], NAS_METADATA + NAS_RAW_CONSTANTS
+.endif
     jmp .Lselect_source_start
 .Lselect_legacy_modes:
 .endif
@@ -2985,7 +3025,11 @@ native_record_constant:
 .ifdef INVARIANT_NATIVE_INCLUDE
     mov eax, NAS_METADATA + NAS_METADATA_BYTES
     mov edx, NAS_METADATA + NAS_RAW_CONSTANTS_END
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp dword ptr [NAS_METADATA + NAS_CONST_BASE], NAS_METADATA + NAS_RAW_CONSTANTS
+.else
     cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+.endif
     cmove eax, edx
     cmp [NAS_METADATA + NAS_CONST_END], eax
 .else
@@ -3057,7 +3101,11 @@ native_emit_symbols:
     add rdi, 4
 .Lemit_symbol_name:
     lea rdx, [rdi + rcx + 1]
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp edx, [r12 + NAS_OUTPUT_LIMIT]
+.else
     cmp edx, NAS_LEGACY_END
+.endif
     ja .Lemit_symbols_bad
     test r8b, r8b
     jnz .Lemit_symbol_copy

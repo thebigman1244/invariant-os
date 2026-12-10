@@ -1,6 +1,7 @@
 .equ NAS_MEM_INDEX_SHIFT, 4
 .equ NAS_MEM_SCALE_SHIFT, 8
 .equ NAS_MEM_ADDRESS32, 1 << 12
+.equ NAS_MEM_NO_BASE, 1 << 13
 
 # Parse one complete memory operand. RDI/RSI stay intact. EAX holds the
 # packed address and ECX the qualifier width (zero when omitted). EDX is
@@ -103,12 +104,27 @@ native_memory:
     xor edx, edx
     cmp rdi, rsi
     je .Lmemory_ok
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp byte ptr [rdi], '*'
+    jne .Lmemory_base_present
+    and r12d, NAS_MEM_ADDRESS32
+    or r12d, NAS_MEM_NO_BASE
+    jmp .Lmemory_index_register
+.Lmemory_base_present:
+.endif
     cmp byte ptr [rdi], '+'
     jne .Lmemory_displacement_sign
     inc rdi
     call native_trim
     cmp rdi, rsi
     jae .Lmemory_bad
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
+    jne .Lmemory_plain_plus
+    call native_displacement_expression
+    jnc .Lmemory_named_plus
+.Lmemory_plain_plus:
+.endif
     mov al, [rdi]
     sub al, '0'
     cmp al, 9
@@ -122,11 +138,20 @@ native_memory:
 .Lmemory_index:
     call native_address_register
     jc .Lmemory_bad
+.ifdef INVARIANT_NATIVE_KERNEL
+.Lmemory_index_register:
+    mov ecx, eax
+    xor ecx, r12d
+    test ecx, NAS_MEM_ADDRESS32
+    jnz .Lmemory_bad
+    and eax, 15
+.else
 .ifdef INVARIANT_NATIVE_INCLUDE
     mov ecx, eax
     or ecx, r12d
     test ecx, NAS_MEM_ADDRESS32
     jnz .Lmemory_bad
+.endif
 .endif
     cmp eax, 4  # RSP cannot serve as an index. R12 uses REX.X.
     je .Lmemory_bad
@@ -172,6 +197,13 @@ native_memory:
 .Lmemory_magnitude:
     cmp rdi, rsi
     jae .Lmemory_bad
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
+    jne .Lmemory_plain_magnitude
+    call native_displacement_expression
+    jnc .Lmemory_named_disp
+.Lmemory_plain_magnitude:
+.endif
     call native_find_constant
     jnc .Lmemory_named_disp
     mov al, [rdi]
@@ -237,6 +269,19 @@ native_memory:
     pop rdi
     ret
 
+.ifdef INVARIANT_NATIVE_KERNEL
+# A constant displacement expression may contain arithmetic.
+native_displacement_expression:
+    push rdi
+    push rsi
+    sub rsp, 8
+    call native_eval_constant
+    lea rsp, [rsp + 8]
+    pop rsi
+    pop rdi
+    ret
+
+.endif
 # Read one address register, leaving the remaining operand span.
 native_address_register:
     mov r11, rsi
@@ -267,8 +312,13 @@ native_address_register:
     je .Laddress_register_64
     test ecx, ecx
     jnz .Laddress_register_bad
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], 0
+    jns .Laddress_register_bad
+.else
     cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
     jne .Laddress_register_bad
+.endif
     and eax, 15
     or eax, NAS_MEM_ADDRESS32
     jmp .Laddress_register_ready
@@ -330,7 +380,11 @@ native_emit_memory:
     jc .Lmemory_emit_bad
 
     mov r8d, r10d
+.ifdef INVARIANT_NATIVE_KERNEL
+    and r10d, 7 | NAS_MEM_NO_BASE
+.else
     and r10d, 7
+.endif
     mov ecx, r10d
     test r8d, NAS_MEM_HAS_INDEX
     jnz .Lmemory_sib_indexed
@@ -344,9 +398,20 @@ native_emit_memory:
     shr r8d, NAS_MEM_SCALE_SHIFT - 6
     and r8d, 0xc0
     or r8d, eax
+.ifdef INVARIANT_NATIVE_KERNEL
+    test r10d, NAS_MEM_NO_BASE
+    jz .Lmemory_sib_base
+    # Mod 00 with SIB base 5 requires a disp32 and has no base register.
+    or r10d, 5
+.Lmemory_sib_base:
+.endif
     or r8d, r10d
 .Lmemory_mode:
     xor r9d, r9d
+.ifdef INVARIANT_NATIVE_KERNEL
+    test r10d, NAS_MEM_NO_BASE
+    jnz .Lmemory_modrm
+.endif
     test r11d, r11d
     jnz .Lmemory_disp
     cmp r10d, 5
@@ -370,6 +435,10 @@ native_emit_memory:
     mov [rbx], r8b
     inc rbx
 .Lmemory_emit_disp:
+.ifdef INVARIANT_NATIVE_KERNEL
+    test r10d, NAS_MEM_NO_BASE
+    jnz .Lmemory_emit_disp32
+.endif
     test r9d, r9d
     jz .Lmemory_emit_ok
     cmp r9d, 0x40

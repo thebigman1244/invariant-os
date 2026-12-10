@@ -18,6 +18,7 @@ from run_qemu import (
     add_options, check_export_destination, command, image_option, publish_export,
     qemu_configuration, read_disk_image,
 )
+from volume_v6 import DISK_BYTES as V6_DISK_BYTES, MARKER as V6_MARKER, recover_volume as recover_v6
 
 TARGET_MARKER = b"INVTGT01".ljust(SECTOR_SIZE, b"\0")
 INSTALL_EXIT_STATUS = 35
@@ -44,7 +45,13 @@ def read_install_input(path: Path, member: str | None = None) -> bytes:
         with open_regular_image(path) as stream:
             return stream.read(MAX_PAYLOAD_BYTES + 1)
     with open_regular_image(path) as stream:
-        _, snapshot = recover_volume(stream.read(LARGE_DISK_SIZE + 1))
+        marker = stream.read(SECTOR_SIZE)
+        if marker == V6_MARKER:
+            image = marker + stream.read(V6_DISK_BYTES + 1 - len(marker))
+            snapshot = recover_v6(image).snapshot
+        else:
+            image = marker + stream.read(LARGE_DISK_SIZE + 1 - len(marker))
+            _, snapshot = recover_volume(image)
     entry = snapshot.lookup(member)
     if entry.kind != EntryType.FILE:
         raise ValueError("Installer payload member must be a regular file")
