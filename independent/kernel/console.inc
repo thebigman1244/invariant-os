@@ -113,7 +113,7 @@ console_launch_editor:
     sub rsi, rdi
     mov edx, SERVICE_VOLUME_PID
     mov r8d, IMAGE_EDITOR
-    call tasks_spawn
+    call tasks_prepare
     test rax, rax
     js .Lconsole_editor_close
 
@@ -137,6 +137,7 @@ console_launch_editor:
     mov [r15 + VFS_HANDLE_OWNER], rax
 .Lconsole_editor_focus:
     mov [rbx + TASKS_CONSOLE_FOREGROUND], rdx
+    call tasks_publish
     jmp .Lconsole_editor_return
 
 .Lconsole_editor_bad_grant:

@@ -63,6 +63,7 @@
 .equ TASK_BLOCKED_JOIN, 4
 .equ TASK_TERMINATED, 5
 .equ TASK_BLOCKED_TIMER, 6
+.equ TASK_PREPARED, 7
 .equ TASK_SLEEP_LIMIT, 100
 .equ TASK_BUDGET_TICKS, 32
 .equ TASK_RECEIVER, 2
@@ -147,9 +148,10 @@ tasks_run:
     mov rsi, r15
     mov edx, SERVICE_INIT_PID
     mov r8d, [rsp]
-    call tasks_spawn
+    call tasks_prepare
     test rax, rax
     js .Ltasks_finish
+    mov [rsp], rdx
     call process_install_gate
     jc .Ltasks_finish
     lea rdi, [rbx + CPU_IDT + PROCESS_GATE * 16]
@@ -161,15 +163,28 @@ tasks_run:
     lea rsi, [rip + task_timer_interrupt]
     call cpu_install_irq
     jc .Ltasks_finish
+    mov rdx, [rsp]
+    call tasks_publish
     mov qword ptr [rbx + TASKS_ACTIVE], 1
     call pic_timer_start
     xor r13d, r13d
     xor r15d, r15d
     jmp tasks_schedule
 
-# Find a nonzero PID. Terminated records remain visible until collected.
+# Find a published PID. Terminated records remain visible until collected.
 # Inputs: R12 handoff, RDI PID. Output: RAX record pointer or zero.
 tasks_find:
+    sub rsp, 8
+    call tasks_find_reserved
+    lea rsp, [rsp + 8]
+    test rax, rax
+    jz .Ltask_find_done
+    cmp qword ptr [rax + TASK_STATE], TASK_PREPARED
+    je .Ltask_find_missing
+    ret
+
+# Include unpublished PID reservations when preparing another task.
+tasks_find_reserved:
     test rdi, rdi
     jz .Ltask_find_missing
     mov rax, [r12 + CTX_WORKSPACE]
@@ -202,14 +217,31 @@ tasks_collect:
     mov rax, IPC_WOULD_BLOCK
     ret
 
-# Supervisor-owned source, length, PID and executable ID in RDI/RSI/RDX/R8D.
-# RAX is PID or negative errno; RDX points to the task record on success.
-# Admission derives the role before allocating or publishing a task.
+# Immediate publication for callers with no additional launch grants.
 tasks_spawn:
+    sub rsp, 8
+    call tasks_prepare
+    lea rsp, [rsp + 8]
+.if INVARIANT_TEST == 33
+    jmp .Ltask_publish_prepared
+tasks_spawn_volume:
+    sub rsp, 8
+    call tasks_prepare_volume
+    lea rsp, [rsp + 8]
+.Ltask_publish_prepared:
+.endif
+    test rax, rax
+    js .Ltask_admit_rejected
+    jmp tasks_publish
+
+# Supervisor-owned source, length, PID and executable ID in RDI/RSI/RDX/R8D.
+# RAX is PID or negative errno. On success RDX is the unpublished record.
+# The caller holds interrupts masked through grant setup and publication.
+tasks_prepare:
     test r8d, r8d
     jz .Ltask_spawn_invalid
     jmp .Ltask_spawn_admit
-tasks_spawn_volume:
+tasks_prepare_volume:
     mov r8d, IMAGE_VOLUME_IVX
 .Ltask_spawn_admit:
     sub rsp, 8
@@ -244,7 +276,7 @@ tasks_spawn_volume:
     mov r14, rsi
     mov r15, rdx
     mov rdi, r15
-    call tasks_find
+    call tasks_find_reserved
     test rax, rax
     jnz .Ltask_spawn_exists
 
@@ -263,6 +295,8 @@ tasks_spawn_volume:
     xor eax, eax
     mov ecx, TASK_STRIDE / 8
     rep stosq
+    mov [rbp + TASK_PID], r15
+    mov qword ptr [rbp + TASK_STATE], TASK_PREPARED
     mov qword ptr [rsp + 24], 0
 .Ltask_alloc_code_page:
     call vm_zero_frame
@@ -332,7 +366,6 @@ tasks_spawn_volume:
     jz .Ltask_spawn_rollback
     mov [rbp + TASK_ROOT], rax
     mov qword ptr [rbp + TASK_TICKS_LEFT], TASK_BUDGET_TICKS
-    mov [rbp + TASK_PID], r15
     mov ecx, [rsp + 8]
     mov [rbp + TASK_IMAGE_ID], ecx
 .if INVARIANT_DESKTOP
@@ -341,8 +374,6 @@ tasks_spawn_volume:
 .endif
     mov ecx, [rsp + 12]
     mov [rbp + TASK_ROLE], ecx
-    mov qword ptr [rbp + TASK_STATE], TASK_RUNNABLE
-    inc qword ptr [rbx + TASKS_LAUNCHES]
     mov rax, r15
     mov rdx, rbp
     jmp .Ltask_spawn_return
@@ -350,6 +381,8 @@ tasks_spawn_volume:
     mov rdi, rbp
     call tasks_release_resources
     adc qword ptr [rbx + TASKS_FAILURE], 0
+    mov qword ptr [rbp + TASK_PID], 0
+    mov qword ptr [rbp + TASK_STATE], TASK_UNUSED
     mov rax, -12
     jmp .Ltask_spawn_return
 .Ltask_spawn_exists:
@@ -365,6 +398,21 @@ tasks_spawn_volume:
 .Ltask_spawn_invalid:
     mov rax, PROCESS_BAD_ARGUMENT
 .Ltask_admit_rejected:
+    ret
+
+# Publish RDX after installing all launch grants. The first publication of
+# a successfully prepared record cannot fail in the same interrupt-masked
+# sequence. Carry reports API misuse only. Preserve RAX and RDX.
+tasks_publish:
+    cmp qword ptr [rdx + TASK_STATE], TASK_PREPARED
+    jne .Ltask_publish_invalid
+    mov rcx, [r12 + CTX_WORKSPACE]
+    inc qword ptr [rcx + TASKS_LAUNCHES]
+    mov qword ptr [rdx + TASK_STATE], TASK_RUNNABLE
+    clc
+    ret
+.Ltask_publish_invalid:
+    stc
     ret
 
 # RDI record. The CPU must be on a different address space and stack.

@@ -93,7 +93,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 156 host unit tests
-and 117 verification pass markers at code commit `3b34518`. The markers cover
+and 117 verification pass markers at code commit `b4d6c62`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -498,7 +498,11 @@ transcript is `task-data-nx.txt`.
 Profile 33 checks simultaneous task mappings, full-page copies in both
 directions, and no partial copy when a span crosses a page boundary or
 targets an unmapped slot. It checks that a launch under allocator pressure
-releases its partial backing frames and page tables. The transcript is
+releases its partial backing frames and page tables. It also checks that a
+prepared task reserves its PID without appearing in ordinary lookup or
+counting as a launch. The fixture attaches read and replacement handles
+before publishing, then verifies the saved arguments, the single launch
+counter increment, and rejection of a second publication. The transcript is
 `user-data.txt`.
 
 The installed-disk test boots with one Virtio disk. It saves a file with
