@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "3b3451895aaeff02b11d292c5272db20a21b57b2",
+  "latest_verified_code_commit": "b4d6c6206d06ad524c091b77ec0bbf8f357204db",
   "status": "in_development",
-  "current_milestone": "nested guest assembly includes from one scoped source pack",
+  "current_milestone": "scheduled task publication after launch grants",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -183,7 +183,10 @@
     "QEMU verifies Clang parity with real boot ABI constants, wrong-directory denials, malformed or nested include rejection, direct pathname rights, and cold execution",
     "the default V4-capable guest assembler stays byte-for-byte identical",
     "the optional assembler expands multiple, nested, and repeated logical paths from one explicitly granted source pack",
-    "QEMU rejects missing, malformed, cyclic, and too-deep include packs before publishing output, and runs the byte-identical result after cold boot"
+    "QEMU rejects missing, malformed, cyclic, and too-deep include packs before publishing output, and runs the byte-identical result after cold boot",
+    "scheduled launches reserve the PID and prepare a private context before publishing a runnable task",
+    "the console, editor, desktop, and network fixture install their scoped launch grants before publication",
+    "QEMU verifies prepared-task lookup isolation, duplicate PID rejection, publication accounting, and cleanup after allocation failure"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -288,8 +291,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "d8d67bcd150015d51b2d7b6964ec8d8c7ab05202e5edcb4bb830469f4855dc06",
-      "KERNEL.BIN": "ecbd80bad7e9648448a1bbf8d5d9bcabeeae5f79bbb2c065bad9052e10865469",
-      "invariant-os.img": "a3e73e63a5a38917bde4d39434a1c26a9c055c6790abb6bfc8fd30cfc098cf87"
+      "KERNEL.BIN": "73b9980bfe1908c5dda3877ab08edb79fc37daa2c3479e70bb2410229ffcb9b4",
+      "invariant-os.img": "2c16f036474bdfdf826d15b50bdc25fedd54c8ad58534b83f2e35160f0cafbff"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.56,
@@ -651,7 +654,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "96600ea4cf2f0e2382a644d6c549c90dc45dc7368f6faf86a6056b8293110785",
+      "installed_image_sha256": "d56d66511671f32a1753fcc7515e291658c3a0f559afb7ecc162059f773c80c9",
       "framebuffer_pixels": [
         1280,
         800
@@ -1231,6 +1234,22 @@
       "transcript": "native-assembler-include-pack.txt",
       "deny_transcript": "native-assembler-include-pack-denied.txt",
       "suite_marker": "native include packs expand nested and repeated members, match Clang, reject invalid packs, and run after cold boot"
+    },
+    "qemu_task_publication": {
+      "profile": 33,
+      "marker": "INV task: prepared publication and grants checked",
+      "transcript": "user-data.txt",
+      "prepared_pid_hidden_from_ordinary_lookup": true,
+      "duplicate_pid_errno": -17,
+      "double_publication_rejected": true,
+      "launch_counter_increments_once": true,
+      "grant_setup_before_publication": [
+        "read",
+        "typed replacement",
+        "auxiliary read"
+      ],
+      "partial_allocation_rollback": true,
+      "scope_denial_transcript": "native-assembler-include-pack-denied.txt"
     }
   },
   "work_directory": "independent",
