@@ -273,9 +273,11 @@ handles or changing the volume. The transcript is `atomic-output.txt`.
 
 The IVX2 assembler fixture compiles an exact 8,192-byte source, recovers
 an exact hosted-identical 8,192-byte executable, and runs it from the
-second code page after reboot. A late profile directive, an invalid page
-count, and an oversized output preserve the existing file. The official
-fixture and the bundled example have separate transcripts,
+second code page after reboot. An oversized output preserves the existing
+file. A separate volume tests late profile directives and invalid page
+counts, keeping space for the assembler, both full-size inputs, and the
+full-size output in the boundary fixture. The official fixture and the
+bundled example have separate transcripts,
 `native-assembler-ivx2.txt` and `native-wide-assembly-example.txt`.
 
 The guest-linker fixture first assembles both modules, then links them

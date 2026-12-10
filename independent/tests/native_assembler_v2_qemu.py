@@ -5,11 +5,11 @@ import struct
 import subprocess
 import sys
 
-from directory_volume import Entry, EntryType, Snapshot, create_volume, recover_volume
-from installed_qemu import installed_session
+from directory_volume import Entry, EntryType
 from language.assembler import assemble_source
 from native_assembler_qemu import OLD_EXECUTABLE, exit_status
-from run_qemu import EXPORT_EXIT_STATUS, ROOT, command
+from native_memory_qemu import run_assembly_fixture
+from run_qemu import ROOT
 
 
 PAGE_BYTES = 4096
@@ -45,57 +45,46 @@ def check_native_assembler_v2(configuration, scratch, image, clang, timeout, evi
     if len(full) != WIDE_BYTES or len(hosted) != WIDE_BYTES or header != (b"IVX2", 2, WIDE_BYTES, PAGE_BYTES, 5):
         raise RuntimeError("wide assembly fixture must reach the limits with entry in page two")
     template = ".entry start\nstart: nop\n"
-    sources = {
-        "wide.asm": full,
-        "overflow.asm": full_assembly(overflow=True),
+    malformed_profiles = {
         "zero.asm": ".ivx2 0\n" + template,
         "six.asm": ".ivx2 6\n" + template,
         "late.asm": ".entry start\n.ivx2 5\nstart: nop\n",
     }
-    inputs = (
-        Entry(2, 1, EntryType.DIRECTORY, "notes"),
-        Entry(3, 1, EntryType.FILE, "assembler.ivx", assembler.read_bytes()),
-        *(Entry(number, 1, EntryType.FILE, name, source.encode("ascii"))
-          for number, (name, source) in enumerate(sources.items(), 4)),
-    )
+    notes = Entry(2, 1, EntryType.DIRECTORY, "notes")
+    tool = Entry(3, 1, EntryType.FILE, "assembler.ivx", assembler.read_bytes())
     output = Entry(9, 2, EntryType.FILE, "wide.ivx", OLD_EXECUTABLE)
-    initial = create_volume(Snapshot(inputs + (output,), 10, expanded=True), expanded=True)
-    source_path = scratch / "ivx2-source.raw"
-    source_path.write_bytes(initial)
-    exported = scratch / "ivx2-export.raw"
-    qemu, firmware, variables = configuration
-    launcher = [sys.executable, str(ROOT / "tools/run_qemu.py"), "--qemu", str(qemu),
-                "--firmware-code", str(firmware), "--firmware-vars", str(variables),
-                "--image", str(image), "--volume", str(source_path), "--export-volume", str(exported)]
 
     def assemble_in_guest(name, status):
         return f"run assembler.ivx {name} /notes/wide.ivx".encode("ascii"), exit_status(status)
 
     run = b"run /notes/wide.ivx"
-    warm = installed_session(launcher, [
-        (b"grant /notes", b"Write scope: /notes"),
-        (run, exit_status(17)),
-        *(assemble_in_guest(name, 1) for name in ("zero.asm", "six.asm", "late.asm")),
-        (run, exit_status(17)),
-        assemble_in_guest("wide.asm", 0),
-        (run, exit_status(73)),
-        assemble_in_guest("overflow.asm", 1),
-        (run, exit_status(73)),
-    ], timeout)
-    saved = exported.read_bytes()
-    active, actual = recover_volume(saved)
-    expected = Snapshot(inputs + (replace(output, data=hosted),), 10, expanded=True)
-    if active.generation != 2 or actual != expected or source_path.read_bytes() != initial:
-        raise RuntimeError("guest wide assembly did not preserve its source and publish exact hosted bytes")
+    malformed = (
+        notes, tool,
+        *(Entry(number, 1, EntryType.FILE, name, source.encode("ascii"))
+          for number, (name, source) in enumerate(malformed_profiles.items(), 4)),
+        output,
+    )
+    prior = (run, exit_status(17))
+    invalid_log = run_assembly_fixture(
+        configuration, scratch / "invalid-profiles", image, timeout, malformed, malformed, 1,
+        [prior, *(assemble_in_guest(name, 1) for name in malformed_profiles), prior], [],
+    )
 
-    cold_scratch = scratch / "cold"
-    cold_scratch.mkdir()
-    args = command(configuration, image, cold_scratch, data_fixture=saved,
-                   data_readonly=True, no_vga=True, export_volume=True)
-    cold = installed_session(args, [(run, exit_status(73))], timeout, status=EXPORT_EXIT_STATUS)
-    if (cold_scratch / "data.raw").read_bytes() != saved:
-        raise RuntimeError("IVX2 assembly cold boot changed the exported volume")
+    # With a full-size assembler, two sources and the output can occupy
+    # the entire V4 volume. Keep the malformed profile files separate.
+    wide = (
+        notes, tool,
+        Entry(4, 1, EntryType.FILE, "wide.asm", full.encode("ascii")),
+        Entry(5, 1, EntryType.FILE, "overflow.asm", full_assembly(overflow=True).encode("ascii")),
+    )
+    ready = (run, exit_status(73))
+    wide_log = run_assembly_fixture(
+        configuration, scratch / "full-size", image, timeout, wide + (output,),
+        wide + (replace(output, data=hosted),), 2,
+        [assemble_in_guest("wide.asm", 0), ready, assemble_in_guest("overflow.asm", 1), ready],
+        [ready],
+    )
     if evidence:
-        (evidence / "native-assembler-ivx2.txt").write_bytes(warm + cold)
+        (evidence / "native-assembler-ivx2.txt").write_bytes(invalid_log + wide_log)
     print("PASS guest assembly matches hosted IVX2 at 8192 bytes, rejects invalid profiles, "
           "and runs from page two after cold boot", flush=True)
