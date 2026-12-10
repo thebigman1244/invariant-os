@@ -248,7 +248,7 @@ native_pass:
     je .Lnext_line
 
     # A label may be followed by horizontal whitespace before its colon.
-    call native_identifier
+    call native_label
     jc .Lparse_instruction
     mov rdx, rax
 .Llabel_space:
@@ -400,7 +400,7 @@ native_pass:
     jne .Lpass_error
     mov rdi, rdx
     mov rsi, rcx
-    call native_identifier
+    call native_label
     jc .Lpass_error
     cmp rax, rsi
     jne .Lpass_error
@@ -727,6 +727,24 @@ native_trim:
     dec rsi
     jmp .Ltrim_last
 .Ltrim_done:
+    ret
+
+# Labels use normal identifiers or a case-sensitive .L prefix followed
+# by a nonempty run of identifier characters, including leading digits.
+native_label:
+    cmp rdi, rsi
+    jae .Lidentifier_fail
+    cmp byte ptr [rdi], '.'
+    jne native_identifier
+    lea rdx, [rdi + 2]
+    cmp rdx, rsi
+    jae .Lidentifier_fail
+    cmp word ptr [rdi], 0x4c2e
+    jne .Lidentifier_fail
+    lea rax, [rdi + 1]
+    call .Lidentifier_next
+    cmp rax, rdx
+    je .Lidentifier_fail
     ret
 
 # RDI..RSI is a counted ASCII span. Return the end of its identifier

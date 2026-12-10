@@ -19,6 +19,7 @@ class AssemblyError(ValueError):
 
 
 LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+INSTRUCTION_LABEL = re.compile(LABEL.pattern + r"|\.L[A-Za-z0-9_]+")
 UNSIGNED_INTEGER = r"(?:0[xX][0-9a-fA-F]+|[0-9]+)"
 INTEGER = re.compile(r"[+-]?" + UNSIGNED_INTEGER)
 CONSTANT_ATOM = re.compile(UNSIGNED_INTEGER + "|" + LABEL.pattern)
@@ -37,7 +38,8 @@ MEMORY = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 RIP_MEMORY = re.compile(
-    r"(?:(byte|word|dword|qword)[ \t]+ptr[ \t]*)?\[[ \t]*rip[ \t]*\+[ \t]*([a-z_][a-z0-9_]*)[ \t]*\]",
+    r"(?:(byte|word|dword|qword)[ \t]+ptr[ \t]*)?\[[ \t]*rip[ \t]*\+[ \t]*("
+    + INSTRUCTION_LABEL.pattern + r")[ \t]*\]",
     re.IGNORECASE | re.ASCII,
 )
 IVX2_HEADER = Struct("<4sIIII")
@@ -59,12 +61,13 @@ REGISTER_OPS = {
 }
 ALU_IMMEDIATE_GROUPS = {"add": 0, "or": 1, "and": 4, "sub": 5, "xor": 6, "cmp": 7}
 ALU_IMMEDIATE_EXTENSIONS = frozenset(ALU_IMMEDIATE_GROUPS.values())
-RM_IMMEDIATE_BYTES = {0x80: 1, 0x81: 4, 0x83: 1, 0xc6: 1, 0xc7: 4, 0xf6: 1, 0xf7: 4}
-BYTE_IMMEDIATES = frozenset((0x80, 0xc6, 0xf6))
-WORD_IMMEDIATES = RM_IMMEDIATE_BYTES.keys() - BYTE_IMMEDIATES
+RM_GROUP_SUFFIX_BYTES = {0x80: 1, 0x81: 4, 0x83: 1, 0xc6: 1, 0xc7: 4, 0xf6: 1, 0xf7: 4, 0xfe: 0, 0xff: 0}
+BYTE_GROUPS = frozenset((0x80, 0xc6, 0xf6, 0xfe))
+WORD_GROUPS = RM_GROUP_SUFFIX_BYTES.keys() - BYTE_GROUPS
 MEMORY_WIDTHS = {"byte": 8, "word": 16, "dword": 32, "qword": 64}
 MEMORY_OPS = {"mov": (0x89, 0x8b), "cmp": (0x39, 0x3b), "lea": (None, 0x8d)}
 STACK_OPS = {"push": 0x50, "pop": 0x58}
+UNARY_OPS = {"inc": 0, "dec": 1}
 FIXED_OPS = {"nop": b"\x90", "ret": b"\xc3", "ud2": b"\x0f\x0b"}
 BRANCH_OPS = {
     "jmp": b"\xe9",
@@ -80,6 +83,12 @@ BRANCH_OPS = {
     "jne": b"\x0f\x85",
     "jnz": b"\x0f\x85",
     "jbe": b"\x0f\x86",
+    "js": b"\x0f\x88",
+    "jns": b"\x0f\x89",
+    "jp": b"\x0f\x8a",
+    "jpe": b"\x0f\x8a",
+    "jnp": b"\x0f\x8b",
+    "jpo": b"\x0f\x8b",
     "ja": b"\x0f\x87",
     "jl": b"\x0f\x8c",
     "jge": b"\x0f\x8d",
@@ -267,7 +276,7 @@ def rm_immediate(op, width, source, constants):
             opcode = 0x80
         else:
             opcode = 0x83 if -128 <= value <= 127 else 0x81
-    size = min(RM_IMMEDIATE_BYTES[opcode], immediate_width // 8)
+    size = min(RM_GROUP_SUFFIX_BYTES[opcode], immediate_width // 8)
     return opcode, extension, value.to_bytes(size, "little", signed=True)
 
 
@@ -306,22 +315,42 @@ def memory_instruction(op, destination, source, constants):
                                 byte_registers=byte_registers), None
 
 
-def memory_immediate_instruction(op, memory, source, constants):
+def qualified_memory(memory):
     relative = RIP_MEMORY.fullmatch(memory)
     address = relative or MEMORY.fullmatch(memory)
     if address is None or (relative is None and address[2].lower() == "rip"):
         raise AssemblyError(f"invalid memory operand {memory!r}")
     if address[1] is None:
-        raise AssemblyError("memory immediate requires an explicit byte, word, dword, or qword size")
-    width = MEMORY_WIDTHS[address[1].lower()]
+        raise AssemblyError("memory destination requires an explicit byte, word, dword, or qword size")
+    return address, bool(relative), MEMORY_WIDTHS[address[1].lower()]
+
+
+def memory_immediate_instruction(op, memory, source, constants):
+    address, relative, width = qualified_memory(memory)
     opcode, extension, payload = rm_immediate(op, width, source, constants)
     if relative:
-        encoding, label = rip_memory_encoding(width, extension, opcode, relative[2])
+        encoding, label = rip_memory_encoding(width, extension, opcode, address[2])
         return encoding, label, payload
     return base_memory_encoding(address, memory, width, extension, opcode, constants), None, payload
 
 
+def unary_instruction(op, operand, constants):
+    extension = UNARY_OPS[op]
+    if "[" in operand:
+        address, relative, width = qualified_memory(operand)
+        opcode = 0xfe if width == 8 else 0xff
+        if relative:
+            return rip_memory_encoding(width, extension, opcode, address[2])
+        return base_memory_encoding(address, operand, width, extension, opcode, constants), None
+    width, index = register(operand)
+    opcode = 0xfe if width == 8 else 0xff
+    prefix = operand_prefix(width, 0, index, byte_registers=(index,) if width == 8 else ())
+    modrm = 0xc0 | (extension << 3) | (register_index(index) & 7)
+    return prefix + bytes((opcode, modrm)), None
+
+
 def rip_memory_encoding(width, reg_field, opcode, label, *, byte_registers=()):
+    label_name(label)
     if label.lower() in REGISTERS:
         raise AssemblyError("RIP-relative memory requires an instruction label or import")
     modrm = ((register_index(reg_field) & 7) << 3) | 5
@@ -376,7 +405,7 @@ def base_memory_encoding(address, memory, width, reg_field, opcode, constants, *
 
 
 def label_name(text):
-    if not LABEL.fullmatch(text):
+    if not INSTRUCTION_LABEL.fullmatch(text):
         raise AssemblyError(f"invalid label {text!r}")
     return text
 
@@ -408,6 +437,9 @@ def emit(op, operands, code, fixups, line, constants):
     elif op in REGISTER_OPS:
         require_operands(op, operands, 2)
         code.extend(register_instruction(op, *operands, constants))
+    elif op in UNARY_OPS:
+        require_operands(op, operands, 1)
+        emit_memory(code, fixups, line, *unary_instruction(op, operands[0], constants))
     elif op in STACK_OPS:
         require_operands(op, operands, 1)
         width, index = register(operands[0])
@@ -436,9 +468,9 @@ REGISTER_ENCODINGS = WIDE_REGISTER_ENCODINGS | BYTE_REGISTER_ENCODINGS
 WORD_MEMORY_ENCODINGS = frozenset((*MEMORY_OPS["mov"], *MEMORY_OPS["cmp"]))
 BYTE_MEMORY_ENCODINGS = frozenset(code - 1 for code in WORD_MEMORY_ENCODINGS)
 MEMORY_ENCODINGS = WORD_MEMORY_ENCODINGS | BYTE_MEMORY_ENCODINGS | {0x8d}
-MEMORY_OPERAND_ENCODINGS = MEMORY_ENCODINGS | RM_IMMEDIATE_BYTES.keys()
-BYTE_ENCODINGS = BYTE_REGISTER_ENCODINGS | BYTE_MEMORY_ENCODINGS | BYTE_IMMEDIATES | set(range(0xb0, 0xb8))
-WORD_ENCODINGS = WIDE_REGISTER_ENCODINGS | WORD_MEMORY_ENCODINGS | WORD_IMMEDIATES | set(range(0xb8, 0xc0))
+MEMORY_OPERAND_ENCODINGS = MEMORY_ENCODINGS | RM_GROUP_SUFFIX_BYTES.keys()
+BYTE_ENCODINGS = BYTE_REGISTER_ENCODINGS | BYTE_MEMORY_ENCODINGS | BYTE_GROUPS | set(range(0xb0, 0xb8))
+WORD_ENCODINGS = WIDE_REGISTER_ENCODINGS | WORD_MEMORY_ENCODINGS | WORD_GROUPS | set(range(0xb8, 0xc0))
 BRANCH_ENCODINGS = frozenset(BRANCH_OPS.values())
 FIXED_ENCODINGS = frozenset(FIXED_OPS.values()) | {b"\xcd\x80"}
 
@@ -478,7 +510,7 @@ def memory_instruction_end(code, opcode, start, prefix):
     return end, None
 
 
-def rm_immediate_end(code, opcode, start, prefix, word):
+def rm_group_end(code, opcode, start, prefix, word):
     first = code[opcode]
     immediate_start = opcode + 2
     if immediate_start > len(code):
@@ -486,13 +518,18 @@ def rm_immediate_end(code, opcode, start, prefix, word):
     modrm = code[opcode + 1]
     extension = (modrm >> 3) & 7
     register_operand = modrm >= 0xc0
-    allowed = {0} if first in (0xc6, 0xc7, 0xf6, 0xf7) else ALU_IMMEDIATE_EXTENSIONS
+    if first in (0xfe, 0xff):
+        allowed = {0, 1}
+    elif first in (0xc6, 0xc7, 0xf6, 0xf7):
+        allowed = {0}
+    else:
+        allowed = ALU_IMMEDIATE_EXTENSIONS
     if prefix & 4 or extension not in allowed or (register_operand and first in (0xc6, 0xc7)):
         raise AssemblyError(f"invalid immediate encoding at code offset {start}")
     relocation = None
     if not register_operand:
         immediate_start, relocation = memory_instruction_end(code, opcode, start, prefix)
-    size = min(RM_IMMEDIATE_BYTES[first], 2) if word else RM_IMMEDIATE_BYTES[first]
+    size = min(RM_GROUP_SUFFIX_BYTES[first], 2) if word else RM_GROUP_SUFFIX_BYTES[first]
     end = immediate_start + size
     if end > len(code):
         raise AssemblyError(f"truncated instruction at code offset {start}")
@@ -507,7 +544,7 @@ def bare_rex_has_byte_register(opcode, instruction):
     if len(instruction) < 2:
         return False
     modrm = instruction[1]
-    if opcode in BYTE_IMMEDIATES:
+    if opcode in BYTE_GROUPS:
         return modrm >= 0xc0 and (modrm & 7) >= 4
     if opcode in BYTE_REGISTER_ENCODINGS or opcode in BYTE_MEMORY_ENCODINGS:
         return (modrm & 0x20) != 0 or (modrm >= 0xc0 and (modrm & 7) >= 4)
@@ -555,8 +592,8 @@ def instruction_boundaries(code):
             end = opcode + 2
         elif first in MEMORY_ENCODINGS and len(two) == 2:
             end, displacement = memory_instruction_end(code, opcode, start, prefix)
-        elif first in RM_IMMEDIATE_BYTES:
-            end, displacement = rm_immediate_end(code, opcode, start, prefix, word)
+        elif first in RM_GROUP_SUFFIX_BYTES:
+            end, displacement = rm_group_end(code, opcode, start, prefix, word)
         elif 0xb0 <= first <= 0xbf and not (prefix & 4):
             width = 1 if first < 0xb8 else 2 if word else 8 if prefix & 8 else 4
             end = opcode + 1 + width

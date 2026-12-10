@@ -35,6 +35,8 @@ native_encode:
     je .Lencode_pair
     cmp ecx, 6
     je .Lencode_interrupt
+    cmp ecx, 7
+    je .Lencode_increment
 
     mov byte ptr [rbx], r13b
     inc rbx
@@ -47,6 +49,10 @@ native_encode:
 .Lencode_branch_target:
     mov rdi, r14
     mov rsi, r15
+    call native_label
+    jc .Lencode_bad
+    cmp rax, rsi
+    jne .Lencode_bad
 .Lencode_rel32:
     xor r12d, r12d
 .Lencode_rel32_with_suffix:
@@ -130,6 +136,44 @@ native_encode:
     mov [rbx], r12b
     inc rbx
     jmp .Lencode_done
+
+.Lencode_increment:
+    mov rdi, r14
+    mov rsi, r15
+    call native_register
+    jc .Lencode_increment_memory
+    mov r12d, eax
+    and eax, 0x30
+    cmp eax, 0x30
+    jne .Lencode_increment_register
+    dec r13b
+.Lencode_increment_register:
+    xor r15d, r15d
+    jmp .Lencode_register_group
+.Lencode_increment_memory:
+    call native_memory
+    jc .Lencode_bad
+    test ecx, ecx
+    jz .Lencode_bad
+
+    # Supply the explicit width and /0 or /1 as the emitter's reg field.
+    mov r12d, r13d
+    shr r12d, 11
+    and r12d, 7
+    cmp ecx, 32
+    je .Lencode_memory
+    cmp ecx, 64
+    je .Lencode_increment_qword
+    cmp ecx, 16
+    je .Lencode_increment_word
+    or r12d, 0x30
+    jmp .Lencode_memory
+.Lencode_increment_qword:
+    or r12d, 0x10
+    jmp .Lencode_memory
+.Lencode_increment_word:
+    or r12d, 0x20
+    jmp .Lencode_memory
 
 .Lencode_pair:
     mov rdi, r14
@@ -338,6 +382,7 @@ native_encode:
     call native_register_width
     call .Lencode_prepare_immediate
     jc .Lencode_bad
+.Lencode_register_group:
     mov edi, r12d
     xor esi, esi
     call native_rex
@@ -349,6 +394,8 @@ native_encode:
     mov [rbx], r13b
     mov [rbx + 1], al
     add rbx, 2
+    test r15d, r15d
+    jz .Lencode_done
 .Lencode_store_immediate:
     cmp r15d, 1
     je .Lencode_store_imm8
@@ -940,7 +987,7 @@ native_equ_term:
     ret
 
 # Four-byte mnemonic, encoding form, and up to two opcode bytes.
-# ALU pairs use the second byte for the register-immediate ModRM base.
+# ALU pairs and INC/DEC use the second byte for the group ModRM base.
 .macro native_mnemonic word, form, first, second=0
 .Lnative_mnemonic_name\@:
     .ascii "\word"
@@ -966,6 +1013,8 @@ native_mnemonics:
     native_mnemonic xor, 3, 0x31, 0xf0
     native_mnemonic cmp, 3, 0x39, 0xf8
     native_mnemonic test, 3, 0x85, 0xc0
+    native_mnemonic inc, 7, 0xff, 0xc0
+    native_mnemonic dec, 7, 0xff, 0xc8
     native_mnemonic jmp, 4, 0xe9
     native_mnemonic call, 4, 0xe8
     native_mnemonic jo, 5, 0x0f, 0x80
@@ -980,6 +1029,12 @@ native_mnemonics:
     native_mnemonic jnc, 5, 0x0f, 0x83
     native_mnemonic jbe, 5, 0x0f, 0x86
     native_mnemonic ja, 5, 0x0f, 0x87
+    native_mnemonic js, 5, 0x0f, 0x88
+    native_mnemonic jns, 5, 0x0f, 0x89
+    native_mnemonic jp, 5, 0x0f, 0x8a
+    native_mnemonic jnp, 5, 0x0f, 0x8b
+    native_mnemonic jpe, 5, 0x0f, 0x8a
+    native_mnemonic jpo, 5, 0x0f, 0x8b
     native_mnemonic jl, 5, 0x0f, 0x8c
     native_mnemonic jge, 5, 0x0f, 0x8d
     native_mnemonic jle, 5, 0x0f, 0x8e

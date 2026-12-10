@@ -94,9 +94,13 @@ It exits with status 73. Enter `exit` to publish the volume.
 Write one instruction or directive per line with destination first. A label
 may be on its own line or before an instruction or directive. Labels are case-sensitive
 ASCII names starting with a letter or underscore, followed by letters,
-digits, or underscores. Supported register names are reserved. Mnemonics and registers
-are case-insensitive. A hash or semicolon starts a comment to the end of
-the line. Operands are comma-separated.
+digits, or underscores. Local labels may instead start with uppercase
+`.L` followed by a letter, digit, or underscore. They can name entries,
+branch targets, and RIP-relative targets within their own module.
+`.global`, `.extern`, and `.equ` use plain names. Supported register
+names are reserved. Mnemonics and registers are case-insensitive.
+A hash or semicolon starts a comment to the end of the line.
+Operands are comma-separated.
 
 A standalone program declares exactly one `.entry name` with a defined
 label. Labels bind to the next emitted instruction, so a label at the end of
@@ -118,14 +122,16 @@ are available when no operand or address needs a REX prefix.
 | `cmp` | Two registers of the same width, a register and a memory operand in either order, or a register or qualified memory destination and an immediate |
 | `lea` | A 32-bit or 64-bit destination register and a memory operand |
 | `add`, `sub`, `and`, `or`, `xor`, `test` | Two registers of the same width, or a register or qualified memory destination and an immediate |
+| `inc`, `dec` | One register or explicitly sized memory operand |
 | `push`, `pop` | One 64-bit register |
-| `jmp`, `call`, `je`, `jne`, `jl`, `jle`, `jg`, `jge`, `jb`, `jbe`, `ja`, `jae`, `jo`, `jno` | A direct label |
+| `jmp`, `call`, `je`, `jne`, `jl`, `jle`, `jg`, `jge`, `jb`, `jbe`, `ja`, `jae`, `jo`, `jno`, `js`, `jns`, `jp`, `jnp` | A direct label |
 | `int` | The syscall vector `0x80` as a literal or named constant |
 | `ret`, `nop`, `ud2` | None |
 
 `jl`, `jle`, `jg`, and `jge` test signed order. `jb`, `jbe`, `ja`, and
-`jae` test unsigned order. `jo` and `jno` test overflow. Set the CPU flags
-with an appropriate instruction before branching on them.
+`jae` test unsigned order. `jo` and `jno` test overflow. `js` and
+`jns` test the sign flag. `jp` and `jnp` test parity. `inc` and
+`dec` leave the carry flag unchanged.
 
 Literals use decimal or the `0x` hexadecimal prefix with an optional sign.
 An N-bit destination accepts values from `-(2**(N - 1))` through `2**N - 1`.
@@ -227,8 +233,9 @@ cmp byte ptr [r13], 0xff
 cmp byte ptr [rip + status_address], 0xc3
 ```
 
-The conditional aliases `jz`, `jnz`, `jc`, and `jnc` encode the same
-branches as `je`, `jne`, `jb`, and `jae`.
+The conditional aliases `jz`, `jnz`, `jc`, `jnc`, `jpe`, and
+`jpo` encode the same branches as `je`, `jne`, `jb`, `jae`, `jp`,
+and `jnp`.
 
 The [page copy example](examples/copy-page.asm) uses memory operands to
 copy up to 4 KiB between two private data pages. It receives its source

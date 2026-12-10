@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added module-local `.L` labels, register and memory `inc` and `dec`, and near sign and parity branches to the hosted and guest toolchains.
+
 - Added RIP-relative memory-immediate instructions. The hosted and guest linkers use the decoded instruction end for both local and external targets, preserving the IVXO v1 record format.
 
 - Added byte and word general-purpose register operands, including legacy high-byte registers when the instruction uses no REX prefix.
