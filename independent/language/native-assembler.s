@@ -62,6 +62,12 @@
 .ifdef INVARIANT_NATIVE_INCLUDE
 .equ NAS_AUX_HANDLE, NAS_METADATA_BYTES
 .equ NAS_AUX_PROBE, NAS_AUX_HANDLE + 8
+.equ NAS_CONDITION_DEPTH, NAS_AUX_PROBE + 4
+.equ NAS_CONDITION_FRAMES, NAS_CONDITION_DEPTH + 4
+.equ NAS_CONDITION_LIMIT, 16
+.equ NAS_CONDITION_ACTIVE, 1
+.equ NAS_CONDITION_TAKEN, 2
+.equ NAS_CONDITION_ELSE, 4
 .equ NAS_INCLUDE_PATH_BYTES, 256
 .equ NAS_INCLUDE_PACK_MAGIC, 0x3130434e49564e49  # INVINC01
 .equ NAS_INCLUDE_PACK_HEADER, 16
@@ -82,8 +88,8 @@
 .if NAS_INCLUDE_SCRATCH + NAS_INCLUDE_PATH_BYTES > NAS_DECLARATIONS
     .error "native include workspace exceeds the unused label table"
 .endif
-.if NAS_AUX_PROBE + 1 > NAS_PAGE_BYTES
-    .error "native include state exceeds the metadata page"
+.if NAS_CONDITION_FRAMES + NAS_CONDITION_LIMIT > NAS_PAGE_BYTES
+    .error "native include and conditional state exceeds the metadata page"
 .endif
 .endif
 
@@ -690,6 +696,9 @@ native_pass:
     push r15
     sub rsp, 8
     mov dword ptr [r12 + NAS_CONST_END], NAS_METADATA + NAS_CONSTANTS
+.ifdef INVARIANT_NATIVE_INCLUDE
+    mov dword ptr [r12 + NAS_CONDITION_DEPTH], 0
+.endif
     mov r13d, [r12 + NAS_SOURCE_START]
     mov r14, [r12 + NAS_SOURCE_END]
     mov r15d, [r12 + NAS_CODE_START]
@@ -699,6 +708,12 @@ native_pass:
     call native_read_line
     cmp rdi, rsi
     je .Lnext_line
+.ifdef INVARIANT_NATIVE_INCLUDE
+    call native_condition_line
+    jc .Lpass_error
+    test eax, eax
+    jnz .Lnext_line
+.endif
 
     # A label may be followed by horizontal whitespace before its colon.
     call native_label
@@ -945,6 +960,10 @@ native_pass:
     jmp .Lnext_line
 
 .Lpass_success:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp dword ptr [r12 + NAS_CONDITION_DEPTH], 0
+    jne .Lpass_error
+.endif
     mov rax, r15
     clc
     jmp .Lpass_leave
@@ -957,6 +976,267 @@ native_pass:
     pop r13
     pop rbx
     ret
+
+.ifdef INVARIANT_NATIVE_INCLUDE
+# Inspect one unlabelled line before the ordinary parser. Keep its span
+# intact. Return 1 for a consumed or inactive line, 0 for an active
+# ordinary line, and carry for invalid structure or an active error.
+native_condition_line:
+    push rdi
+    push rsi
+    push rbx
+    push rbp
+    sub rsp, 8
+    mov ebx, [r12 + NAS_CONDITION_DEPTH]
+    cmp byte ptr [rdi], '.'
+    jne .Lcondition_ordinary
+    inc rdi
+    mov rbp, rdi
+.Lcondition_token:
+    cmp rbp, rsi
+    jae .Lcondition_key
+    cmp byte ptr [rbp], ' '
+    je .Lcondition_key
+    cmp byte ptr [rbp], 9
+    je .Lcondition_key
+    cmp byte ptr [rbp], 0
+    je .Lcondition_ordinary
+    inc rbp
+    jmp .Lcondition_token
+.Lcondition_key:
+    mov rsi, rbp
+    call native_mnemonic_key
+    jc .Lcondition_ordinary
+    lea rdx, [rip + native_condition_names]
+    xor ecx, ecx
+.Lcondition_lookup:
+    cmp rax, [rdx + rcx * 8]
+    je .Lcondition_recognized
+    inc ecx
+    cmp ecx, 7
+    jb .Lcondition_lookup
+.Lcondition_ordinary:
+    test ebx, ebx
+    jz .Lcondition_keep
+    test byte ptr [r12 + NAS_CONDITION_FRAMES + rbx - 1], NAS_CONDITION_ACTIVE
+    jz .Lcondition_consume
+.Lcondition_keep:
+    xor eax, eax
+    jmp .Lcondition_exit
+
+.Lcondition_recognized:
+    mov rdi, rbp
+    mov rsi, [rsp + 24]
+    mov ebp, ecx
+    call native_trim
+    cmp ebp, 2
+    jbe .Lcondition_open
+    cmp ebp, 6
+    je .Lcondition_error
+    test ebx, ebx
+    jz .Lcondition_bad
+    dec ebx
+    cmp ebp, 5
+    je .Lcondition_close
+    test byte ptr [r12 + NAS_CONDITION_FRAMES + rbx], NAS_CONDITION_ELSE
+    jnz .Lcondition_bad
+    cmp ebp, 4
+    jne .Lcondition_branch
+    cmp rdi, rsi
+    jne .Lcondition_bad
+    or byte ptr [r12 + NAS_CONDITION_FRAMES + rbx], NAS_CONDITION_ELSE
+    jmp .Lcondition_branch
+
+.Lcondition_close:
+    cmp rdi, rsi
+    jne .Lcondition_bad
+    mov [r12 + NAS_CONDITION_DEPTH], ebx
+    jmp .Lcondition_consume
+.Lcondition_error:
+    test ebx, ebx
+    jz .Lcondition_bad
+    test byte ptr [r12 + NAS_CONDITION_FRAMES + rbx - 1], NAS_CONDITION_ACTIVE
+    jnz .Lcondition_bad
+    jmp .Lcondition_consume
+.Lcondition_open:
+    cmp ebx, NAS_CONDITION_LIMIT
+    jae .Lcondition_bad
+    mov byte ptr [r12 + NAS_CONDITION_FRAMES + rbx], 0
+    inc dword ptr [r12 + NAS_CONDITION_DEPTH]
+.Lcondition_branch:
+    and byte ptr [r12 + NAS_CONDITION_FRAMES + rbx], ~NAS_CONDITION_ACTIVE
+    test byte ptr [r12 + NAS_CONDITION_FRAMES + rbx], NAS_CONDITION_TAKEN
+    jnz .Lcondition_consume
+    test ebx, ebx
+    jz .Lcondition_evaluate
+    test byte ptr [r12 + NAS_CONDITION_FRAMES + rbx - 1], NAS_CONDITION_ACTIVE
+    jz .Lcondition_consume
+.Lcondition_evaluate:
+    cmp ebp, 4
+    je .Lcondition_take
+    cmp ebp, 1
+    je .Lcondition_defined
+    cmp ebp, 2
+    je .Lcondition_defined
+    call native_condition_truth
+    jc .Lcondition_bad
+    jmp .Lcondition_use_value
+.Lcondition_defined:
+    call native_identifier
+    jc .Lcondition_bad
+    cmp rax, rsi
+    jne .Lcondition_bad
+    sub rax, rdi
+    cmp rax, NAS_SYMBOL_BYTES
+    ja .Lcondition_bad
+    call native_find_constant
+    setnc al
+    movzx eax, al
+    cmp ebp, 2
+    jne .Lcondition_use_value
+    xor eax, 1
+.Lcondition_use_value:
+    test eax, eax
+    jz .Lcondition_consume
+.Lcondition_take:
+    or byte ptr [r12 + NAS_CONDITION_FRAMES + rbx], NAS_CONDITION_ACTIVE | NAS_CONDITION_TAKEN
+.Lcondition_consume:
+    mov eax, 1
+    clc
+    jmp .Lcondition_exit
+.Lcondition_bad:
+    stc
+.Lcondition_exit:
+    lea rsp, [rsp + 8]
+    pop rbp
+    pop rbx
+    pop rsi
+    pop rdi
+    ret
+
+native_condition_names:
+    .ascii "if\0\0\0\0\0\0"
+    .ascii "ifdef\0\0\0"
+    .ascii "ifndef\0\0"
+    .ascii "elseif\0\0"
+    .ascii "else\0\0\0\0"
+    .ascii "endif\0\0\0"
+    .ascii "error\0\0\0"
+
+# Compare two complete signed constant expressions at a top-level
+# operator. A doubled angle bracket belongs to the expression evaluator.
+native_condition_truth:
+    push rbx
+    push rbp
+    push r13
+    push r14
+    sub rsp, 8
+    mov r13, rdi
+    mov r14, rsi
+    mov rbx, rdi
+    xor ebp, ebp
+.Ltruth_scan:
+    cmp rbx, r14
+    jae .Ltruth_nonzero
+    mov al, [rbx]
+    cmp al, '('
+    je .Ltruth_nested
+    cmp al, ')'
+    je .Ltruth_unnested
+    test ebp, ebp
+    jnz .Ltruth_next
+    cmp al, '<'
+    je .Ltruth_order
+    cmp al, '>'
+    je .Ltruth_order
+    cmp al, '='
+    je .Ltruth_equality
+    cmp al, '!'
+    je .Ltruth_equality
+.Ltruth_next:
+    inc rbx
+    jmp .Ltruth_scan
+.Ltruth_nested:
+    inc ebp
+    jmp .Ltruth_next
+.Ltruth_unnested:
+    dec ebp
+    jmp .Ltruth_next
+.Ltruth_order:
+    lea rdx, [rbx + 1]
+    cmp rdx, r14
+    jae .Ltruth_bare_operator
+    cmp al, [rdx]
+    je .Ltruth_shift
+    cmp byte ptr [rdx], '='
+    je .Ltruth_full_operator
+.Ltruth_bare_operator:
+    movzx ebp, al
+    jmp .Ltruth_operands
+.Ltruth_shift:
+    inc rbx
+    jmp .Ltruth_next
+.Ltruth_equality:
+    lea rdx, [rbx + 1]
+    cmp rdx, r14
+    jae .Ltruth_bad
+    cmp byte ptr [rdx], '='
+    jne .Ltruth_bad
+.Ltruth_full_operator:
+    movzx ebp, al
+    or ebp, 0x100
+    inc rdx
+.Ltruth_operands:
+    mov [rsp], rdx
+    mov rdi, r13
+    mov rsi, rbx
+    call native_eval_constant
+    mov rdx, [rsp]
+    jc .Ltruth_bad
+    mov r13, rax
+    mov rdi, rdx
+    mov rsi, r14
+    call native_eval_constant
+    jc .Ltruth_bad
+    cmp r13, rax
+    sete dl
+    setl cl
+    setg al
+    cmp bpl, '<'
+    je .Ltruth_less
+    cmp bpl, '>'
+    je .Ltruth_order_result
+    mov al, dl
+    cmp bpl, '='
+    je .Ltruth_result
+    xor al, 1
+    jmp .Ltruth_result
+.Ltruth_less:
+    mov al, cl
+.Ltruth_order_result:
+    test ebp, 0x100
+    jz .Ltruth_result
+    or al, dl
+    jmp .Ltruth_result
+.Ltruth_nonzero:
+    call native_eval_constant
+    jc .Ltruth_bad
+    test rax, rax
+    setne al
+.Ltruth_result:
+    movzx eax, al
+    clc
+    jmp .Ltruth_return
+.Ltruth_bad:
+    stc
+.Ltruth_return:
+    lea rsp, [rsp + 8]
+    pop r14
+    pop r13
+    pop rbp
+    pop rbx
+    ret
+.endif
 
 # RDI..RSI holds a list of quoted strings. R8D requests one NUL after
 # each string. The same parser measures and emits through R15.

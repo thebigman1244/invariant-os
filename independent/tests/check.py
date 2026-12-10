@@ -40,6 +40,7 @@ from native_assembler_qemu import check_native_assembler
 from native_assembler_v2_qemu import check_native_assembler_v2
 from native_assembler_v5_qemu import check_native_assembler_v5
 from native_compiler_qemu import check_native_compiler
+from native_conditionals_qemu import check_native_conditionals
 from native_constants_qemu import check_native_constants
 from native_data_directives_qemu import check_native_data_directives
 from native_functions_qemu import check_native_functions
@@ -739,6 +740,8 @@ def main():
             check_native_include(configuration, scratch / "native-include", console_image,
                                  clang, args.timeout, args.evidence_dir)
             check_native_include_pack(configuration, scratch / "native-include-pack", console_image,
+                                      clang, args.timeout, args.evidence_dir)
+            check_native_conditionals(configuration, scratch / "native-conditionals", console_image,
                                       clang, args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)

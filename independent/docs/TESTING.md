@@ -81,6 +81,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest string data | Byte parity with Clang and the original console strings, quote-aware comments, empty and escaped literals, unchanged output on rejection, and cold boot |
 | Scoped guest include | Shared labels and boot ABI constants, exact path identity, rejection of wrong grants and malformed includes, byte parity with Clang, and cold boot |
 | Guest include pack | Nested and repeated dependencies through one owned read handle, byte parity with Clang and the hosted assembler, malformed source pack rejection, preserved volume generation, and cold boot |
+| Guest conditional assembly | Kernel storage guards, signed comparisons, nested alternatives and symbol tests, malformed-input rollback, byte parity with Clang, and cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -305,6 +306,14 @@ returns status 73. The transcript is `native-assembler-include-pack.txt`.
 The bundle also records a separate deny-volume build that rejected ten scoped
 assembler launches while leaving the pack readable and the disk unchanged.
 Its transcript is `native-assembler-include-pack-denied.txt`.
+
+The conditional assembly fixture uses the original filesystem handle and
+workspace guards. A one-byte reduction in the workspace limit activates the
+original assertion and preserves the previous output. The valid case matches
+Clang and the hosted assembler, including signed comparisons and 16 nested
+levels. A separate run selects a branch in a source-pack member using a
+constant from the main file. Both exported executables run after cold boot.
+The transcript is `native-assembler-conditionals.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It
