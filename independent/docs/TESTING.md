@@ -53,7 +53,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Ring-3 UDP grant | Profile 30 checks ownership, length and span rejection before I/O, single use, exact payload copy, and unchanged output on checksum or capacity failure |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Surface pointer focus | Profile 31 verifies owner-only clicks and local motion, release beyond the tile, focus clearing, clipped pointer pixels and fault cleanup, and no-VGA denial |
-| Installed desktop | App discovery, focused pointer and keyboard input, two independent windows, launch quota, PID progression, live uptime, missing app, and headless exit |
+| Installed desktop | App discovery, two independent windows, keyboard focus switching and cue pixels, pointer capture, launch quota, PID progression, live uptime, missing app, and headless exit |
 | Typed volume export | Launcher validation, byte-identical export, destination protection, and cold-reboot nested reads |
 
 For a manual graphical smoke test, build with `python3 tools/build.py --console`, then run `python3 tools/run_qemu.py --display --image build/console/invariant-os.img`. At the `invariant>` prompt, enter `help`, `version`, and `exit`. To exercise volume commands, follow the [console build and sample program](../README.md#native-console).
@@ -61,7 +61,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 82 host unit tests
-and 85 verification pass markers at code commit `bc22448`. The markers cover
+and 85 verification pass markers at code commit `9a0b091`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -120,7 +120,20 @@ catalog and a boot without GOP. The evidence includes
 `desktop-missing-counter.txt`, and `desktop-headless.txt` plus frame
 captures. A separate `--deny-volume-exec` probe checks that the launcher
 lists both disk apps, denies each launch, leaves both slots blank, and
-exits cleanly.
+exits cleanly. Both shortcuts leave focus on the launcher without drawing
+a cue over either empty slot.
+
+The desktop raster checks exercise forward and reverse focus switching
+with left and right Alt, wrap across the launcher, and skip a closed
+window. They check the orange stripe above the focused window and verify
+the old stripe stays cleared after the pointer moves off it. A held mouse
+press suppresses switching and its release reaches the original owner.
+The launcher keeps its ordinary Tab action when a chord is consumed.
+A separate QEMU probe verifies that a repeated Tab stays consumed even
+when Alt is released first, and a fresh Tab works afterward.
+A separate host probe checks synthetic scan sequences against the desktop
+and non-desktop keyboard decoders.
+
 Separate instrumented probes check that a pending mouse release cannot
 retarget after its captured owner closes and that a launcher fault clears
 all three tiles, reclaims the app and launcher frames, and halts the guest.

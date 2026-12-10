@@ -237,6 +237,19 @@ An initial present focuses the new surface. A click on a visible surface
 gives it focus. A left release can go only to the still-live, focused
 surface that captured its press. Moving focus or closing that surface
 cancels the capture. Closing a focused child restores launcher focus.
+
+The kernel consumes Alt+Tab and Shift+Alt+Tab before queuing keyboard
+events. It cycles forward or backward through the visible launcher and
+app slots, skipping closed windows. An active pointer capture suppresses
+the shortcut so the press and release stay paired. Ordinary Tab remains
+the launcher's **Open** and **Quit** selector when it has focus.
+
+On a focus change, the compositor clears the previous window's orange
+stripe and draws the stripe above the new window. It restores the old
+cursor backing before updating the stripes and samples the new backing
+when repainting the pointer. The app's uploaded pixels remain unpublished
+until their owner presents them.
+
 Desktop syscall 38 returns elapsed whole seconds derived from scheduler
 ticks since the scene started. It requires the calling task's display
 grant. Status uses it together with the process identity syscall.
