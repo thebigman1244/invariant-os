@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "d835a76545fb30de7bd6066169980ed28bf9d5bc",
+  "latest_verified_code_commit": "bd5d49251792ed779f38c8373efbfedae912b718",
   "status": "in_development",
-  "current_milestone": "scoped native output and a working native newline normalizer",
+  "current_milestone": "native two-pass x86-64 assembly and cold-boot execution",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -91,7 +91,11 @@
     "cataloged built-ins can use distinct two-page read-execute mappings with existing stack and data layout, including execution on page two and protected syscall copies",
     "console init can transfer one selected source and one existing typed replacement handle without granting additional authority",
     "QEMU verifies full-page and sliced replacement, two consecutive exact logical snapshots, revoked grant replay denial, and read-only cold boot",
-    "native newline normalizer commits LF-normalized output or an empty file while preserving the original volume"
+    "native newline normalizer commits LF-normalized output or an empty file while preserving the original volume",
+    "the guest assembler reads a scoped source, resolves labels in two passes, and emits standalone IVX1 through one replace-only output grant",
+    "the QEMU fixture compares two saved guest-generated programs byte for byte with hosted assembly and runs the sample after a read-only cold boot",
+    "malformed and oversized sources leave the prior executable intact",
+    "separate guest runs verify all 32 register names and supported opcode forms against hosted bytes"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -248,7 +252,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 90,
+    "integrated_pass_markers": 91,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -706,6 +710,26 @@
       "native_normalizer_transcript": "normalize-newlines-qemu.txt",
       "suite_marker": "scoped native output commits exact V4 bytes, denies replay, cleans up grants, and cold boots",
       "existing_syntax_sources_with_unchanged_bytes": 17,
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
+    },
+    "qemu_native_assembler": {
+      "maximum_source_bytes": 2048,
+      "maximum_output_bytes": 2048,
+      "maximum_labels": 64,
+      "native_tool_ivx1_bytes": 2234,
+      "native_tool_ivx1_sha256": "0ec0c276c42b18965d75ffb91daa5e88862dc23546db8f27d5ad5058bb504e0a",
+      "verified_generation_sequence": [
+        2,
+        3
+      ],
+      "fixture_program_exit_statuses": [
+        77,
+        73
+      ],
+      "transcript": "native-assembler.txt",
+      "ready_to_run_volume_transcript": "native-assembler-example.txt",
+      "instruction_form_transcript": "native-assembler-forms.txt",
+      "suite_marker": "native assembly matches hosted IVX1 bytes, preserves output on errors, and runs after cold boot",
       "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },
