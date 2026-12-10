@@ -137,14 +137,27 @@ up to 63 ASCII letters, digits, or underscores, and start with a letter or
 underscore. Supported register names and `rip` are reserved. Constants
 occupy a separate namespace from instruction labels and IVXO symbols.
 
-The first term is a signed decimal or hexadecimal literal or an earlier
-constant. Further terms use `+` or `-` with a nonnegative literal or
-an earlier constant. The assembler evaluates from left to right and checks
-that every term and intermediate result fits a signed 64-bit integer.
+The operators below are listed from highest to lowest precedence. Operators
+at the same precedence evaluate from left to right. Parentheses can be nested
+up to eight levels.
+
+| Operators | Meaning |
+| --- | --- |
+| `*`, `/` | Multiply and divide. Division truncates toward zero. |
+| `+`, `-` | Add and subtract. |
+| `<<`, `>>` | Shift left and arithmetic shift right. Counts range from 0 to 63. |
+| `&` | Bitwise AND. |
+| `\|` | Bitwise OR. |
+
+Each literal and intermediate result must fit a signed 64-bit integer.
+A decimal or hexadecimal literal can carry an attached sign at the start of
+an expression or group. For example, `12 / (-3)` gives `-4`. Earlier
+constants can appear in any term. Division by zero and arithmetic overflow
+are source errors.
 Profiles declared with `.ivx2` or `.object` still begin with that directive.
 
 ```asm
-.equ PAGE_BYTES, 4096
+.equ PAGE_BYTES, 1 << 12
 .equ FIRST_PAGE, 0x40004000
 .equ SECOND_PAGE, FIRST_PAGE + PAGE_BYTES
 .equ EXIT_TASK, 1

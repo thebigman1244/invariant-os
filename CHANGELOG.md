@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added grouped arithmetic, shifts, and bitwise operations to host and guest assembly constants. The guest regression uses expressions copied from the actual filesystem layout and keyboard flags.
+
 - Added named assembly constants with checked signed expressions to both assemblers. The page-copy and indexed-sum examples use them for file syscalls, buffer addresses, and sizes.
 
 - Extended QEMU volume-deny coverage to all scoped console launch forms and checked that repeated denials leave the writable volume byte-identical.
