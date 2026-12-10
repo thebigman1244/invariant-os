@@ -51,11 +51,33 @@ native_encode:
     mov rdi, r14
     mov rsi, r15
     call native_resolve_label
-    jc .Lencode_bad
+    jc .Lencode_external_branch
     lea rdx, [rbx + 4]
     sub rdx, rsp
     add rdx, rbp
     sub rax, rdx
+    jmp .Lencode_branch_store
+.Lencode_external_branch:
+    cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OBJECT_CODE
+    jne .Lencode_bad
+    call native_find_declaration
+    jc .Lencode_bad
+    cmp byte ptr [r10 + NAS_DECL_KIND], NAS_IMPORT
+    jne .Lencode_bad
+    mov edx, [NAS_METADATA + NAS_RELOC_CURSOR]
+    lea ecx, [rdx + 8]
+    cmp ecx, NAS_END
+    ja .Lencode_bad
+    mov [NAS_METADATA + NAS_RELOC_CURSOR], ecx
+    inc dword ptr [NAS_METADATA + NAS_RELOC_COUNT]
+    mov eax, ebx
+    sub eax, esp
+    add eax, ebp
+    sub eax, NAS_OBJECT_CODE
+    mov [rdx], eax
+    movzx eax, word ptr [r10 + NAS_DECL_INDEX]
+    mov [rdx + 4], eax
+    xor eax, eax
 .Lencode_branch_store:
     mov [rbx], eax
     add rbx, 4

@@ -31,6 +31,7 @@
 .equ DESKTOP_UPTIME_SYSCALL, 38
 .equ CONSOLE_LAUNCH_SOURCE_SYSCALL, 39
 .equ CONSOLE_LAUNCH_OUTPUT_SYSCALL, 40
+.equ CONSOLE_LAUNCH_PAIR_SYSCALL, 41
 .equ SURFACE_TEST_SYNC_SYSCALL, 0x7ff0
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -126,6 +127,8 @@ task_service_dispatch:
     je .Lservice_launch_source
     cmp rax, CONSOLE_LAUNCH_OUTPUT_SYSCALL
     je .Lservice_launch_output
+    cmp rax, CONSOLE_LAUNCH_PAIR_SYSCALL
+    je .Lservice_launch_pair
 .endif
     mov rax, SERVICE_BAD_CALL
     ret
@@ -240,12 +243,25 @@ task_service_dispatch:
     ret
 
 .if INVARIANT_CONSOLE
-# RDI executable handle, RSI source handle, RDX output handle for syscall 40.
+# RDI executable, RSI source, optional RDX output and R10 second source.
 # The interrupt gate keeps the child from running before grants are installed.
 .Lservice_launch_source:
     xor edx, edx
+    xor r10d, r10d
     jmp .Lservice_launch_scoped
 .Lservice_launch_output:
+    xor r10d, r10d
+    jmp .Lservice_require_output
+.Lservice_launch_pair:
+    test r10, r10
+    jz .Lservice_denied
+    cmp r10, rdi
+    je .Lservice_denied
+    cmp r10, rsi
+    je .Lservice_denied
+    cmp r10, rdx
+    je .Lservice_denied
+.Lservice_require_output:
     test rdx, rdx
     jz .Lservice_denied
     cmp rdx, rdi
@@ -262,8 +278,9 @@ task_service_dispatch:
 
     push rbp
     push r15
-    sub rsp, 8
+    sub rsp, 24
     mov [rsp], rdi
+    mov [rsp + 8], r10
     mov r15, rdx
     mov rdi, rsi
     call vfs_find
@@ -281,6 +298,15 @@ task_service_dispatch:
     cmp qword ptr [rdx + VFS_HANDLE_RIGHTS], offset VFS_RIGHT_TYPED_REPLACE
     jne .Lservice_scoped_denied
     mov r15, rdx
+    mov rdi, [rsp + 8]
+    test rdi, rdi
+    jz .Lservice_scoped_spawn
+    call vfs_find
+    test rdx, rdx
+    jz .Lservice_scoped_denied
+    cmp qword ptr [rdx + VFS_HANDLE_RIGHTS], offset VFS_RIGHT_READ
+    jne .Lservice_scoped_denied
+    mov [rsp + 8], rdx
 .Lservice_scoped_spawn:
     mov rdi, [rsp]
     call .Lservice_launch_volume
@@ -295,11 +321,17 @@ task_service_dispatch:
     mov rdi, [r15 + VFS_HANDLE_ID]
     mov [rcx + TASK_SAVE_RSI], rdi
     mov [r15 + VFS_HANDLE_OWNER], rax
+    mov rsi, [rsp + 8]
+    test rsi, rsi
+    jz .Lservice_scoped_done
+    mov rdi, [rsi + VFS_HANDLE_ID]
+    mov [rcx + TASK_SAVE_RDX], rdi
+    mov [rsi + VFS_HANDLE_OWNER], rax
     jmp .Lservice_scoped_done
 .Lservice_scoped_denied:
     mov rax, SERVICE_DENIED
 .Lservice_scoped_done:
-    add rsp, 8
+    add rsp, 24
     pop r15
     pop rbp
     ret
