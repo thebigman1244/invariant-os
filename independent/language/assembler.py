@@ -23,6 +23,10 @@ INSTRUCTION_LABEL = re.compile(LABEL.pattern + r"|\.L[A-Za-z0-9_]+")
 LABEL_DELTA = re.compile(
     rf"({INSTRUCTION_LABEL.pattern})[ \t]*-[ \t]*({INSTRUCTION_LABEL.pattern})"
 )
+LABEL_PREFIX = re.compile(r"([^:\s]+)[ \t]*:")
+STRING_ESCAPES = dict(zip('bfnrt"\\', '\b\f\n\r\t"\\'))
+STRING_ESCAPE = re.compile(r"\\(.)")
+STRING_LITERAL = re.compile(r'"((?:\\[bfnrt"\\]|[\x20-\x21\x23-\x5b\x5d-\x7e])*)"')
 UNSIGNED_INTEGER = r"(?:0[xX][0-9a-fA-F]+|[0-9]+)"
 INTEGER = re.compile(r"[+-]?" + UNSIGNED_INTEGER)
 CONSTANT_ATOM = re.compile(UNSIGNED_INTEGER + "|" + LABEL.pattern)
@@ -30,6 +34,8 @@ CONSTANT_SIGNED_ATOM = re.compile(INTEGER.pattern + "|" + LABEL.pattern)
 CONSTANT_OPERATOR = re.compile(r"<<|>>|[*/+\-&|]")
 CONSTANT_PRECEDENCE = {"|": 1, "&": 2, "<<": 3, ">>": 3, "+": 4, "-": 4, "*": 5, "/": 5}
 SPACES = re.compile(r"[ \t]*")
+WORD_BREAK = re.compile(r"[ \t]+")
+LINE_BREAK = re.compile(r"\r\n|[\r\n]")
 CONSTANT_LIMIT = 56
 CONSTANT_GROUP_LIMIT = 8
 I64_MIN = -(1 << 63)
@@ -477,6 +483,41 @@ def require_operands(op, operands, count):
         raise AssemblyError(f"{op} expects {count} operand{'s' if count != 1 else ''}")
 
 
+def strip_comment(line):
+    quoted = escaped = False
+    for offset, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif quoted and char == "\\":
+            escaped = True
+        elif char == '"':
+            quoted = not quoted
+        elif not quoted and char in "#;":
+            return line[:offset].strip(" \t")
+    return line.strip(" \t")
+
+
+def string_data(op, text, available, image_limit):
+    result = bytearray()
+    terminator = b"\0" if op == ".asciz" else b""
+    cursor = 0
+    while True:
+        match = STRING_LITERAL.match(text, SPACES.match(text, cursor).end())
+        if match is None:
+            raise AssemblyError(f"{op} expects a quoted ASCII string with supported escapes")
+        decoded = STRING_ESCAPE.sub(lambda escape: STRING_ESCAPES[escape[1]], match[1]).encode("ascii")
+        if len(result) + len(decoded) + len(terminator) > available:
+            raise AssemblyError(f"{op} exceeds the {image_limit}-byte image limit")
+        result.extend(decoded)
+        result.extend(terminator)
+        cursor = SPACES.match(text, match.end()).end()
+        if cursor == len(text):
+            return result
+        if text[cursor] != ",":
+            raise AssemblyError(f"{op} expects a comma between strings")
+        cursor += 1
+
+
 def emit_data(op, operands, code, constants, deltas, line):
     width = DATA_WIDTHS[op]
     bits = width * 8
@@ -737,12 +778,12 @@ def _assemble(source, relocatable):
     header_size = HEADER.size
     image_limit = IMAGE_LIMIT
     first_line = True
-    for line, raw in enumerate(source.splitlines(), 1):
-        text = raw.partition("#")[0].partition(";")[0].strip()
+    for line, raw in enumerate(LINE_BREAK.split(source), 1):
+        text = strip_comment(raw)
         if not text:
             continue
         try:
-            directive = text.split()
+            directive = WORD_BREAK.split(text)
             if directive[0].lower() == ".ivx2":
                 if not first_line or relocatable:
                     raise AssemblyError(".ivx2 must be the first directive in a standalone executable")
@@ -755,19 +796,26 @@ def _assemble(source, relocatable):
                 first_line = False
                 continue
             first_line = False
-            if ":" in text:
-                name, text = (part.strip() for part in text.split(":", 1))
-                label_name(name)
+            prefix = LABEL_PREFIX.match(text)
+            if prefix:
+                name = label_name(prefix[1])
                 if name.lower() in REGISTERS:
                     raise AssemblyError(f"label {name!r} is a register name")
                 if name in labels:
                     raise AssemblyError(f"duplicate label {name!r}")
                 labels[name] = len(code), line
+                text = text[prefix.end():].strip(" \t")
                 if not text:
                     continue
-            words = text.split(maxsplit=1)
+            words = WORD_BREAK.split(text, maxsplit=1)
             op = words[0].lower()
-            operands = [part.strip() for part in words[1].split(",")] if len(words) == 2 else []
+            arguments = words[1] if len(words) == 2 else ""
+            if op in (".ascii", ".asciz"):
+                if relocatable:
+                    raise AssemblyError(f"{op} requires a standalone executable")
+                code.extend(string_data(op, arguments, image_limit - header_size - len(code), image_limit))
+                continue
+            operands = [part.strip() for part in arguments.split(",")] if arguments else []
             if op == ".equ":
                 define_constant(operands, constants)
             elif op == ".zero":

@@ -120,6 +120,20 @@ then enter `run /notes/data.ivx`. The program uses the console's relative
 offset table to read values through all eight entries and exits with
 status 73. Enter `exit` to save the updated volume.
 
+### Run the console string example
+
+From `independent/` in the QEMU bundle, start the console with the V4
+string fixture and a new export path.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-assembler-strings-seed.raw --export-volume build/native-assembler-strings-saved.raw
+```
+
+Enter `run assembler.ivx strings.asm /notes/strings.ivx`, then
+`run /notes/strings.ivx`. The program reads and checks the original
+console usage, newline, and erase bytes and exits with status 73.
+Enter `exit` to save the updated volume.
+
 ## Source and instructions
 
 Write one instruction or directive per line with destination first. A label
@@ -130,7 +144,7 @@ digits, or underscores. Local labels may instead start with uppercase
 branch targets, and RIP-relative targets within their own module.
 `.global`, `.extern`, and `.equ` use plain names. Supported register
 names are reserved. Mnemonics and registers are case-insensitive.
-A hash or semicolon starts a comment to the end of the line.
+A hash or semicolon outside a quoted string starts a comment to the end of the line.
 Operands are comma-separated.
 
 A standalone program declares exactly one `.entry name` with a defined
@@ -160,6 +174,13 @@ uses their constant values.
 
 IVXO modules contain instructions and their relocations. These raw data
 directives are available in standalone IVX1 and IVX2.
+
+In standalone sources, `.ascii` and `.asciz` take a comma-separated
+list of one or more double-quoted literals. An empty literal is valid.
+`.ascii` emits the literal bytes. `.asciz` adds a zero byte after each
+literal. Use printable ASCII, or escapes `\b`, `\f`, `\n`, `\r`, `\t`, `\\`, or `\"`.
+Punctuation inside a literal is part of its data. Each directive stays
+on one physical line and is subject to the executable size limit.
 
 Branches can refer to labels defined earlier or later in the file. Each
 direct branch uses a signed 32-bit displacement from the end of the

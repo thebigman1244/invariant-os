@@ -102,7 +102,7 @@ def clang_reference(source, clang, scratch):
     return assemble(path, clang, scratch)
 
 
-def invalid_commands(sources, previous_status):
+def invalid_commands(sources, previous_status, output="data.ivx"):
     commands = []
     for name, source in sources.items():
         try:
@@ -114,8 +114,8 @@ def invalid_commands(sources, previous_status):
             pass
         else:
             raise RuntimeError(f"hosted assembler accepted malformed data in {name}")
-        commands += [assemble_in_guest(name, "data.ivx", 1),
-                     (b"run /notes/data.ivx", exit_status(previous_status))]
+        commands += [assemble_in_guest(name, output, 1),
+                     (f"run /notes/{output}".encode("ascii"), exit_status(previous_status))]
     return commands
 
 

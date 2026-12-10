@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "9c709ae167b84477f81cb82322986df485e83aee",
+  "latest_verified_code_commit": "a4792f49d4d3d5573fced7fe647bc257b5ff9549",
   "status": "in_development",
-  "current_milestone": "initialized numeric data and console table offsets in guest assembly",
+  "current_milestone": "quoted ASCII data and native console string reads",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -167,7 +167,10 @@
     "the current development deny profile rejects both the native assembler and its V5 output while preserving exact volume bytes",
     "both standalone assemblers emit bounded little-endian integer lists and signed 32-bit differences between two local labels",
     "the guest assembles the real console usage table and dispatcher into the same 939-byte IVX2 as the hosted assembler and Clang",
-    "QEMU exercises all eight table rows, mixed forward and backward offsets, width bounds, and rejection without publication before a successful cold boot"
+    "QEMU exercises all eight table rows, mixed forward and backward offsets, width bounds, and rejection without publication before a successful cold boot",
+    "both standalone assemblers support quoted ASCII lists, known escapes and per-string termination while preserving literal comment punctuation",
+    "QEMU assembles and checks original console strings from a 1455-byte source in an exact 514-byte IVX2 matching Clang and the hosted assembler",
+    "separate warm and read-only cold QEMU sessions verify exact machine bytes for 78 extracted original boot, installer and console string declarations"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -204,7 +207,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 146,
+    "host_unit_tests": 148,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -324,7 +327,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 113,
+    "integrated_pass_markers": 114,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -801,8 +804,8 @@
       "instruction_form_transcript": "native-assembler-forms.txt",
       "suite_marker": "native assembly matches hosted IVX1 bytes, preserves output on errors, and runs after cold boot",
       "ordinary_boot_artifacts_match_previous_checkpoint": true,
-      "native_tool_ivx2_bytes": 7797,
-      "native_tool_ivx2_sha256": "c3333d1be965097ae3b96ea0d2e28f7be16f2bba6e75a2f756f4c125ef7a160f",
+      "native_tool_ivx2_bytes": 8074,
+      "native_tool_ivx2_sha256": "53b61b12441b11923e4611e21f304c91c7cf6c7cc6c6bfeb0f9971b68738ed41",
       "native_tool_data_pages": 7
     },
     "qemu_native_linker": {
@@ -1110,7 +1113,7 @@
       "verified_entry_offset": 12288,
       "verified_native_exit_status": 73,
       "guest_output_sha256": "afba14903a6d7c323db4ae26c99a84a9c52bf3feb7af289cca166e36414dccdd",
-      "seed_volume_sha256": "3ea60fc8ade05e1d5740b6472907f1da59245d9b9f8da0b853729b432b05589b",
+      "seed_volume_sha256": "ecf25b063afd20d1be2a5e5d7529c8f32043b9199f542e393fead077316bccca",
       "transcript": "native-assembler-v5.txt",
       "deny_transcript": "native-assembler-v5-denied.txt",
       "suite_marker": "guest assembly publishes an exact 16 KiB IVX2 on V5, preserves output on overflow, and runs from page four after cold boot"
@@ -1139,6 +1142,19 @@
       "output_volume_generation": 2,
       "transcript": "native-assembler-data.txt",
       "suite_marker": "native data directives match Clang and the hosted assembler, dispatch the console table, and preserve the committed image on malformed input."
+    },
+    "qemu_native_assembler_strings": {
+      "source_bytes": 1455,
+      "verified_executable_bytes": 514,
+      "malformed_input_cases": 9,
+      "clang_host_guest_sha256": "f43d68ea409ae741aafb461fbf29b19f35dc3a00fc1282c78d6a13800da836b7",
+      "cold_boot_exit_status": 73,
+      "original_string_declarations_checked_separately": 78,
+      "input_volume_generation": 1,
+      "output_volume_generation": 2,
+      "transcript": "native-assembler-strings.txt",
+      "original_source_transcript": "original-console-boot-strings.txt",
+      "suite_marker": "native string directives match Clang and the hosted assembler, execute console string reads, and preserve the committed image on malformed input."
     }
   },
   "work_directory": "independent",
