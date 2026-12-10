@@ -40,8 +40,9 @@ A cataloged built-in larger than 4 KiB uses two read-execute pages at
 The kernel checks the exact embedded span before granting the larger mapping.
 Both layouts keep the same stack guard and data addresses.
 
-The kernel gives a volume-launched task one data page at `0x40004000` and
-the embedded editor five data pages starting there. The frames are zeroed,
+Volume-launched IVX1 tasks receive one data page at `0x40004000`. IVX2
+tasks request one to five pages starting there. The embedded editor also
+gets five data pages. The frames are zeroed,
 private, writable and non-executable. The task owns them until exit or
 launch rollback. Syscall input may read from code, the user stack, or
 owned data. Output may use the writable stack or owned data. Each
@@ -50,7 +51,7 @@ virtual page is mapped. These pages add no capabilities.
 
 The guest calls the kernel with `int 0x80`. RAX holds the operation number and the result. Negative results denote errors. The initial interface covers task identity and exit, a fixed capability-checked FIFO, service spawn and wait, yield and timer sleep, file operations, and console input and output. The scheduled file calls check task authority, opaque handle ownership, and the whole user buffer before copying. See the [service dispatcher](../kernel/services.inc) and the [volume ABI](VOLUME.md).
 
-Native init supervises built-in services and can launch IVX1 from a
+Native init supervises built-in services and can launch IVX1 and IVX2 from a
 mounted volume. Before a scheduled task is allocated, the launch gate
 resolves the kernel-selected executable ID against a fixed catalog. The
 catalog binds an embedded image's exact start and length to its role.
@@ -58,13 +59,13 @@ These IDs identify internal catalog slots. PIDs remain task lifecycle
 identifiers. File, terminal, IPC and device access still use syscall-specific
 checks, including handle ownership and instance grants.
 
-The volume route validates and maps the same kernel-owned IVX1 snapshot.
+The volume route validates and maps the same kernel-owned IVX snapshot.
 Its child receives a separate address space, no trusted built-in role, and
 no implicit VFS or IPC grants. A scoped console launch can transfer up to two
 selected read handles and one optional typed replacement handle. The
 replacement handle covers a single existing file in the selected writable
 directory. The executable is still checked by
-the common volume gate. Typed volumes can hold an IVX1 image up to one
+the common volume gate. Typed volumes can hold an IVX image up to one
 4 KiB page. A development build can deny volume launches. The current
 policy and its future authentication requirements are described in
 [owner-authorized execution](OWNER-AUTHORIZED-EXECUTION.md).

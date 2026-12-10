@@ -18,7 +18,7 @@ python3 tests/check.py --jobs 2 --evidence-dir build/evidence
 ## Next dependency
 
 The native console accepts PS/2 or UART input and displays output in the
-QEMU window and on serial. Its `run` command starts a validated IVX1 child
+QEMU window and on serial. Its `run` command starts a validated IVX1 or IVX2 child
 from the selected root volume. The built-in line editor now runs as a
 separate task with scoped terminal and file access.
 
@@ -70,8 +70,9 @@ read-only source handle and an optional scoped output handle. Native tasks
 can read the source and replace the output within one page. A native
 assembler produces standalone IVX1 or IVXO inside the guest, and a
 native linker resolves two IVXO modules. A guest compiler emits IVX1
-for the core Invariant task grammar, including scoped file I/O. The
-hosted compiler still supplies user-defined functions. The native tools,
+for the core Invariant task grammar, including scoped file I/O. IVX2
+gives the compiler separate 4 KiB source and output pages and a private
+metadata page. The hosted compiler still supplies user-defined functions. The native tools,
 loader, and kernel bootstrap through Clang. Self-hosting still needs
 the rest of the language and support for building the system's own
 source and images.

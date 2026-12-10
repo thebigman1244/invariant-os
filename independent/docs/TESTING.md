@@ -34,6 +34,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Native editor | Foreground PS/2 input, one-step undo for append, replacement, and deletion, failed edits preserving undo, read-only denial, and ordinary IVX1 children lacking terminal access |
 | Full-page editor | Exact 4,096-byte CRLF document, replacement, undo and cold-boot persistence on one installed disk, with rejected oversized edits, a save without enough sectors, and the flat 512-byte limit |
 | Private IVX1 data | Writes at both ends of the data page, zero initialization across launches, an NX instruction-fetch fault, and a clean relaunch after the fault |
+| IVX2 data pages | Malformed header rejection, exact page count, fresh zeroed pages, NX, unchanged file rights, and the IVX1 guard |
 | Data page validation | Profile 33 checks exact-page copies, NX page-table entries, independent task frames, complete rejection of invalid spans, and allocation rollback |
 | Binary copy | Exact 512-byte copy to a new `state.txt`, invalid arguments, denied writes, existing destination, unchanged source image, and readability after cold reboot |
 | State rename and remove | Read-only and protected-name denial, existing destination preservation, authorized rename and removal, and committed state after reboot |
@@ -54,7 +55,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Ring-3 UDP grant | Profile 30 checks ownership, length and span rejection before I/O, single use, exact payload copy, and unchanged output on checksum or capacity failure |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Surface pointer focus | Profile 31 verifies owner-only clicks and local motion, release beyond the tile, focus clearing, clipped pointer pixels and fault cleanup, and no-VGA denial |
-| Guest Invariant compiler | Hosted IVX1 byte parity, typed branches and loops, rejection preservation, and read-only cold boot |
+| Guest Invariant compiler | Hosted IVX1 byte parity at the 4,096-byte source and output limits, typed branches and loops, rejection preservation, and read-only cold boot |
 | Guest object assembly and linking | Exact IVXO and both linked images, malformed and unresolved rejection, and execution after a read-only cold boot |
 | Guest assembler | Exact hosted byte parity, checked source boundary, malformed-input preservation, and execution after cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
@@ -69,7 +70,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 104 host unit tests
-and 93 verification pass markers at code commit `7916a6f`. The markers cover
+and 94 verification pass markers at code commit `39eef1d`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -152,13 +153,24 @@ is `native-linker.txt`.
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It
 compares both durable image generations with the hosted compiler and
-checks that invalid source preserves the previous executable. The
-exported loop runs after a read-only cold boot. The transcript is
+checks that invalid source and oversized output preserve the previous
+executable. A 4,096-byte source file compiles to an exact 4,096-byte IVX1
+image. The exported loop runs after a read-only cold boot. The transcript is
 `native-compiler.txt`. A separate run compiles the bundled uppercase example
 and runs it against the sample and a full 4 KiB page containing every byte
 value. The executable matches the hosted output and the published copy
 matches the expected transformation. The transcript is
 `native-compiler-example.txt`.
+
+The IVX2 fixture verifies that all five requested pages are independently
+writable and zeroed again on relaunch. It checks instruction-fetch denial
+on the last page, an unmapped fourth page when requesting three, and the
+legacy IVX1 one-page limit. Invalid page requests and header offsets are
+rejected. The desktop test additionally exercises a two-page Counter build
+whose drawing buffer is on its second data page. The deny-volume-execution
+profile rejects the IVX2 compiler and preserves the source volume. The
+transcripts are `task-data-v2.txt`, `desktop-ivx2.txt`, and
+`native-compiler-denied.txt`.
 
 The editor suite checks undo after append, replacement, and deletion. A
 failed line command and a rejected empty-file save preserve the pending
