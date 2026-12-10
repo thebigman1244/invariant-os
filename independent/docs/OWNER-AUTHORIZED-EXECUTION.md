@@ -43,6 +43,7 @@ hardware or hypervisor integrity.
 | Console `run` and volume launches | Init's syscall 15 reads a CRC-verified snapshot from an owned handle. `tasks_spawn_volume` admits the volume class without a trusted built-in role, checks the IVX1 structure when permitted, then maps the same snapshot in a private address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
 | Console launch with source | Syscalls 39–41 use the volume admission gate. They transfer up to two owned read handles and one typed replacement handle. The console retains its executable handle. | Evaluate a future signed policy before admitting the task. Bind file grants to that instance independently of executable approval. |
 | Desktop Open | The built-in launcher requests syscall 15 on a selected file handle. The kernel uses the same volume admission gate as console init. On success it assigns the child a display grant and a window slot. Candidates in the launcher are filenames. | Apply launch policy to the same bytes used for mapping. Bind the display grant to the admitted instance and its policy. Window focus and the label in the launcher carry no approval authority. |
+| Guest-native build tools | The compiler, assembler, and linker are volume programs. They can publish executable bytes through the console's scoped file-output grant. The console can subsequently request launch through the usual volume route. | An output grant authorizes replacement of a file. Look up approval for the exact bytes at launch, even when an earlier revision used the same filename. The builder's approval must never extend to its output. |
 | Built-in init, services, and editor | `tasks_spawn` checks the exact pointer and length for the kernel-selected catalog slot, then uses its role before allocating or publishing the task. The editor receives scoped terminal and file handles through separate grants. | Bind the embedded catalog and its role definitions to a verified boot chain. Keep test code scoped to development configurations. |
 | Bootstrap process probes | `native_exec` and the early process smoke test use catalog checks before the separate early-process mapper. The smoke test patches a fixed field in the admitted template's private copy using a kernel-selected value. | Account for sealed image contents and generated probe variations before an enforcing build uses either early route. |
 | Executable page creation | `vm_create_user` maps private code user read/execute, and the stack and any data frames user read/write with NX. The kernel populates code and zeroes writable frames before activation. | Keep executable pages immutable after admission, including through writable aliases and DMA. Keep data and writable memory NX. Treat any future new executable mapping as an explicit policy boundary. |
@@ -209,6 +210,16 @@ ordinary desktop input. A protected approval session needs explicit input
 ownership and protected output, including a decision about firmware,
 serial consoles, virtualization, and any other active input path. Exercise
 that path in an isolated VM before enabling owner credentials or keys.
+
+Keep guest compilation and execution as separate operations. Test the same
+owner-approved builder producing two different revisions at the same path,
+including from source selected through legitimately granted handles. In an
+enforcing profile, the unapproved output must remain readable and exportable
+within its file grants while every launch route rejects it. After approval,
+replace the file through the same scoped write path and verify rejection
+through both console and desktop. Failed admission must leave no child,
+new handles, or display resources. Include a cold boot for durable policy
+and a simultaneous launch test for single-use grants once those exist.
 
 ## Implementation sequence and verification gates
 

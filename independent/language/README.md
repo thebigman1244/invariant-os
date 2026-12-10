@@ -233,13 +233,54 @@ byte offset or value terminate with status 255. Programs can also request
 status 255 explicitly. Source is limited to 65,536 characters and 64 levels of combined conditional and loop nesting.
 The executable including its header fits in one 4,096-byte page.
 
+## Compile inside Invariant OS
+
+The guest compiler accepts one `task status` block. It supports signed
+64-bit literals, checked arithmetic, comparisons, typed locals, conditionals,
+loops, private byte access, and scoped file I/O. It currently accepts up
+to 2,048 bytes of ASCII source, up to 12 levels of control flow, and up to
+64 local declarations and 64 operand slots. It produces an IVX1 image of
+at most 2,048 bytes. User-defined functions still use the hosted compiler.
+
+From `independent/`, bootstrap the tool and prepare a typed volume with
+the [uppercase example](examples/uppercase.iv) and two empty targets.
+
+```sh
+mkdir -p build/native-compile-tree/notes
+python3 tools/build_native_compiler.py build/native-compile-tree/compiler.ivx
+cp language/examples/uppercase.iv build/native-compile-tree/uppercase.iv
+printf 'Compile in the guest.\n' > build/native-compile-tree/sample.txt
+: > build/native-compile-tree/notes/uppercase.ivx
+: > build/native-compile-tree/notes/result.txt
+python3 tools/mkvolume.py build/native-compile.raw --tree build/native-compile-tree --expanded
+python3 tools/build.py --console
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/native-compile.raw --export-volume build/native-compile-saved.raw
+```
+
+Enter these commands in the guest.
+
+```text
+run compiler.ivx uppercase.iv /notes/uppercase.ivx
+run /notes/uppercase.ivx sample.txt /notes/result.txt
+cat /notes/result.txt
+exit
+```
+
+The compiler exits with status 0 when it publishes an executable.
+It uses status 1 for invalid source or a size or depth limit, and status 2
+for a grant or I/O failure. Rejected source preserves the existing target.
+The example runs the compiled executable, prints the uppercased result,
+and publishes the writable volume on exit. The verified QEMU bundle
+includes a preformatted example at
+`independent/build/examples/native-compile.raw`.
+
 ## Compiler and format
 
 From `independent/`, run `python3 language/compiler.py task.iv task.ivx`.
 The compiler lexes and parses the task, validates operand types and depth,
 lowers to typed operations, and encodes position-independent native x86-64
 instructions. It has no compiler backend or guest language runtime
-dependency. It currently runs under Python on the development host.
+dependency. The Python version runs on the development host.
 
 The IVX1 file starts with a 16-byte little-endian header. It contains the
 four-byte `IVX1` magic, unsigned 32-bit format version 1, unsigned 32-bit

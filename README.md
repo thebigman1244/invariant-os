@@ -111,7 +111,9 @@ applications. Open two apps side by side using the
 
 ## Native programming language
 
-The host compiler supports status tasks with checked integer arithmetic,
+The [guest compiler](independent/language/README.md#compile-inside-invariant-os)
+compiles status tasks inside Invariant OS. The hosted compiler also supports
+typed functions. Both support checked integer arithmetic,
 Boolean comparisons, typed branches, loops, functions, and bounded byte
 access in a private data page. Console launches can grant a task up to two
 read-only inputs and one replace-only output. The
@@ -182,7 +184,9 @@ See [security scope](SECURITY.md). A separate development image can deny
 all volume-based launches in the kernel. The planned owner-authorized mode
 will require installation-specific package approval and will offer fresh
 authorization for each launch in strict mode. The kernel will still check
-each application instance’s capability grants.
+each application instance’s capability grants. Guest build tools can write
+executables through scoped file grants. The planned mode will require a
+separate approval decision for the compiled artifact.
 See the [owner-authorized execution design](independent/docs/OWNER-AUTHORIZED-EXECUTION.md).
 
 ## Testing

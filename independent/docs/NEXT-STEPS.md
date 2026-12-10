@@ -69,10 +69,12 @@ within a private 4 KiB page. A console launch can transfer a selected
 read-only source handle and an optional scoped output handle. Native tasks
 can read the source and replace the output within one page. A native
 assembler produces standalone IVX1 or IVXO inside the guest, and a
-native linker resolves two IVXO modules. The native tools and system
-loader and kernel still bootstrap through Clang. The Invariant Language
-compiler remains on the host. Self-hosting still needs native compilation
-and support for building the system's own source and images.
+native linker resolves two IVXO modules. A guest compiler emits IVX1
+for the core Invariant task grammar, including scoped file I/O. The
+hosted compiler still supplies user-defined functions. The native tools,
+loader, and kernel bootstrap through Clang. Self-hosting still needs
+the rest of the language and support for building the system's own
+source and images.
 
 Maintain the [owner-authorized execution design](OWNER-AUTHORIZED-EXECUTION.md)
 when adding process or executable-memory entry points. The current kernel
@@ -83,6 +85,12 @@ architecture inventory. Before enabling owner approval, establish
 authenticated artifact identity, durable policy with rollback protection,
 and verified boot. Invariant Authority will also need a protected input
 and display path.
+
+Preserve the boundary between writing a program and launching it as the
+guest toolchain grows. A compiler with a writable destination can publish
+new executable bytes there. A future enforcing loader must require approval
+for those exact bytes, even if it previously admitted the compiler or a
+different executable at the same path.
 
 Only commit and push changes after their relevant checks have run. Record
 the code commit verified by the tests in the tracker. The following
