@@ -4,6 +4,7 @@
 .equ VT_VECTOR_COUNT, 256
 .equ VT_VECTOR_BYTES, 16
 .equ VT_TABLE_BYTES, VT_VECTOR_COUNT * VT_VECTOR_BYTES
+.equ VT_SYSCALL_VECTOR, 0x80
 .equ VT_OUTPUT, 0x40004000
 .equ VT_OBJECT_HEADER, 28
 .equ VT_TABLE, VT_OUTPUT + VT_OBJECT_HEADER
@@ -170,7 +171,7 @@ vt_read:
     ud2
 
 object_header:
-    .long 0x4f4b5649, 2, VT_TABLE_BYTES + VT_BRIDGE_BYTES, -1, 1, 1, 1
+    .long 0x4f4b5649, 2, VT_TABLE_BYTES + VT_BRIDGE_BYTES, -1, 2, 1, 1
 bridge:
     # All local slots converge here. The linker patches this one tail jump.
     .byte 0xe9
@@ -182,6 +183,11 @@ bridge_end:
 export_name:
     .ascii "cpu_vector_table"
 export_end:
+    .long VT_SYSCALL_VECTOR * VT_VECTOR_BYTES
+    .byte syscall_end - syscall_name
+syscall_name:
+    .ascii "cpu_vector_syscall"
+syscall_end:
     .byte import_end - import_name
 import_name:
     .ascii "cpu_unhandled_vector"

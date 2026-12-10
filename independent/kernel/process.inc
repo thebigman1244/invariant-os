@@ -16,6 +16,7 @@
 .equ PROCESS_TSS_SP, 102400 - 16
 .equ PROCESS_USER_DATA, 0x1b
 .equ PROCESS_USER_CODE, 0x23
+.equ PROCESS_SELECTOR_MASK, 0xfffc
 .equ PROCESS_GATE, 0x80
 .equ PROCESS_CALL_IDENTITY, 0
 .equ PROCESS_CALL_EXIT, 1
@@ -26,8 +27,8 @@
 
 .include "kernel/process-guest.inc"
 
-.equ PROCESS_GUEST_SIZE, process_guest_end - process_guest_start
-.equ PROCESS_GUEST_ID, process_guest_id - process_guest_start
+.set PROCESS_GUEST_SIZE, process_guest_end - process_guest_start
+.set PROCESS_GUEST_ID, process_guest_id - process_guest_start
 
 # Runs two finite CPL3 images with distinct, simultaneously allocated roots.
 # R12 is the boot context. Interrupts must be masked. Carry denotes failure.
@@ -140,7 +141,7 @@ process_exec:
 
 process_restore_gate:
     mov edi, PROCESS_GATE
-    lea rsi, [rip + cpu_vector_table + PROCESS_GATE * CPU_VECTOR_STRIDE]
+    lea rsi, [rip + cpu_vector_syscall]
     jmp cpu_install_irq
 
 process_install_gate:
@@ -161,9 +162,9 @@ process_install_gate:
 .Lprocess_set_gate:
     mov rbx, [r12 + CTX_WORKSPACE]
     movabs rax, 0x00cff3000000ffff
-    mov [rbx + CPU_GDT + (PROCESS_USER_DATA & ~3)], rax
+    mov [rbx + CPU_GDT + (PROCESS_USER_DATA & PROCESS_SELECTOR_MASK)], rax
     movabs rax, 0x00affb000000ffff
-    mov [rbx + CPU_GDT + (PROCESS_USER_CODE & ~3)], rax
+    mov [rbx + CPU_GDT + (PROCESS_USER_CODE & PROCESS_SELECTOR_MASK)], rax
     lea rdi, [rbx + CPU_IDT + PROCESS_GATE * 16]
     lea rsi, [rip + process_syscall]
     xor edx, edx

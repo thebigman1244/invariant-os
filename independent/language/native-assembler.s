@@ -1878,6 +1878,10 @@ native_pass:
 .Lconstant_directive:
     movzx eax, word ptr [rdi + 1]
     or ax, 0x2020
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp ax, 0x6573  # se
+    je .Llayout_constant_directive
+.endif
     cmp ax, 0x7165  # eq
     jne .Lpass_error
     mov al, [rdi + 3]
@@ -1889,6 +1893,20 @@ native_pass:
     call native_record_constant
     jc .Lpass_error
     jmp .Lnext_line
+.ifdef INVARIANT_NATIVE_KERNEL
+.Llayout_constant_directive:
+    mov al, [rdi + 3]
+    or al, 0x20
+    cmp al, 't'
+    jne .Lpass_error
+    cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
+    jne .Lpass_error
+    mov rdi, rdx
+    mov rsi, rcx
+    call native_record_layout_constant
+    jc .Lpass_error
+    jmp .Lnext_line
+.endif
 
 .Ldata_or_entry:
     mov eax, [rdi + 1]
@@ -2386,6 +2404,9 @@ native_data_fields:
     jne .Ldata_field_bad
     mov rdi, rbp
     mov rsi, r13
+.ifdef INVARIANT_NATIVE_KERNEL
+    xor r9d, r9d
+.endif
     call native_data_difference
     jc .Ldata_field_bad
 .Ldata_field_range:
@@ -2593,6 +2614,7 @@ native_alignment_nops:
 
 # Accept precisely two bare labels and a minus. Keep constant overflow
 # errors distinct when both names denote preceding constants.
+# The kernel layout form (R9D = 1) requires two local labels even in pass one.
 native_data_difference:
     call native_trim
     call native_label
@@ -2613,6 +2635,10 @@ native_data_difference:
     jne .Ldata_bad_right
     push rdi
     push rsi
+.ifdef INVARIANT_NATIVE_KERNEL
+    test r9d, r9d
+    jnz .Ldata_local_pair
+.endif
     call native_find_constant
     jc .Ldata_resolve_pair
     mov rdi, [rsp + 24]
@@ -2626,6 +2652,9 @@ native_data_difference:
 .ifdef INVARIANT_NATIVE_INCLUDE
     cmp dword ptr [r12 + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
     je .Ldata_v2_pair
+.endif
+.ifdef INVARIANT_NATIVE_KERNEL
+.Ldata_local_pair:
 .endif
     mov rdi, [rsp + 8]
     mov rsi, [rsp]
@@ -2985,6 +3014,15 @@ native_find_declaration:
 # Read a complete NAME, expression directive. Publish a definition only
 # after validating the name and evaluating against preceding definitions.
 native_record_constant:
+.ifdef INVARIANT_NATIVE_KERNEL
+    xor r9d, r9d
+    jmp .Lconst_record
+# Layout constants are unavailable during source expansion. Both labels
+# must have been measured before the directive in the first pass.
+native_record_layout_constant:
+    mov r9d, 1
+.Lconst_record:
+.endif
     push rbx
     push rbp
     push r12
@@ -3040,10 +3078,20 @@ native_record_constant:
     jae .Lconst_record_bad
     mov rdi, rbp
     mov rsi, rbx
+.ifdef INVARIANT_NATIVE_KERNEL
+    test r9d, r9d
+    jnz .Lconst_layout_value
+.endif
 .ifdef INVARIANT_NATIVE_INCLUDE
     call native_eval_extended_constant
 .else
     call native_eval_constant
+.endif
+.ifdef INVARIANT_NATIVE_KERNEL
+    jmp .Lconst_value_checked
+.Lconst_layout_value:
+    call native_data_difference
+.Lconst_value_checked:
 .endif
     jc .Lconst_record_bad
     mov r10d, [NAS_METADATA + NAS_CONST_END]

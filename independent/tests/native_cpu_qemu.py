@@ -153,7 +153,7 @@ def guest_chain(configuration, scratch, console, tools, efi, timeout):
             raise RuntimeError("the guest CPU image is misaligned or differs from the hosted linker")
     table = decode_ivko(artifacts["vectors.ivko"])
     bridge = 256 * stride
-    if (table.version != 2 or len(table.code) != bridge + 5 or table.exports != (("cpu_vector_table", 0),)
+    if (table.version != 2 or len(table.code) != bridge + 5 or table.exports != (("cpu_vector_table", 0), ("cpu_vector_syscall", 128 * stride))
             or table.imports != ("cpu_unhandled_vector",)
             or table.relocations != (Relocation(bridge + 1, Kind.JMP32, "cpu_unhandled_vector"),)):
         raise RuntimeError("the guest CPU vector table has the wrong ABI")
@@ -173,7 +173,7 @@ def verify_original_slots(scratch, clang):
     start = symbols["cpu_vector_table"]
     stride, mask = constants()
     handler = symbols["cpu_unhandled_vector"]
-    if handler - start != 256 * stride:
+    if handler - start != 256 * stride or symbols["cpu_vector_syscall"] - start != 128 * stride:
         raise RuntimeError("the original kernel vector slots differ from the guest layout")
     verify_slots(bootstrap, start, stride, mask, handler, generated=False)
 
@@ -198,16 +198,21 @@ def boot_fault(configuration, scratch, disk, timeout, run_guest, *, installed=Fa
     return trace
 
 
+def build_cpu_tools(scratch, clang, timeout):
+    tools = build_privileged_tools(scratch, clang, timeout)
+    generator = scratch / "vector-table.ivx"
+    subprocess.run([sys.executable, ROOT / "tools/build_native_vector_table.py",
+                    generator, "--clang", clang], check=True, timeout=timeout)
+    tools[generator.name] = generator.read_bytes()
+    return tools
+
+
 def check_native_cpu(configuration, scratch, console, clang, timeout, evidence, *, run_guest, efi=None):
     scratch.mkdir()
     if efi is None:
         _, checkpoint = recover_volume((scratch.parent / "native-boot/chain/export.raw").read_bytes())
         efi = checkpoint.lookup("/notes/BOOTX64.EFI").data
-    tools = build_privileged_tools(scratch / "tools", clang, timeout)
-    generator = scratch / "tools/vector-table.ivx"
-    subprocess.run([sys.executable, ROOT / "tools/build_native_vector_table.py",
-                    generator, "--clang", clang], check=True, timeout=timeout)
-    tools[generator.name] = generator.read_bytes()
+    tools = build_cpu_tools(scratch / "tools", clang, timeout)
     verify_original_slots(scratch / "host", clang)
 
     chain = scratch / "chain"

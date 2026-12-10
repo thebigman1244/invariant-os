@@ -189,7 +189,12 @@ lookup and cannot be selected by the scheduler. The launcher installs its
 file, terminal, display, or test network grants, then calls `tasks_publish`
 to make the task runnable and count the launch. Preparation and publication
 run with interrupts masked on the current single CPU. Early bootstrap probes
-use their separately audited execution path.
+use their separately audited execution path. The guest-built process probe
+runs the same production admission code before mapping the early process
+template. QEMU verifies private user execution, the original fault and
+timeout paths, syscall gate restoration, and frame reclamation. The probe
+uses a catalog containing just the early template. The separate launch
+catalog tests cover the other built-in and volume classes.
 
 ### Launch transaction
 

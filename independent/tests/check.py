@@ -60,6 +60,7 @@ from native_ivko_qemu import check_native_ivko
 from native_ivko_v2_qemu import check_native_ivko_v2
 from native_launch_qemu import check_native_launch
 from native_cpu_qemu import check_native_cpu
+from native_process_qemu import check_native_process
 from native_privileged_qemu import check_native_privileged
 from native_disk_v6_qemu import check_native_disk_v6
 from native_compiler_v6_qemu import check_native_compiler_v6
@@ -799,6 +800,8 @@ def main():
                                     verify_calibration=verify_calibration)
             check_native_cpu(configuration, scratch / "native-cpu", console_image, clang,
                              args.timeout, args.evidence_dir, run_guest=run_guest)
+            check_native_process(configuration, scratch / "native-process", console_image, clang,
+                                 args.timeout, args.evidence_dir)
             check_native_disk_v6(configuration, scratch / "native-disk-v6", console_image, clang,
                                  args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,

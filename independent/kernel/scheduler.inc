@@ -147,13 +147,13 @@ timer_interrupt:
     add rbx, SCHEDULER
     inc qword ptr [rbx + SCHED_TICKS]
     mov rcx, [rbx + SCHED_ACTIVE]
-    mov [rbx + SCHED_CONTEXTS + rcx*8], rsp
+    mov [rbx + rcx*8 + SCHED_CONTEXTS], rsp
     inc ecx
     xor eax, eax
     cmp ecx, 3
     cmove ecx, eax
     mov [rbx + SCHED_ACTIVE], rcx
-    mov rsp, [rbx + SCHED_CONTEXTS + rcx*8]
+    mov rsp, [rbx + rcx*8 + SCHED_CONTEXTS]
 
     pop r15
     pop r14

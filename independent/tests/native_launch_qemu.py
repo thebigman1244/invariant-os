@@ -94,6 +94,7 @@ def probe_pack(deny, success):
     files = decode_include_pack(kernel_source_pack(full_serial=True, empty_ivx=True))
     files.update({
         "/kernel/launch.inc": (ROOT / "kernel/launch.inc").read_bytes(),
+        "/kernel/launch-admit.inc": (ROOT / "kernel/launch-admit.inc").read_bytes(),
         "/kernel/launch-probe-profile.inc": profile_source(deny),
         "/messages/catalog-passing.bin": success + b"\r\n\0",
         "/messages/catalog-failing.bin": PROBE_FAILURE + b"\r\n\0",

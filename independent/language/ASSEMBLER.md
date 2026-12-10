@@ -458,7 +458,11 @@ The `--kernel` assembler profile accepts larger IVKO v2 objects up to
 16 KiB and the privileged instruction forms used by the frame allocator,
 paging, MMIO, and framebuffer routines. It supports scoped include packs
 and conditional assembly. Use `--with-include` for workflows that need
-source macros. Both profiles use the existing IVX2 page limits.
+source macros. Both profiles use the existing IVX2 page limits. In
+`.kobject2`, `.set size, end - start` can define a layout constant from two
+local labels already measured in the object. Use `offset size` for a
+numeric operand. Layout constants are resolved during assembly, after
+include expansion and its conditionals.
 Build the kernel profile with
 `python3 tools/build_native_assembler.py --kernel build/kernel-assembler.ivx`.
 
@@ -514,6 +518,17 @@ after printing page fault vector 14. Press Ctrl+C to close QEMU.
 Use the [CPU test](../tests/native_cpu_qemu.py)
 for the full V6 build sequence, including the separate interrupt-return
 probe.
+
+### Build the early process probe
+
+The QEMU bundle contains `build/examples/native-process-seed.raw` and
+the four linked IVK1 images. The test builds the early process probe
+against the original PIT scheduler, IPC, paging, and launch admission
+sources. The seed uses a catalog containing the early process template.
+Run `python3 tests/check.py --evidence-dir build/evidence` from
+`independent/` to replay the guest build and four direct boots. The
+[process fixture](../tests/native_process_qemu.py) specifies the console
+commands, exact frame checks, and expected outcomes.
 
 ### Run the two-page example
 
