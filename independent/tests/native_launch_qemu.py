@@ -5,7 +5,9 @@ from struct import Struct, unpack_from
 import subprocess
 import sys
 
-from build import assemble_kernel
+from build import assemble, assemble_kernel
+from directory_volume import Snapshot as DirectorySnapshot
+from directory_volume import create_volume as create_directory_volume
 from directory_volume import recover_volume
 from disk import write_disk
 from mkkernelpack import kernel_source_pack
@@ -14,6 +16,8 @@ from native_ivko_qemu import NOTE_DIRECTORY, PRIOR, build_tools, file, run, v6_s
 from run_qemu import EXPORT_EXIT_STATUS, ROOT, command
 from volume_v6 import Snapshot
 
+from language.assembler import assemble_raw
+from language.compiler import compile_source
 from language.include_pack import decode_include_pack, encode_include_pack
 from language.kernel_linker import Kind, decode_bundle, decode_ivko, encode_bundle, link_ivko
 
@@ -36,8 +40,11 @@ SOURCE_FILES = (
     ("unit", "kernel-launch-unit.asm"),
     ("validator", "kernel-unit.asm"),
     ("serial", "kernel-serial-unit.asm"),
-    ("support", "kernel-launch-support.asm"),
+    ("process", "kernel-launch-process.asm"),
+    ("init", "kernel-launch-init.asm"),
 )
+ARCHIVES = ("pair", "trio", "quad", "modules")
+SERVICE_NAMES = ("init", "receiver", "sender", "fault_service")
 COFF_SYMBOL = Struct("<8sIhHBB")
 PROBE_FAILURE = b"INV launch IVKO v2: admission probe failed"
 
@@ -81,7 +88,7 @@ def profile_source(deny):
     return b"\n".join(lines) + b"\n"
 
 
-def probe_pack(bootstrap, positions, deny, success):
+def probe_pack(deny, success):
     files = decode_include_pack(kernel_source_pack(full_serial=True))
     files.update({
         "/kernel/launch.inc": (ROOT / "kernel/launch.inc").read_bytes(),
@@ -89,15 +96,22 @@ def probe_pack(bootstrap, positions, deny, success):
         "/messages/catalog-passing.bin": success + b"\r\n\0",
         "/messages/catalog-failing.bin": PROBE_FAILURE + b"\r\n\0",
     })
-    # These raw user programs are only inspected by launch_admit. Their
-    # exact bytes come from the corresponding Clang bootstrap .text spans.
-    for first, last, _, ivx in CATALOG_PROGRAMS:
-        if not ivx:
-            files[f"/catalog/{first}.bin"] = bootstrap[positions[first]:positions[last]]
+    process = (ROOT / "kernel/process.inc").read_bytes()
+    declarations = [line for line in process.splitlines()
+                    if line.startswith((b".equ PROCESS_GATE,", b".equ PROCESS_CALL_", b".equ PROCESS_BAD_"))]
+    files["/kernel/process-guest-profile.inc"] = b"\n".join((b".equ INVARIANT_TEST, 0", *declarations)) + b"\n"
+    files["/kernel/process-guest.inc"] = (ROOT / "kernel/process-guest.inc").read_bytes()
     return encode_include_pack(files)
 
 
-def verify_catalog(bootstrap, bootstrap_symbols, head, archive, linked):
+def init_pack(deny):
+    return encode_include_pack({
+        "/kernel/launch-probe-profile.inc": profile_source(deny),
+        "/userland/init.inc": (ROOT / "userland/init.inc").read_bytes(),
+    })
+
+
+def verify_catalog(bootstrap, bootstrap_symbols, head, archive, linked, spans):
     guest_modules = (decode_ivko(head), *decode_bundle(archive))
     symbols = {}
     base = 0
@@ -115,10 +129,10 @@ def verify_catalog(bootstrap, bootstrap_symbols, head, archive, linked):
         length = bootstrap_end - bootstrap_start
         if compiled[slot] != (bootstrap_start - bootstrap_symbols["image_start"], length, role, mode):
             raise RuntimeError(f"bootstrap catalog disagrees with symbols or roles at {first}")
-        CATALOG_RECORD.pack_into(expected, slot * CATALOG_RECORD.size, symbols[first], length, role, mode)
-        if (symbols[last] - symbols[first] != length
-                or linked[symbols[first]:symbols[last]] != bootstrap[bootstrap_start:bootstrap_end]):
-            raise RuntimeError(f"the guest catalog changed the actual executable bytes for {first}")
+        wanted = spans[first] if first in spans else bootstrap[bootstrap_start:bootstrap_end]
+        CATALOG_RECORD.pack_into(expected, slot * CATALOG_RECORD.size, symbols[first], len(wanted), role, mode)
+        if symbols[last] - symbols[first] != len(wanted) or linked[symbols[first]:symbols[last]] != wanted:
+            raise RuntimeError(f"the guest catalog changed the executable bytes for {first}")
     catalog = symbols["launch_catalog"]
     if catalog % 16 or linked[catalog:catalog + CATALOG_BYTES] != expected:
         raise RuntimeError("the guest-linked launch catalog differs from the independent 288-byte reference")
@@ -138,38 +152,124 @@ def boot_probe(configuration, scratch, efi, image, timeout, success):
     return trace
 
 
-def check_profile(configuration, scratch, console, clang, timeout, evidence, efi, tools, *, deny):
+def program_spans(process_raw, service_raw, pack):
+    process, services = decode_ivko(process_raw), decode_ivko(service_raw)
+    process_exports, service_exports = dict(process.exports), dict(services.exports)
+    if any(module.version != 2 or module.entry is not None or module.relocations or module.imports
+           for module in (process, services)):
+        raise RuntimeError("the guest catalog programs must be independent entryless V2 payloads")
+    identity = process_exports["process_guest_id"]
+    actual = process.code[:process_exports["process_guest_end"]]
+    oracle = assemble_raw(
+        '.raw\n.entry uefi_entry\nuefi_entry:\n'
+        '.include "kernel/process-guest-profile.inc"\n.include "kernel/process-guest.inc"\n',
+        include_pack=pack,
+    )
+    if (process_exports["process_guest_start"] != 0 or identity + 4 != len(actual)
+            or actual != oracle or actual[identity:] != bytes(4)):
+        raise RuntimeError("the guest process probe changed its code or identity word")
+    spans = {"process_guest_start": actual}
+    offset = 0
+    for name in SERVICE_NAMES:
+        start, end = (service_exports[f"{name}_{edge}"] for edge in ("start", "end"))
+        if start != offset or not start < end <= len(services.code):
+            raise RuntimeError(f"invalid guest span for {name}")
+        spans[f"{name}_start"] = services.code[start:end]
+        offset = end
+    if offset != len(services.code):
+        raise RuntimeError("the guest service module has bytes outside the catalog spans")
+    return spans, identity
+
+
+def replace_include(source, original, replacement):
+    directive = f'.include "{original}"'
+    if source.count(directive) != 1:
+        raise RuntimeError(f"expected one include of {original}")
+    return source.replace(directive, f'.include "{replacement.resolve()}"')
+
+
+def boot_services(configuration, scratch, clang, efi, timeout, deny, spans, identity, run_guest, verify_output):
+    scratch.mkdir()
+    process = scratch / "process.bin"
+    process.write_bytes(spans["process_guest_start"])
+    process_definition = scratch / "process-guest.inc"
+    process_definition.write_text(
+        f'process_guest_start:\n    .incbin "{process}", 0, {identity}\n'
+        f'process_guest_id:\n    .incbin "{process}", {identity}, 4\nprocess_guest_end:\n'
+    )
+    wrapper = scratch / "process.inc"
+    wrapper.write_text(replace_include((ROOT / "kernel/process.inc").read_text(),
+                                       "kernel/process-guest.inc", process_definition))
+
+    assembly = []
+    for name in SERVICE_NAMES:
+        payload = scratch / f"{name}.bin"
+        payload.write_bytes(spans[f"{name}_start"])
+        assembly.extend((f"{name}_start:", f'    .incbin "{payload}"', f"{name}_end:"))
+    services = scratch / "init.inc"
+    services.write_text("\n".join(assembly) + "\n")
+    entry = scratch / "guest-services.s"
+    source = replace_include((ROOT / "kernel/entry.s").read_text(), "kernel/process.inc", wrapper)
+    entry.write_text(replace_include(source, "userland/init.inc", services))
+    kernel = assemble(entry, clang, scratch.parent, deny_volume_exec=deny)
+    positions = coff_symbols((scratch.parent / "guest-services.obj").read_bytes())
+    for start, raw in spans.items():
+        end = start.removesuffix("_start") + "_end"
+        if kernel[positions[start]:positions[end]] != raw:
+            raise RuntimeError(f"runtime image did not retain the exact guest span for {start}")
+    if positions["process_guest_id"] - positions["process_guest_start"] != identity:
+        raise RuntimeError("runtime process identity does not point to the guest word")
+
+    disk = scratch / "services.raw"
+    write_disk(disk, efi, kernel, exclusive=True)
+    startup = compile_source((ROOT / "userland/volume-status.iv").read_text())
+    volume = create_directory_volume(DirectorySnapshot((file(2, "service.ivx", startup),), 3))
+    output, _, halted = run_guest(configuration, disk, scratch / "boot", 256, b"INV kernel: idle (CLI/HLT)",
+                                  timeout, data_fixture=volume, data_readonly=True, no_vga=True)
+    if not halted or (b"INV launch: volume executable denied by build policy" in output) != deny:
+        raise RuntimeError("the real scheduler did not complete the expected volume policy profile")
+    verify_output(output, True, volume_program=not deny)
+    return output
+
+
+def check_profile(configuration, scratch, console, clang, timeout, evidence, efi, tools, *,
+                  deny, run_guest, verify_output):
     scratch.mkdir()
     assembler, linker, bundler = tools
     profile = "deny" if deny else "allow"
-    success = f"INV launch IVKO v2: exact catalog and {profile} profile passed".encode("ascii")
+    success = f"INV launch IVKO v2: source-built catalog and {profile} profile passed".encode("ascii")
     bootstrap = assemble_kernel(clang, scratch, deny_volume_exec=deny)
     symbols = coff_symbols((scratch / "entry.obj").read_bytes())
-    pack = probe_pack(bootstrap, symbols, deny, success)
+    pack = probe_pack(deny, success)
+    services = init_pack(deny)
     inputs = (
         NOTE_DIRECTORY, file(3, "assembler.ivx", assembler), file(4, "bundler.ivx", bundler),
-        file(5, "linker.ivx", linker), file(6, "kernel.pack", pack),
+        file(5, "linker.ivx", linker), file(6, "kernel.pack", pack), file(7, "init.pack", services),
         *(file(index, f"{name}.asm", (ROOT / "language/examples" / source).read_bytes())
-          for index, (name, source) in enumerate(SOURCE_FILES, 7)),
+          for index, (name, source) in enumerate(SOURCE_FILES, 8)),
     )
     names = tuple(f"{name}.ivko" for name, _ in SOURCE_FILES)
-    names += ("pair.ivkb", "trio.ivkb", "modules.ivkb", "kernel.bin")
-    outputs = tuple(file(index, name, PRIOR, parent=2) for index, name in enumerate(names, 12))
+    names += (*(f"{name}.ivkb" for name in ARCHIVES), "kernel.bin")
+    outputs = tuple(file(index, name, PRIOR, parent=2) for index, name in enumerate(names, 14))
     chain = scratch / "chain"
     saved, trace = v6_session(configuration, chain, console, inputs + outputs, [
-        *(run("assembler", f"{name}.asm", f"/notes/{name}.ivko", "kernel.pack") for name, _ in SOURCE_FILES),
+        *(run("assembler", f"{name}.asm", f"/notes/{name}.ivko",
+               "init.pack" if name == "init" else "kernel.pack") for name, _ in SOURCE_FILES),
         run("bundler", "/notes/unit.ivko", "/notes/pair.ivkb", "/notes/validator.ivko"),
-        run("bundler", "/notes/pair.ivkb", "/notes/trio.ivkb", "/notes/serial.ivko"),
-        run("bundler", "/notes/trio.ivkb", "/notes/modules.ivkb", "/notes/support.ivko"),
+        *(run("bundler", f"/notes/{left}.ivkb", f"/notes/{right}.ivkb", f"/notes/{member}.ivko")
+          for left, right, member in zip(ARCHIVES[:-1], ARCHIVES[1:], ("serial", "process", "init"), strict=True)),
         run("linker", "/notes/head.ivko", "/notes/kernel.bin", "/notes/modules.ivkb"),
-    ], 10, timeout)
-    artifacts = tuple(saved.lookup(f"/notes/{name}").data for name in names)
-    head, unit, validator, serial, support, pair, trio, archive, image = artifacts
-    members = (unit, validator, serial, support)
-    expected = inputs + tuple(replace(entry, data=data) for entry, data in zip(outputs, artifacts, strict=True))
+    ], 12, timeout)
+    artifacts = {name: saved.lookup(f"/notes/{name}").data for name in names}
+    head, unit, validator, serial, process, init, archive, image = (
+        artifacts[name] for name in ("head.ivko", "unit.ivko", "validator.ivko", "serial.ivko",
+                                     "process.ivko", "init.ivko", "modules.ivkb", "kernel.bin"))
+    members = (unit, validator, serial, process, init)
+    expected = inputs + tuple(replace(entry, data=artifacts[entry.name]) for entry in outputs)
     if (saved != Snapshot(expected, outputs[-1].object_id + 1)
-            or pair != encode_bundle(members[:2]) or trio != encode_bundle(members[:3])
-            or archive != encode_bundle(members) or image != link_ivko(head, archive)):
+            or any(artifacts[f"{name}.ivkb"] != encode_bundle(members[:count])
+                   for count, name in enumerate(ARCHIVES, 2))
+            or image != link_ivko(head, archive)):
         raise RuntimeError("the V6 native launch chain changed unrelated data or differs from the hosted linker")
     launch = decode_ivko(unit)
     counts = tuple(sum(fixup.kind == kind for fixup in launch.relocations) for kind in Kind)
@@ -177,18 +277,23 @@ def check_profile(configuration, scratch, console, clang, timeout, evidence, efi
         raise RuntimeError("the original catalog did not assemble as the expected 18 typed relocations")
     verify_unit(validator, pack)
     verify_serial(serial, pack)
-    verify_catalog(bootstrap, symbols, head, archive, image)
+    spans, identity = program_spans(process, init, pack)
+    verify_catalog(bootstrap, symbols, head, archive, image, spans)
+    runtime_trace = boot_services(configuration, scratch / "services", clang, efi, timeout, deny,
+                                  spans, identity, run_guest, verify_output)
     boot_trace = boot_probe(configuration, scratch / "boot", efi, image, timeout, success)
     if evidence:
         evidence.mkdir(parents=True, exist_ok=True)
-        files = dict(zip(names, artifacts, strict=True))
-        files.update({"pack": pack, "trace.txt": trace + boot_trace,
+        files = dict(artifacts)
+        files.update({"pack": pack, "init.pack": services, "trace.txt": trace + boot_trace,
+                      "services.txt": runtime_trace,
                       "seed.raw": (chain / "source.raw").read_bytes(), "export.raw": (chain / "export.raw").read_bytes()})
         for name, data in files.items():
             (evidence / f"native-launch-{profile}-{name}").write_bytes(data)
 
 
-def check_native_launch(configuration, scratch, console, clang, timeout, evidence, *, efi=None):
+def check_native_launch(configuration, scratch, console, clang, timeout, evidence, *,
+                        run_guest, verify_output, efi=None):
     scratch.mkdir()
     if efi is None:
         _, prior = recover_volume((scratch.parent / "native-boot/chain/export.raw").read_bytes())
@@ -200,5 +305,5 @@ def check_native_launch(configuration, scratch, console, clang, timeout, evidenc
     tools = (assembler, linker, bundler.read_bytes())
     for deny in (False, True):
         check_profile(configuration, scratch / ("deny" if deny else "allow"), console, clang, timeout, evidence,
-                      efi, tools, deny=deny)
-    print("PASS native V2 builds and boots the original launch catalog under both volume policies", flush=True)
+                      efi, tools, deny=deny, run_guest=run_guest, verify_output=verify_output)
+    print("PASS native V2 builds every launch catalog program and runs the process and init services under both volume policies", flush=True)
