@@ -57,7 +57,8 @@ REGISTER_OPS = {
 }
 ALU_IMMEDIATE_GROUPS = {"add": 0, "or": 1, "and": 4, "sub": 5, "xor": 6, "cmp": 7}
 ALU_IMMEDIATE_EXTENSIONS = frozenset(ALU_IMMEDIATE_GROUPS.values())
-ALU_IMMEDIATE_BYTES = {0x81: 4, 0x83: 1, 0xf7: 4}
+RM_IMMEDIATE_BYTES = {0x81: 4, 0x83: 1, 0xc7: 4, 0xf7: 4}
+MEMORY_WIDTHS = {"dword": 32, "qword": 64}
 MEMORY_OPS = {"mov": (0x89, 0x8b), "cmp": (0x39, 0x3b), "lea": (None, 0x8d)}
 STACK_OPS = {"push": 0x50, "pop": 0x58}
 FIXED_OPS = {"nop": b"\x90", "ret": b"\xc3", "ud2": b"\x0f\x0b"}
@@ -214,7 +215,9 @@ def register_instruction(op, destination, source, constants):
         if op == "mov":
             value = operand_value(source, width, constants) & ((1 << width) - 1)
             return rex(width, 0, dest) + bytes((0xb8 | (dest & 7),)) + value.to_bytes(width // 8, "little")
-        return alu_immediate_instruction(op, width, dest, source, constants)
+        opcode, extension, payload = rm_immediate(op, width, source, constants)
+        modrm = 0xc0 | (extension << 3) | (dest & 7)
+        return rex(width, 0, dest) + bytes((opcode, modrm)) + payload
     if op == "mov" and source.lower() not in REGISTERS:
         raise AssemblyError(f"expected a register or integer literal, got {source!r}")
     source_width, src = register(source)
@@ -224,20 +227,18 @@ def register_instruction(op, destination, source, constants):
     return rex(width, src, dest) + bytes((REGISTER_OPS[op], modrm))
 
 
-def alu_immediate_instruction(op, width, reg, source, constants):
+def rm_immediate(op, width, source, constants):
     value = operand_value(source, 32, constants)
     if value >= 1 << 31:
         if width == 64:
-            raise AssemblyError("64-bit register requires a signed 32-bit immediate")
+            raise AssemblyError("64-bit operand requires a signed 32-bit immediate")
         value -= 1 << 32
-    modrm = 0xc0 | (reg & 7)
-    if op == "test":
-        opcode = 0xf7
+    if op in ("mov", "test"):
+        opcode, extension = (0xc7 if op == "mov" else 0xf7), 0
     else:
-        modrm |= ALU_IMMEDIATE_GROUPS[op] << 3
+        extension = ALU_IMMEDIATE_GROUPS[op]
         opcode = 0x83 if -128 <= value <= 127 else 0x81
-    payload = value.to_bytes(ALU_IMMEDIATE_BYTES[opcode], "little", signed=True)
-    return rex(width, 0, reg) + bytes((opcode, modrm)) + payload
+    return opcode, extension, value.to_bytes(RM_IMMEDIATE_BYTES[opcode], "little", signed=True)
 
 
 def operand_value(text, width, constants):
@@ -261,7 +262,7 @@ def memory_instruction(op, destination, source, constants):
     if address is None:
         raise AssemblyError(f"invalid memory operand {memory!r}")
     qualifier = address[1]
-    if qualifier and width != {"dword": 32, "qword": 64}[qualifier.lower()]:
+    if qualifier and width != MEMORY_WIDTHS[qualifier.lower()]:
         raise AssemblyError("memory operand width must match its register")
     if relative:
         label = relative[2]
@@ -270,6 +271,21 @@ def memory_instruction(op, destination, source, constants):
         modrm = ((index & 7) << 3) | 5
         return rex(width, index, 0) + bytes((opcode, modrm)), label
 
+    return base_memory_encoding(address, memory, width, index, opcode, constants), None
+
+
+def memory_immediate_instruction(op, memory, source, constants):
+    address = MEMORY.fullmatch(memory)
+    if address is None or address[2].lower() == "rip":
+        raise AssemblyError("memory immediate requires base-register addressing")
+    if address[1] is None:
+        raise AssemblyError("memory immediate requires dword ptr or qword ptr")
+    width = MEMORY_WIDTHS[address[1].lower()]
+    opcode, extension, payload = rm_immediate(op, width, source, constants)
+    return base_memory_encoding(address, memory, width, extension, opcode, constants) + payload
+
+
+def base_memory_encoding(address, memory, width, reg_field, opcode, constants):
     _, base_text, index_text, scale_text, sign, term = address.groups()
     # An unscaled name after the base can be an index or a displacement.
     if index_text in constants and scale_text is None and term is None:
@@ -310,8 +326,8 @@ def memory_instruction(op, destination, source, constants):
     elif base_field == 4:
         sib = b"\x24"
     rm = 4 if sib else base_field
-    modrm = (mode << 6) | ((index & 7) << 3) | rm
-    return rex(width, index, base, sib_index) + bytes((opcode, modrm)) + sib + displacement_bytes, None
+    modrm = (mode << 6) | ((reg_field & 7) << 3) | rm
+    return rex(width, reg_field, base, sib_index) + bytes((opcode, modrm)) + sib + displacement_bytes
 
 
 def label_name(text):
@@ -329,6 +345,9 @@ def emit(op, operands, code, fixups, line, constants):
     if op in FIXED_OPS:
         require_operands(op, operands, 0)
         code.extend(FIXED_OPS[op])
+    elif (op in REGISTER_OPS and len(operands) == 2 and "[" in operands[0]
+          and (INTEGER.fullmatch(operands[1]) or operands[1] in constants)):
+        code.extend(memory_immediate_instruction(op, *operands, constants))
     elif op in MEMORY_OPS and (op == "lea" or any("[" in operand for operand in operands)):
         require_operands(op, operands, 2)
         encoding, label = memory_instruction(op, *operands, constants)
@@ -363,6 +382,7 @@ def emit(op, operands, code, fixups, line, constants):
 
 REGISTER_ENCODINGS = frozenset(REGISTER_OPS.values())
 MEMORY_ENCODINGS = frozenset(code for pair in MEMORY_OPS.values() for code in pair if code is not None)
+MEMORY_OPERAND_ENCODINGS = MEMORY_ENCODINGS | RM_IMMEDIATE_BYTES.keys()
 BRANCH_ENCODINGS = frozenset(BRANCH_OPS.values())
 FIXED_ENCODINGS = frozenset(FIXED_OPS.values()) | {b"\xcd\x80"}
 
@@ -402,18 +422,26 @@ def memory_instruction_end(code, opcode, start, prefix):
     return end, None
 
 
-def alu_immediate_end(code, opcode, start, prefix):
+def rm_immediate_end(code, opcode, start, prefix):
     first = code[opcode]
-    end = opcode + 2 + ALU_IMMEDIATE_BYTES[first]
-    if end > len(code):
+    immediate_start = opcode + 2
+    if immediate_start > len(code):
         raise AssemblyError(f"truncated instruction at code offset {start}")
     modrm = code[opcode + 1]
     extension = (modrm >> 3) & 7
-    allowed = {0} if first == 0xf7 else ALU_IMMEDIATE_EXTENSIONS
-    if prefix & 6 or modrm < 0xc0 or extension not in allowed:
-        raise AssemblyError(f"invalid register immediate encoding at code offset {start}")
-    if first == 0x81 and -128 <= int.from_bytes(code[opcode + 2:end], "little", signed=True) <= 127:
-        raise AssemblyError(f"noncanonical register immediate at code offset {start}")
+    register_operand = modrm >= 0xc0
+    allowed = {0} if first in (0xc7, 0xf7) else ALU_IMMEDIATE_EXTENSIONS
+    if prefix & 4 or extension not in allowed or (first == 0xc7 and register_operand):
+        raise AssemblyError(f"invalid immediate encoding at code offset {start}")
+    if not register_operand:
+        immediate_start, relocation = memory_instruction_end(code, opcode, start, prefix)
+        if relocation is not None:
+            raise AssemblyError(f"RIP-relative memory immediate at code offset {start}")
+    end = immediate_start + RM_IMMEDIATE_BYTES[first]
+    if end > len(code):
+        raise AssemblyError(f"truncated instruction at code offset {start}")
+    if first == 0x81 and -128 <= int.from_bytes(code[immediate_start:end], "little", signed=True) <= 127:
+        raise AssemblyError(f"noncanonical immediate at code offset {start}")
     return end
 
 
@@ -434,7 +462,7 @@ def instruction_layout(code):
         first = code[opcode]
         one = code[opcode:opcode + 1]
         two = code[opcode:opcode + 2]
-        if prefix & 2 and (first not in MEMORY_ENCODINGS or len(two) != 2 or two[1] >= 0xc0):
+        if prefix & 2 and (first not in MEMORY_OPERAND_ENCODINGS or len(two) != 2 or two[1] >= 0xc0):
             raise AssemblyError(f"invalid index extension at code offset {start}")
         if first in REGISTER_ENCODINGS and len(two) == 2 and two[1] >= 0xc0:
             end = opcode + 2
@@ -442,8 +470,8 @@ def instruction_layout(code):
             end, displacement = memory_instruction_end(code, opcode, start, prefix)
             if displacement is not None:
                 displacements.add(displacement)
-        elif first in ALU_IMMEDIATE_BYTES:
-            end = alu_immediate_end(code, opcode, start, prefix)
+        elif first in RM_IMMEDIATE_BYTES:
+            end = rm_immediate_end(code, opcode, start, prefix)
         elif 0xb8 <= first <= 0xbf and not (prefix & 4):
             end = opcode + 1 + (8 if prefix & 8 else 4)
         elif 0x50 <= first <= 0x5f and prefix in (0, 0x41):

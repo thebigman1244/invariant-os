@@ -101,7 +101,7 @@ reject:
 
 
 BAD_SOURCES = {
-    "memory.asm": "add dword ptr [r12],1",
+    "memory.asm": "add [r12],1",
     "positive.asm": "cmp rax,0x80000000",
     "negative.asm": "test r10,-2147483649",
     "dword.asm": "or r10d,0x100000000",

@@ -111,10 +111,10 @@ the same width.
 
 | Instructions | Operands |
 | --- | --- |
-| `mov` | Two registers of the same width, a register and an integer literal or named constant, or a register and a memory operand in either order |
-| `cmp` | Two registers of the same width, a register and an immediate, or a register and a memory operand in either order |
+| `mov` | Two registers of the same width, a register and a memory operand in either order, or a register or qualified memory destination and an immediate |
+| `cmp` | Two registers of the same width, a register and a memory operand in either order, or a register or qualified memory destination and an immediate |
 | `lea` | A 32-bit or 64-bit destination register and a memory operand |
-| `add`, `sub`, `and`, `or`, `xor`, `test` | Two registers of the same width or a register and an immediate |
+| `add`, `sub`, `and`, `or`, `xor`, `test` | Two registers of the same width, or a register or qualified memory destination and an immediate |
 | `push`, `pop` | One 64-bit register |
 | `jmp`, `call`, `je`, `jne`, `jl`, `jle`, `jg`, `jge`, `jb`, `jbe`, `ja`, `jae`, `jo`, `jno` | A direct label |
 | `int` | The syscall vector `0x80` as a literal or named constant |
@@ -130,12 +130,12 @@ Negative values are stored in two's complement. Arithmetic and stack use
 follow x86-64 behavior and are the assembly programmer's responsibility.
 
 For arithmetic, bitwise operations, comparisons, and `test`, an
-immediate can be a literal or an earlier constant. A 32-bit register
-accepts a signed or unsigned 32-bit value. A 64-bit register accepts a
+immediate can be a literal or an earlier constant. A 32-bit destination
+accepts a signed or unsigned 32-bit value. A 64-bit destination accepts a
 signed 32-bit value that the CPU sign-extends. The assembler emits an
 8-bit immediate when sign extension produces the same operand, and
-otherwise emits a 32-bit immediate. The `test` instruction always uses
-a 32-bit immediate. These forms take a register destination.
+otherwise emits a 32-bit immediate. `test` and memory-immediate `mov`
+always use a 32-bit immediate.
 
 ### Named constants
 
@@ -199,6 +199,11 @@ accepts a case-sensitive local label or a declared IVXO import. The
 assembler selects the shortest valid encoding and the linker checks
 instruction boundaries before resolving relocations.
 
+When the source is an immediate, qualify the memory destination with
+`dword ptr` or `qword ptr`. These instructions accept a base register,
+an optional scaled index, and a signed displacement. RIP-relative
+immediate destinations and byte or word widths are pending.
+
 ```asm
 mov rax, [r13]
 mov qword ptr [rsp - 8], rax
@@ -207,6 +212,9 @@ lea rsi, [r12 + 4096]
 mov edx, dword ptr [r13 + rcx * 4]
 lea r8, [rbp + r12 * 8 - 128]
 lea r13, [rip + status_address]
+mov qword ptr [r12 + 8], 0
+cmp dword ptr [r13 + r9 * 4], 73
+test dword ptr [r15 - 128], 0x80000000
 ```
 
 The conditional aliases `jz`, `jnz`, `jc`, and `jnc` encode the same

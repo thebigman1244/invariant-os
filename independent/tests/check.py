@@ -42,6 +42,7 @@ from native_functions_qemu import check_native_functions
 from native_indexed_qemu import check_native_indexed
 from native_install_qemu import check_native_install
 from native_linker_qemu import check_native_linker
+from native_memory_alu_qemu import check_native_memory_alu
 from native_memory_qemu import check_native_memory
 from native_rip_qemu import check_native_rip
 from output_qemu import check_output
@@ -726,6 +727,8 @@ def main():
                                    clang, args.timeout, args.evidence_dir)
             check_native_alu(configuration, scratch / "native-alu", console_image,
                              clang, args.timeout, args.evidence_dir)
+            check_native_memory_alu(configuration, scratch / "native-memory-alu", console_image,
+                                    clang, args.timeout, args.evidence_dir)
             check_native_compiler(configuration, scratch / "native-compiler", console_image,
                                   clang, args.timeout, args.evidence_dir)
             check_native_functions(configuration, scratch / "native-compiler-functions", console_image,

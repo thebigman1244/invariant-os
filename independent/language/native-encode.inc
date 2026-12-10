@@ -162,27 +162,58 @@ native_encode:
 .Lencode_left_memory:
     cmp r13b, 0x89
     je .Lencode_parse_left_memory
-    cmp r13b, 0x39
-    jne .Lencode_bad
+    test r13d, 0xff00
+    jz .Lencode_bad
 .Lencode_parse_left_memory:
     call native_memory
     jc .Lencode_bad
     # Keep operands beyond the space reserved for the encoded instruction.
-    mov [rsp + 12], eax
-    mov [rsp + 16], edx
-    mov [rsp + 20], ecx
-    mov [rsp + 24], r8d
+    mov [rsp + NAS_INSTRUCTION_BYTES], eax
+    mov [rsp + NAS_INSTRUCTION_BYTES + 4], edx
+    mov [rsp + NAS_INSTRUCTION_BYTES + 8], ecx
+    mov [rsp + NAS_INSTRUCTION_BYTES + 12], r8d
     mov rdi, r14
     mov rsi, r15
     call native_trim
     call native_register
-    jc .Lencode_bad
+    jc .Lencode_memory_literal
+    cmp r13b, 0x89
+    je .Lencode_memory_register
+    cmp r13b, 0x39
+    jne .Lencode_bad
+.Lencode_memory_register:
     mov r12d, eax
-    mov eax, [rsp + 12]
-    mov edx, [rsp + 16]
-    mov ecx, [rsp + 20]
-    mov r8d, [rsp + 24]
+    mov eax, [rsp + NAS_INSTRUCTION_BYTES]
+    mov edx, [rsp + NAS_INSTRUCTION_BYTES + 4]
+    mov ecx, [rsp + NAS_INSTRUCTION_BYTES + 8]
+    mov r8d, [rsp + NAS_INSTRUCTION_BYTES + 12]
     jmp .Lencode_memory
+
+.Lencode_memory_literal:
+    # The memory width and a non-RIP base are required for immediates.
+    test dword ptr [rsp + NAS_INSTRUCTION_BYTES], NAS_MEM_RIP
+    jnz .Lencode_bad
+    mov ecx, [rsp + NAS_INSTRUCTION_BYTES + 8]
+    test ecx, ecx
+    jz .Lencode_bad
+
+    # Reuse the memory encoder with the opcode extension as its reg
+    # field. Only the width bit can contribute to REX from this field.
+    mov r12d, r13d
+    shr r12d, 11
+    and r12d, 7
+    cmp ecx, 64
+    jne .Lencode_memory_prepare_literal
+    or r12d, 16
+.Lencode_memory_prepare_literal:
+    call .Lencode_prepare_imm32
+    jc .Lencode_bad
+    mov eax, [rsp + NAS_INSTRUCTION_BYTES]
+    mov edx, [rsp + NAS_INSTRUCTION_BYTES + 4]
+    mov ecx, [rsp + NAS_INSTRUCTION_BYTES + 8]
+    call native_emit_memory
+    jc .Lencode_bad
+    jmp .Lencode_store_imm32
 
 .Lencode_right_nonregister:
     cmp r13b, 0x89
@@ -251,54 +282,27 @@ native_encode:
 .Lencode_alu_literal:
     test r13d, 0xff00
     jz .Lencode_bad
-    call native_operand_value
+    call .Lencode_prepare_imm32
     jc .Lencode_bad
-
-    # Negative magnitudes must fit an i32 in either width. Positive
-    # literals may use all 32 bits only for a 32-bit destination.
-    test edx, edx
-    jz .Lencode_alu_positive
-    mov r8d, 0x80000000
-    cmp rax, r8
-    ja .Lencode_bad
-    neg eax
-    jmp .Lencode_alu_emit
-.Lencode_alu_positive:
-    mov r8d, 0xffffffff
-    test r12d, 16
-    jz .Lencode_alu_positive_limit
-    shr r8d, 1
-.Lencode_alu_positive_limit:
-    cmp rax, r8
-    ja .Lencode_bad
-.Lencode_alu_emit:
-    mov r14d, eax
     mov edi, r12d
     xor esi, esi
     call native_rex
-
     mov eax, r13d
     shr eax, 8
     and r12d, 7
     or eax, r12d
+    mov [rbx], r13b
     mov [rbx + 1], al
-    cmp r13b, 0x85
-    je .Lencode_test_literal
-    movsx eax, r14b
-    cmp eax, r14d
-    jne .Lencode_alu_dword
-    mov byte ptr [rbx], 0x83
-    mov [rbx + 2], r14b
-    add rbx, 3
+    add rbx, 2
+.Lencode_store_imm32:
+    cmp r13b, 0x83
+    jne .Lencode_store_imm32_full
+    mov [rbx], r14b
+    inc rbx
     jmp .Lencode_done
-.Lencode_alu_dword:
-    mov byte ptr [rbx], 0x81
-    jmp .Lencode_store_alu_dword
-.Lencode_test_literal:
-    mov byte ptr [rbx], 0xf7
-.Lencode_store_alu_dword:
-    mov [rbx + 2], r14d
-    add rbx, 6
+.Lencode_store_imm32_full:
+    mov [rbx], r14d
+    add rbx, 4
 .Lencode_done:
     mov rax, rbx
     sub rax, rsp
@@ -324,6 +328,51 @@ native_encode:
     pop r12
     pop rbp
     pop rbx
+    ret
+
+# Read and validate an immediate with R12 bit 4 selecting a qword.
+# Preserve the opcode extension while selecting the opcode in R13B.
+# On success, R14D holds the bits to emit after the ModRM/address.
+.Lencode_prepare_imm32:
+    call native_operand_value
+    jc .Lencode_imm32_bad
+    test edx, edx
+    jz .Lencode_imm32_positive
+    mov r8d, 0x80000000
+    cmp rax, r8
+    ja .Lencode_imm32_bad
+    neg eax
+    jmp .Lencode_imm32_opcode
+.Lencode_imm32_positive:
+    mov r8d, 0xffffffff
+    test r12d, 16
+    jz .Lencode_imm32_limit
+    shr r8d, 1
+.Lencode_imm32_limit:
+    cmp rax, r8
+    ja .Lencode_imm32_bad
+.Lencode_imm32_opcode:
+    mov r14d, eax
+    cmp r13b, 0x89
+    je .Lencode_imm32_mov
+    cmp r13b, 0x85
+    je .Lencode_imm32_test
+    mov r13b, 0x81
+    movsx eax, r14b
+    cmp eax, r14d
+    jne .Lencode_imm32_ok
+    mov r13b, 0x83
+    jmp .Lencode_imm32_ok
+.Lencode_imm32_mov:
+    mov r13b, 0xc7
+    jmp .Lencode_imm32_ok
+.Lencode_imm32_test:
+    mov r13b, 0xf7
+.Lencode_imm32_ok:
+    clc
+    ret
+.Lencode_imm32_bad:
+    stc
     ret
 
 # RDI is the encoded r/m operand and RSI the reg field. The indexed entry
