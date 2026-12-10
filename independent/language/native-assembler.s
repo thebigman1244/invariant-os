@@ -15,6 +15,7 @@
 .equ NAS_EXT_CODE, NAS_OUTPUT + 20
 .equ NAS_OBJECT_CODE, NAS_OUTPUT + 28
 .equ NAS_INSTRUCTION_BYTES, 12  # REX, opcode, ModRM, SIB, disp32, imm32
+.equ NAS_MEM_HAS_INDEX, 1 << 10
 .equ NAS_MEM_RIP, 1 << 11
 .equ NAS_LABEL_LIMIT, 64
 .equ NAS_LABEL_STRIDE, 16
@@ -85,6 +86,18 @@
 .equ NAS_INCLUDE_SELECTED, NAS_INCLUDE_TEXT + 4
 .equ NAS_INCLUDE_FRAMES, NAS_INCLUDE_SELECTED + 4  # end and record, each dword
 .equ NAS_INCLUDE_SCRATCH, NAS_INCLUDE_FRAMES + (NAS_INCLUDE_DEPTH_LIMIT + 1) * 8
+# Macro expansion and declaration collection use the table at different times.
+.equ NAS_MACRO_COUNT, NAS_DECLARATIONS
+.equ NAS_MACRO_EXPANSIONS, NAS_MACRO_COUNT + 4
+.equ NAS_MACRO_TABLE, NAS_MACRO_EXPANSIONS + 4
+.equ NAS_MACRO_STRIDE, 64
+.equ NAS_MACRO_LIMIT, 8
+.equ NAS_MACRO_EXPANSION_LIMIT, 128
+.equ NAS_MACRO_TEXT, NAS_MACRO_TABLE + NAS_MACRO_LIMIT * NAS_MACRO_STRIDE
+.equ NAS_MACRO_TEXT_BYTES, 512
+.if NAS_MACRO_TEXT + NAS_MACRO_TEXT_BYTES > NAS_CONSTANTS
+    .error "native macro workspace exceeds the unused declaration table"
+.endif
 .if NAS_INCLUDE_SCRATCH + NAS_INCLUDE_PATH_BYTES > NAS_DECLARATIONS
     .error "native include workspace exceeds the unused label table"
 .endif
@@ -309,6 +322,8 @@ native_expand_include:
     mov dword ptr [r12 + NAS_INCLUDE_PACK_COUNT], 0
     mov dword ptr [r12 + NAS_INCLUDE_DEPTH], 0
     mov dword ptr [r12 + NAS_INCLUDE_EXPANSIONS], 0
+    mov dword ptr [r12 + NAS_MACRO_COUNT], 0
+    mov dword ptr [r12 + NAS_MACRO_EXPANSIONS], 0
     mov [r12 + NAS_INCLUDE_FRAMES], r14d
 .Linclude_find_line:
     cmp r13, r14
@@ -325,11 +340,41 @@ native_expand_include:
     call native_read_line
     cmp rdi, rsi
     je .Linclude_find_line
+    mov r8d, 1
+    call native_macro_block
+    jc .Linclude_prepass_invalid
+    test eax, eax
+    jnz .Linclude_find_line
     call native_condition_line
     jc .Linclude_prepass_invalid
     test eax, eax
     jnz .Linclude_find_line
 
+    mov [rsp], rsi
+    call native_macro_token
+    mov rsi, rdx
+    call native_macro_find
+    mov rsi, [rsp]
+    jc .Linclude_directive
+    cmp dword ptr [r12 + NAS_MACRO_EXPANSIONS], NAS_MACRO_EXPANSION_LIMIT
+    jae .Linclude_prepass_invalid
+    inc dword ptr [r12 + NAS_MACRO_EXPANSIONS]
+    mov esi, [r10 + 4]
+    sub esi, [r10]
+    add rdi, rsi
+    mov rsi, [rsp]
+    call native_macro_expand
+    jc .Linclude_prepass_invalid
+    mov dword ptr [r12 + NAS_INCLUDE_SELECTED], -1
+    cmp r13, r14
+    jae .Linclude_splice
+    cmp byte ptr [r13 - 1], 13
+    jne .Linclude_splice
+    cmp byte ptr [r13], 10
+    jne .Linclude_splice
+    inc r13
+    jmp .Linclude_splice
+.Linclude_directive:
     lea rax, [rdi + 8]
     cmp rax, rsi
     jae .Linclude_consider_equ
@@ -473,12 +518,17 @@ native_expand_include:
     add [r12 + NAS_INCLUDE_FRAMES + rax * 8], r8d
     dec eax
     jns .Linclude_update_frames
+    cmp dword ptr [r12 + NAS_INCLUDE_SELECTED], -1
+    je .Linclude_macro_splice
     inc edx
     mov [r12 + NAS_INCLUDE_DEPTH], edx
     mov [r12 + NAS_INCLUDE_FRAMES + rdx * 8], edi
     mov eax, [r12 + NAS_INCLUDE_SELECTED]
     mov [r12 + NAS_INCLUDE_FRAMES + rdx * 8 + 4], eax
     mov r14, rdi
+    jmp .Linclude_move_suffix
+.Linclude_macro_splice:
+    mov r14d, [r12 + NAS_INCLUDE_FRAMES + rdx * 8]
 .Linclude_move_suffix:
     mov rsi, r13
     cmp rdi, rsi
@@ -502,6 +552,8 @@ native_expand_include:
     mov byte ptr [rdi], 10
 .Linclude_resume:
     mov r13, rbp
+    cmp dword ptr [r12 + NAS_INCLUDE_SELECTED], -1
+    cmove r13, rdi
     jmp .Linclude_find_line
 .Linclude_consider_equ:
     call native_include_definition
@@ -520,6 +572,478 @@ native_expand_include:
     ret
 .Linclude_invalid:
     stc
+    ret
+
+# Split a horizontal token at whitespace or comma. RDX is its end.
+native_macro_token:
+    mov rdx, rdi
+.Lmacro_token_next:
+    cmp rdx, rsi
+    jae .Lmacro_token_done
+    mov al, [rdx]
+    cmp al, ' '
+    je .Lmacro_token_done
+    cmp al, 9
+    je .Lmacro_token_done
+    cmp al, ','
+    je .Lmacro_token_done
+    inc rdx
+    jmp .Lmacro_token_next
+.Lmacro_token_done:
+    ret
+
+# Find .macro/.endm even in a dormant conditional arm. RAX is the
+# operand start, EDX is 1 for .macro, 2 for .endm, or zero otherwise.
+native_macro_control:
+    xor edx, edx
+    cmp byte ptr [rdi], '.'
+    jne .Lmacro_control_return
+    push rdi
+    push rsi
+    sub rsp, 8
+    inc rdi
+    call native_macro_token
+    mov [rsp], rdx
+    cmp rdx, rsi
+    jae .Lmacro_control_key
+    cmp byte ptr [rdx], ','
+    je .Lmacro_control_unknown
+.Lmacro_control_key:
+    mov rsi, rdx
+    call native_mnemonic_key
+    jc .Lmacro_control_unknown
+    mov edx, 1
+    movabs rcx, 0x6f7263616d  # macro
+    cmp rax, rcx
+    je .Lmacro_control_known
+    inc edx
+    cmp eax, 0x6d646e65  # endm
+    jne .Lmacro_control_unknown
+.Lmacro_control_known:
+    # Key packing zero-pads. An embedded NUL cannot end a directive.
+    mov rax, [rsp]
+    sub rax, [rsp + 16]
+    mov ecx, 7
+    sub ecx, edx
+    cmp eax, ecx
+    je .Lmacro_control_restore
+.Lmacro_control_unknown:
+    xor edx, edx
+.Lmacro_control_restore:
+    pop rax
+    pop rsi
+    pop rdi
+.Lmacro_control_return:
+    ret
+
+# Exact case-sensitive match. R10 points to the selected record.
+native_macro_find:
+    push rdi
+    push rsi
+    mov edx, esi
+    sub edx, edi
+    lea r10, [r12 + NAS_MACRO_TABLE]
+    mov r11d, [r12 + NAS_MACRO_COUNT]
+.Lmacro_find_next:
+    test r11d, r11d
+    jz .Lmacro_find_missing
+    mov esi, [r10]
+    mov ecx, [r10 + 4]
+    sub ecx, esi
+    cmp ecx, edx
+    jne .Lmacro_find_advance
+    mov rdi, [rsp + 8]
+    repe cmpsb
+    je .Lmacro_find_found
+.Lmacro_find_advance:
+    add r10, NAS_MACRO_STRIDE
+    dec r11d
+    jmp .Lmacro_find_next
+.Lmacro_find_missing:
+    stc
+    jmp .Lmacro_find_return
+.Lmacro_find_found:
+    clc
+.Lmacro_find_return:
+    pop rsi
+    pop rdi
+    ret
+
+# Read up to four comma-separated arguments or parameter names. R8
+# points to pairs of counted spans. R9D is nonzero for parameter names.
+native_macro_list:
+    push rbx
+    push rbp
+    push r14
+    push r15
+    sub rsp, 8
+    mov rbx, r8
+    mov ebp, r9d
+    mov r14, rsi
+    xor r15d, r15d
+    call native_trim
+    cmp rdi, rsi
+    je .Lmacro_list_done
+.Lmacro_list_item:
+    cmp r15d, 4
+    jae .Lmacro_list_bad
+    call native_macro_token
+    mov rsi, rdx
+    call native_identifier
+    jc .Lmacro_list_numeric
+    cmp rax, rsi
+    jne .Lmacro_list_bad
+    sub rax, rdi
+    cmp rax, NAS_SYMBOL_BYTES
+    ja .Lmacro_list_bad
+    test ebp, ebp
+    jz .Lmacro_list_record
+    # Names in the same parameter list must be distinct.
+    xor r10d, r10d
+.Lmacro_list_duplicate:
+    cmp r10d, r15d
+    jae .Lmacro_list_record
+    mov eax, [rbx + r10 * 8 + 4]
+    sub eax, [rbx + r10 * 8]
+    mov edx, esi
+    sub edx, edi
+    cmp eax, edx
+    jne .Lmacro_list_next_name
+    mov r8, rdi
+    mov r9, rsi
+    mov edi, [rbx + r10 * 8]
+    mov rsi, r8
+    mov ecx, eax
+    repe cmpsb
+    mov rdi, r8
+    mov rsi, r9
+    je .Lmacro_list_bad
+.Lmacro_list_next_name:
+    inc r10d
+    jmp .Lmacro_list_duplicate
+.Lmacro_list_numeric:
+    test ebp, ebp
+    jnz .Lmacro_list_bad
+    call native_macro_integer
+    jc .Lmacro_list_bad
+.Lmacro_list_record:
+    mov [rbx + r15 * 8], edi
+    mov [rbx + r15 * 8 + 4], esi
+    inc r15d
+    mov rdi, rsi
+    mov rsi, r14
+    call native_trim
+    cmp rdi, rsi
+    je .Lmacro_list_done
+    cmp byte ptr [rdi], ','
+    jne .Lmacro_list_bad
+    inc rdi
+    call native_trim
+    cmp rdi, rsi
+    jb .Lmacro_list_item
+.Lmacro_list_bad:
+    stc
+    jmp .Lmacro_list_return
+.Lmacro_list_done:
+    mov eax, r15d
+    clc
+.Lmacro_list_return:
+    lea rsp, [rsp + 8]
+    pop r15
+    pop r14
+    pop rbp
+    pop rbx
+    ret
+
+# Validate an attached integer token without assigning an operand width.
+native_macro_integer:
+    mov rax, rdi
+    cmp rax, rsi
+    jae .Lmacro_integer_bad
+    cmp byte ptr [rax], '+'
+    je .Lmacro_integer_sign
+    cmp byte ptr [rax], '-'
+    jne .Lmacro_integer_base
+.Lmacro_integer_sign:
+    inc rax
+.Lmacro_integer_base:
+    xor edx, edx
+    lea rcx, [rax + 2]
+    cmp rcx, rsi
+    ja .Lmacro_integer_digits
+    mov cx, [rax]
+    or ch, 32
+    cmp cx, 0x7830
+    jne .Lmacro_integer_digits
+    add rax, 2
+    inc edx
+.Lmacro_integer_digits:
+    cmp rax, rsi
+    jae .Lmacro_integer_bad
+.Lmacro_integer_next:
+    mov cl, [rax]
+    sub cl, '0'
+    cmp cl, 9
+    jbe .Lmacro_integer_advance
+    test edx, edx
+    jz .Lmacro_integer_bad
+    or cl, 32
+    sub cl, 'a' - '0'
+    cmp cl, 5
+    ja .Lmacro_integer_bad
+.Lmacro_integer_advance:
+    inc rax
+    cmp rax, rsi
+    jb .Lmacro_integer_next
+    clc
+    ret
+.Lmacro_integer_bad:
+    stc
+    ret
+
+# Find the formal immediately after a backslash in RDI..RSI. RAX is
+# its exclusive end; R10D is its index. RBP points to the definition.
+native_macro_parameter:
+    sub rsp, 8
+    call native_identifier
+    lea rsp, [rsp + 8]
+    jc .Lmacro_parameter_missing
+    mov edx, eax
+    sub edx, edi
+    mov r11, rdi
+    mov r8, rsi
+    xor r10d, r10d
+.Lmacro_parameter_match:
+    cmp r10d, [rbp + 48]
+    jae .Lmacro_parameter_missing
+    mov esi, [rbp + r10 * 8 + 16]
+    mov ecx, [rbp + r10 * 8 + 20]
+    sub ecx, esi
+    cmp ecx, edx
+    jne .Lmacro_parameter_next
+    mov rdi, r11
+    repe cmpsb
+    je .Lmacro_parameter_found
+.Lmacro_parameter_next:
+    inc r10d
+    jmp .Lmacro_parameter_match
+.Lmacro_parameter_missing:
+    stc
+    ret
+.Lmacro_parameter_found:
+    mov rsi, r8
+    clc
+    ret
+
+# Process a complete definition as one unit. R8D requests registration
+# in the include prepass; both assembly passes just skip its raw lines.
+# Preserve ordinary RDI..RSI lines, and advance R13 over consumed bodies.
+native_macro_block:
+    push rbp
+    push r15
+    sub rsp, 24
+    mov [rsp + 8], rsi
+    mov r15d, r8d
+    call native_macro_control
+    test edx, edx
+    jz .Lmacro_block_ordinary
+    cmp edx, 1
+    jne .Lmacro_block_bad
+    xor ebp, ebp
+    test r15d, r15d
+    jz .Lmacro_body_line
+    mov edx, [r12 + NAS_CONDITION_DEPTH]
+    test edx, edx
+    jz .Lmacro_declare
+    test byte ptr [r12 + NAS_CONDITION_FRAMES + rdx - 1], NAS_CONDITION_ACTIVE
+    jz .Lmacro_body_line
+.Lmacro_declare:
+    mov rdi, rax
+    call native_trim
+    call native_identifier
+    jc .Lmacro_block_bad
+    mov [rsp], rax
+    mov rsi, rax
+    sub rax, rdi
+    cmp rax, NAS_SYMBOL_BYTES
+    ja .Lmacro_block_bad
+    call native_macro_find
+    jnc .Lmacro_block_bad
+    mov ecx, [r12 + NAS_MACRO_COUNT]
+    cmp ecx, NAS_MACRO_LIMIT
+    jae .Lmacro_block_bad
+    shl ecx, 6
+    lea rbp, [r12 + NAS_MACRO_TABLE + rcx]
+    mov [rbp], edi
+    mov [rbp + 4], esi
+    mov [rbp + 8], r13d
+    mov rdi, [rsp]
+    mov rsi, [rsp + 8]
+    cmp rdi, rsi
+    jae .Lmacro_formals
+    cmp byte ptr [rdi], ' '
+    je .Lmacro_formals
+    cmp byte ptr [rdi], 9
+    jne .Lmacro_block_bad
+.Lmacro_formals:
+    lea r8, [rbp + 16]
+    mov r9d, 1
+    call native_macro_list
+    jc .Lmacro_block_bad
+    mov [rbp + 48], eax
+.Lmacro_body_line:
+    cmp r13, r14
+    jae .Lmacro_block_bad
+    mov [rsp], r13
+    call native_read_line
+    cmp rdi, rsi
+    je .Lmacro_body_line
+    call native_macro_control
+    cmp edx, 2
+    je .Lmacro_body_end
+    test edx, edx
+    jnz .Lmacro_block_bad
+    test rbp, rbp
+    jz .Lmacro_body_line
+    # Only known instruction mnemonics may appear in a body.
+    call native_line_label
+    jnc .Lmacro_block_bad
+    call native_macro_token
+    mov [rsp + 8], rsi
+    mov [rsp + 16], rdx
+    cmp rdx, rsi
+    jae .Lmacro_body_identifier
+    cmp byte ptr [rdx], ','
+    je .Lmacro_block_bad
+.Lmacro_body_identifier:
+    mov rsi, rdx
+    call native_identifier
+    jc .Lmacro_block_bad
+    cmp rax, rsi
+    jne .Lmacro_block_bad
+    call native_mnemonic_key
+    jc .Lmacro_block_bad
+    lea rdx, [rip + native_mnemonics]
+.Lmacro_body_mnemonic:
+    cmp qword ptr [rdx], 0
+    je .Lmacro_block_bad
+    cmp rax, [rdx]
+    je .Lmacro_body_operands
+    add rdx, 12
+    jmp .Lmacro_body_mnemonic
+.Lmacro_body_operands:
+    mov rdi, [rsp + 16]
+    mov rsi, [rsp + 8]
+.Lmacro_body_scan:
+    cmp rdi, rsi
+    jae .Lmacro_body_line
+    mov al, [rdi]
+    inc rdi
+    cmp al, 92
+    jne .Lmacro_body_scan
+    call native_macro_parameter
+    jc .Lmacro_block_bad
+    mov rdi, rax
+    jmp .Lmacro_body_scan
+.Lmacro_body_end:
+    mov rdi, rax
+    call native_trim
+    cmp rdi, rsi
+    jne .Lmacro_block_bad
+    test rbp, rbp
+    jz .Lmacro_body_done
+    mov eax, [rsp]
+    mov [rbp + 12], eax
+    inc dword ptr [r12 + NAS_MACRO_COUNT]
+.Lmacro_body_done:
+    mov eax, 1
+    jmp .Lmacro_block_return
+.Lmacro_block_ordinary:
+    xor eax, eax
+.Lmacro_block_return:
+    clc
+    jmp .Lmacro_block_pop
+.Lmacro_block_bad:
+    stc
+.Lmacro_block_pop:
+    lea rsp, [rsp + 24]
+    pop r15
+    pop rbp
+    ret
+
+# Expand one registered macro into fixed scratch. Inputs are R10 record
+# and RDI..RSI operand span. Returns EBX count, EDX scratch start, or CF.
+native_macro_expand:
+    push rbp
+    push r13
+    push r14
+    push r15
+    sub rsp, 56
+    mov rbp, r10
+    lea r8, [rsp]
+    xor r9d, r9d
+    call native_macro_list
+    jc .Lmacro_expand_bad
+    cmp eax, [rbp + 48]
+    jne .Lmacro_expand_bad
+    mov r13d, [rbp + 8]
+    mov r14d, [rbp + 12]
+    lea r15, [r12 + NAS_MACRO_TEXT]
+.Lmacro_expand_line:
+    cmp r13, r14
+    jae .Lmacro_expand_done
+    call native_read_line
+    cmp rdi, rsi
+    je .Lmacro_expand_line
+    mov [rsp + 32], rsi
+.Lmacro_expand_byte:
+    lea rax, [r12 + NAS_MACRO_TEXT + NAS_MACRO_TEXT_BYTES]
+    cmp r15, rax
+    jae .Lmacro_expand_bad
+    cmp rdi, rsi
+    je .Lmacro_expand_newline
+    mov al, [rdi]
+    inc rdi
+    cmp al, 92
+    je .Lmacro_expand_parameter
+    mov [r15], al
+    inc r15
+    jmp .Lmacro_expand_byte
+.Lmacro_expand_newline:
+    mov byte ptr [r15], 10
+    inc r15
+    jmp .Lmacro_expand_line
+.Lmacro_expand_parameter:
+    call native_macro_parameter
+    jc .Lmacro_expand_bad
+    mov [rsp + 40], rax
+    mov esi, [rsp + r10 * 8]
+    mov ecx, [rsp + r10 * 8 + 4]
+    sub ecx, esi
+    lea rax, [r15 + rcx]
+    lea rdx, [r12 + NAS_MACRO_TEXT + NAS_MACRO_TEXT_BYTES]
+    cmp rax, rdx
+    ja .Lmacro_expand_bad
+    mov rdi, r15
+    rep movsb
+    mov r15, rdi
+    mov rdi, [rsp + 40]
+    mov rsi, [rsp + 32]
+    jmp .Lmacro_expand_byte
+.Lmacro_expand_done:
+    lea edx, [r12 + NAS_MACRO_TEXT]
+    mov ebx, r15d
+    sub ebx, edx
+    clc
+    jmp .Lmacro_expand_return
+.Lmacro_expand_bad:
+    stc
+.Lmacro_expand_return:
+    lea rsp, [rsp + 56]
+    pop r15
+    pop r14
+    pop r13
+    pop rbp
     ret
 
 # Record active constants in source order using the same implementation
@@ -770,6 +1294,11 @@ native_pass:
     cmp rdi, rsi
     je .Lnext_line
 .ifdef INVARIANT_NATIVE_INCLUDE
+    xor r8d, r8d
+    call native_macro_block
+    jc .Lpass_error
+    test eax, eax
+    jnz .Lnext_line
     call native_condition_line
     jc .Lpass_error
     test eax, eax

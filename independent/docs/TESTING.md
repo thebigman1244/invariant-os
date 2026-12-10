@@ -84,6 +84,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest conditional includes | Selected kernel include branches, constants shared across files, inactive includes without a grant, active failure rollback, Clang byte parity, and cold boot |
 | Guest conditional assembly | Kernel storage guards, signed comparisons, nested alternatives and symbol tests, malformed-input rollback, byte parity with Clang, and cold boot |
 | Guest logical expressions | Original kernel profile guards and surface definitions, signed comparison values, logical precedence, rejection without an output change, byte parity with Clang, and cold boot |
+| Guest UEFI macros | Original boot-loader macro, named and numeric indirect-call displacements, simulated method dispatch, Clang byte parity, rejected inputs preserving output, and cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -332,6 +333,17 @@ profile combinations trigger the original guards. An undefined constant or
 division by zero in an evaluated logical operand also fails before output
 replacement. The desktop-profile result still runs after a cold boot.
 The transcript is `native-assembler-logic.txt`.
+
+The boot macro fixture assembles the loader's original `checked_call` macro
+and indirect calls using simulated method tables in a private guest address
+space. It verifies two successful calls and the error branch, including the
+original error-string pointer. Clang and both Invariant assemblers emit the
+same bytes. Malformed macro and call forms preserve the saved output, and
+the expected executable runs after a cold boot. Its transcript is
+`native-assembler-boot-macro.txt`. A separate scoped pack fixture exercises
+macro definitions and calls across CRLF file boundaries. The invocation
+rejects an unknown formal in another source and leaves the prior executable
+available after restart. Its transcript is `native-assembler-scoped-macro.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

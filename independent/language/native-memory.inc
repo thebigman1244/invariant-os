@@ -1,6 +1,5 @@
 .equ NAS_MEM_INDEX_SHIFT, 4
 .equ NAS_MEM_SCALE_SHIFT, 8
-.equ NAS_MEM_HAS_INDEX, 1 << 10
 
 # Parse one complete memory operand. RDI/RSI stay intact. EAX holds the
 # packed address and ECX the qualifier width (zero when omitted). EDX is
