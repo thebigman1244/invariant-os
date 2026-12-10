@@ -169,6 +169,9 @@ UEFI loader and wrap it as an EFI application with a native tool. QEMU
 boots that file with the console kernel and with a guest-built firmware
 handoff probe. The default build still uses Clang for the full kernel.
 See the [native EFI workflow](independent/language/ASSEMBLER.md#wrap-efi-inside-invariant-os).
+The [guest install workflow](independent/docs/INSTALLATION.md#install-a-payload-built-in-the-guest)
+packages the same guest-built EFI and probe, then installs them onto a
+standalone virtual disk.
 
 Use `assembler.py --object` to assemble separate modules, then pass their
 IVXO object files to `language/linker.py`. The linked example calls a

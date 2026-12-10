@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "58131a7a433a8d00ac0d2e2ed21807ba006b2e35",
+  "latest_verified_code_commit": "4e71a59e9eb8cccf812093cfb66a8c0111cc0554",
   "status": "in_development",
-  "current_milestone": "guest-produced EFI and IVK1 handoff boot",
+  "current_milestone": "native sparse installer payload and detached V6 host codec",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -202,7 +202,10 @@
     "QEMU boots the guest-built raw loader after host PE wrapping, with exact hosted assembler byte parity and invalid-entry rollback",
     "the native PE wrapper publishes the original EFI loader from guest-assembled raw code through one scoped V5 replacement",
     "QEMU boots the exact guest EFI and guest-built IVK1 probe, which checks the real firmware handoff",
-    "raw binary includes embed original compiled IVX program bytes across a page boundary from a scoped pack"
+    "raw binary includes embed original compiled IVX program bytes across a page boundary from a scoped pack",
+    "the guest packages original EFI and IVK1 files into one scoped sparse installer payload",
+    "the installer writes and cold-boots the exact guest-built target and rejects corrupt payloads without target writes",
+    "the detached V6 host codec verifies kernel-sized and 64 KiB files and recovers after torn or corrupt commits"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -239,7 +242,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 191,
+    "host_unit_tests": 197,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -359,7 +362,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 125,
+    "integrated_pass_markers": 126,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -1391,6 +1394,32 @@
       ],
       "transcript": "native-assembler-incbin.txt",
       "suite_marker": "native .incbin preserves real IVX bytes across a page, enforces pack scope, and preserves committed output on rejection"
+    },
+    "qemu_native_install_payload": {
+      "native_tool_bytes": 5182,
+      "native_tool_sha256": "87604f38226b136e5935c08ffca71c42eedb1b0aee0c8049ff7c0dbd57a14f3e",
+      "payload_records": 24,
+      "payload_bytes": 12504,
+      "payload_sha256": "9fba49b8497092f42f24e177198d8603caca449932af5d5c79ee7ad405fa7b2d",
+      "seed_volume_sha256": "a3a2928db28f30556434d38a47e11aaa6e55be2c17419a8d2f2a7b9b3eb1714f",
+      "export_volume_sha256": "fe3eb9bc3f8bee6e40df59a2c5f43e9e0f541f0c9887d689a93f5a550699d01c",
+      "installed_disk_bytes": 67108864,
+      "installed_disk_sha256": "4215bfa8e2a7ec1a060e9c633b3676d27a204b28ba278fb1bad2fb1478eb638f",
+      "maximum_records_verified": 31,
+      "generation_change": [
+        1,
+        2
+      ],
+      "transcript": "native-install-payload.txt",
+      "suite_marker": "guest-built sparse install payload reproduces the disk layout, boots without transport media, and rejects corruption without writing the target"
+    },
+    "detached_v6_host_codec": {
+      "disk_bytes": 2125312,
+      "checked_file_bytes": [
+        39623,
+        65536
+      ],
+      "host_tests": 4
     }
   },
   "work_directory": "independent",

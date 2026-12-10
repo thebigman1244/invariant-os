@@ -81,6 +81,9 @@ publishing the new disk. The installed probe prints
 Use `python3 tools/build_native_disk.py build/native-disk.ivx` to rebuild
 the guest tool.
 
+The bundle also includes the already installed probe at
+`build/installed/native-probe.raw`.
+
 ### Host-only fallback
 
 `python3 tools/install.py build/host-installed.raw` assembles the boot files

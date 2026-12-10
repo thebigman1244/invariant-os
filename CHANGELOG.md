@@ -2,6 +2,12 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added native packaging of guest-built boot artifacts for the UEFI installer.
+  QEMU writes the exact 64 MiB target, then boots it without installer media.
+
+- Added a hosted detached V6 codec with exact 64 KiB files and dual-generation
+  recovery tests. Guest mount and streaming work are pending.
+
 - Added native PE32+ wrapping of the guest-assembled UEFI loader. QEMU boots
   the exact exported EFI with the full console kernel and with a guest-built
   IVK1 firmware handoff probe.

@@ -89,6 +89,8 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest UEFI loader | Original boot source pack, invalid-entry rollback, exact hosted-to-guest raw bytes, and console boot from the wrapped loader |
 | Guest EFI and IVK1 | Exact native PE32+ bytes, scoped replacement and maximum output, raw terminal-label size arithmetic, and QEMU boot from the exported EFI and kernel probe |
 | Guest binary includes | Exact compiled IVX members, page crossings, and rollback for absent pack grants and invalid sizes |
+| Guest install payload | Scoped packaging of guest EFI and IVK1 files, exact installed disk, 31-record boundary, untouched rejected target, and cold boot without installer media |
+| Detached V6 codec | Hosted 64 KiB and kernel-sized files, slot recovery, and corruption rejection |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -100,8 +102,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 191 host unit tests
-and 125 verification pass markers at code commit `58131a7`. The markers cover
+The [development tracker](development-state.json) records 197 host unit tests
+and 126 verification pass markers at code commit `4e71a59`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -376,6 +378,14 @@ The raw binary-include fixture embeds the kernel's compiled status and
 overflow programs. It checks byte results across an output page boundary
 and rejects a direct file grant in place of the pack. See
 `native-assembler-incbin.txt`.
+
+The install payload fixture packages the exact native EFI and IVK1 files
+from the preceding guest checks. It tests the 14 boot-sector and 31-record
+limits, then passes the committed export through the installed-disk CLI.
+Both GPT copies and the empty V5 root match the independently built disk.
+The probe boots with only the installed disk attached. A separate firmware
+run rejects a corrupt payload and leaves the marked target byte-identical.
+See `native-install-payload.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It
