@@ -36,8 +36,9 @@
 .equ TASK_CONTEXT, 16
 .equ TASK_ROOT, 24
 .equ TASK_CODE, 32
-.equ TASK_USER_STACK, 40
-.equ TASK_KERNEL_STACK, 48
+.equ TASK_CODE_SECOND, TASK_CODE + 8
+.equ TASK_USER_STACK, TASK_CODE_SECOND + 8
+.equ TASK_KERNEL_STACK, TASK_USER_STACK + 8
 .equ TASK_USER_DATA, TASK_KERNEL_STACK + 8
 .equ TASK_FRAME_END, TASK_USER_DATA + VM_USER_DATA_MAX_PAGES * 8
 .equ TASK_EXIT_STATUS, TASK_FRAME_END
@@ -265,8 +266,20 @@ tasks_spawn_volume:
     mov [rbp + TASK_CODE], rax
     mov rdi, rax
     mov rsi, r13
-    mov rcx, r14
+    mov ecx, PAGE_SIZE
+    cmp r14, rcx
+    cmovb rcx, r14
     rep movsb
+    cmp r14, PAGE_SIZE
+    jbe .Ltask_alloc_stacks
+    call vm_zero_frame
+    jc .Ltask_spawn_rollback
+    mov [rbp + TASK_CODE_SECOND], rax
+    mov rdi, rax
+    lea rsi, [r13 + PAGE_SIZE]
+    lea rcx, [r14 - PAGE_SIZE]
+    rep movsb
+.Ltask_alloc_stacks:
     call vm_zero_frame
     jc .Ltask_spawn_rollback
     mov [rbp + TASK_USER_STACK], rax
@@ -304,13 +317,17 @@ tasks_spawn_volume:
     mov qword ptr [rdx + TASK_SAVE_RSP], VM_USER_STACK_TOP
     mov qword ptr [rdx + TASK_SAVE_FLAGS], 0x202
     mov qword ptr [rdx + TASK_SAVE_CS], PROCESS_USER_CODE
-    mov rcx, [rsp]
-    add rcx, VM_USER_CODE
+    mov ecx, VM_USER_CODE
+    mov eax, VM_USER_CODE_EXT
+    cmp qword ptr [rbp + TASK_CODE_SECOND], 0
+    cmovne rcx, rax
+    add rcx, [rsp]
     mov [rdx + TASK_SAVE_RIP], rcx
     mov rdi, [rbp + TASK_CODE]
     mov rsi, [rbp + TASK_USER_STACK]
     lea rdx, [rbp + TASK_USER_DATA]
-    call vm_create_user
+    mov rcx, [rbp + TASK_CODE_SECOND]
+    call vm_create_user_extended
     test rax, rax
     jz .Ltask_spawn_rollback
     mov [rbp + TASK_ROOT], rax

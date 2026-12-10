@@ -263,6 +263,8 @@ process_create:
     call launch_admit
     test rax, rax
     js .Lprocess_create_failed
+    cmp rsi, PAGE_SIZE
+    ja .Lprocess_create_failed
     call vm_zero_frame
     jc .Lprocess_create_failed
     mov [rbx + PROCESS_CODE], rax

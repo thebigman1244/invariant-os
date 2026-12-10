@@ -16,7 +16,7 @@ launch_admit:
     jz .Llaunch_denied
     cmp rsi, r10
     jne .Llaunch_bad_span
-    cmp rsi, PAGE_SIZE
+    cmp rsi, 2 * PAGE_SIZE
     ja .Llaunch_bad_span
     lea rax, [rip + image_start]
     mov r10d, [r11]
