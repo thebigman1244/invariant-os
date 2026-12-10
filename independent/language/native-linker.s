@@ -19,14 +19,19 @@
 .equ NL_EXPORTS, 24
 .equ NL_IMPORTS, 32
 .equ NL_RELOCS, 40
+.equ NL_BIASES, 48
 .equ NL_PRIMARY, NL_METADATA
-.equ NL_SECONDARY, NL_METADATA + 48
-.equ NL_ENTRY, NL_METADATA + 96
-.equ NL_OUT_END, NL_METADATA + 104
-.equ NL_OUTPUT_HANDLE, NL_METADATA + 112
-.equ NL_SECOND_HANDLE, NL_METADATA + 120
+.equ NL_SECONDARY, NL_METADATA + 64
+.equ NL_ENTRY, NL_METADATA + 128
+.equ NL_OUT_END, NL_METADATA + 136
+.equ NL_OUTPUT_HANDLE, NL_METADATA + 144
+.equ NL_SECOND_HANDLE, NL_METADATA + 152
 .equ NL_STARTS, NL_METADATA + 256
 .equ NL_REL32_FIELDS, NL_STARTS + 256
+# Each offset uses two bits, encoding an immediate suffix of 0, 1, 2 or 4 bytes.
+.equ NL_BIAS_BYTES, NL_OBJECT_LIMIT / 4
+.equ NL_PRIMARY_BIASES, NL_REL32_FIELDS + 256
+.equ NL_SECONDARY_BIASES, NL_PRIMARY_BIASES + NL_BIAS_BYTES
 
 nl_image:
     .long 0x31585649, 1, nl_image_end - nl_image
@@ -52,6 +57,7 @@ nl_main:
     js .Lnl_io
     mov qword ptr [NL_PRIMARY + NL_OBJECT], NL_PRIMARY_DATA
     mov [NL_PRIMARY + NL_SIZE], rax
+    mov qword ptr [NL_PRIMARY + NL_BIASES], NL_PRIMARY_BIASES
     mov rdi, [NL_SECOND_HANDLE]
     mov r8d, NL_SECONDARY_DATA
     call nl_read
@@ -60,6 +66,7 @@ nl_main:
     js .Lnl_io
     mov qword ptr [NL_SECONDARY + NL_OBJECT], NL_SECONDARY_DATA
     mov [NL_SECONDARY + NL_SIZE], rax
+    mov qword ptr [NL_SECONDARY + NL_BIASES], NL_SECONDARY_BIASES
 
     mov r12d, NL_PRIMARY
     call nl_validate
@@ -176,6 +183,9 @@ nl_validate:
     mov ecx, 512 / 8
     xor eax, eax
     rep stosq
+    mov rdi, [r12 + NL_BIASES]
+    mov ecx, NL_BIAS_BYTES / 8
+    rep stosq
     mov rdi, r13
     mov rdx, r14
     call nl_decode
@@ -257,20 +267,23 @@ nl_validate:
 
 .Lvalidate_locals:
     xor edx, edx
-    mov ecx, [rbx + 8]
+    mov r15d, [rbx + 8]
 .Lvalidate_local:
     bt dword ptr [NL_REL32_FIELDS], edx
     jnc .Lvalidate_next_local
     movsxd rax, dword ptr [r13 + rdx]
+    call nl_rel32_bias
     lea rax, [rax + rdx + 4]
-    cmp rax, rcx
+    add rax, rsi
+    cmp rax, r15
     jae .Lvalidate_bad
     bt dword ptr [NL_STARTS], eax
     jnc .Lvalidate_bad
 .Lvalidate_next_local:
     inc edx
-    cmp edx, ecx
+    cmp edx, r15d
     jb .Lvalidate_local
+    mov ecx, r15d
     mov rdi, [r12 + NL_CODE_OUT]
     mov rsi, r13
     rep movsb
@@ -518,13 +531,26 @@ nl_decode:
     jmp .Ldecode_end
 .Ldecode_rel32:
     lea rdi, [rcx + 4]
-    cmp rdi, r9
+    lea r11, [rdi + r10]
+    cmp r11, r9
     ja .Ldecode_invalid
     mov rax, rcx
     sub rax, r8
     bts dword ptr [NL_REL32_FIELDS], eax
     mov rcx, rdi
-    jmp .Ldecode_end
+    test r10d, r10d
+    jz .Ldecode_end
+    add eax, eax
+    mov r11, [r12 + NL_BIASES]
+    test r10b, 5  # Low bit for suffix 1 or 4.
+    jz .Ldecode_rel32_bias_high
+    bts dword ptr [r11], eax
+.Ldecode_rel32_bias_high:
+    test r10b, 6  # High bit for suffix 2 or 4.
+    jz .Ldecode_group_payload
+    inc eax
+    bts dword ptr [r11], eax
+    jmp .Ldecode_group_payload
 .Ldecode_immediate:
     test esi, 6  # Neither REX.R nor REX.X has a role in mov reg, immediate.
     jnz .Ldecode_invalid
@@ -687,8 +713,6 @@ nl_decode:
     cmp eax, 5
     jne .Ldecode_memory_end
     # Direct mode 00, r/m 5 is RIP relative. There is no base to extend.
-    test r10d, r10d
-    jnz .Ldecode_invalid  # Immediate groups never have a rel32 field.
     test esi, 1
     jnz .Ldecode_invalid
     jmp .Ldecode_rel32
@@ -733,6 +757,23 @@ nl_decode:
     ret
 .Ldecode_invalid:
     stc
+    ret
+
+# Read the validated trailing immediate size for module R12 and offset EDX.
+# Return ESI; preserve the target in RAX and the offset in EDX.
+nl_rel32_bias:
+    mov rdi, [r12 + NL_BIASES]
+    lea ecx, [rdx * 2 + 1]
+    xor esi, esi
+    bt dword ptr [rdi], ecx
+    adc esi, esi
+    dec ecx
+    bt dword ptr [rdi], ecx
+    adc esi, esi
+    cmp esi, 3
+    jne .Lbias_done
+    inc esi
+.Lbias_done:
     ret
 
 # Validate module-local uniqueness, reject peer export conflicts, resolve
@@ -800,9 +841,11 @@ nl_link:
     mov eax, [rax]
     add rax, [r13 + NL_CODE_OUT]
     mov edx, [rbx]
+    call nl_rel32_bias
     add rdx, [r12 + NL_CODE_OUT]
     sub rax, rdx
     sub eax, 4
+    sub eax, esi
     mov [rdx], eax
     add rbx, 8
     jmp .Llink_reloc

@@ -65,6 +65,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest memory-immediate instructions | Dword and qword stores and ALU operations, 12-byte indexed instructions, the VFS handle-clear routine, exact IVX2 and IVXO bytes, and preserved output on rejection |
 | Guest byte and word memory immediates | Virtio ring initialization stores, neighboring bytes, 16-bit prefix order, short and full word immediates, linked execution, and rejection preserving output |
 | Guest byte and word registers | All 36 added names, the console byte classifier, high-byte and REX rules, width-matched memory, RIP-relative relocations, and cold boot |
+| Guest RIP-relative memory immediates | All four operand widths, instruction-end relocation in both module orders, protected code pages, and unchanged output on rejection |
 | Guest assembler indexed operands | All four scales, SIB and REX.X restrictions, hosted parity, linked execution, and cold boot |
 | Guest assembler memory operands | Scoped binary load/store and comparison, exact hosted standalone and linked bytes, malformed SIB rejection, and cold boot |
 | Guest IVX2 assembler | Exact 8,192-byte source and output, hosted byte parity, invalid profile and output rejection, and execution from the second code page after reboot |
@@ -171,6 +172,14 @@ Malformed prefixes, targets inside instructions, nonzero external
 placeholders, and unresolved symbols preserve the previous output.
 The transcript is `native-assembler-rip.txt`. The bundled two-module
 example has a separate transcript, `native-rip-link-example.txt`.
+
+The RIP-relative memory-immediate fixture tests forward and backward
+instruction targets with 1-, 2-, and 4-byte trailing immediates. Both
+orders of guest-linked IVXO modules match the hosted result, and the
+saved programs run after cold boot. A store faults at its intended
+read-execute target. Invalid source, relocation offsets, placeholders,
+and encodings preserve the previous executable. The transcript is
+`native-assembler-rip-immediate.txt`.
 
 The indexed-operand fixture assembles an array transform and two IVXO
 modules with scaled addressing in the guest. It checks R12 as a real

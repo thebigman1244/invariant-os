@@ -538,8 +538,8 @@ def jump_placeholder(code, opcode):
     return offset
 
 
-def patch_jump(code, offset, target):
-    struct.pack_into("<i", code, offset, target - (offset + 4))
+def patch_jump(code, offset, target, *, suffix_bytes=0):
+    struct.pack_into("<i", code, offset, target - (offset + 4 + suffix_bytes))
 
 
 def emit_page_span(code):

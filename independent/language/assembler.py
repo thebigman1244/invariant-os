@@ -94,6 +94,7 @@ class Fixup:
     label: str
     displacement: int
     kind: str = "branch"
+    suffix_bytes: int = 0
 
 
 def register(text):
@@ -299,25 +300,33 @@ def memory_instruction(op, destination, source, constants):
     if qualifier and width != MEMORY_WIDTHS[qualifier.lower()]:
         raise AssemblyError("memory operand width must match its register")
     if relative:
-        label = relative[2]
-        if label.lower() in REGISTERS:
-            raise AssemblyError("RIP-relative memory requires a symbol, not a register")
-        modrm = ((register_index(index) & 7) << 3) | 5
-        return operand_prefix(width, index, 0, byte_registers=byte_registers) + bytes((opcode, modrm)), label
+        return rip_memory_encoding(width, index, opcode, relative[2], byte_registers=byte_registers)
 
     return base_memory_encoding(address, memory, width, index, opcode, constants,
                                 byte_registers=byte_registers), None
 
 
 def memory_immediate_instruction(op, memory, source, constants):
-    address = MEMORY.fullmatch(memory)
-    if address is None or address[2].lower() == "rip":
-        raise AssemblyError("memory immediate requires base-register addressing")
+    relative = RIP_MEMORY.fullmatch(memory)
+    address = relative or MEMORY.fullmatch(memory)
+    if address is None or (relative is None and address[2].lower() == "rip"):
+        raise AssemblyError(f"invalid memory operand {memory!r}")
     if address[1] is None:
         raise AssemblyError("memory immediate requires an explicit byte, word, dword, or qword size")
     width = MEMORY_WIDTHS[address[1].lower()]
     opcode, extension, payload = rm_immediate(op, width, source, constants)
-    return base_memory_encoding(address, memory, width, extension, opcode, constants) + payload
+    if relative:
+        encoding, label = rip_memory_encoding(width, extension, opcode, relative[2])
+        return encoding, label, payload
+    return base_memory_encoding(address, memory, width, extension, opcode, constants), None, payload
+
+
+def rip_memory_encoding(width, reg_field, opcode, label, *, byte_registers=()):
+    if label.lower() in REGISTERS:
+        raise AssemblyError("RIP-relative memory requires an instruction label or import")
+    modrm = ((register_index(reg_field) & 7) << 3) | 5
+    prefix = operand_prefix(width, reg_field, 0, byte_registers=byte_registers)
+    return prefix + bytes((opcode, modrm)), label
 
 
 def base_memory_encoding(address, memory, width, reg_field, opcode, constants, *, byte_registers=()):
@@ -377,20 +386,25 @@ def require_operands(op, operands, count):
         raise AssemblyError(f"{op} expects {count} operand{'s' if count != 1 else ''}")
 
 
+def emit_memory(code, fixups, line, encoding, label, payload=b""):
+    if label is None:
+        code.extend(encoding)
+    else:
+        offset = jump_placeholder(code, encoding)
+        fixups.append(Fixup(line, label, offset, "RIP-relative", len(payload)))
+    code.extend(payload)
+
+
 def emit(op, operands, code, fixups, line, constants):
     if op in FIXED_OPS:
         require_operands(op, operands, 0)
         code.extend(FIXED_OPS[op])
     elif (op in REGISTER_OPS and len(operands) == 2 and "[" in operands[0]
           and (INTEGER.fullmatch(operands[1]) or operands[1] in constants)):
-        code.extend(memory_immediate_instruction(op, *operands, constants))
+        emit_memory(code, fixups, line, *memory_immediate_instruction(op, *operands, constants))
     elif op in MEMORY_OPS and (op == "lea" or any("[" in operand for operand in operands)):
         require_operands(op, operands, 2)
-        encoding, label = memory_instruction(op, *operands, constants)
-        if label is None:
-            code.extend(encoding)
-        else:
-            fixups.append(Fixup(line, label, jump_placeholder(code, encoding), "RIP-relative"))
+        emit_memory(code, fixups, line, *memory_instruction(op, *operands, constants))
     elif op in REGISTER_OPS:
         require_operands(op, operands, 2)
         code.extend(register_instruction(op, *operands, constants))
@@ -475,17 +489,16 @@ def rm_immediate_end(code, opcode, start, prefix, word):
     allowed = {0} if first in (0xc6, 0xc7, 0xf6, 0xf7) else ALU_IMMEDIATE_EXTENSIONS
     if prefix & 4 or extension not in allowed or (register_operand and first in (0xc6, 0xc7)):
         raise AssemblyError(f"invalid immediate encoding at code offset {start}")
+    relocation = None
     if not register_operand:
         immediate_start, relocation = memory_instruction_end(code, opcode, start, prefix)
-        if relocation is not None:
-            raise AssemblyError(f"RIP-relative memory immediate at code offset {start}")
     size = min(RM_IMMEDIATE_BYTES[first], 2) if word else RM_IMMEDIATE_BYTES[first]
     end = immediate_start + size
     if end > len(code):
         raise AssemblyError(f"truncated instruction at code offset {start}")
     if first == 0x81 and -128 <= int.from_bytes(code[immediate_start:end], "little", signed=True) <= 127:
         raise AssemblyError(f"noncanonical immediate at code offset {start}")
-    return end
+    return end, relocation
 
 
 def bare_rex_has_byte_register(opcode, instruction):
@@ -503,8 +516,14 @@ def bare_rex_has_byte_register(opcode, instruction):
 
 def instruction_layout(code):
     """Return instruction starts and rel32 offsets for this assembler's encodings."""
+    starts, relative_ends = instruction_boundaries(code)
+    return starts, set(relative_ends)
+
+
+def instruction_boundaries(code):
+    """Return instruction starts and map each rel32 field to its instruction end."""
     starts = set()
-    displacements = set()
+    relative_ends = {}
     start = 0
     while start < len(code):
         starts.add(start)
@@ -521,6 +540,7 @@ def instruction_layout(code):
             if opcode == len(code):
                 raise AssemblyError(f"invalid register prefix at code offset {start}")
         first = code[opcode]
+        displacement = None
         one = code[opcode:opcode + 1]
         two = code[opcode:opcode + 2]
         if word and first not in WORD_ENCODINGS:
@@ -535,27 +555,26 @@ def instruction_layout(code):
             end = opcode + 2
         elif first in MEMORY_ENCODINGS and len(two) == 2:
             end, displacement = memory_instruction_end(code, opcode, start, prefix)
-            if displacement is not None:
-                displacements.add(displacement)
         elif first in RM_IMMEDIATE_BYTES:
-            end = rm_immediate_end(code, opcode, start, prefix, word)
+            end, displacement = rm_immediate_end(code, opcode, start, prefix, word)
         elif 0xb0 <= first <= 0xbf and not (prefix & 4):
             width = 1 if first < 0xb8 else 2 if word else 8 if prefix & 8 else 4
             end = opcode + 1 + width
         elif 0x50 <= first <= 0x5f and prefix in (0, 0x41):
             end = opcode + 1
         elif not prefix and (one in BRANCH_ENCODINGS or two in BRANCH_ENCODINGS):
-            offset = opcode + (1 if one in BRANCH_ENCODINGS else 2)
-            displacements.add(offset)
-            end = offset + 4
+            displacement = opcode + (1 if one in BRANCH_ENCODINGS else 2)
+            end = displacement + 4
         elif not prefix and (one in FIXED_ENCODINGS or two in FIXED_ENCODINGS):
             end = opcode + (1 if one in FIXED_ENCODINGS else 2)
         else:
             raise AssemblyError(f"unsupported instruction at code offset {start}")
         if end > len(code):
             raise AssemblyError(f"truncated instruction at code offset {start}")
+        if displacement is not None:
+            relative_ends[displacement] = end
         start = end
-    return starts, displacements
+    return starts, relative_ends
 
 
 def _assemble(source, relocatable):
@@ -652,7 +671,7 @@ def _assemble(source, relocatable):
     for fixup in fixups:
         if fixup.label in labels:
             target, _ = labels[fixup.label]
-            patch_jump(code, fixup.displacement, target)
+            patch_jump(code, fixup.displacement, target, suffix_bytes=fixup.suffix_bytes)
         elif fixup.label in externs_declared:
             if len(relocations) >= RELOCATION_LIMIT:
                 raise AssemblyError(f"{fixup.line}: too many external branches")

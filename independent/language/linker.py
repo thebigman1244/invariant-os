@@ -6,11 +6,11 @@ from pathlib import Path
 import struct
 
 if __package__:
-    from .assembler import AssemblyError, REGISTERS, instruction_layout
+    from .assembler import AssemblyError, REGISTERS, instruction_boundaries
     from .compiler import HEADER, IMAGE_LIMIT, patch_jump, write_image
     from .objectfile import CODE_LIMIT, OBJECT_LIMIT, ObjectError, decode_object
 else:
-    from assembler import AssemblyError, REGISTERS, instruction_layout
+    from assembler import AssemblyError, REGISTERS, instruction_boundaries
     from compiler import HEADER, IMAGE_LIMIT, patch_jump, write_image
     from objectfile import CODE_LIMIT, OBJECT_LIMIT, ObjectError, decode_object
 
@@ -23,7 +23,7 @@ class LinkError(ValueError):
 
 
 def validate_module(module):
-    starts, relative_offsets = instruction_layout(module.code)
+    starts, relative_ends = instruction_boundaries(module.code)
     if module.entry is not None and module.entry not in starts:
         raise LinkError("entry does not identify an instruction start")
     for name, offset in module.exports:
@@ -37,15 +37,16 @@ def validate_module(module):
     for offset, _ in module.relocations:
         if offset in relocated:
             raise LinkError(f"duplicate relocation at code offset {offset}")
-        if offset not in relative_offsets:
+        if offset not in relative_ends:
             raise LinkError(f"relocation at code offset {offset} is outside a branch operand or RIP-relative address")
         if module.code[offset:offset + 4] != bytes(4):
             raise LinkError(f"relocation at code offset {offset} has a nonzero placeholder")
         relocated.add(offset)
-    for offset in relative_offsets - relocated:
+    for offset in relative_ends.keys() - relocated:
         displacement, = struct.unpack_from("<i", module.code, offset)
-        if offset + 4 + displacement not in starts:
+        if relative_ends[offset] + displacement not in starts:
             raise LinkError(f"local branch or RIP-relative reference at code offset {offset} leaves its instruction layout")
+    return relative_ends
 
 
 def link_objects(objects: Iterable[bytes]) -> bytes:
@@ -59,7 +60,7 @@ def link_objects(objects: Iterable[bytes]) -> bytes:
             raise LinkError(f"link accepts at most {MODULE_LIMIT} objects")
         try:
             module = decode_object(obj)
-            validate_module(module)
+            relative_ends = validate_module(module)
         except (AssemblyError, ObjectError, LinkError) as error:
             raise LinkError(f"object {index}: {error}") from error
 
@@ -74,19 +75,20 @@ def link_objects(objects: Iterable[bytes]) -> bytes:
             if name in exports:
                 raise LinkError(f"duplicate global symbol {name!r}")
             exports[name] = base + offset
-        modules.append((base, module))
+        modules.append((base, module, relative_ends))
         code.extend(module.code)
     if not modules:
         raise LinkError("link requires at least one object")
     if entry is None:
         raise LinkError("no entry declaration across objects")
 
-    for index, (base, module) in enumerate(modules, 1):
+    for index, (base, module, relative_ends) in enumerate(modules, 1):
         for name in module.imports:
             if name not in exports:
                 raise LinkError(f"object {index}: unresolved external symbol {name!r}")
         for offset, name in module.relocations:
-            patch_jump(code, base + offset, exports[name])
+            suffix = relative_ends[offset] - (offset + 4)
+            patch_jump(code, base + offset, exports[name], suffix_bytes=suffix)
     return HEADER.pack(b"IVX1", 1, HEADER.size + len(code), HEADER.size + entry) + code
 
 

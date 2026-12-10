@@ -94,6 +94,44 @@ class LinkerTests(unittest.TestCase):
         with self.assertRaisesRegex(LinkError, "unresolved external symbol 'shared'"):
             link_objects((main,))
 
+    def test_rip_immediate_relocations_use_instruction_end_in_both_orders(self):
+        source = ".extern shared\n" + task("""cmp byte ptr [rip + shared], 0xc3
+test word ptr [rip + shared], 0x101
+mov dword ptr [rip + shared], 0x78
+cmp qword ptr [rip + shared], 127
+ret
+""")
+        main = assemble_object(source)
+        helper = assemble_object(".global shared\nshared: ret")
+        obj = decode_object(main)
+        fields = ((2, 7), (10, 16), (18, 26), (29, 34))
+        self.assertEqual(obj.relocations, tuple((offset, "shared") for offset, _ in fields))
+        for offset, _ in fields:
+            self.assertEqual(obj.code[offset:offset + 4], bytes(4))
+        for objects, main_base, target in (((main, helper), 0, 35), ((helper, main), 1, 0)):
+            with self.subTest(main_base=main_base):
+                linked = link_objects(objects)[HEADER.size:]
+                expected = bytearray(obj.code)
+                for offset, end in fields:
+                    struct.pack_into("<i", expected, offset, target - (main_base + end))
+                self.assertEqual(linked[main_base:main_base + len(expected)], expected)
+
+    def test_rip_immediate_relocation_cannot_name_the_suffix(self):
+        main = decode_object(assemble_object(".extern shared\n" + task(
+            "mov dword ptr [rip + shared], 0\nret"
+        )))
+        helper = assemble_object(".global shared\nshared: ret")
+        cases = (
+            (encode_object(replace(main, relocations=((6, "shared"),))), "outside a branch operand"),
+            (encode_object(replace(main, code=bytes.fromhex("c7 05 01000000 00000000 c3"))),
+             "nonzero placeholder"),
+            (module(bytes.fromhex("83 3d 01000000 01 c3")), "leaves its instruction layout"),
+            (module(bytes.fromhex("66 f7 05 00000000 01")), "truncated instruction"),
+        )
+        for invalid, reason in cases:
+            with self.subTest(reason=reason), self.assertRaisesRegex(LinkError, reason):
+                link_objects((invalid, helper))
+
     def test_rip_relative_relocations_require_exact_fields_and_targets(self):
         valid = decode_object(assemble_object(".extern shared\n" + task("lea rax, [rip + shared]\nret")))
         helper = assemble_object(".global shared\nshared: ret")

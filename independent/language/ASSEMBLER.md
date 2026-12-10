@@ -206,8 +206,10 @@ instruction boundaries before resolving relocations.
 
 When the source is an immediate, qualify the memory destination with
 `byte ptr`, `word ptr`, `dword ptr`, or `qword ptr`. These instructions
-accept a base register, an optional scaled index, and a signed displacement.
-RIP-relative immediate destinations are pending.
+accept the base-register and RIP-relative addressing forms above. In a
+RIP-relative instruction, the displacement is measured from the end of
+the instruction, including the immediate. The symbol must name an
+instruction label or an IVXO import.
 
 ```asm
 mov rax, [r13]
@@ -222,6 +224,7 @@ cmp dword ptr [r13 + r9 * 4], 73
 test dword ptr [r15 - 128], 0x80000000
 mov word ptr [r12 + 8], 1
 cmp byte ptr [r13], 0xff
+cmp byte ptr [rip + status_address], 0xc3
 ```
 
 The conditional aliases `jz`, `jnz`, `jc`, and `jnc` encode the same
