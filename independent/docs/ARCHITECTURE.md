@@ -60,11 +60,14 @@ one 4 KiB page. A development build can deny volume launches. The current
 policy and its future authentication requirements are described in
 [owner-authorized execution](OWNER-AUTHORIZED-EXECUTION.md).
 
-The [Invariant Language compiler](../language/README.md) runs under host Python and produces IVX1 for status-only tasks with checked integer arithmetic, Boolean comparisons, and structured conditionals. Immutable `let` bindings and typed `get` reads use
-fixed slots on the task's private stack, which shares one page with the
-operand stack. Typed functions declare their inputs and one result. The
-compiler rejects recursive call cycles and checks the largest combined
-stack use, including argument copies, live operands, and return addresses.
+The [Invariant Language compiler](../language/README.md) runs under host
+Python. It produces IVX1 for tasks with checked integer arithmetic,
+typed branches and loops, and mutable or immutable local bindings.
+Locals and operands share one private stack page. Typed functions
+declare their inputs and one result. The compiler rejects recursive call
+cycles and bounds stack use across calls and loop iterations. On the
+scheduled volume route, checked byte operations address the task's
+separate writable, non-executable data page.
 The [IVX1 assembler](../language/ASSEMBLER.md)
 runs on host Python and emits IVX1 or relocatable IVXO objects from a
 bounded Intel-style x86-64 subset. The host linker resolves explicit

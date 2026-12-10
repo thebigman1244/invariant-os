@@ -26,6 +26,9 @@ itself, literals use no leading zeros.
 | `var name` | One value of any supported type | Consumes the value and initializes a mutable local |
 | `get name` | | A copy with the local's original type |
 | `set name` | One value of the mutable local's original type | Consumes the value and replaces the local |
+| `data_size` | | The private byte capacity as `i64` |
+| `load8` | `i64` byte offset | The unsigned byte as `i64` |
+| `store8` | `i64` byte offset, then `i64` byte value | Consumes both operands |
 | `while { ... } do { ... }` | The incoming stack | The same sequence of stack types |
 | `call name` | The function's parameter types in order | The declared result type |
 | `return` | Exactly one value of the declared result type | Returns to the caller |
@@ -112,6 +115,30 @@ task status {
 This task exits with status 73. The compiler bounds stack use across
 iterations. The ordinary guest task time limit still applies.
 
+## Private bytes
+
+A program launched from a volume by the console or desktop receives
+4,096 zeroed, writable, non-executable data bytes. Functions in the same
+program share this page. Each new task receives its own page.
+
+`data_size` pushes 4,096. Pass an offset from zero through
+`data_size - 1` to `load8` or `store8`. A write also requires a value
+from zero through 255. Both operations check the complete operand before
+accessing the page. A negative or out-of-range operand terminates the
+task with status 255. A load returns a value from zero through 255.
+
+```text
+task status {
+    0 70 store8
+    data_size 1 sub 3 store8
+    0 load8 data_size 1 sub load8 add
+    to_status exit
+}
+```
+
+The example returns 73. These operations take offsets within the private
+page. They cannot address other memory or open files.
+
 ## Typed functions
 
 Place function declarations before the final `task status` block. A
@@ -146,10 +173,9 @@ includes local slots, live operands, argument copies, return addresses, and
 saved frame pointers. Run `python3 tests/functions_qemu.py` from
 `independent/` to exercise nested and reused functions in the guest.
 
-Overflow and conversion outside 0–255
-terminate with status 255. Programs can also explicitly exit with status 255,
-so that status alone cannot distinguish an arithmetic fault from a requested
-exit. Source is limited to 65,536 characters and 64 levels of combined conditional and loop nesting.
+Arithmetic overflow, an out-of-range status conversion, and an invalid
+byte offset or value terminate with status 255. Programs can also request
+status 255 explicitly. Source is limited to 65,536 characters and 64 levels of combined conditional and loop nesting.
 The executable including its header fits in one 4,096-byte page.
 
 ## Compiler and format
