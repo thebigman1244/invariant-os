@@ -55,6 +55,7 @@ from native_include_qemu import check_native_include
 from native_indexed_qemu import check_native_indexed
 from native_install_qemu import check_native_install
 from native_install_payload_qemu import check_native_install_payload
+from native_ivkb_qemu import check_native_ivkb
 from native_ivko_qemu import check_native_ivko
 from native_linker_qemu import check_native_linker
 from native_local_labels_qemu import check_native_local_labels
@@ -775,6 +776,8 @@ def main():
             check_v6_publication(configuration, scratch / "v6-publication",
                                  console_image, clang, args.timeout, args.evidence_dir)
             check_native_ivko(configuration, scratch / "native-ivko", console_image, clang,
+                              args.timeout, args.evidence_dir)
+            check_native_ivkb(configuration, scratch / "native-ivkb", console_image, clang,
                               args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)

@@ -16,6 +16,8 @@ DECLARATIONS = (
 INPUT_PATHS = (
     "boot/abi.inc", "boot/serial.inc", "kernel/native.inc", "userland/status.iv", "userland/overflow.iv",
     "language/examples/kernel-unit.asm", "language/examples/kernel-link-probe.asm",
+    "language/examples/kernel-serial-unit.asm", "language/examples/kernel-serial-link-probe.asm",
+    "language/examples/kernel-link-probe-support.asm",
     *(path for path, _ in DECLARATIONS),
 )
 PROBE_SUCCESS = b"INV IVKO link probe: real native_validate accepted and rejected expected images"
@@ -35,18 +37,22 @@ def module_profile() -> bytes:
     return b"".join(lines)
 
 
-def kernel_source_pack() -> bytes:
-    prefix, separator, _ = (ROOT / "boot/serial.inc").read_bytes().partition(b"\nserial_hex64:")
-    if not separator:
-        raise ValueError("expected the serial_hex64 boundary in boot/serial.inc")
+def kernel_source_pack(*, full_serial: bool = False) -> bytes:
     files = {
         "boot/abi.inc": (ROOT / "boot/abi.inc").read_bytes(),
-        "boot/serial-prefix.inc": prefix + b"\n",
         "kernel/module-profile.inc": module_profile(),
         "kernel/native.inc": (ROOT / "kernel/native.inc").read_bytes(),
         "messages/passing.bin": PROBE_SUCCESS + b"\r\n\0",
         "messages/failing.bin": PROBE_FAILURE + b"\r\n\0",
     }
+    serial = (ROOT / "boot/serial.inc").read_bytes()
+    if full_serial:
+        files["boot/serial.inc"] = serial
+    else:
+        prefix, separator, _ = serial.partition(b"\nserial_hex64:")
+        if not separator:
+            raise ValueError("expected the serial_hex64 boundary in boot/serial.inc")
+        files["boot/serial-prefix.inc"] = prefix + b"\n"
     for name in ("status", "overflow"):
         source = (ROOT / "userland" / f"{name}.iv").read_text(encoding="utf-8")
         files[f"{name}.ivx"] = compile_source(source)
@@ -56,11 +62,13 @@ def kernel_source_pack() -> bytes:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--full-serial", action="store_true",
+                        help="pack the original serial unit for multi-object linking")
     args = parser.parse_args()
     try:
         if args.output.resolve() in {(ROOT / name).resolve() for name in INPUT_PATHS}:
             raise ValueError("pack output must differ from the kernel sources")
-        write_image(args.output, kernel_source_pack())
+        write_image(args.output, kernel_source_pack(full_serial=args.full_serial))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

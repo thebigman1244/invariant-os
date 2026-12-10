@@ -1,10 +1,13 @@
 """Check the hosted oracle for the bounded native kernel linker."""
 
 from dataclasses import replace
-from struct import unpack_from
+from struct import pack_into, unpack_from
 import unittest
 
-from language.kernel_linker import HEADER_TEMPLATE, IMAGE_HEADER, LinkError, decode_ivko, link_ivko
+from language.kernel_linker import (
+    BUNDLE_HEADER, BUNDLE_LIMIT, BUNDLE_RECORD, HEADER_TEMPLATE, IMAGE_HEADER,
+    LinkError, decode_bundle, decode_ivko, encode_bundle, link_ivko,
+)
 from language.objectfile import ObjectModule, encode_object
 
 
@@ -65,3 +68,36 @@ class KernelLinkerTests(unittest.TestCase):
             with self.subTest(peer=bad):
                 with self.assertRaises(LinkError):
                     link_ivko(first, encode_ivko(bad))
+
+    def test_links_ordered_bundle_across_three_objects(self):
+        peer = replace(self.peer, imports=("third",), relocations=((1, "third"),))
+        third = replace(self.peer, exports=(("third", 0),))
+        bundle = encode_bundle((encode_ivko(peer), encode_ivko(third)))
+        self.assertEqual(decode_bundle(bundle), (peer, third))
+        image = link_ivko(encode_ivko(self.head), bundle)
+        peer_address = len(self.head.code)
+        third_address = peer_address + len(peer.code)
+        for place, expected in ((17, peer_address), (peer_address + 1, third_address),
+                                (third_address + 1, 16)):
+            self.assertEqual(place + 4 + unpack_from("<i", image, place)[0], expected)
+
+    def test_rejects_noncanonical_bundle_envelopes(self):
+        peer = encode_ivko(self.peer)
+        bundle = encode_bundle((peer, peer))
+        first, = unpack_from("<I", bundle, BUNDLE_HEADER.size)
+        for field, value in ((4, 2), (8, 0), (8, BUNDLE_LIMIT + 1), (12, len(bundle) + 1),
+                             (BUNDLE_HEADER.size, first + 1),
+                             (BUNDLE_HEADER.size + BUNDLE_RECORD.size, first),
+                             (first + 12, 0)):
+            invalid = bytearray(bundle)
+            pack_into("<I", invalid, field, value)
+            with self.subTest(field=field, value=value), self.assertRaises(LinkError):
+                decode_bundle(invalid)
+        with self.assertRaises(LinkError):
+            decode_bundle(bundle + b"\0")
+        with self.assertRaises(LinkError):
+            encode_bundle((encode_ivko(self.head),))
+        with self.assertRaises(LinkError):
+            encode_bundle((peer,) * (BUNDLE_LIMIT + 1))
+        with self.assertRaisesRegex(LinkError, "duplicate exports"):
+            link_ivko(encode_ivko(self.head), bundle)
