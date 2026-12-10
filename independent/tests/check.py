@@ -77,6 +77,7 @@ from task_data_v2_qemu import check_task_data_v2
 from wide_volume_qemu import check_wide_volume
 from v5_output_qemu import check_v5_output
 from v6_detached_qemu import check_detached_v6
+from v6_publication_qemu import check_v6_publication
 from disk import write_disk
 from mkvolume import volume_image
 from generations import SLOT_SIZE, SLOT_STARTS, create_volume, replace_volume, replacement_writes, slot_footer
@@ -770,6 +771,8 @@ def main():
                                          console_image, clang, args.timeout, args.evidence_dir)
             check_detached_v6(configuration, scratch / "detached-v6",
                               console_image, clang, args.timeout, args.evidence_dir)
+            check_v6_publication(configuration, scratch / "v6-publication",
+                                 console_image, clang, args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_memory(configuration, scratch / "native-memory", console_image,

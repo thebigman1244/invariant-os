@@ -2,6 +2,10 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added opt-in detached V6 streamed replacement and a native copy tool.
+  QEMU verifies exact 64 KiB writes, cold reopen, and recovery from
+  interruption before the commit footer.
+
 - Added detached read-only V6 mounts, a V6 directory-tree formatter, and
   scoped reads of files up to 64 KiB. QEMU verifies both generations,
   exact reads, and fallback from corruption.

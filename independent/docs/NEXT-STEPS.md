@@ -114,10 +114,12 @@ scoped source pack. The complete kernel still needs more macro and
 repetition forms. Several source files and the console kernel binary exceed
 16 KiB, so the guest toolchain needs larger or streamed inputs and outputs,
 or smaller translation units with a linker that can combine them. The
-detached V6 codec and read-only mount support kernel-sized files with
-scoped, page-contained reads. Next, add scoped streamed publication into
-the inactive slot, with abort and interrupted-commit recovery verified
-against the previous generation.
+detached V6 codec and mount support kernel-sized files with scoped,
+page-contained reads and streamed replacement. The QEMU fixture verifies
+exact publication and previous-generation recovery after interruption.
+Use this path to move source and object data between guest tools. The full
+kernel still needs translation units, cross-module relocations, and a
+guest linker that can stream the combined output.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4

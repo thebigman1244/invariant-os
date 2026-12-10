@@ -47,6 +47,8 @@ console_volume_info:
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
     jne .Lconsole_volume_check_device
     mov r8d, 4
+    cmp byte ptr [rbx + VOLUME_IS_V6], 0
+    jne .Lconsole_volume_v6
 .Lconsole_volume_check_device:
     sub rsp, 8
     call vfs_check_generation_writer
@@ -55,6 +57,14 @@ console_volume_info:
     movzx eax, al
     add eax, r8d
 .Lconsole_volume_done:
+    ret
+.Lconsole_volume_v6:
+    sub rsp, 8
+    call vfs_check_scoped_writer
+    lea rsp, [rsp + 8]
+    mov eax, 4
+    jc .Lconsole_volume_done
+    mov eax, 6
     ret
 
 # RDI and RSI name one existing document. Resolve both grants in init and
@@ -78,6 +88,8 @@ console_launch_editor:
     js .Lconsole_editor_return
     mov [rsp], rax
     mov qword ptr [rsp + 8], 0
+    cmp byte ptr [rbx + VOLUME_IS_V6], 0
+    jne .Lconsole_editor_find_read
     mov rdi, rbp
     mov rsi, r15
     call vfs_open_write

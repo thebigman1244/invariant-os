@@ -501,6 +501,11 @@ vfs_close:
     add rsp, 8
     test rdx, rdx
     jz .Lvfs_denied
+.if !INVARIANT_INSTALLED_DISK
+    push rdx
+    call v6_tx_close_handle
+    pop rdx
+.endif
     mov qword ptr [rdx + VFS_HANDLE_ID], 0
     mov qword ptr [rdx + VFS_HANDLE_OWNER], 0
     xor eax, eax
@@ -510,6 +515,11 @@ vfs_close:
 vfs_release_owner:
     test rdi, rdi
     jz .Lvfs_release_done
+.if !INVARIANT_INSTALLED_DISK
+    push rdi
+    call v6_tx_release_owner
+    pop rdi
+.endif
     lea rdx, [rbx + VFS_HANDLE_TABLE]
     mov ecx, VFS_HANDLE_COUNT
 .Lvfs_release_next:

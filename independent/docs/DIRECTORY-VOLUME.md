@@ -195,7 +195,7 @@ read-only editor. Export checks cover unchanged copies and committed
 root and nested directories, source and destination protection, and directory
 visibility after reboot. Interrupting the guest discards its temporary copy.
 
-## Detached read-only V6
+## Detached V6
 
 Create a V6 image from a directory tree and attach it to the console.
 
@@ -204,14 +204,62 @@ python3 tools/mkvolume.py build/large-read.raw --tree build/tree --v6
 python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/large-read.raw
 ```
 
-The kernel supports detached read-only mounts. A task can use a scoped file
-handle to read a large file in page-contained chunks of up to 4 KiB.
-`fsinfo` reports a read-only typed volume. The runner rejects V6 export, and
-installed roots retain their existing formats.
+Ordinary attachments are read-only. A task can use a scoped file handle to
+read a large file in page-contained chunks of up to 4 KiB. Use the runner's
+`--export-volume` option with a new path to request a private writable copy.
+V6 supports streamed file replacement in a selected directory. Installed
+roots retain their existing formats.
+
+### Replace a file through a scoped stream
+
+The QEMU bundle includes `build/examples/v6-publication-65536-seed.raw`,
+which contains the copy tool, a 64 KiB input, and an existing destination.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/v6-publication-65536-seed.raw --export-volume build/v6-copied.raw
+```
+
+At the console, select the directory, replace the existing file, and exit
+to publish the image.
+
+```text
+grant /notes
+run v6-copy.ivx input.bin /notes/target.bin
+exit
+```
+
+The copy succeeds with exit status 0. The runner checks the new generation
+and its retained predecessor before publishing the export. It preserves the
+source image. Interrupting QEMU before clean exit leaves the export path
+absent. To verify every byte, attach the export read-only and enter
+`run verify.ivx /notes/target.bin`. The verifier exits with status 73.
+
+Build the tool with `python3 tools/build_native_v6_copy.py build/v6-copy.ivx`
+to use custom inputs. The source and destination must be distinct. The
+destination must already exist directly under the directory selected by
+`grant`. The native editor opens V6 files read-only.
+
+### Stream syscalls
+
+| Number | Arguments | Result |
+| --- | --- | --- |
+| 45 | RDI destination handle, RSI exact length, RDX source handle | Positive transaction token |
+| 46 | RDI token, RSI user pointer, RDX byte count, R10 next offset | Number of bytes staged |
+| 47 | RDI token | 1 while finalizing, 0 after publication |
+| 48 | RDI token | 0 after canceling the transaction |
+
+Append a single page-contained span of up to 4 KiB. Each append ends on a
+sector boundary unless it supplies the final bytes. A zero-length file has
+no append steps. Commit only after supplying the declared length. The
+kernel binds the transaction to the task, both handles, and the mounted
+generation. Closing either handle or exiting the task cancels an unfinished
+transaction. The legacy mutation syscalls remain unavailable on V6.
+
+### Layout and recovery
 
 `tools/volume_v6.py` encodes two generation slots. Each slot has one header
-sector, eight directory sectors,
-2,048 payload sectors, 17 checksum-table sectors, and one commit footer.
+sector, eight directory sectors, 2,048 payload sectors, 17 checksum-table
+sectors, and one commit footer.
 The 512-byte volume marker precedes both slots. The image is 2,125,312 bytes.
 The directory holds up to 64 records and regular files can hold up to
 65,536 bytes. V3–V5 retain their existing layouts.
@@ -224,9 +272,10 @@ extent bounds and overlap, directory ancestry, and zero padding. Recovery
 selects the newest fully validated generation and rejects duplicate valid
 generation numbers.
 
-`replacement_writes` models publication through three ordered writes.
-Invalidate the inactive footer, write the new slot body, then publish its
-footer. A durable implementation must flush after each step. Hosted tests
-exercise exact 39,623-byte and 65,536-byte files, torn publication, and
-fallback after checksum corruption. Guest streamed writes remain future
-work.
+The kernel invalidates and flushes the inactive footer before staging
+data. Commit steps finish and verify the slot body and checksum table in
+bounded batches. A final step flushes those writes, publishes and flushes
+the footer, and revokes the old handles. The host codec models the same
+ordering. QEMU tests verify exact 39,623-byte and 65,536-byte replacements,
+reopen the committed files, and stop QEMU before footer publication to
+check that the previous slot remains recoverable.

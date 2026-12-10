@@ -373,6 +373,9 @@ print_newline:
 .endif
 .endif
 .include "fs/write.inc"
+.if !INVARIANT_INSTALLED_DISK
+.include "fs/v6_write.inc"
+.endif
 .include "kernel/usercopy.inc"
 .include "userland/init.inc"
 .include "tests/schedule.inc"

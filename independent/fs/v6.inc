@@ -90,6 +90,7 @@ volume_v6_mount:
 
 v6_drop:
     push r13
+    call v6_tx_reset
     xor r13d, r13d
 .Lv6_free:
     mov rdi, [rbx + V6_DIRECTORY_FRAME + r13 * 8]

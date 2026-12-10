@@ -76,6 +76,13 @@ must preserve the last bootable authorized system until the replacement and
 its policy state are ready to commit. Test interrupted installation and
 update in disposable virtual firmware with an independent writable target.
 
+V6 streamed publication grants access to an existing destination selected
+by console scope. It stages file bytes in the inactive generation and
+commits their replacement under the owning task. An execution request for
+that file still reaches the kernel admission boundary. A future approval
+record must bind to the new artifact bytes even when the destination name
+and object ID survive the replacement.
+
 ## Built-in catalog and roles
 
 Executable IDs are stable internal slots across builds. A profile that

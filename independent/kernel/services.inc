@@ -35,6 +35,10 @@
 .equ ROOT_REPLACE_PAIR_SYSCALL, 42
 .equ ROOT_REPLACE_SLICES_SYSCALL, 43
 .equ ROOT_MATCH_READ_PATH_SYSCALL, 44
+.equ ROOT_V6_BEGIN_SYSCALL, 45
+.equ ROOT_V6_APPEND_SYSCALL, 46
+.equ ROOT_V6_COMMIT_SYSCALL, 47
+.equ ROOT_V6_ABORT_SYSCALL, 48
 .equ SURFACE_TEST_SYNC_SYSCALL, 0x7ff0
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -74,6 +78,16 @@ task_service_dispatch:
     je vfs_replace_slices
     cmp rax, ROOT_MATCH_READ_PATH_SYSCALL
     je vfs_match_read_path
+.if !INVARIANT_INSTALLED_DISK
+    cmp rax, ROOT_V6_BEGIN_SYSCALL
+    je v6_tx_begin
+    cmp rax, ROOT_V6_APPEND_SYSCALL
+    je v6_tx_append
+    cmp rax, ROOT_V6_COMMIT_SYSCALL
+    je v6_tx_commit
+    cmp rax, ROOT_V6_ABORT_SYSCALL
+    je v6_tx_abort
+.endif
     cmp rax, ROOT_CREATE_STATE_SYSCALL
     je vfs_create_state
     cmp rax, ROOT_RENAME_STATE_SYSCALL

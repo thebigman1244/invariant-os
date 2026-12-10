@@ -166,9 +166,10 @@ regular files at the root. Ordinary attachments are read-only. See the
 `--tree` creates a V3 volume by default. Add `--expanded` for V4, which
 supports 32 KiB of shared data and 8 KiB files. Add `--large` for V5, which
 supports 60 KiB of shared data and 16 KiB files. V3–V5 hold up to eight
-records, including directories. Use `--v6` for a detached read-only volume
-with up to 64 records and 64 KiB files. See the
-[detached V6 format](docs/DIRECTORY-VOLUME.md#detached-read-only-v6).
+records, including directories. Use `--v6` for a detached volume with up
+to 64 records and 64 KiB files. It mounts read-only unless the launcher
+creates a private writable export copy. See the
+[detached V6 format and copy workflow](docs/DIRECTORY-VOLUME.md#detached-v6).
 
 ```sh
 python3 tools/mkvolume.py build/expanded.raw --tree build/tree --expanded
