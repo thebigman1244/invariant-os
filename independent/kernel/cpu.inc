@@ -21,5 +21,6 @@ cpu_vector_table:
     .set cpu_vector_number, cpu_vector_number + 1
 .endr
 .noaltmacro
+.set cpu_vector_syscall, cpu_vector_table + 0x80 * CPU_VECTOR_STRIDE
 
 .include "kernel/cpu-fault.inc"

@@ -106,7 +106,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 215 host unit tests
-and 137 verification pass markers at code commit `d403b20`. The markers cover
+and 138 verification pass markers at code commit `c1ad350`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -507,6 +507,20 @@ installed disk cold-boots read-only and QEMU confirms HLT with interrupts
 disabled. This probe runs at CPL0. The full scheduler and user-fault
 path are covered by the separate bootstrap-kernel QEMU cases.
 See `native-cpu-trace.txt`.
+
+The V6 process fixture assembles and links the original PIT scheduler,
+early process loader, syscall and fault handlers, IPC runtime, memory
+modules, and launch admission routine. The fixture boots four exact
+guest-built IVK1 images. The first checks normal CPL3 exit and IPC
+transfer. Two variants check vector 14 and its error code for a user read
+of a supervisor page and execution from an NX stack. The fourth checks
+timeout through the real PIT handler. Each run verifies that the second
+process finishes, private frames are reclaimed, and the original ring-0
+syscall gate is restored. The guest rejects malformed port, imported
+absolute offset, and forward layout constants without replacing the
+committed runtime object. The 9,988–10,000-byte kernels use direct QEMU
+boot, since the native disk packager accepts kernels up to 8 KiB.
+See `native-process-trace.txt` and `native-process-profile*.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

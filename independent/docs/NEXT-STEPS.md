@@ -128,9 +128,13 @@ process probe and init services. A separate V6 path builds, packages and
 installs the original frame allocator, paging, heap, MMIO and framebuffer
 core. The CPU probe extends that path with the original descriptor table
 setup and kernel fault handler plus a guest-generated interrupt table.
-Build the privileged process and scheduler modules next so the CPU fault
-handler can exercise the real CPL3 termination path. The complete kernel
-still needs guest-built drivers and the entry code that connects them.
+The guest now builds and links the original PIT scheduler, early process
+entry and termination, IPC, memory code, and the production admission gate.
+Four guest-built images boot and cover normal CPL3 exit, two protection
+faults, and a PIT timeout. Extend native disk packaging beyond 8 KiB so
+these full probes can be installed directly from their V6 exports. The
+complete kernel still needs guest-built scheduled tasks, services, drivers,
+and the entry code that connects them.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4

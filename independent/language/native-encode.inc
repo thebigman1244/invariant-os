@@ -71,7 +71,14 @@ native_encode:
     cmp r13b, 0xe9
     jne .Lencode_direct_call
     cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+.ifdef INVARIANT_NATIVE_KERNEL
+    je .Lencode_jmp_operand
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
+.endif
     jne .Lencode_direct_call
+.ifdef INVARIANT_NATIVE_KERNEL
+.Lencode_jmp_operand:
+.endif
     mov rdi, r14
     mov rsi, r15
     call native_register
@@ -579,6 +586,14 @@ native_encode:
 .Lencode_imul:
     call native_raw_register_pair
     jc .Lencode_bad
+.ifdef INVARIANT_NATIVE_KERNEL
+    mov edx, eax
+    xor edx, r12d
+    test edx, 0x30
+    jnz .Lencode_bad
+    cmp eax, 31
+    ja .Lencode_bad
+.else
     cmp r12d, 16
     jb .Lencode_bad
     cmp r12d, 31
@@ -587,6 +602,7 @@ native_encode:
     jb .Lencode_bad
     cmp eax, 31
     ja .Lencode_bad
+.endif
     mov r14d, eax
     mov edi, eax
     mov esi, r12d
@@ -812,6 +828,31 @@ native_control_name:
 
 .endif
 .Lencode_port:
+.ifdef INVARIANT_NATIVE_KERNEL
+    cmp r13b, 0xee
+    jne .Lencode_port_register
+    call native_register
+    jnc .Lencode_port_register
+    call native_encode_value
+    jc .Lencode_bad
+    test edx, edx
+    jnz .Lencode_bad
+    cmp rax, 255
+    ja .Lencode_bad
+    mov r12d, eax
+    mov rdi, r14
+    mov rsi, r15
+    call native_trim
+    call native_register
+    jc .Lencode_bad
+    cmp eax, 0x30  # AL
+    jne .Lencode_bad
+    mov byte ptr [rbx], 0xe6
+    mov [rbx + 1], r12b
+    add rbx, 2
+    jmp .Lencode_done
+.Lencode_port_register:
+.endif
     call native_raw_register_pair
     jc .Lencode_bad
     cmp r13b, 0xee
@@ -1514,6 +1555,27 @@ native_encode_value:
     jns native_operand_value
 .Lencode_expression_value:
     sub rsp, 8
+.ifdef INVARIANT_NATIVE_KERNEL
+    lea rax, [rdi + 7]
+    cmp rax, rsi
+    jae .Lencode_value_eval
+    mov edx, [rdi]
+    or edx, 0x20202020
+    cmp edx, 0x7366666f  # offs
+    jne .Lencode_value_eval
+    mov dx, [rdi + 4]
+    or dx, 0x2020
+    cmp dx, 0x7465  # et
+    jne .Lencode_value_eval
+    mov dl, [rdi + 6]
+    cmp dl, ' '
+    je .Lencode_value_qualified
+    cmp dl, 9
+    jne .Lencode_value_eval
+.Lencode_value_qualified:
+    mov rdi, rax
+.Lencode_value_eval:
+.endif
     call native_eval_constant
     lea rsp, [rsp + 8]
     jc .Loperand_value_return
@@ -2195,6 +2257,7 @@ native_mnemonics:
     native_mnemonic bts, 18, 0xab, 0x0f
     native_mnemonic btr, 18, 0xb3, 0x0f
     native_mnemonic cmovnz, 12, 0x45, 0x0f
+    native_mnemonic cmove, 12, 0x44, 0x0f
     native_mnemonic cpuid, 10, 0x0f, 0xa2
     native_mnemonic rdmsr, 10, 0x0f, 0x32
     native_mnemonic wrmsr, 10, 0x0f, 0x30
@@ -2211,6 +2274,8 @@ native_mnemonics:
     native_mnemonic iretq, 10, 0x48, 0xcf
     native_mnemonic int3, 10, 0xcc
     native_mnemonic sete, 16, 0x94
+    native_mnemonic std, 10, 0xfd
+    native_mnemonic sti, 10, 0xfb
 .endif
     native_mnemonic in, 13, 0xec
     native_mnemonic out, 13, 0xee

@@ -2,6 +2,12 @@
 
 ## Invariant OS 0.2.0 development
 
+- The guest assembles and links the original PIT scheduler, early process
+  loader, syscall, fault, and IPC code. QEMU boots four guest-built images
+  covering normal exit, a denied supervisor-page read, a non-executable
+  stack, and PIT timeout. Each run restores the syscall gate and reclaims
+  the process-owned frames.
+
 - Added kernel assembler and linker support for external jump and
   conditional-branch relocations. The guest builds the original CPU
   setup and fault code, generates all 256 interrupt slots, and installs
