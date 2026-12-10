@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "99028d00bb79b158e3f6db06d603da92caeacb6b",
+  "latest_verified_code_commit": "9ecbe8bc7847ae517576029d530d3e249a6e208e",
   "status": "in_development",
-  "current_milestone": "native register-immediate assembly and linking",
+  "current_milestone": "memory-destination immediate assembly and linking",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -135,7 +135,10 @@
     "host and guest emit canonical register-immediate arithmetic, logic, comparisons, and tests for both register widths",
     "445 emitted instruction encodings match Clang, including short and full immediates and extended registers",
     "QEMU assembles and runs the original console character filter, checks exact IVX2 and IVXO bytes, and rejects malformed objects without changing the saved output",
-    "updated bundled page-copy and record-sum programs run in the guest and after cold boot"
+    "updated bundled page-copy and record-sum programs run in the guest and after cold boot",
+    "the hosted and guest assemblers encode dword and qword stores, ALU operations, and tests with a literal or constant and a base or indexed address",
+    "1176 tested memory-immediate encodings match Clang, including extended registers and full displacements",
+    "QEMU executes the original VFS handle-clear instructions, matches hosted IVX2 and IVXO bytes including 12-byte instructions, and preserves output on invalid input"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -172,7 +175,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 126,
+    "host_unit_tests": 128,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -292,7 +295,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 103,
+    "integrated_pass_markers": 104,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -769,13 +772,13 @@
       "instruction_form_transcript": "native-assembler-forms.txt",
       "suite_marker": "native assembly matches hosted IVX1 bytes, preserves output on errors, and runs after cold boot",
       "ordinary_boot_artifacts_match_previous_checkpoint": true,
-      "native_tool_ivx2_bytes": 5549,
-      "native_tool_ivx2_sha256": "b66aaaa074afa0159bf92c2d49677447fbb71b8a77e568bdc29823dfffcbd905",
+      "native_tool_ivx2_bytes": 5663,
+      "native_tool_ivx2_sha256": "4e8d5de0ccf6c3487b26794374882da3de795a96a57a681e38d0910a3feee7ce",
       "native_tool_data_pages": 5
     },
     "qemu_native_linker": {
-      "native_tool_ivx1_bytes": 2264,
-      "native_tool_ivx1_sha256": "58fdce3afd64fb47d9552a10bb9ac5f7ef4606060053829891fcbc5043f603ca",
+      "native_tool_ivx1_bytes": 2342,
+      "native_tool_ivx1_sha256": "760690699222c05e9265b731ad1f32ec954475dd3870f018b4b2a3f5b1dc90b4",
       "module_limit": 2,
       "maximum_object_bytes": 2048,
       "maximum_output_bytes": 2048,
@@ -957,6 +960,21 @@
       "transcript": "native-assembler-alu.txt",
       "clang_comparison_transcript": "assembler-clang-alu.txt",
       "suite_marker": "immediate ALU guest IVX2 and IVXO match hosted bytes, preserve prior output on rejection, and run after cold boot"
+    },
+    "qemu_native_memory_alu": {
+      "max_instruction_bytes": 12,
+      "ivx2_fixture_bytes": 452,
+      "ivxo_fixture_bytes": [
+        100,
+        114
+      ],
+      "linked_ivx1_fixture_bytes": 148,
+      "cold_boot_exit_status": 73,
+      "clang_encoding_cases": 1176,
+      "clang_encoding_bytes": 8952,
+      "transcript": "native-assembler-memory-alu.txt",
+      "clang_comparison_transcript": "assembler-clang-memory-alu.txt",
+      "suite_marker": "memory-immediate guest IVX2 and IVXO match hosted bytes, retain prior output on rejection, and run after cold boot"
     }
   },
   "work_directory": "independent",
