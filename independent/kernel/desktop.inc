@@ -39,6 +39,21 @@ desktop_boot:
     pop rbx
     ret
 
+# Nominal elapsed seconds at the scheduler's 100 Hz PIT cadence.
+# The tick counter resets when the graphical task session starts.
+desktop_uptime:
+    cmp byte ptr [r13 + TASK_DISPLAY_GRANTED], 1
+    jne .Ldesktop_uptime_denied
+    mov rax, [rbx + TASKS_TICKS]
+    mov ecx, PIT_DIVISOR
+    mul rcx
+    mov ecx, PIT_INPUT_HZ
+    div rcx
+    ret
+.Ldesktop_uptime_denied:
+    mov rax, SERVICE_DENIED
+    ret
+
 .Ldesktop_ready_message: .asciz "INV desktop: graphical session ready\r\n"
 .Ldesktop_closed_message: .asciz "INV desktop: closed\r\n"
 .Ldesktop_unavailable_message: .asciz "INV desktop: unavailable (GOP and PS/2 required)\r\n"

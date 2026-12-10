@@ -7,6 +7,7 @@
 .equ SCHED_STACK_A, 56
 .equ SCHED_STACK_B, 64
 .equ TIMER_VECTOR, 32
+.equ PIT_INPUT_HZ, 1193182
 .equ PIT_DIVISOR, 11932
 
 # Boot context and two kernel threads. These threads use integer registers

@@ -209,10 +209,30 @@ keyboard_poll:
     ret
 
 .Lkbd_skip_byte:
+.if INVARIANT_DESKTOP
+    # An E0 prefix is distinct from the multi-byte Pause sequence.
+    cmp byte ptr [r8 + KBD_SKIP], 0x80
+    jne .Lkbd_skip_sequence
+    mov byte ptr [r8 + KBD_SKIP], 0
+    cmp al, 0x4b
+    je .Lkbd_left_arrow
+    cmp al, 0x4d
+    jne .Lkbd_poll_continue
+    mov eax, 0x81
+    ret
+.Lkbd_left_arrow:
+    mov eax, 0x80
+    ret
+.Lkbd_skip_sequence:
+.endif
     dec byte ptr [r8 + KBD_SKIP]
     jmp .Lkbd_poll_continue
 .Lkbd_extended:
+.if INVARIANT_DESKTOP
+    mov byte ptr [r8 + KBD_SKIP], 0x80
+.else
     mov byte ptr [r8 + KBD_SKIP], 1
+.endif
     jmp .Lkbd_poll_continue
 .Lkbd_pause:
     mov byte ptr [r8 + KBD_SKIP], 5
