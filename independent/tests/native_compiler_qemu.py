@@ -54,10 +54,14 @@ OVERFLOW_SOURCE = b"task status { 9223372036854775807 1 add to_status exit }\n"
 BAD_JOIN_SOURCE = b"task status { 0 0 eq if { 73 } else { 73 to_status } to_status exit }\n"
 
 
-def padded_loop(size):
+def page_sized_loop(*, overflow=False):
+    # The loop with the extra local is 588 bytes. A literal and store add 17
+    # bytes, and a load and store add 12, bringing the image to 4096 bytes.
+    padding = b"0 set z " * (201 if overflow else 200) + b"get z set z " * 9
+    source = LOOP_SOURCE.replace(b"task status{\n", b"task status{\n    0 var z\n    " + padding + b"\n", 1)
     line = b"# Padding to exercise the native compiler source size boundary.\n"
-    padding = size - len(LOOP_SOURCE)
-    return LOOP_SOURCE + (line * ((padding + len(line) - 1) // len(line)))[:padding]
+    remaining = 4096 - len(source)
+    return source + (line * ((remaining + len(line) - 1) // len(line)))[:remaining]
 
 
 def check_native_compiler(configuration, scratch, image, clang, timeout, evidence):
@@ -66,7 +70,9 @@ def check_native_compiler(configuration, scratch, image, clang, timeout, evidenc
     subprocess.run([sys.executable, str(ROOT / "tools/build_native_compiler.py"), str(tool),
                     "--clang", clang], check=True, timeout=timeout)
 
-    loop = padded_loop(2048)
+    loop = page_sized_loop()
+    if len(loop) != 4096 or len(compile_source(loop.decode("ascii"))) != 4096:
+        raise RuntimeError("native compilation fixture must fill both source and IVX1 limits")
     inputs = (
         Entry(2, 1, EntryType.DIRECTORY, "notes"),
         Entry(3, 1, EntryType.FILE, "compiler.ivx", tool.read_bytes()),
@@ -74,7 +80,7 @@ def check_native_compiler(configuration, scratch, image, clang, timeout, evidenc
         Entry(5, 1, EntryType.FILE, "signed.iv", SIGNED_SOURCE),
         Entry(6, 1, EntryType.FILE, "loop.iv", loop),
         Entry(7, 1, EntryType.FILE, "bad-join.iv", BAD_JOIN_SOURCE),
-        Entry(8, 1, EntryType.FILE, "oversized.iv", padded_loop(2049)),
+        Entry(8, 1, EntryType.FILE, "oversized.iv", page_sized_loop(overflow=True)),
     )
     output = Entry(9, 2, EntryType.FILE, "output.ivx", OLD_EXECUTABLE)
     initial = create_volume(Snapshot(inputs + (output,), 10, expanded=True), expanded=True)
@@ -134,5 +140,5 @@ def check_native_compiler(configuration, scratch, image, clang, timeout, evidenc
         raise RuntimeError("native compiler cold boot changed the exported volume")
     if evidence:
         (evidence / "native-compiler.txt").write_bytes(warm_log + cold_log)
-    print("PASS guest compilation matches hosted IVX1, executes checked arithmetic and typed control flow, "
-          "preserves output on rejection, and runs after cold boot", flush=True)
+    print("PASS guest compilation matches hosted IVX1 through the 4096-byte limit, preserves output on "
+          "rejection, and runs after cold boot", flush=True)

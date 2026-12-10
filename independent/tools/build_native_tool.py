@@ -1,8 +1,9 @@
-"""Shared bootstrap for IVX1 tools assembled from native x86-64 source."""
+"""Shared bootstrap for IVX tools assembled from native x86-64 source."""
 
 import argparse
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -10,9 +11,9 @@ from build import ROOT, assemble
 from language.compiler import HEADER, IMAGE_LIMIT, write_image
 
 
-def build_tool(source_name, description, *, includes=()):
+def build_tool(source_name, description, *, includes=(), data_pages=None):
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("output", type=Path, help="destination IVX1 image")
+    parser.add_argument("output", type=Path, help="destination IVX image")
     parser.add_argument("--clang", default="clang")
     args = parser.parse_args()
     clang = shutil.which(args.clang)
@@ -26,11 +27,15 @@ def build_tool(source_name, description, *, includes=()):
     try:
         with TemporaryDirectory(prefix="invariant-native-assembler-") as folder:
             image = assemble(source, clang, Path(folder))
-        if not HEADER.size < len(image) <= IMAGE_LIMIT:
-            raise ValueError("native tool image must fit one IVX1 code page")
+        header_size = HEADER.size + (4 if data_pages is not None else 0)
+        if not header_size < len(image) <= IMAGE_LIMIT:
+            raise ValueError("native tool image must fit one code page")
         magic, version, size, entry = HEADER.unpack_from(image)
-        if (magic, version, size) != (b"IVX1", 1, len(image)) or not HEADER.size <= entry < size:
-            raise ValueError("invalid native tool IVX1 header")
+        expected_format = (b"IVX1", 1) if data_pages is None else (b"IVX2", 2)
+        if (magic, version) != expected_format or size != len(image) or not header_size <= entry < size:
+            raise ValueError("invalid native tool header")
+        if data_pages is not None and struct.unpack_from("<I", image, HEADER.size)[0] != data_pages:
+            raise ValueError("unexpected native tool data page count")
         write_image(args.output, image)
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")

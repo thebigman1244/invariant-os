@@ -1,9 +1,13 @@
 .equ NATIVE_MAGIC, 0x31585649  # IVX1
 .equ NATIVE_VERSION, 1
 .equ NATIVE_HEADER, 16
+.equ NATIVE_EXT_MAGIC, 0x32585649  # IVX2
+.equ NATIVE_EXT_VERSION, 2
+.equ NATIVE_EXT_HEADER, 20
 .equ NATIVE_TEST_ID, 3         # No capability handles granted.
 
-# RSI/RCX describe an image. Return its in-range entry offset in EDX,
+# RSI/RCX describe an image. R8D identifies a volume or catalog slot.
+# Return the entry offset in EDX and requested volume data pages in R10D,
 # or set carry for an invalid image.
 native_validate:
     cmp rcx, NATIVE_HEADER
@@ -11,13 +15,31 @@ native_validate:
     cmp rcx, PAGE_SIZE
     ja .Lnative_reject
     cmp dword ptr [rsi], NATIVE_MAGIC
-    jne .Lnative_reject
+    jne .Lnative_extended
     cmp dword ptr [rsi + 4], NATIVE_VERSION
     jne .Lnative_reject
+    mov r10d, 1
+    mov r11d, NATIVE_HEADER
+    jmp .Lnative_span
+.Lnative_extended:
+    cmp r8d, IMAGE_VOLUME_IVX
+    jne .Lnative_reject
+    cmp rcx, NATIVE_EXT_HEADER
+    jbe .Lnative_reject
+    cmp dword ptr [rsi], NATIVE_EXT_MAGIC
+    jne .Lnative_reject
+    cmp dword ptr [rsi + 4], NATIVE_EXT_VERSION
+    jne .Lnative_reject
+    mov r10d, [rsi + NATIVE_HEADER]
+    lea r11d, [r10d - 1]
+    cmp r11d, VM_USER_DATA_MAX_PAGES - 1
+    ja .Lnative_reject
+    mov r11d, NATIVE_EXT_HEADER
+.Lnative_span:
     cmp dword ptr [rsi + 8], ecx
     jne .Lnative_reject
     mov edx, [rsi + 12]
-    cmp edx, NATIVE_HEADER
+    cmp edx, r11d
     jb .Lnative_reject
     cmp rdx, rcx
     jae .Lnative_reject
