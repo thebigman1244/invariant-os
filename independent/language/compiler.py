@@ -19,6 +19,7 @@ STACK_BYTES = 4096
 DATA_PAGE_ADDRESS = 0x40004000
 DATA_PAGE_BYTES = 4096
 VFS_READ_SYSCALL = 13
+VFS_REPLACE_SYSCALL = 17
 INVALID_ARGUMENT = -22
 VALUE_BYTES = 8
 CALL_FRAME_SLOTS = 2  # Return address and saved frame pointer.
@@ -99,6 +100,7 @@ class Op(Enum):
     LOAD_BYTE = auto()
     STORE_BYTE = auto()
     INPUT_READ = auto()
+    OUTPUT_WRITE = auto()
     TO_STATUS = auto()
     STORE_LOCAL = auto()
     LOAD_LOCAL = auto()
@@ -464,6 +466,11 @@ def lower_block(body, stack, state, *, top_level=False):
                 raise token.error("input_read requires i64 file offset, destination offset, and count")
             stack[-3:] = ["i64"]
             program.append(Instruction(Op.INPUT_READ))
+        elif word == "output_write":
+            if stack[-2:] != ["i64", "i64"]:
+                raise token.error("output_write requires an i64 source offset and an i64 count")
+            stack.pop()
+            program.append(Instruction(Op.OUTPUT_WRITE))
         elif word == "to_status":
             if stack[-1:] != ["i64"]:
                 raise token.error("to_status requires an i64")
@@ -535,25 +542,42 @@ def patch_jump(code, offset, target):
     struct.pack_into("<i", code, offset, target - (offset + 4))
 
 
-def emit_input_read(code):
-    code.extend(bytes.fromhex("41 5a 5a 5e"))  # pop count, destination offset, file offset
-    invalid_file = jump_placeholder(code, bytes.fromhex("48 85 f6 0f 88"))  # test rsi, rsi; js
+def emit_page_span(code):
+    # RDX holds the page offset and R10 the count. Leave the address in RDX.
     page_size = struct.pack("<I", DATA_PAGE_BYTES)
-    invalid_destination = jump_placeholder(code, b"\x48\x81\xfa" + page_size + b"\x0f\x87")
+    invalid_offset = jump_placeholder(code, b"\x48\x81\xfa" + page_size + b"\x0f\x87")
 
     # Test count <= page_size - destination without a wrapping sum.
     code.extend(b"\xb9" + page_size + bytes.fromhex("48 29 d1"))  # mov ecx, size; sub rcx, rdx
     invalid_count = jump_placeholder(code, bytes.fromhex("49 39 ca 0f 87"))  # cmp r10, rcx; ja
     code.extend(bytes.fromhex("48 81 c2") + struct.pack("<I", DATA_PAGE_ADDRESS))  # add rdx, base
-    code.extend(bytes.fromhex("4c 89 ff"))  # mov rdi, r15; restore the saved handle.
-    code.extend(b"\xb8" + struct.pack("<I", VFS_READ_SYSCALL) + b"\xcd\x80")
+    return invalid_offset, invalid_count
+
+
+def emit_checked_syscall(code, number, invalid_branches):
+    code.extend(b"\xb8" + struct.pack("<I", number) + b"\xcd\x80")
     done = jump_placeholder(code, b"\xe9")
 
-    for offset in (invalid_file, invalid_destination, invalid_count):
+    for offset in invalid_branches:
         patch_jump(code, offset, len(code))
     code.extend(bytes.fromhex("48 c7 c0") + struct.pack("<i", INVALID_ARGUMENT))  # mov rax, -22
     patch_jump(code, done, len(code))
     code.extend(b"\x50")  # push the syscall result or local error
+
+
+def emit_input_read(code):
+    code.extend(bytes.fromhex("41 5a 5a 5e"))  # pop count, destination offset, file offset
+    invalid_file = jump_placeholder(code, bytes.fromhex("48 85 f6 0f 88"))  # test rsi, rsi; js
+    invalid_span = emit_page_span(code)
+    code.extend(bytes.fromhex("4c 89 ff"))  # mov rdi, r15
+    emit_checked_syscall(code, VFS_READ_SYSCALL, (invalid_file, *invalid_span))
+
+
+def emit_output_write(code):
+    code.extend(bytes.fromhex("41 5a 5a"))  # pop count and source offset
+    invalid_span = emit_page_span(code)
+    code.extend(bytes.fromhex("48 89 d6 4c 89 d2 4c 89 f7"))  # RSI address, RDX count, RDI handle
+    emit_checked_syscall(code, VFS_REPLACE_SYSCALL, invalid_span)
 
 
 def emit_block(program, code, traps, calls):
@@ -599,6 +623,8 @@ def emit_block(program, code, traps, calls):
                 code.extend(bytes.fromhex("88 0c 02"))  # mov byte [rdx + rax], cl
             elif op is Op.INPUT_READ:
                 emit_input_read(code)
+            elif op is Op.OUTPUT_WRITE:
+                emit_output_write(code)
             elif op is Op.TO_STATUS:
                 # Unsigned comparison includes negative i64s in the out-of-range values.
                 opcode = bytes.fromhex("48 81 3c 24 ff 00 00 00 0f 87")
@@ -621,25 +647,28 @@ def emit_block(program, code, traps, calls):
             raise CompileError("executable exceeds one 4096-byte page")
 
 
-def uses_input_read(program):
+def uses_operation(program, op):
     for operation in program:
         if isinstance(operation, Branch):
-            if uses_input_read(operation.true_body) or uses_input_read(operation.false_body):
+            if uses_operation(operation.true_body, op) or uses_operation(operation.false_body, op):
                 return True
         elif isinstance(operation, LoweredLoop):
-            if uses_input_read(operation.condition) or uses_input_read(operation.body):
+            if uses_operation(operation.condition, op) or uses_operation(operation.body, op):
                 return True
-        elif operation.op is Op.INPUT_READ:
+        elif operation.op is op:
             return True
     return False
 
 
 def generate(program, local_count=0, functions=()):
     functions = tuple(functions)
+    routines = (program, *(body for _, body in functions))
     code = bytearray()
-    if uses_input_read(program) or any(uses_input_read(body) for _, body in functions):
-        # The launch handle lives in R15 across generated calls and kernel entry.
+    # Preserve only the launch handles that the machine code actually uses.
+    if any(uses_operation(body, Op.INPUT_READ) for body in routines):
         code.extend(bytes.fromhex("49 89 ff"))  # mov r15, rdi
+    if any(uses_operation(body, Op.OUTPUT_WRITE) for body in routines):
+        code.extend(bytes.fromhex("49 89 f6"))  # mov r14, rsi
     if local_count:
         code.extend(FRAME_PROLOGUE + struct.pack("<I", local_count * VALUE_BYTES))
     traps = []

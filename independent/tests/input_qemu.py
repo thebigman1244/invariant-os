@@ -153,7 +153,7 @@ def check_input(configuration, scratch, image, timeout, evidence):
     binary = (b"run /binary.ivx /notes/small.bin", b"Exit status 0x004a")
     unscoped = (b"run no-input.ivx", b"Exit status 0x004b")
     cant_run = b"Cannot run file"
-    usage = b"Usage: run <program> [<source>]"
+    usage = b"Usage: run <program> [<source> [<output>]]"
     invalid_image = (b"run /notes/small.bin /notes/small.bin", cant_run)
     missing_source = (b"run binary.ivx missing.bin", cant_run)
     transcript = installed_session(args, [

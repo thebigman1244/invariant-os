@@ -21,9 +21,10 @@
 .equ CONSOLE_COPY_TYPED, 30
 .equ CONSOLE_GRANT_DIRECTORY, 35
 .equ CONSOLE_LAUNCH_SOURCE, 39
+.equ CONSOLE_LAUNCH_OUTPUT, 40
 
 .equ CONSOLE_PATH_CAPACITY, 256
-.equ CONSOLE_LINE_CAPACITY, 2 * CONSOLE_PATH_CAPACITY + 32
+.equ CONSOLE_LINE_CAPACITY, 3 * CONSOLE_PATH_CAPACITY + 32
 .equ CONSOLE_FILE_CAPACITY, 512
 .equ CONSOLE_FILE_BUFFER, CONSOLE_LINE_CAPACITY
 .equ CONSOLE_SCOPE_BUFFER, CONSOLE_FILE_BUFFER + CONSOLE_FILE_CAPACITY
@@ -254,56 +255,10 @@ console_start:
     call console_cat
     jmp .Lconsole_prompt
 
-# Split the trimmed span into an executable and an optional source path.
 .Lconsole_run_arguments:
-    xor ecx, ecx
-.Lconsole_run_program_end:
-    cmp rcx, rsi
-    je .Lconsole_run_single
-    cmp byte ptr [rdi + rcx], ' '
-    je .Lconsole_run_source
-    inc ecx
-    jmp .Lconsole_run_program_end
-.Lconsole_run_source:
-    lea rdx, [rdi + rcx + 1]
-    sub rsi, rcx
-    dec rsi
-    xchg rsi, rcx
-.Lconsole_run_skip_space:
-    cmp byte ptr [rdx], ' '
-    jne .Lconsole_run_source_length
-    inc rdx
-    dec rcx
-    jmp .Lconsole_run_skip_space
-.Lconsole_run_source_length:
-    mov r8d, 31
-    cmp byte ptr [rdx], '/'
-    jne .Lconsole_run_check_source_length
-    mov r8d, CONSOLE_PATH_CAPACITY
-.Lconsole_run_check_source_length:
-    cmp rcx, r8
-    ja .Lconsole_usage
-    xor r8d, r8d
-.Lconsole_run_check_source:
-    cmp r8, rcx
-    je .Lconsole_run_check_program
-    cmp byte ptr [rdx + r8], ' '
-    je .Lconsole_usage
-    inc r8d
-    jmp .Lconsole_run_check_source
-.Lconsole_run_single:
-    xor ecx, ecx
-    xor edx, edx
-.Lconsole_run_check_program:
-    mov r8d, 31
-    cmp byte ptr [rdi], '/'
-    jne .Lconsole_run_check_program_length
-    mov r8d, CONSOLE_PATH_CAPACITY
-.Lconsole_run_check_program_length:
-    cmp rsi, r8
-    ja .Lconsole_usage
     call console_run
     jmp .Lconsole_prompt
+
 .Lconsole_edit_file:
     mov eax, CONSOLE_EDIT
     int 0x80
@@ -848,12 +803,75 @@ console_file_close:
     mov rax, r8
     ret
 
-# Open the executable and optional source in RDI/RSI and RDX/RCX.
-# A successful scoped launch transfers the source handle to the child.
+# Consume one path from a trimmed nonempty span in RDI/RSI. Return the
+# path in RDI/RSI and the remaining arguments in RDX/RCX, with CF on error.
+console_run_path:
+    xor ecx, ecx
+    xor edx, edx
+    xor eax, eax
+.Lconsole_run_path_end:
+    cmp rax, rsi
+    je .Lconsole_run_path_length
+    cmp byte ptr [rdi + rax], ' '
+    je .Lconsole_run_path_split
+    inc eax
+    jmp .Lconsole_run_path_end
+.Lconsole_run_path_split:
+    lea rdx, [rdi + rax + 1]
+    mov rcx, rsi
+    sub rcx, rax
+    dec rcx
+.Lconsole_run_skip_space:
+    cmp byte ptr [rdx], ' '
+    jne .Lconsole_run_path_length
+    inc rdx
+    dec rcx
+    jmp .Lconsole_run_skip_space
+.Lconsole_run_path_length:
+    mov rsi, rax
+    mov eax, 31
+    cmp byte ptr [rdi], '/'
+    jne .Lconsole_run_check_path
+    mov eax, CONSOLE_PATH_CAPACITY
+.Lconsole_run_check_path:
+    cmp rax, rsi
+    ret
+
+# Parse all paths before opening any handles. The two file grants transfer
+# to the child only on success, and the console always closes its image handle.
 console_run:
     push rbx
-    mov r8, rdx
-    mov r9, rcx
+    push r12
+    sub rsp, 16
+    call console_run_path
+    jc .Lconsole_run_usage
+    mov [rsp], rdi
+    mov [rsp + 8], rsi
+    xor r9d, r9d
+    xor r11d, r11d
+    test rcx, rcx
+    jz .Lconsole_run_open
+    mov rdi, rdx
+    mov rsi, rcx
+    call console_run_path
+    jc .Lconsole_run_usage
+    mov r8, rdi
+    mov r9, rsi
+    test rcx, rcx
+    jz .Lconsole_run_open
+    mov rdi, rdx
+    mov rsi, rcx
+    call console_run_path
+    jc .Lconsole_run_usage
+    test rcx, rcx
+    jnz .Lconsole_run_usage
+    cmp byte ptr [rdi], '/'
+    jne .Lconsole_run_usage
+    mov r10, rdi
+    mov r11, rsi
+.Lconsole_run_open:
+    mov rdi, [rsp]
+    mov rsi, [rsp + 8]
     mov eax, CONSOLE_OPEN
     int 0x80
     test rax, rax
@@ -869,6 +887,29 @@ console_run:
     test rax, rax
     js .Lconsole_run_close_image
     mov r9, rax
+    test r11, r11
+    jz .Lconsole_run_with_source
+    mov rdi, r10
+    mov rsi, r11
+    mov eax, CONSOLE_OPEN_WRITE
+    int 0x80
+    mov r8, rax
+    test rax, rax
+    js .Lconsole_run_close_source
+    mov r12, rax
+    mov rdi, rbx
+    mov rsi, r9
+    mov rdx, r12
+    mov eax, CONSOLE_LAUNCH_OUTPUT
+    int 0x80
+    mov r8, rax
+    test rax, rax
+    jns .Lconsole_run_close_image
+    mov rdi, r12
+    mov eax, CONSOLE_CLOSE
+    int 0x80
+    jmp .Lconsole_run_close_source
+.Lconsole_run_with_source:
     mov rdi, rbx
     mov rsi, r9
     mov eax, CONSOLE_LAUNCH_SOURCE
@@ -876,6 +917,7 @@ console_run:
     mov r8, rax
     test rax, rax
     jns .Lconsole_run_close_image
+.Lconsole_run_close_source:
     mov rdi, r9
     mov eax, CONSOLE_CLOSE
     int 0x80
@@ -915,10 +957,15 @@ console_run:
     jns .Lconsole_status_digit
     lea rsi, [rip + console_newline]
     jmp .Lconsole_finish_run
+.Lconsole_run_usage:
+    lea rsi, [rip + console_run_usage_text]
+    jmp .Lconsole_finish_run
 .Lconsole_run_failed:
     lea rsi, [rip + console_run_error]
 .Lconsole_finish_run:
     call console_puts
+    add rsp, 16
+    pop r12
     pop rbx
     ret
 
@@ -948,7 +995,7 @@ console_read_error: .asciz "Cannot read file\r\n"
 console_edit_usage_text: .asciz "Usage: edit <name>\r\n"
 console_edit_error: .asciz "Cannot open editor\r\n"
 console_edit_stopped: .asciz "Editor stopped\r\n"
-console_run_usage_text: .asciz "Usage: run <program> [<source>]\r\n"
+console_run_usage_text: .asciz "Usage: run <program> [<source> [<output>]]\r\n"
 console_run_error: .asciz "Cannot run file\r\n"
 console_run_status: .asciz "Exit status 0x"
 console_exit_text: .asciz "Bye\r\n"

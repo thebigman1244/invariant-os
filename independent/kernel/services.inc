@@ -30,6 +30,7 @@
 .equ SURFACE_INPUT_SYSCALL, 37
 .equ DESKTOP_UPTIME_SYSCALL, 38
 .equ CONSOLE_LAUNCH_SOURCE_SYSCALL, 39
+.equ CONSOLE_LAUNCH_OUTPUT_SYSCALL, 40
 .equ SURFACE_TEST_SYNC_SYSCALL, 0x7ff0
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -123,6 +124,8 @@ task_service_dispatch:
     je console_launch_editor
     cmp rax, CONSOLE_LAUNCH_SOURCE_SYSCALL
     je .Lservice_launch_source
+    cmp rax, CONSOLE_LAUNCH_OUTPUT_SYSCALL
+    je .Lservice_launch_output
 .endif
     mov rax, SERVICE_BAD_CALL
     ret
@@ -237,9 +240,19 @@ task_service_dispatch:
     ret
 
 .if INVARIANT_CONSOLE
-# RDI executable handle, RSI source handle. Syscall dispatch cannot be
-# preempted, so the child cannot run before the grant is installed.
+# RDI executable handle, RSI source handle, RDX output handle for syscall 40.
+# The interrupt gate keeps the child from running before grants are installed.
 .Lservice_launch_source:
+    xor edx, edx
+    jmp .Lservice_launch_scoped
+.Lservice_launch_output:
+    test rdx, rdx
+    jz .Lservice_denied
+    cmp rdx, rdi
+    je .Lservice_denied
+    cmp rdx, rsi
+    je .Lservice_denied
+.Lservice_launch_scoped:
     cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lservice_denied
     cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_CONSOLE
@@ -248,28 +261,46 @@ task_service_dispatch:
     je .Lservice_denied
 
     push rbp
-    sub rsp, 16
+    push r15
+    sub rsp, 8
     mov [rsp], rdi
+    mov r15, rdx
     mov rdi, rsi
     call vfs_find
     test rdx, rdx
-    jz .Lservice_source_denied
+    jz .Lservice_scoped_denied
     cmp qword ptr [rdx + VFS_HANDLE_RIGHTS], offset VFS_RIGHT_READ
-    jne .Lservice_source_denied
+    jne .Lservice_scoped_denied
     mov rbp, rdx
+    test r15, r15
+    jz .Lservice_scoped_spawn
+    mov rdi, r15
+    call vfs_find
+    test rdx, rdx
+    jz .Lservice_scoped_denied
+    cmp qword ptr [rdx + VFS_HANDLE_RIGHTS], offset VFS_RIGHT_TYPED_REPLACE
+    jne .Lservice_scoped_denied
+    mov r15, rdx
+.Lservice_scoped_spawn:
     mov rdi, [rsp]
     call .Lservice_launch_volume
     test rax, rax
-    js .Lservice_source_done
+    js .Lservice_scoped_done
     mov rcx, [rdx + TASK_CONTEXT]
     mov rdi, [rbp + VFS_HANDLE_ID]
     mov [rcx + TASK_SAVE_RDI], rdi
     mov [rbp + VFS_HANDLE_OWNER], rax
-    jmp .Lservice_source_done
-.Lservice_source_denied:
+    test r15, r15
+    jz .Lservice_scoped_done
+    mov rdi, [r15 + VFS_HANDLE_ID]
+    mov [rcx + TASK_SAVE_RSI], rdi
+    mov [r15 + VFS_HANDLE_OWNER], rax
+    jmp .Lservice_scoped_done
+.Lservice_scoped_denied:
     mov rax, SERVICE_DENIED
-.Lservice_source_done:
-    add rsp, 16
+.Lservice_scoped_done:
+    add rsp, 8
+    pop r15
     pop rbp
     ret
 .endif
