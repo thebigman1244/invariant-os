@@ -79,6 +79,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | V5 guest assembler | Exact 16,384-byte source and IVX2 output, source text spanning page boundaries, rejection at end of input, and cold boot from an entry on page four |
 | Guest initialized data | Byte parity with Clang, all eight console table entries, signed offsets, integer width boundaries, unchanged output on rejection, and cold boot |
 | Guest string data | Byte parity with Clang and the original console strings, quote-aware comments, empty and escaped literals, unchanged output on rejection, and cold boot |
+| Scoped guest include | Shared labels and boot ABI constants, exact path identity, rejection of wrong grants and malformed includes, byte parity with Clang, and cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -90,8 +91,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 148 host unit tests
-and 115 verification pass markers at code commit `376b0df`. The markers cover
+The [development tracker](development-state.json) records 151 host unit tests
+and 116 verification pass markers at code commit `08556b4`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified

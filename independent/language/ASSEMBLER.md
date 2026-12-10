@@ -79,6 +79,38 @@ failure during assembly. Status 2 indicates a source or output grant
 or I/O failure. Rejections before the write transaction preserve the
 existing output.
 
+### Assemble with an explicitly granted include
+
+Use `python3 tools/build_native_assembler.py --with-include assembler.ivx`
+to build the V5 tool with include support. The main source may contain one
+standalone `.include "path"` line. The path is absolute or relative to the
+volume root and uses the typed volume's case-sensitive name rules.
+
+Give the tool the matching file as the fourth argument to `run`, after
+the main source and the output. The assembler verifies that the path
+identifies that read handle, inserts the included bytes at the directive,
+and assembles both files with shared labels and constants. The main file
+selects IVX1, IVX2, or IVXO. The expanded input must fit the selected
+mode's source limit. An absent or mismatched grant, malformed path, or
+second include causes an assembly failure before publication.
+
+From `independent/` in the QEMU bundle, this V5 fixture includes constants
+from the real boot ABI and an assembly helper.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-assembler-include-seed.raw --export-volume build/native-assembler-include-saved.raw
+```
+
+Enter `grant /notes` and
+`run assembler.ivx main.asm /notes/include.ivx /boot/scoped-abi.inc`.
+Then enter `run /notes/include.ivx` for exit status 73 and `exit` to
+save the volume. On the host, supply the logical name and the local
+file explicitly.
+
+```sh
+python3 language/assembler.py main.asm include.ivx --include /boot/scoped-abi.inc scoped-abi.inc
+```
+
 ### Run the two-page example
 
 From `independent/` in the QEMU bundle, start the console with the

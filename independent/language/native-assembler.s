@@ -59,6 +59,14 @@
 .if NAS_METADATA_BYTES > NAS_PAGE_BYTES
     .error "native assembler metadata exceeds its data page"
 .endif
+.ifdef INVARIANT_NATIVE_INCLUDE
+.equ NAS_AUX_HANDLE, NAS_METADATA_BYTES
+.equ NAS_AUX_PROBE, NAS_AUX_HANDLE + 8
+.equ NAS_INCLUDE_PATH_BYTES, 256
+.if NAS_AUX_PROBE + 1 > NAS_PAGE_BYTES
+    .error "native include state exceeds the metadata page"
+.endif
+.endif
 
 native_image:
     .long 0x32585649, 2, native_image_end - native_image  # IVX2 tool
@@ -73,6 +81,9 @@ native_main:
     jz .Lio_error
     mov [r12 + NAS_INPUT_HANDLE], rdi
     mov [r12 + NAS_OUTPUT_HANDLE], rsi
+.ifdef INVARIANT_NATIVE_INCLUDE
+    mov [r12 + NAS_AUX_HANDLE], rdx
+.endif
     xor r13d, r13d
 .Lsource_page:
     mov esi, r13d
@@ -105,6 +116,10 @@ native_main:
     cmp qword ptr [r12 + NAS_SOURCE_END], NAS_SOURCE + NAS_LEGACY_BYTES
     ja .Lassembly_error
 .Lfirst_pass:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    call native_expand_include
+    jc .Lassembly_error
+.endif
     mov qword ptr [r12 + NAS_ENTRY_START], 0
     mov dword ptr [r12 + NAS_PASS], 1
     lea rax, [r12 + NAS_LABELS]
@@ -242,6 +257,7 @@ native_main:
 # greater than requested sets carry.
 native_read:
     mov rdi, [r12 + NAS_INPUT_HANDLE]
+native_read_owned:
     mov eax, 13
     int 0x80
     cmp rax, r10
@@ -251,6 +267,159 @@ native_read:
 .Lread_bad:
     stc
     ret
+
+.ifdef INVARIANT_NATIVE_INCLUDE
+# Select at most one physical include line after the main file's mode.
+# A second include or one inside its replacement reaches the ordinary
+# passes, where it cannot be recognized as an assembly directive.
+native_expand_include:
+    mov r13d, [r12 + NAS_SOURCE_START]
+    mov r14, [r12 + NAS_SOURCE_END]
+.Linclude_find_line:
+    cmp r13, r14
+    jae .Linclude_success
+    mov rbp, r13
+    call native_read_line
+    lea rax, [rdi + 8]
+    cmp rax, rsi
+    jae .Linclude_find_line
+    cmp byte ptr [rdi], '.'
+    jne .Linclude_find_line
+    mov eax, [rdi + 1]
+    or eax, 0x20202020
+    cmp eax, 0x6c636e69  # incl
+    jne .Linclude_find_line
+    mov eax, [rdi + 4]
+    or eax, 0x20202020
+    cmp eax, 0x6564756c  # lude
+    jne .Linclude_find_line
+    add rdi, 8
+    cmp byte ptr [rdi], ' '
+    je .Linclude_path
+    cmp byte ptr [rdi], 9
+    jne .Linclude_invalid
+.Linclude_path:
+    call native_trim
+    lea rax, [rdi + 2]
+    cmp rax, rsi
+    jae .Linclude_invalid
+    cmp byte ptr [rdi], '"'
+    jne .Linclude_invalid
+    cmp byte ptr [rsi - 1], '"'
+    jne .Linclude_invalid
+    inc rdi
+    dec rsi
+    mov rdx, rsi
+    sub rdx, rdi
+    cmp rdx, NAS_INCLUDE_PATH_BYTES
+    ja .Linclude_invalid
+
+    # The counted path may straddle source pages. Use a contiguous
+    # scratch span and reject quote tokens within the one literal.
+    mov rsi, rdi
+    mov rcx, rdx
+    mov al, '"'
+    repne scasb
+    je .Linclude_invalid
+    mov edi, NAS_OUTPUT
+    mov rcx, rdx
+    rep movsb
+    mov esi, NAS_OUTPUT
+    mov rdi, [r12 + NAS_AUX_HANDLE]
+    mov eax, 44
+    int 0x80
+    test rax, rax
+    jnz .Linclude_invalid
+
+    # The line reader stops at CR and LF independently. Remove both
+    # bytes of a CRLF terminator before splicing in the auxiliary.
+    cmp r13, r14
+    jae .Linclude_source_limit
+    cmp byte ptr [r13 - 1], 13
+    jne .Linclude_source_limit
+    cmp byte ptr [r13], 10
+    jne .Linclude_source_limit
+    inc r13
+.Linclude_source_limit:
+    mov r15d, NAS_LEGACY_BYTES
+    mov eax, NAS_SOURCE_BYTES
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_EXT_CODE
+    cmove r15d, eax
+    xor ebx, ebx
+.Linclude_read_page:
+    mov esi, ebx
+    lea edx, [rbx + NAS_OUTPUT]
+    mov r10d, r15d
+    sub r10d, ebx
+    mov eax, NAS_PAGE_BYTES
+    cmp r10d, eax
+    cmova r10d, eax
+    mov rdi, [r12 + NAS_AUX_HANDLE]
+    call native_read_owned
+    jc .Linclude_invalid
+    add ebx, eax
+    cmp eax, r10d
+    jb .Linclude_splice
+    cmp ebx, r15d
+    jb .Linclude_read_page
+    mov esi, ebx
+    lea edx, [r12 + NAS_AUX_PROBE]
+    mov r10d, 1
+    mov rdi, [r12 + NAS_AUX_HANDLE]
+    call native_read_owned
+    jc .Linclude_invalid
+    test eax, eax
+    jnz .Linclude_invalid
+
+.Linclude_splice:
+    mov rcx, r14
+    sub rcx, r13                # Unchanged main-file suffix length.
+    xor r9d, r9d
+    test rcx, rcx
+    jz .Linclude_new_end
+    test ebx, ebx
+    jz .Linclude_new_end
+    mov al, [rbx + NAS_OUTPUT - 1]
+    cmp al, 10
+    je .Linclude_new_end
+    cmp al, 13
+    je .Linclude_new_end
+    inc r9d                    # Separate unterminated auxiliary text.
+.Linclude_new_end:
+    lea rdi, [rbp + rbx]
+    add rdi, r9
+    lea rax, [rdi + rcx]
+    add r15d, NAS_SOURCE
+    cmp rax, r15
+    ja .Linclude_invalid
+    mov [r12 + NAS_SOURCE_END], rax
+    mov rsi, r13
+    cmp rdi, rsi
+    jbe .Linclude_move_forward
+.Linclude_move_backward:
+    test rcx, rcx
+    jz .Linclude_copy_aux
+    mov al, [rsi + rcx - 1]
+    mov [rdi + rcx - 1], al
+    dec rcx
+    jmp .Linclude_move_backward
+.Linclude_move_forward:
+    rep movsb
+.Linclude_copy_aux:
+    mov rdi, rbp
+    mov esi, NAS_OUTPUT
+    mov ecx, ebx
+    rep movsb
+    test r9d, r9d
+    jz .Linclude_success
+    mov byte ptr [rdi], 10
+.Linclude_success:
+    clc
+    ret
+.Linclude_invalid:
+    stc
+    ret
+.endif
 
 # Use R13 for the source cursor, R14 for its end, and R15 for the output
 # cursor. The first pass records labels and sizes. Only the second emits.

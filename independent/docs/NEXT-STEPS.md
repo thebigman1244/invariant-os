@@ -92,8 +92,10 @@ and parts of the filesystem record parser.
 The standalone assemblers support reserved bytes, initialized
 little-endian integers, quoted ASCII strings, and local address
 differences. The guest can assemble the console's usage table and
-message data. Building the full boot and kernel sources still needs
-includes, additional instruction forms, and privileged instructions.
+message data. On V5, the include-enabled tool can insert one explicitly
+granted, pathname-matched dependency. Building the full boot and kernel
+sources still requires multiple and nested dependencies, conditional
+assembly, additional instruction forms, and privileged instructions.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4

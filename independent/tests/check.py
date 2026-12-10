@@ -43,6 +43,7 @@ from native_compiler_qemu import check_native_compiler
 from native_constants_qemu import check_native_constants
 from native_data_directives_qemu import check_native_data_directives
 from native_functions_qemu import check_native_functions
+from native_include_qemu import check_native_include
 from native_indexed_qemu import check_native_indexed
 from native_install_qemu import check_native_install
 from native_linker_qemu import check_native_linker
@@ -731,6 +732,8 @@ def main():
             check_native_data_directives(configuration, scratch / "native-data-directives", console_image,
                                          clang, args.timeout, args.evidence_dir)
             check_native_strings(configuration, scratch / "native-strings", console_image,
+                                 clang, args.timeout, args.evidence_dir)
+            check_native_include(configuration, scratch / "native-include", console_image,
                                  clang, args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)

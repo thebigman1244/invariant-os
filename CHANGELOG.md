@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added one scoped `.include` per assembly source. The V5 guest tool matches the path to an explicitly granted read handle before assembling the dependency with the main file.
+
 - The native editor opens, edits, and atomically saves V5 text files up to 16 KiB, including tab-indented assembly source.
 
 - The guest assembler accepts 16 KiB of IVX2 source on V5 and spreads source, output, and metadata across nine private data pages.

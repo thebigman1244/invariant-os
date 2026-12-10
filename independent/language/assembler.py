@@ -27,6 +27,8 @@ LABEL_PREFIX = re.compile(r"([^:\s]+)[ \t]*:")
 STRING_ESCAPES = dict(zip('bfnrt"\\', '\b\f\n\r\t"\\'))
 STRING_ESCAPE = re.compile(r"\\(.)")
 STRING_LITERAL = re.compile(r'"((?:\\[bfnrt"\\]|[\x20-\x21\x23-\x5b\x5d-\x7e])*)"')
+INCLUDE_DIRECTIVE = re.compile(r"\.include(?:[ \t]|$)", re.IGNORECASE | re.ASCII)
+INCLUDE_LITERAL = re.compile(r'\.include[ \t]+"([^"\\]+)"', re.IGNORECASE | re.ASCII)
 UNSIGNED_INTEGER = r"(?:0[xX][0-9a-fA-F]+|[0-9]+)"
 INTEGER = re.compile(r"[+-]?" + UNSIGNED_INTEGER)
 CONSTANT_ATOM = re.compile(UNSIGNED_INTEGER + "|" + LABEL.pattern)
@@ -36,6 +38,7 @@ CONSTANT_PRECEDENCE = {"|": 1, "&": 2, "<<": 3, ">>": 3, "+": 4, "-": 4, "*": 5,
 SPACES = re.compile(r"[ \t]*")
 WORD_BREAK = re.compile(r"[ \t]+")
 LINE_BREAK = re.compile(r"\r\n|[\r\n]")
+PHYSICAL_LINE = re.compile(r"[^\r\n]*(?:\r\n|[\r\n]|$)")
 CONSTANT_LIMIT = 56
 CONSTANT_GROUP_LIMIT = 8
 I64_MIN = -(1 << 63)
@@ -117,7 +120,7 @@ BRANCH_OPS = {
 
 @dataclass(frozen=True)
 class Fixup:
-    line: int
+    line: int | str
     label: str
     displacement: int
     kind: str = "branch"
@@ -497,6 +500,60 @@ def strip_comment(line):
     return line.strip(" \t")
 
 
+def include_path(name):
+    path = "/" + name.removeprefix("/")
+    parts = path[1:].split("/")
+    if (len(path) > 256 or len(parts) > 8
+            or any(not 1 <= len(part) <= 31 or part in (".", "..")
+                   or any(not "!" <= char <= "~" or char in '"\\' for char in part) for part in parts)):
+        raise AssemblyError("invalid typed volume include path")
+    return path
+
+
+def assembly_lines(source, include_file):
+    bound_path = None
+    dependency = ""
+    if include_file is not None:
+        name, dependency = include_file
+        bound_path = include_path(name)
+        if len(dependency) > SOURCE_LIMIT:
+            raise AssemblyError(f"included source exceeds {SOURCE_LIMIT} characters")
+    included = False
+    for line, physical in enumerate(PHYSICAL_LINE.finditer(source), 1):
+        text = strip_comment(physical[0].rstrip("\r\n"))
+        if not text:
+            continue
+        if not INCLUDE_DIRECTIVE.match(text):
+            yield line, text
+            continue
+        try:
+            directive = INCLUDE_LITERAL.fullmatch(text)
+            if directive is None:
+                raise AssemblyError(".include expects one quoted typed volume path")
+            path = include_path(directive[1])
+            if included:
+                raise AssemblyError("only one .include is supported")
+            if path != bound_path:
+                raise AssemblyError(f"no source granted for {path!r}")
+            separator = (dependency and not dependency.endswith(("\r", "\n"))
+                         and physical.end() < len(source))
+            if len(source) - len(physical[0]) + len(dependency) + bool(separator) > SOURCE_LIMIT:
+                raise AssemblyError(f"expanded source exceeds {SOURCE_LIMIT} characters")
+        except AssemblyError as error:
+            raise AssemblyError(f"{line}: {error}") from error
+        included = True
+        # The include directive is itself a main-file statement, even
+        # when the supplied file is empty or contains only comments.
+        yield line, None
+        for included_line, raw_dependency in enumerate(LINE_BREAK.split(dependency), 1):
+            text = strip_comment(raw_dependency)
+            location = f"{path}:{included_line}"
+            if INCLUDE_DIRECTIVE.match(text):
+                raise AssemblyError(f"{location}: nested .include is unsupported")
+            if text:
+                yield location, text
+
+
 def string_data(op, text, available, image_limit):
     result = bytearray()
     terminator = b"\0" if op == ".asciz" else b""
@@ -763,7 +820,7 @@ def instruction_boundaries(code):
     return starts, relative_ends
 
 
-def _assemble(source, relocatable):
+def _assemble(source, relocatable, include_file):
     if len(source) > SOURCE_LIMIT:
         raise AssemblyError(f"source exceeds {SOURCE_LIMIT} characters")
     code = bytearray()
@@ -778,9 +835,9 @@ def _assemble(source, relocatable):
     header_size = HEADER.size
     image_limit = IMAGE_LIMIT
     first_line = True
-    for line, raw in enumerate(LINE_BREAK.split(source), 1):
-        text = strip_comment(raw)
-        if not text:
+    for line, text in assembly_lines(source, include_file):
+        if text is None:
+            first_line = False
             continue
         try:
             directive = WORD_BREAK.split(text)
@@ -914,14 +971,14 @@ def _assemble(source, relocatable):
     return HEADER.pack(b"IVX1", 1, header_size + len(code), header_size + entry_offset) + code
 
 
-def assemble_source(source: str) -> bytes:
+def assemble_source(source: str, *, include_file: tuple[str, str] | None = None) -> bytes:
     """Assemble a standalone IVX1 or explicitly requested IVX2 executable."""
-    return _assemble(source, relocatable=False)
+    return _assemble(source, relocatable=False, include_file=include_file)
 
 
-def assemble_object(source: str) -> bytes:
+def assemble_object(source: str, *, include_file: tuple[str, str] | None = None) -> bytes:
     """Assemble a module with explicit symbol declarations."""
-    return _assemble(source, relocatable=True)
+    return _assemble(source, relocatable=True, include_file=include_file)
 
 
 def main():
@@ -929,14 +986,24 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--object", action="store_true", help="emit a relocatable IVXO module")
+    parser.add_argument("--include", nargs=2, metavar=("VOLUME_PATH", "FILE"),
+                        help="supply one explicitly named include from a local file")
     args = parser.parse_args()
     try:
         if args.source.resolve() == args.output.resolve():
             raise AssemblyError("source and output must be different files")
         with args.source.open("rb") as stream:
             source = stream.read(SOURCE_LIMIT * 4 + 1).decode("utf-8")
+        include_file = None
+        if args.include:
+            name, path = args.include
+            dependency = Path(path)
+            if dependency.resolve() == args.output.resolve():
+                raise AssemblyError("included source and output must be different files")
+            with dependency.open("rb") as stream:
+                include_file = (name, stream.read(SOURCE_LIMIT * 4 + 1).decode("utf-8"))
         assemble = assemble_object if args.object else assemble_source
-        write_image(args.output, assemble(source))
+        write_image(args.output, assemble(source, include_file=include_file))
     except (AssemblyError, OSError, UnicodeError) as error:
         parser.exit(1, f"{args.source}: {error}\n")
 
