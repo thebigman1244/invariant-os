@@ -21,9 +21,13 @@ class AssemblyError(ValueError):
 LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 UNSIGNED_INTEGER = r"(?:0[xX][0-9a-fA-F]+|[0-9]+)"
 INTEGER = re.compile(r"[+-]?" + UNSIGNED_INTEGER)
-CONSTANT_FIRST_TERM = re.compile(r"[+-]?" + UNSIGNED_INTEGER + "|" + LABEL.pattern)
-CONSTANT_NEXT_TERM = re.compile(r"[ \t]*([+-])[ \t]*(" + UNSIGNED_INTEGER + "|" + LABEL.pattern + ")")
+CONSTANT_ATOM = re.compile(UNSIGNED_INTEGER + "|" + LABEL.pattern)
+CONSTANT_SIGNED_ATOM = re.compile(INTEGER.pattern + "|" + LABEL.pattern)
+CONSTANT_OPERATOR = re.compile(r"<<|>>|[*/+\-&|]")
+CONSTANT_PRECEDENCE = {"|": 1, "&": 2, "<<": 3, ">>": 3, "+": 4, "-": 4, "*": 5, "/": 5}
+SPACES = re.compile(r"[ \t]*")
 CONSTANT_LIMIT = 56
+CONSTANT_GROUP_LIMIT = 8
 I64_MIN = -(1 << 63)
 I64_MAX = (1 << 63) - 1
 MEMORY = re.compile(
@@ -118,6 +122,64 @@ def constant_term(text, constants):
         raise AssemblyError(f"undefined constant {text!r}") from None
 
 
+def constant_operation(op, left, right):
+    match op:
+        case "+":
+            value = left + right
+        case "-":
+            value = left - right
+        case "*":
+            value = left * right
+        case "/":
+            if right == 0:
+                raise AssemblyError("division by zero in constant expression")
+            magnitude = abs(left) // abs(right)
+            value = -magnitude if (left < 0) != (right < 0) else magnitude
+        case "<<" | ">>":
+            if not 0 <= right <= 63:
+                raise AssemblyError("constant shift count must be between 0 and 63")
+            value = left << right if op == "<<" else left >> right
+        case "&":
+            value = left & right
+        case "|":
+            value = left | right
+    if not I64_MIN <= value <= I64_MAX:
+        raise AssemblyError("constant expression exceeds signed 64-bit range")
+    return value
+
+
+def constant_expression(expression, constants, cursor=0, minimum_precedence=1, depth=0, allow_sign=True):
+    cursor = SPACES.match(expression, cursor).end()
+    if expression.startswith("(", cursor):
+        if depth == CONSTANT_GROUP_LIMIT:
+            raise AssemblyError(f"constant expression exceeds {CONSTANT_GROUP_LIMIT} nested groups")
+        value, cursor = constant_expression(expression, constants, cursor + 1, depth=depth + 1)
+        if not expression.startswith(")", cursor):
+            raise AssemblyError("expected closing parenthesis in constant expression")
+        cursor += 1
+    else:
+        atom = CONSTANT_SIGNED_ATOM if allow_sign else CONSTANT_ATOM
+        term = atom.match(expression, cursor)
+        if term is None:
+            raise AssemblyError("invalid constant expression")
+        value = constant_term(term[0], constants)
+        cursor = term.end()
+
+    while True:
+        cursor = SPACES.match(expression, cursor).end()
+        operator = CONSTANT_OPERATOR.match(expression, cursor)
+        if operator is None:
+            return value, cursor
+        op = operator[0]
+        precedence = CONSTANT_PRECEDENCE[op]
+        if precedence < minimum_precedence:
+            return value, cursor
+        amount, cursor = constant_expression(
+            expression, constants, operator.end(), precedence + 1, depth, allow_sign=False,
+        )
+        value = constant_operation(op, value, amount)
+
+
 def define_constant(operands, constants):
     require_operands(".equ", operands, 2)
     name, expression = operands
@@ -128,20 +190,9 @@ def define_constant(operands, constants):
     if len(constants) == CONSTANT_LIMIT:
         raise AssemblyError(f".equ exceeds {CONSTANT_LIMIT} definitions")
 
-    first = CONSTANT_FIRST_TERM.match(expression)
-    if first is None:
+    value, cursor = constant_expression(expression, constants)
+    if cursor != len(expression):
         raise AssemblyError("invalid constant expression")
-    value = constant_term(first[0], constants)
-    cursor = first.end()
-    while cursor < len(expression):
-        term = CONSTANT_NEXT_TERM.match(expression, cursor)
-        if term is None:
-            raise AssemblyError("invalid constant expression")
-        amount = constant_term(term[2], constants)
-        value = value + amount if term[1] == "+" else value - amount
-        if not I64_MIN <= value <= I64_MAX:
-            raise AssemblyError("constant expression exceeds signed 64-bit range")
-        cursor = term.end()
     constants[name] = value
 
 

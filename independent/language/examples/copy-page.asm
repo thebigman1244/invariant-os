@@ -1,7 +1,7 @@
 .ivx2 2
 .entry start
 
-.equ PAGE_BYTES, 4096
+.equ PAGE_BYTES, 1 << 12
 .equ SOURCE_PAGE, 0x40004000
 .equ TARGET_PAGE, SOURCE_PAGE + PAGE_BYTES
 .equ READ_SOURCE, 13

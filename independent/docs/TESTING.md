@@ -60,7 +60,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest Invariant compiler | Hosted IVX1 byte parity at the 4,096-byte source and output limits, typed branches and loops, rejection preservation, and read-only cold boot |
 | Guest object assembly and linking | Exact IVXO and both linked images, malformed and unresolved rejection, and execution after a read-only cold boot |
 | Guest RIP-relative assembly | Forward and backward labels, external memory references, both link orders, code-page protection, and rejection before output publication |
-| Guest named constants | Exact hosted IVX2 and IVXO bytes, signed expression and metadata bounds, the console's original file-close routine, rejected sources preserving output, and cold boot |
+| Guest named constants | Exact hosted IVX2 and IVXO bytes, checked arithmetic and grouping bounds, kernel declarations, the console's original file-close routine, preserved output on rejection, and cold boot |
 | Guest assembler indexed operands | All four scales, SIB and REX.X restrictions, hosted parity, linked execution, and cold boot |
 | Guest assembler memory operands | Scoped binary load/store and comparison, exact hosted standalone and linked bytes, malformed SIB rejection, and cold boot |
 | Guest IVX2 assembler | Exact 8,192-byte source and output, hosted byte parity, invalid profile and output rejection, and execution from the second code page after reboot |
@@ -77,8 +77,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 122 host unit tests
-and 102 verification pass markers at code commit `3cd1ad3`. The markers cover
+The [development tracker](development-state.json) records 124 host unit tests
+and 102 verification pass markers at code commit `3869763`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -184,7 +184,12 @@ that the handle can no longer be used afterward. A second fixture
 assembles and links an IVXO module that uses constants. Both programs
 match hosted bytes and run after cold boot. Duplicate and undefined
 names, intermediate overflow, out-of-range displacement, and a 57th
-definition preserve the prior output. The transcript is
+definition preserve the prior output. A third fixture assembles the
+filesystem handle table's path-buffer offset and the keyboard's error
+mask from their original declarations. It checks operator precedence,
+signed division and shifts, and eight nested groups. Division by zero,
+signed division overflow, shift overflow and invalid shift counts, and
+a ninth group preserve the prior executable. The transcript is
 `native-assembler-constants.txt`.
 
 The bundled page copy separately verifies exact short and full-page binary

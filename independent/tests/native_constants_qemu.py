@@ -2,12 +2,13 @@
 
 from dataclasses import replace
 
-from directory_volume import Entry, EntryType
+from directory_volume import Entry, EntryType, Snapshot, create_volume, recover_volume
+from installed_qemu import installed_session
 from native_assembler_qemu import OLD_EXECUTABLE, exit_status
 from language.assembler import AssemblyError, assemble_object, assemble_source
 from language.linker import link_objects
 from native_memory_qemu import assemble_in_guest, build_guest_assembly_tools, run_assembly_fixture
-from run_qemu import ROOT
+from run_qemu import EXPORT_EXIT_STATUS, ROOT, command
 
 
 CONSTANT_LIMIT = 56
@@ -131,6 +132,111 @@ adjust:
 """
 
 
+def expression_application():
+    handles = (ROOT / "fs/handles.inc").read_text(encoding="ascii").splitlines()
+    names = ("VFS_HANDLE_TABLE", "VFS_HANDLE_COUNT", "VFS_HANDLE_STRIDE", "VFS_PATH_BUFFER")
+    vfs = [next(line for line in handles if line.startswith(f".equ {name},")) for name in names]
+    table, count, stride = (int(line.split(",", 1)[1].strip(), 0) for line in vfs[:3])
+    keyboard = (ROOT / "kernel/keyboard.inc").read_text(encoding="ascii").splitlines()
+    mask = next(line for line in keyboard if line.startswith(".equ KBD_OUTPUT_ERROR,"))
+    checks = (
+        ("VFS_PATH_BUFFER", table + count * stride),
+        ("KBD_OUTPUT_ERROR", 0xc0),
+        ("Depth", 12),
+        ("Product", 23),
+        ("Quotient", -6),
+        ("SignedShift", -5),
+        ("Precedence", 5),
+        ("Associative", 24),
+        ("Minimum", -(1 << 63)),
+        ("HighShift", 0),
+    )
+    check_assembly = "".join(f"    mov rax,{name}\n    mov rcx,{expected}\n    cmp rax,rcx\n    jne fail\n"
+                             for name, expected in checks)
+    return "\n".join((".ivx2 1", *vfs, mask, f".equ Depth, {'(' * 8}3 << 2{')' * 8}", """
+.equ Product, 3 + 4 * 5
+.equ Quotient, (-37) / 6
+.equ SignedShift, (-33) >> 3
+.equ Precedence, 1 | 7 & 3 << 1 + 1
+.equ Associative, 96 / 4 * 2 >> 2 << 1
+.equ Minimum, (-1) << 63
+.equ HighShift, 0x7fffffffffffffff >> 63
+.equ Status, Product + Depth + Associative - Quotient - SignedShift + Precedence - (1 << 1)
+.equ Vector, (1 << 7) | 0
+.entry start
+start:
+""".strip(), check_assembly.rstrip(), """
+    mov edi,Status
+    jmp finish
+fail:
+    mov edi,1
+finish:
+    mov eax,1
+    int Vector
+    ud2
+""".lstrip("\n")))
+
+
+BAD_EXPRESSIONS = {
+    "depth.asm": "(" * 9 + "1" + ")" * 9,
+    "divide-zero.asm": "7 / (2 - 2)",
+    "divide-overflow.asm": "(-0x8000000000000000) / (-1)",
+    "shift-count.asm": "1 << (8 * 8)",
+    "shift-overflow.asm": "(1 << 62) << 1",
+}
+
+
+def check_expression_constants(configuration, scratch, image, assembler, timeout):
+    scratch.mkdir()
+    application = expression_application()
+    hosted = assemble_source(application)
+    bad_sources = {name: f".equ Bad, {expression}\n.entry start\nstart: mov rax,Bad\n"
+                   for name, expression in BAD_EXPRESSIONS.items()}
+    for source in bad_sources.values():
+        try:
+            assemble_source(source)
+        except AssemblyError:
+            continue
+        raise RuntimeError("hosted assembler accepted an invalid expression fixture")
+
+    inputs = (
+        replace(assembler, object_id=2),
+        Entry(3, 1, EntryType.FILE, "expressions.asm", application.encode("ascii")),
+        *(Entry(number, 1, EntryType.FILE, name, source.encode("ascii"))
+          for number, (name, source) in enumerate(bad_sources.items(), 4)),
+    )
+    result = Entry(9, 1, EntryType.FILE, "expressions.ivx", OLD_EXECUTABLE)
+    initial = create_volume(Snapshot(inputs + (result,), 10, expanded=True), expanded=True)
+    args = command(configuration, image, scratch, data_fixture=initial, no_vga=True, export_volume=True)
+    target = b" /expressions.ivx"
+    run = b"run /expressions.ivx"
+    before = (run, exit_status(17))
+    ready = (run, exit_status(73))
+    failed = [(b"run assembler.ivx " + name.encode("ascii") + target, exit_status(1)) for name in bad_sources]
+    warm = installed_session(args, [
+        (b"grant /", b"Write scope: /"),
+        *(operation for failure in failed for operation in (failure, before)),
+        (b"run assembler.ivx expressions.asm" + target, exit_status(0)),
+        ready,
+        failed[-1],
+        ready,
+    ], timeout, status=EXPORT_EXIT_STATUS)
+    saved = (scratch / "data.raw").read_bytes()
+    active, actual = recover_volume(saved)
+    expected = Snapshot(inputs + (replace(result, data=hosted),), 10, expanded=True)
+    if active.generation != 2 or actual != expected:
+        raise RuntimeError("constant expressions did not publish the exact hosted image once")
+
+    cold = scratch / "cold"
+    cold.mkdir()
+    args = command(configuration, image, cold, data_fixture=saved, data_readonly=True,
+                   no_vga=True, export_volume=True)
+    reboot = installed_session(args, [ready], timeout, status=EXPORT_EXIT_STATUS)
+    if (cold / "data.raw").read_bytes() != saved:
+        raise RuntimeError("read-only boot changed the constant-expression volume")
+    return warm + reboot
+
+
 def check_native_constants(configuration, scratch, image, clang, timeout, evidence):
     tools = build_guest_assembly_tools(scratch, clang, timeout)
     notes = Entry(2, 1, EntryType.DIRECTORY, "notes")
@@ -199,7 +305,9 @@ def check_native_constants(configuration, scratch, image, clang, timeout, eviden
         (run_linked, exit_status(73)),
     ], [(run_linked, exit_status(73))])
 
+    expression_log = check_expression_constants(configuration, scratch / "constant-expressions",
+                                                image, assembler, timeout)
     if evidence:
-        (evidence / "native-assembler-constants.txt").write_bytes(standalone_log + linked_log)
-    print("PASS named constants match hosted IVX2 and IVXO, preserve output on rejection, and run after cold boot",
-          flush=True)
+        (evidence / "native-assembler-constants.txt").write_bytes(standalone_log + linked_log + expression_log)
+    print("PASS named constants and checked expressions match hosted IVX2 and IVXO, preserve output on "
+          "rejection, and run after cold boot", flush=True)

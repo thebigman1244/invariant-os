@@ -447,85 +447,251 @@ native_operand_value:
     clc
     ret
 
-# Evaluate a source-ordered signed expression. The first term may carry
-# a literal sign. Later signs are operators, with overflow checked at
-# each step. The operand cursor and subtotal survive term parsing.
+# Evaluate RDI..RSI using a shared cursor. Recursion is bounded by eight
+# groups and five increasing precedence levels. Equal precedence stays
+# in the same frame, so long left-associative chains use constant stack.
 native_eval_constant:
-    push rbx
-    push rbp
     push r12
     push r13
-    mov r13, rsi
-    xor ebp, ebp
-.Lequ_term:
-    mov rsi, r13
-    call native_trim
-    cmp rdi, rsi
-    jae .Lequ_bad
+    push r14
     mov r12, rdi
+    mov r13, rsi
+    xor r14d, r14d
+    mov ecx, 1
+    mov edx, 1
+    call native_equ_expression
+    jc .Lequ_done
+    cmp r12, r13
+    je .Lequ_done
+    stc
+.Lequ_done:
+    pop r14
+    pop r13
+    pop r12
+    ret
+
+# ECX is the minimum operator precedence. EDX allows an attached literal
+# sign on the first operand. Stop before any lower precedence operator.
+native_equ_expression:
+    push rbx
+    push rbp
+    mov ebp, ecx
+    call native_equ_primary
+    jc .Lequ_expression_done
+    mov rbx, rax
+.Lequ_operator:
+    call native_equ_operator
+    cmp eax, ebp
+    jb .Lequ_expression_ok
+    add r12, rcx
+    push rdx
+    lea ecx, [rax + 1]
+    xor edx, edx
+    call native_equ_expression
+    pop rdx
+    jc .Lequ_expression_done
+    cmp dl, '*'
+    je .Lequ_multiply
+    cmp dl, '/'
+    je .Lequ_divide
+    cmp dl, '+'
+    je .Lequ_add
+    cmp dl, '-'
+    je .Lequ_subtract
+    cmp dl, '&'
+    je .Lequ_and
+    cmp dl, '|'
+    je .Lequ_or
+    cmp rax, 63
+    ja .Lequ_expression_bad
+    mov ecx, eax
+    cmp dl, '>'
+    je .Lequ_shift_right
+    mov rdx, rbx
+    shl rbx, cl
+    mov rax, rbx
+    sar rax, cl
+    cmp rax, rdx
+    jne .Lequ_expression_bad
+    jmp .Lequ_operator
+.Lequ_shift_right:
+    sar rbx, cl
+    jmp .Lequ_operator
+.Lequ_multiply:
+    imul rbx, rax
+    jo .Lequ_expression_bad
+    jmp .Lequ_operator
+.Lequ_divide:
+    test rax, rax
+    jz .Lequ_expression_bad
+    cmp rax, -1
+    jne .Lequ_divide_do
+    movabs rdx, 0x8000000000000000
+    cmp rbx, rdx
+    je .Lequ_expression_bad
+.Lequ_divide_do:
+    mov rcx, rax
+    mov rax, rbx
+    cqo
+    idiv rcx
+    mov rbx, rax
+    jmp .Lequ_operator
+.Lequ_add:
+    add rbx, rax
+    jo .Lequ_expression_bad
+    jmp .Lequ_operator
+.Lequ_subtract:
+    sub rbx, rax
+    jo .Lequ_expression_bad
+    jmp .Lequ_operator
+.Lequ_and:
+    and rbx, rax
+    jmp .Lequ_operator
+.Lequ_or:
+    or rbx, rax
+    jmp .Lequ_operator
+.Lequ_expression_ok:
+    mov rax, rbx
+    clc
+    jmp .Lequ_expression_done
+.Lequ_expression_bad:
+    stc
+.Lequ_expression_done:
+    pop rbp
+    pop rbx
+    ret
+
+# Consume one literal, constant name, or grouped expression.
+native_equ_primary:
+    call native_equ_space
+    cmp r12, r13
+    jae .Lequ_primary_bad
+    mov rdi, r12
     mov al, [r12]
+    cmp al, '('
+    je .Lequ_group
     cmp al, '+'
-    je .Lequ_unary
+    je .Lequ_literal_sign
     cmp al, '-'
-    jne .Lequ_scan
-.Lequ_unary:
-    test ebp, ebp
-    jnz .Lequ_bad
+    jne .Lequ_scan_term
+.Lequ_literal_sign:
+    test edx, edx
+    jz .Lequ_primary_bad
     inc r12
-.Lequ_scan:
-    cmp r12, rsi
+.Lequ_scan_term:
+    cmp r12, r13
     jae .Lequ_read_term
     mov al, [r12]
     cmp al, ' '
     je .Lequ_read_term
     cmp al, 9
     je .Lequ_read_term
+    cmp al, '('
+    je .Lequ_read_term
+    cmp al, ')'
+    je .Lequ_read_term
+    cmp al, '*'
+    je .Lequ_read_term
+    cmp al, '/'
+    je .Lequ_read_term
     cmp al, '+'
     je .Lequ_read_term
     cmp al, '-'
     je .Lequ_read_term
+    cmp al, '<'
+    je .Lequ_read_term
+    cmp al, '>'
+    je .Lequ_read_term
+    cmp al, '&'
+    je .Lequ_read_term
+    cmp al, '|'
+    je .Lequ_read_term
     inc r12
-    jmp .Lequ_scan
+    jmp .Lequ_scan_term
 .Lequ_read_term:
     mov rsi, r12
-    call native_equ_term
-    jc .Lequ_bad
-    test ebp, ebp
-    jz .Lequ_seed
-    cmp ebp, '+'
-    jne .Lequ_subtract
-    add rbx, rax
-    jo .Lequ_bad
-    jmp .Lequ_operator
-.Lequ_subtract:
-    sub rbx, rax
-    jo .Lequ_bad
-    jmp .Lequ_operator
-.Lequ_seed:
-    mov rbx, rax
-.Lequ_operator:
-    mov rdi, r12
-    mov rsi, r13
-    call native_trim
-    cmp rdi, rsi
-    je .Lequ_success
-    movzx ebp, byte ptr [rdi]
-    inc rdi
-    cmp ebp, '+'
-    je .Lequ_term
-    cmp ebp, '-'
-    je .Lequ_term
-.Lequ_bad:
-    stc
-    jmp .Lequ_done
-.Lequ_success:
-    mov rax, rbx
+    jmp native_equ_term
+.Lequ_group:
+    cmp r14d, 8
+    je .Lequ_primary_bad
+    inc r12
+    inc r14d
+    mov ecx, 1
+    mov edx, 1
+    call native_equ_expression
+    dec r14d
+    jc .Lequ_primary_bad
+    cmp r12, r13
+    jae .Lequ_primary_bad
+    cmp byte ptr [r12], ')'
+    jne .Lequ_primary_bad
+    inc r12
     clc
-.Lequ_done:
-    pop r13
-    pop r12
-    pop rbp
-    pop rbx
+    ret
+.Lequ_primary_bad:
+    stc
+    ret
+
+# Peek an operator after horizontal whitespace. Return precedence in
+# EAX, byte count in ECX, and its first character in EDX.
+native_equ_operator:
+    call native_equ_space
+    xor eax, eax
+    cmp r12, r13
+    jae .Lequ_operator_done
+    movzx edx, byte ptr [r12]
+    mov ecx, 1
+    cmp dl, '|'
+    je .Lequ_precedence_or
+    cmp dl, '&'
+    je .Lequ_precedence_and
+    cmp dl, '<'
+    je .Lequ_precedence_shift
+    cmp dl, '>'
+    je .Lequ_precedence_shift
+    cmp dl, '+'
+    je .Lequ_precedence_add
+    cmp dl, '-'
+    je .Lequ_precedence_add
+    cmp dl, '*'
+    je .Lequ_precedence_multiply
+    cmp dl, '/'
+    je .Lequ_precedence_multiply
+    ret
+.Lequ_precedence_or:
+    mov eax, 1
+    ret
+.Lequ_precedence_and:
+    mov eax, 2
+    ret
+.Lequ_precedence_shift:
+    lea r8, [r12 + 1]
+    cmp r8, r13
+    jae .Lequ_operator_done
+    cmp dl, [r8]
+    jne .Lequ_operator_done
+    mov ecx, 2
+    mov eax, 3
+    ret
+.Lequ_precedence_add:
+    mov eax, 4
+    ret
+.Lequ_precedence_multiply:
+    mov eax, 5
+.Lequ_operator_done:
+    ret
+
+native_equ_space:
+    cmp r12, r13
+    jae .Lequ_space_done
+    cmp byte ptr [r12], ' '
+    je .Lequ_space_next
+    cmp byte ptr [r12], 9
+    jne .Lequ_space_done
+.Lequ_space_next:
+    inc r12
+    jmp native_equ_space
+.Lequ_space_done:
     ret
 
 native_equ_term:

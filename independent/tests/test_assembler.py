@@ -105,7 +105,7 @@ int 128
             ".equ A, B + 1\n.equ B, 2\n" + task("ret"),
             task("mov rax, A\n.equ A, 1"),
             ".equ A, 1 + -2\n" + task("ret"),
-            ".equ A, 1 * 2\n" + task("ret"),
+            ".equ A, 1 % 2\n" + task("ret"),
             ".equ A, 1 +\n" + task("ret"),
             ".equ A, 1\n.equ B, -A\n" + task("ret"),
             ".equ A, 9223372036854775808\n" + task("ret"),
@@ -121,6 +121,40 @@ int 128
         for source in cases:
             with self.subTest(source=source), self.assertRaises(AssemblyError):
                 assemble_source(source)
+
+    def test_constant_expression_precedence_and_signed_boundaries(self):
+        cases = {
+            "12 + 2 * 3 << 1 & 0x1f | 1": 5,
+            "(12 + 2) * 3": 42,
+            "0x10 | 7 & 0x9": 17,
+            "24 / 3 / 2 * 5": 20,
+            "32 >> 1 >> 2": 4,
+            "7 / (-3)": -2,
+            "-7 / 3": -2,
+            "-7 >> 1": -4,
+            "-1 << 63": -(1 << 63),
+            "(-1 << 63) / 1": -(1 << 63),
+            "-1 & (1 << 62)": 1 << 62,
+            "0 << 63": 0,
+            "(" * 8 + "73" + ")" * 8: 73,
+        }
+        for expression, value in cases.items():
+            with self.subTest(expression=expression):
+                named = ".equ Value, " + expression + "\n" + task("mov rax, Value")
+                self.assertEqual(assemble_source(named), assemble_source(task(f"mov rax, {value}")))
+
+    def test_constant_expressions_reject_invalid_groups_and_operations(self):
+        cases = (
+            "1 / (2 - 2)", "(-1 << 63) / (-1)", "(1 << 63) >> 1",
+            "(0x7fffffffffffffff * 2) / 2", "(-1 << 63) * (-1)",
+            "1 >> 64", "1 << (-1)", "0 << 64", "1 < 2",
+            "1 << -1", "1 / +2", "1 * -2", "-(1)", "1 * ()",
+            "(1 + 2", "1 + 2)", "((1) (2))", "1 & & 2",
+            "(" * 9 + "1" + ")" * 9,
+        )
+        for expression in cases:
+            with self.subTest(expression=expression), self.assertRaises(AssemblyError):
+                assemble_source(".equ Value, " + expression + "\n" + task("mov rax, Value"))
 
     def test_constant_definition_limit(self):
         definitions = "".join(f".equ C_{index}, {index}\n" for index in range(56))
