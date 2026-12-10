@@ -1421,13 +1421,13 @@
       "suite_marker": "native .incbin preserves real IVX bytes across a page, enforces pack scope, and preserves committed output on rejection"
     },
     "qemu_native_install_payload": {
-      "native_tool_bytes": 5182,
-      "native_tool_sha256": "87604f38226b136e5935c08ffca71c42eedb1b0aee0c8049ff7c0dbd57a14f3e",
+      "native_tool_bytes": 5368,
+      "native_tool_sha256": "7069dc5553483ea0785c00192e53d2b9d736c72259b50e11c61770811483dc24",
       "payload_records": 24,
       "payload_bytes": 12504,
       "payload_sha256": "9fba49b8497092f42f24e177198d8603caca449932af5d5c79ee7ad405fa7b2d",
-      "seed_volume_sha256": "a3a2928db28f30556434d38a47e11aaa6e55be2c17419a8d2f2a7b9b3eb1714f",
-      "export_volume_sha256": "fe3eb9bc3f8bee6e40df59a2c5f43e9e0f541f0c9887d689a93f5a550699d01c",
+      "seed_volume_sha256": "93d69e9f4019936b70f3a80d363eeed84fb3f21b5ef2fbd962f225691741b6ea",
+      "export_volume_sha256": "b323e6651e45a0898cd469becb5d714430c9df227c3ad1652e2474f31cec06e6",
       "installed_disk_bytes": 67108864,
       "installed_disk_sha256": "4215bfa8e2a7ec1a060e9c633b3676d27a204b28ba278fb1bad2fb1478eb638f",
       "maximum_records_verified": 31,
