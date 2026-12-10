@@ -230,6 +230,89 @@ Use the guest's ASCII assembly syntax for portable sources. Both assemblers
 validate the pack on the first active include. The guest reads it through
 the auxiliary handle at that point.
 
+### Build a kernel unit in the guest
+
+The include-enabled native assembler accepts `.kobject` as the first
+statement for a relocatable IVKO kernel object. The supplied unit wrapper
+uses the original `kernel/native.inc`, profile constants drawn from the
+kernel sources, and the compiled status and overflow programs. Build its
+source pack and bootstrap tools from `independent/`.
+
+```sh
+mkdir -p build
+python3 tools/mkkernelpack.py build/kernel.pack
+python3 tools/build_native_assembler.py --with-include build/assembler.ivx
+python3 tools/build_native_kernel_linker.py build/kernel-linker.ivx
+```
+
+The assembler emits a bounded IVKO to an existing scoped destination.
+On a writable V6 attachment it uses streamed replacement. On V5 it uses
+the existing atomic replacement path. The native kernel linker can stream
+its IVK1 output to V6. For small inputs it can also publish through V5.
+
+The QEMU bundle includes `build/examples/native-ivko-chain-seed.raw`.
+Boot the console with that seed and a new export path.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-ivko-chain-seed.raw --export-volume build/kernel-linked.raw
+```
+
+At the console assemble the original unit and the probe, then link and
+export the image.
+
+```text
+grant /notes
+run assembler.ivx kernel-unit.asm /notes/native.ivko kernel.pack
+run assembler.ivx kernel-link-probe.asm /notes/peer.ivko kernel.pack
+run linker.ivx /notes/peer.ivko /notes/kernel.bin /notes/native.ivko
+exit
+```
+
+Each tool succeeds with exit status 0. The host can place the exact exported
+kernel beside the bundled guest-built EFI on a disposable disk.
+
+```sh
+PYTHONPATH=tools python3 - <<'PY'
+from pathlib import Path
+from disk import write_disk
+from volume_v6 import recover_volume
+
+saved = recover_volume(Path("build/kernel-linked.raw").read_bytes()).snapshot
+efi = Path("build/examples/native-boot-chain.efi").read_bytes()
+write_disk(Path("build/linked-probe.raw"), efi, saved.lookup("/notes/kernel.bin").data, exclusive=True)
+PY
+python3 tools/run_qemu.py --image build/linked-probe.raw
+```
+
+The probe prints that the real `native_validate` accepted the valid IVX1
+header and rejected the malformed header. Stop QEMU after the message.
+The bundle also contains an installed copy built from the guest-linked
+probe. Run `python3 tools/run_qemu.py --installed-disk build/installed/native-ivko-probe.raw`
+to boot it without installer media.
+
+The first object must contain a 16-byte IVK1 header template followed by
+the entry at byte 16. The second object has no entry. On V6 each input can
+hold up to 65,536 bytes, 16 declared imports and exports combined, and 256
+call relocations. The linked image limit is 65,536 bytes. The V5 path
+keeps inputs within 2,048 bytes each and the output within 4,096 bytes.
+The linker
+resolves external near calls from the other object's exports and fills the
+IVK1 image length and entry offset. It rejects duplicate symbols, unresolved
+imports, and invalid relocation records before publication. The hosted
+reference is `python3 language/kernel_linker.py FIRST SECOND -o KERNEL.BIN`.
+Choose an output file distinct from both inputs.
+
+An IVKO version 1 stores a 28-byte little-endian header, then the payload,
+named exports, named imports, and relocations. The header fields following
+the four-byte magic are version, payload size, entry offset or
+`0xffffffff`, and the three record counts. Exports store a four-byte
+payload offset and a one-byte length before the ASCII name. Imports store
+a one-byte length and the ASCII name. Each relocation stores its four-byte
+payload offset and four-byte import index. Relocations are ordered and refer
+to zero-filled signed relative displacements of near `call` instructions.
+The producer supplies instruction boundaries and callable target addresses.
+IVX and IVXO loaders retain their existing formats.
+
 ### Run the two-page example
 
 From `independent/` in the QEMU bundle, start the console with the

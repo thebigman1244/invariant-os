@@ -2,6 +2,10 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added native IVKO assembly and linking for a kernel unit. The guest
+  assembles the original native executable validator and links it into a
+  boot probe that QEMU runs.
+
 - Added opt-in detached V6 streamed replacement and a native copy tool.
   QEMU verifies exact 64 KiB writes, cold reopen, and recovery from
   interruption before the commit footer.

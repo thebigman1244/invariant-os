@@ -328,6 +328,12 @@ task_service_dispatch:
     jz .Lservice_scoped_denied
     cmp qword ptr [rdx + VFS_HANDLE_RIGHTS], offset VFS_RIGHT_READ
     jne .Lservice_scoped_denied
+    # Distinct handles can identify the same file. Preserve both inputs.
+    mov rax, [r15 + VFS_HANDLE_INDEX]
+    cmp rax, [rbp + VFS_HANDLE_INDEX]
+    je .Lservice_scoped_denied
+    cmp rax, [rdx + VFS_HANDLE_INDEX]
+    je .Lservice_scoped_denied
     mov [rsp + 8], rdx
 .Lservice_scoped_spawn:
     mov rdi, [rsp]
