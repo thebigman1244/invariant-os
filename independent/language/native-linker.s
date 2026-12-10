@@ -423,6 +423,8 @@ nl_decode:
     je .Ldecode_byte_group
     cmp dl, 0xf6
     je .Ldecode_byte_group
+    cmp dl, 0xfe
+    je .Ldecode_byte_unary
     cmp esi, 0x40
     je .Ldecode_invalid
     lea eax, [rdx - 0xb8]
@@ -462,6 +464,8 @@ nl_decode:
     je .Ldecode_alu_immediate
     cmp dl, 0xf7
     je .Ldecode_alu_immediate
+    cmp dl, 0xff
+    je .Ldecode_unary
     test esi, esi
     jnz .Ldecode_invalid
     cmp dl, 0x90
@@ -483,10 +487,7 @@ nl_decode:
     cmp al, 0x0b
     je .Ldecode_end
     sub al, 0x80
-    cmp al, 7
-    jbe .Ldecode_rel32
-    sub al, 12
-    cmp al, 3
+    cmp al, 15
     jbe .Ldecode_rel32
     jmp .Ldecode_invalid
 .Ldecode_word_opcode:
@@ -559,6 +560,19 @@ nl_decode:
     jz .Ldecode_end
     add rcx, 4
     jmp .Ldecode_end
+.Ldecode_byte_unary:
+    test esi, 8
+    jnz .Ldecode_invalid
+    or esi, NL_BYTE_FORM
+.Ldecode_unary:
+    test esi, 4
+    jnz .Ldecode_invalid
+    cmp rcx, r9
+    jae .Ldecode_invalid
+    movzx eax, byte ptr [rcx]
+    test al, 0x30  # INC and DEC are the only supported FE/FF extensions.
+    jnz .Ldecode_invalid
+    jmp .Ldecode_group_destination
 .Ldecode_byte_group:
     or esi, NL_BYTE_FORM
 .Ldecode_alu_immediate:

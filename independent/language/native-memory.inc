@@ -209,7 +209,7 @@ native_memory:
     jne .Lmemory_bad
     inc rdi
     call native_trim
-    call native_identifier
+    call native_label
     jc .Lmemory_bad
     cmp rax, rsi
     jne .Lmemory_bad

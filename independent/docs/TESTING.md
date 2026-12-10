@@ -65,6 +65,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest memory-immediate instructions | Dword and qword stores and ALU operations, 12-byte indexed instructions, the VFS handle-clear routine, exact IVX2 and IVXO bytes, and preserved output on rejection |
 | Guest byte and word memory immediates | Virtio ring initialization stores, neighboring bytes, 16-bit prefix order, short and full word immediates, linked execution, and rejection preserving output |
 | Guest byte and word registers | All 36 added names, the console byte classifier, high-byte and REX rules, width-matched memory, RIP-relative relocations, and cold boot |
+| Guest local labels and unary operations | Original console labels and edits, register and memory widths, carry preservation, sign and parity branches, linked cold boot, and preserved output on rejection |
 | Guest RIP-relative memory immediates | All four operand widths, instruction-end relocation in both module orders, protected code pages, and unchanged output on rejection |
 | Guest assembler indexed operands | All four scales, SIB and REX.X restrictions, hosted parity, linked execution, and cold boot |
 | Guest assembler memory operands | Scoped binary load/store and comparison, exact hosted standalone and linked bytes, malformed SIB rejection, and cold boot |
@@ -82,8 +83,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 135 host unit tests
-and 107 verification pass markers at code commit `fcb5513`. The markers cover
+The [development tracker](development-state.json) records 138 host unit tests
+and 108 verification pass markers at code commit `3d1df55`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -239,6 +240,15 @@ exercises narrow RIP-relative loads. Hosted and guest artifacts match,
 and the exported programs run after cold boot. Invalid widths, high-byte
 and REX combinations, and malformed object prefixes preserve prior
 output. The transcript is `native-assembler-narrow-register.txt`.
+
+The local-label fixture assembles the console's original classifier,
+append, overflow, and erase branches with their `.L` names. It verifies
+`inc` and `dec` on registers and memory, carry preservation, and sign
+and parity branching. A RIP-relative increment faults at the intended
+read-execute address. Module-local labels work in both link orders, and
+the exported programs match hosted bytes and run after cold boot.
+Malformed sources and objects preserve the previous output. The
+transcript is `native-assembler-local-labels.txt`.
 
 The bundled page copy separately verifies exact short and full-page binary
 copies, refusal of an oversized source, and use of the saved executable

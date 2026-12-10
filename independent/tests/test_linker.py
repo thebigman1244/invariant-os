@@ -214,7 +214,7 @@ ret
             (module(b"\xc3", imports=("R8",)), "invalid import"),
             (module(b"\x48", entry=0), "invalid register prefix"),
             (module(b"\xe9\1\0\0\0\xc3"), "local branch"),
-            (module(b"\x0f\x88\0\0\0\0"), "unsupported instruction"),
+            (module(b"\x0f\x1f\0"), "unsupported instruction"),
             (module(b"\x48\xb8\0\0"), "truncated instruction"),
             (module(b"\xc3", exports=(("x", 0),), imports=("x",)), "duplicate object symbol"),
         )

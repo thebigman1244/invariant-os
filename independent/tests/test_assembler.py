@@ -169,10 +169,71 @@ int 128
     def test_conditional_opcodes(self):
         for direction, opcode in (("jo", 0x80), ("jno", 0x81), ("jb", 0x82), ("jae", 0x83),
                                   ("je", 0x84), ("jne", 0x85), ("jbe", 0x86), ("ja", 0x87),
+                                  ("js", 0x88), ("jns", 0x89), ("jp", 0x8a), ("jnp", 0x8b),
                                   ("jl", 0x8c), ("jge", 0x8d), ("jle", 0x8e), ("jg", 0x8f)):
             with self.subTest(direction=direction):
                 self.assertEqual(assemble_source(task(f"{direction} start"))[HEADER.size:],
                                  bytes((0x0f, opcode, 0xfa, 0xff, 0xff, 0xff)))
+
+    def test_dot_local_labels_work_for_entries_calls_and_rip_operands(self):
+        source = """.entry .Lstart
+.Lworker: inc eax
+ret
+.Lstart: call .Lworker
+js .Lfinish
+jpe .Lfinish
+inc word ptr [rip + .Lfinish]
+cmp byte ptr [rip + .Lfinish], 0xc3
+.Lfinish: ret
+"""
+        equivalent = source.replace(".L", "local_")
+        self.assertEqual(assemble_source(source), assemble_source(equivalent))
+        self.assertEqual(assemble_object(source), assemble_object(equivalent))
+        for invalid in (
+            source.replace("call .Lworker", "call .lworker"),
+            ".entry .L\n.L: ret",
+            ".entry .Xstart\n.Xstart: ret",
+            ".equ .Lvalue, 1\n" + task("ret"),
+            task("call .Lmissing"),
+            task("mov eax, [rip + .lmissing]"),
+        ):
+            with self.subTest(source=invalid), self.assertRaises(AssemblyError):
+                assemble_source(invalid)
+        for directive in (".global", ".extern"):
+            with self.subTest(directive=directive), self.assertRaises(AssemblyError):
+                assemble_object(directive + " .Lsymbol\n" + task("ret"))
+
+    def test_inc_and_dec_register_and_memory_encodings(self):
+        cases = {
+            "inc ah": "fe c4",
+            "dec spl": "40 fe cc",
+            "dec r11w": "66 41 ff cb",
+            "inc r13d": "41 ff c5",
+            "inc r13": "49 ff c5",
+            "inc qword ptr [r13]": "49 ff 45 00",
+            "dec byte ptr [r12 + r9 * 8 - 128]": "43 fe 4c cc 80",
+            "inc word ptr [rsp + r12 * 2 + 128]": "66 42 ff 84 64 80 00 00 00",
+            "dec dword ptr [rax]": "ff 08",
+        }
+        for statement, expected in cases.items():
+            with self.subTest(statement=statement):
+                code = assemble_source(task(statement))[HEADER.size:]
+                self.assertEqual(code, bytes.fromhex(expected))
+                self.assertEqual(instruction_layout(code), ({0}, set()))
+        code = assemble_source(task("inc word ptr [rip + .Lstep]\n.Lstep: ret"))[HEADER.size:]
+        self.assertEqual(code, bytes.fromhex("66 ff 05 00 00 00 00 c3"))
+        self.assertEqual(instruction_boundaries(code), ({0, 7}, {3: 7}))
+
+    def test_unary_group_rejects_unqualified_and_unsupported_forms(self):
+        for statement in ("inc [rax]", "inc 0", "dec eax, 1", "inc qword ptr [rip + .Lend + 1]\n.Lend: ret"):
+            with self.subTest(statement=statement), self.assertRaises(AssemblyError):
+                assemble_source(task(statement))
+        for encoded in (
+            "ff d0", "ff e0", "fe d0", "66 fe c0", "48 fe c0", "44 ff c0",
+            "42 ff c0", "40 fe c0", "40 fe 04 24", "ff 05 00 00 00",
+        ):
+            with self.subTest(encoded=encoded), self.assertRaises(AssemblyError):
+                instruction_layout(bytes.fromhex(encoded))
 
     def test_register_immediate_alu_encodings(self):
         cases = {
@@ -392,7 +453,8 @@ int 128
                 instruction_layout(bytes.fromhex(encoded))
 
     def test_branch_aliases_match_the_same_encoding(self):
-        for alias, canonical in (("jz", "je"), ("jnz", "jne"), ("jc", "jb"), ("jnc", "jae")):
+        for alias, canonical in (("jz", "je"), ("jnz", "jne"), ("jc", "jb"), ("jnc", "jae"),
+                                 ("jpe", "jp"), ("jpo", "jnp")):
             with self.subTest(alias=alias):
                 self.assertEqual(assemble_source(task(f"{alias} start")), assemble_source(task(f"{canonical} start")))
 
