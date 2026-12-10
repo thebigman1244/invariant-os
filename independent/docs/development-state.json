@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "bc22448fe3a3b8655284972221bd4996d1a9ec93",
+  "latest_verified_code_commit": "9a0b09178a0c4e7129e74383b31e57852eefae99",
   "status": "in_development",
-  "current_milestone": "two independent desktop windows with bounded launch slots and focus capture",
+  "current_milestone": "desktop keyboard focus switching and visible active-window cue",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -75,7 +75,9 @@
     "native Status app displays its process ID and elapsed desktop seconds through a display-granted syscall",
     "desktop enforces a two-app quota before loading a child and reserves a fixed slot until each exited task is collected",
     "desktop applications receive increasing session PIDs from 5, keep independent state and input focus, and close without disturbing the other window",
-    "desktop clears pointer capture on close or focus change, preventing a pending release from reaching another window"
+    "desktop clears pointer capture on close or focus change, preventing a pending release from reaching another window",
+    "desktop consumes Alt+Tab and Shift+Alt+Tab, cycles visible slots in order, and suppresses the shortcut during live pointer capture",
+    "orange focus stripes show the active window and restore cursor backing while leaving uploaded app pixels unpublished until present"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -543,7 +545,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "aabb357f844bec4bf810081d48f05396bff9191c101876ee9417e3e0a692c8dd",
+      "installed_image_sha256": "b56eb66ba9901f7b8b8d2c042d08fff239370fce5f056df1b9a033f7d1a87a25",
       "framebuffer_pixels": [
         1280,
         800
@@ -553,7 +555,7 @@
         "/status.ivx"
       ],
       "suite_markers": [
-        "installed desktop runs two independent apps, enforces quota, preserves focus and reclaims windows (1280x800)",
+        "installed desktop runs two independent apps, switches focus, enforces quota and reclaims windows (1280x800)",
         "headless installed desktop reports unavailable and exits cleanly",
         "installed desktop displays missing-app error without a child window",
         "installed desktop wraps and launches a custom root app, skipping directories and unrelated files"
@@ -586,7 +588,19 @@
         9
       ],
       "separate_pointer_capture_negative_control": true,
-      "separate_launcher_fault_cleanup": true
+      "separate_launcher_fault_cleanup": true,
+      "focus_window_order": [
+        "launcher",
+        "first app slot",
+        "second app slot"
+      ],
+      "focus_cue_rgb": "#e89459",
+      "focus_cue_scanlines_inclusive": [
+        16,
+        19
+      ],
+      "separate_focus_ordered_key_probe": true,
+      "separate_keyboard_scan_sequence_probe": true
     }
   },
   "work_directory": "independent",

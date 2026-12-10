@@ -20,14 +20,21 @@ with the desktop. Rendering and input were verified at 1280×800.
 
 | Action | Pointer | Keyboard |
 | --- | --- | --- |
+| Switch windows | Click a visible window | Press Alt+Tab for the next window or Shift+Alt+Tab for the previous window |
 | Browse apps | Click **<** or **>** in the launcher | Focus the launcher and press Left or Right |
 | Open the selected app | Click **Open** | Select **Open** with Tab, then press Enter |
 | Increment the counter | Click **Add** | Press Space or Enter with the counter focused |
 | Close an app | Click **X** | Press Esc with the app focused |
 | Exit the desktop after closing both apps | Click **Quit** in the launcher | Focus the launcher, use Tab to select **Quit** if needed, then press Enter |
 
-Click a window to focus it. To open another app, return focus to the
-launcher and select **Open** again. Opening Counter twice gives each
+An orange stripe above the focused window shows where keyboard input goes.
+The switch order is launcher, first app slot, then second app slot.
+The shortcuts wrap around, skip closed windows, and are ignored while a
+window holds a left-button press. Plain Tab selects an action in the
+focused launcher.
+
+To open another app, return focus to the launcher and select **Open**
+again. Opening Counter twice gives each
 instance its own count, starting at zero. A third launch shows **Full**.
 **Quit** shows **App open** until all app windows are closed.
 The launcher omits the `.ivx` suffix when the filename has a stem.
