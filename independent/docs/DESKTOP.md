@@ -2,7 +2,7 @@
 
 The desktop is a separate Invariant OS session for x86-64 QEMU. On
 startup, its launcher lists regular root files ending in lowercase `.ivx`
-and opens one native application window at a time. The supplied disk
+and can open two native application windows at once. The supplied disk
 contains Counter and Status. Status displays its process ID and elapsed
 desktop session time.
 
@@ -24,15 +24,19 @@ with the desktop. Rendering and input were verified at 1280×800.
 | Open the selected app | Click **Open** | Select **Open** with Tab, then press Enter |
 | Increment the counter | Click **Add** | Press Space or Enter with the counter focused |
 | Close an app | Click **X** | Press Esc with the app focused |
-| Exit the desktop after closing the app | Click **Quit** in the launcher | Focus the launcher, use Tab to select **Quit** if needed, then press Enter |
+| Exit the desktop after closing both apps | Click **Quit** in the launcher | Focus the launcher, use Tab to select **Quit** if needed, then press Enter |
 
-Click a window to focus it. Reopening Counter starts its count at zero.
+Click a window to focus it. To open another app, return focus to the
+launcher and select **Open** again. Opening Counter twice gives each
+instance its own count, starting at zero. A third launch shows **Full**.
+**Quit** shows **App open** until all app windows are closed.
 The launcher omits the `.ivx` suffix when the filename has a stem.
 Longer names wrap across up to four lines. A disk without any
 matching root files shows **No app**. The kernel checks the selected
 file through its usual launch gate.
-The desktop requires a GOP display and PS/2 input. With no GOP display,
-it reports that the session is unavailable and exits cleanly.
+The desktop requires a GOP display at least 456 pixels wide and PS/2
+input. With no GOP display, it reports that the session is unavailable
+and exits cleanly.
 
 To exercise the volume launch policy, add `--deny-volume-exec` to the
 installer command and use a new disk path. On that image, selecting

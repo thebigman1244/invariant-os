@@ -53,7 +53,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Ring-3 UDP grant | Profile 30 checks ownership, length and span rejection before I/O, single use, exact payload copy, and unchanged output on checksum or capacity failure |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Surface pointer focus | Profile 31 verifies owner-only clicks and local motion, release beyond the tile, focus clearing, clipped pointer pixels and fault cleanup, and no-VGA denial |
-| Installed desktop | App discovery, pointer and keyboard navigation, exact Counter and Status pixels, live uptime, long filenames, missing app, and headless exit |
+| Installed desktop | App discovery, focused pointer and keyboard input, two independent windows, launch quota, PID progression, live uptime, missing app, and headless exit |
 | Typed volume export | Launcher validation, byte-identical export, destination protection, and cold-reboot nested reads |
 
 For a manual graphical smoke test, build with `python3 tools/build.py --console`, then run `python3 tools/run_qemu.py --display --image build/console/invariant-os.img`. At the `invariant>` prompt, enter `help`, `version`, and `exit`. To exercise volume commands, follow the [console build and sample program](../README.md#native-console).
@@ -61,7 +61,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 82 host unit tests
-and 85 verification pass markers at code commit `ab960a0`. The markers cover
+and 85 verification pass markers at code commit `bc22448`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -109,16 +109,21 @@ headless cases save `surface-input-native.txt` and `surface-input-headless.txt`.
 
 The desktop tests provision standalone installed disks. QMP events
 browse the default catalog both ways and open Counter and Status.
-Raster checks confirm that Counter changes only when focused, resets
-on relaunch, and releases its window on exit. Status shows its process
-ID and a seconds value that advances. A custom volume displays and
+Raster checks confirm that two Counter windows keep independent counts,
+the two-app quota displays **Full**, and closing either slot leaves the
+other intact. Status shows an advancing seconds value and receives PID 9
+when reopened after an earlier launch with PID 7. A custom volume displays and
 launches an app with a 27-character stem while skipping an unrelated
 file and a directory ending in `.ivx`. Separate guests cover an empty
 catalog and a boot without GOP. The evidence includes
 `desktop-installed.txt`, `desktop-custom-catalog.txt`,
 `desktop-missing-counter.txt`, and `desktop-headless.txt` plus frame
 captures. A separate `--deny-volume-exec` probe checks that the launcher
-lists both disk apps and denies each launch without opening a child window.
+lists both disk apps, denies each launch, leaves both slots blank, and
+exits cleanly.
+Separate instrumented probes check that a pending mouse release cannot
+retarget after its captured owner closes and that a launcher fault clears
+all three tiles, reclaims the app and launcher frames, and halts the guest.
 
 A separate VFS probe confirmed that accepted directory selections revoke
 existing read and replacement handles, while rejected requests preserve them.

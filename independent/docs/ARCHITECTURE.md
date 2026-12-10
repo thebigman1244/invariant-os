@@ -217,16 +217,26 @@ launcher opens the selected file through the VFS and invokes the normal
 volume launch gate on the resulting handle.
 An admitted child receives its own display grant for that task instance.
 It starts without a trusted built-in role or inherited VFS or IPC grants.
-The kernel assigns fixed tiles to the launcher and one child and keeps the
-GOP aperture supervisor-only. Releasing a surface or ending its owner
-clears the tile and reclaims its frame.
+The kernel checks the two-app quota before reading the executable snapshot
+or allocating a task. A successful launch reserves a fixed window slot
+and gets the next unused PID in that desktop session, starting at 5.
+The launcher collects exited children through syscall 5. A terminated
+child keeps its slot reserved until collection.
+
+The launcher tile starts at (24, 24) and the two app tiles start at
+(176, 24) and (328, 24). A 32×32 surface renders at 4× scale, so the
+desktop requires a GOP framebuffer at least 456 pixels wide. The GOP
+aperture stays supervisor-only. Releasing a surface or ending its owner
+clears only its tile and reclaims its frame.
 
 The desktop routes PS/2 pointer events in surface-local coordinates and
 keyboard events to the focused owner. For a keyboard event, bit 39 tags
 it as a key and bit 38 marks validity. Bits 0–7 carry an ASCII character
 or the desktop navigation code 0x80 for Left or 0x81 for Right.
 An initial present focuses the new surface. A click on a visible surface
-gives that surface focus. Closing a focused child restores launcher focus.
+gives it focus. A left release can go only to the still-live, focused
+surface that captured its press. Moving focus or closing that surface
+cancels the capture. Closing a focused child restores launcher focus.
 Desktop syscall 38 returns elapsed whole seconds derived from scheduler
 ticks since the scene started. It requires the calling task's display
 grant. Status uses it together with the process identity syscall.
