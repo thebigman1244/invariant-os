@@ -29,6 +29,7 @@
 .equ SURFACE_RELEASE_SYSCALL, 34
 .equ SURFACE_INPUT_SYSCALL, 37
 .equ DESKTOP_UPTIME_SYSCALL, 38
+.equ CONSOLE_LAUNCH_SOURCE_SYSCALL, 39
 .equ SURFACE_TEST_SYNC_SYSCALL, 0x7ff0
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -120,6 +121,8 @@ task_service_dispatch:
     je console_volume_info
     cmp rax, CONSOLE_EDIT_SYSCALL
     je console_launch_editor
+    cmp rax, CONSOLE_LAUNCH_SOURCE_SYSCALL
+    je .Lservice_launch_source
 .endif
     mov rax, SERVICE_BAD_CALL
     ret
@@ -232,6 +235,44 @@ task_service_dispatch:
 .Lservice_no_child:
     mov rax, SERVICE_NO_CHILD
     ret
+
+.if INVARIANT_CONSOLE
+# RDI executable handle, RSI source handle. Syscall dispatch cannot be
+# preempted, so the child cannot run before the grant is installed.
+.Lservice_launch_source:
+    cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
+    jne .Lservice_denied
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_CONSOLE
+    jne .Lservice_denied
+    cmp rdi, rsi
+    je .Lservice_denied
+
+    push rbp
+    sub rsp, 16
+    mov [rsp], rdi
+    mov rdi, rsi
+    call vfs_find
+    test rdx, rdx
+    jz .Lservice_source_denied
+    cmp qword ptr [rdx + VFS_HANDLE_RIGHTS], offset VFS_RIGHT_READ
+    jne .Lservice_source_denied
+    mov rbp, rdx
+    mov rdi, [rsp]
+    call .Lservice_launch_volume
+    test rax, rax
+    js .Lservice_source_done
+    mov rcx, [rdx + TASK_CONTEXT]
+    mov rdi, [rbp + VFS_HANDLE_ID]
+    mov [rcx + TASK_SAVE_RDI], rdi
+    mov [rbp + VFS_HANDLE_OWNER], rax
+    jmp .Lservice_source_done
+.Lservice_source_denied:
+    mov rax, SERVICE_DENIED
+.Lservice_source_done:
+    add rsp, 16
+    pop rbp
+    ret
+.endif
 
 # Use one CRC-verified, supervisor-owned snapshot for admission and mapping.
 .Lservice_launch_volume:

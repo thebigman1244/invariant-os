@@ -5,10 +5,21 @@ copy_from_user:
     test rdx, rdx
     jz .Lusercopy_valid
     mov rax, rsi
+    cmp qword ptr [r13 + TASK_CODE_SECOND], 0
+    jne .Lusercopy_extended_code
     sub rax, VM_USER_CODE
     cmp rax, PAGE_SIZE
     jae .Lusercopy_stack
     mov rsi, [r13 + TASK_CODE]
+    jmp .Lusercopy_bounds
+.Lusercopy_extended_code:
+    sub rax, VM_USER_CODE_EXT
+    cmp rax, 2 * PAGE_SIZE
+    jae .Lusercopy_stack
+    mov rcx, rax
+    shr rcx, 12
+    and eax, PAGE_SIZE - 1
+    mov rsi, [r13 + TASK_CODE + rcx * 8]
     jmp .Lusercopy_bounds
 .Lusercopy_stack:
     mov rax, rsi

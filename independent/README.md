@@ -125,6 +125,12 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --display --vol
 At the console prompt, enter `run app.ivx`. The sample exits with status
 73, displayed as `0x0049`.
 
+To pass one file into an IVX1 task from the console, enter
+`run reader.ivx source.iv`. Each name can also be an absolute path on a
+typed volume. The child receives a read-only handle for the selected source.
+The language's `input_read` operation copies bytes into its private page.
+See the [source-file language example](language/README.md#source-files).
+
 ### Mount a typed directory volume
 
 Format a host directory tree and boot with the resulting volume:

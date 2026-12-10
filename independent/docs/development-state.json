@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "68b449191488f501ae7afd250cfa01abc84955cf",
+  "latest_verified_code_commit": "b08fd523bdd08913b71cde8bd75d2f3f1a9996af",
   "status": "in_development",
-  "current_milestone": "native language byte operations on the private IVX1 data page",
+  "current_milestone": "scoped native source-file input and two-page cataloged code",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -85,7 +85,10 @@
     "compiler verifies loop condition and body stack types across backward branches and supports mutable i64, bool and status locals",
     "QEMU verifies a zero-iteration loop, nested loops and typed calls, time-limit termination, and a clean subsequent launch",
     "compiler lowers checked byte loads and stores to native instructions on the existing scheduled IVX1 data page",
-    "QEMU verifies byte offsets 0 and 4095, reading byte 255 as an unsigned value, fresh-task zeroing, nine precise bounds traps, and a 12-byte loop returning 78"
+    "QEMU verifies byte offsets 0 and 4095, reading byte 255 as an unsigned value, fresh-task zeroing, nine precise bounds traps, and a 12-byte loop returning 78",
+    "console init can transfer one read-only file handle with a normal checked IVX launch, and a compiled child can read it into its private data page",
+    "QEMU verifies exact binary and full-page input, invalid spans and denied permissions, repeated handle cleanup, and a usable source after a denied child launch",
+    "cataloged built-ins can use distinct two-page read-execute mappings with existing stack and data layout, including execution on page two and protected syscall copies"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -122,7 +125,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 93,
+    "host_unit_tests": 98,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -190,12 +193,12 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "8966ea491b3775cc550a99ade0d659357a4830e405790bc2e2a1918bc00e71b6",
-      "KERNEL.BIN": "55875f071a088193a7e56e41412053f75cd39e5538f0c6000da9c1c848eb91c3",
-      "invariant-os.img": "12386ccf486de9915f116681780a6a2618d6a551c57966a629d097d27d9a1ba5"
+      "KERNEL.BIN": "274cd2c2366b739f22ebb996dbcd83fc866fe8ca2c5a50a35293b10effbffc03",
+      "invariant-os.img": "dc1dd99c4e93e5703aa5d0637d6409b1d3cbb5ba4444b1efb137bc45b102c233"
     },
     "qemu_launch_to_idle_seconds": {
-      "boot-256": 2.41,
-      "boot-512": 2.46
+      "boot-256": 2.56,
+      "boot-512": 2.58
     },
     "scheduler_event_counts": {
       "boot-256": {
@@ -242,7 +245,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 88,
+    "integrated_pass_markers": 89,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -553,7 +556,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "6aa1c7c810188aa94979389a971e3b87d8bf7f572ceb665c224eca7b9a3bb653",
+      "installed_image_sha256": "e5d6699ab0061879198e709f84d8172c84b58af4a8638a13aeb25cecb91c4b6a",
       "framebuffer_pixels": [
         1280,
         800
@@ -662,6 +665,28 @@
       "suite_marker": "native data-page boundaries, unsigned loads, nine bounds traps, byte loop, and clearing",
       "existing_syntax_sources_with_unchanged_bytes": 135,
       "ordinary_boot_artifacts_match_previous_checkpoint": true
+    },
+    "host_compiler_input_unit_tests": 5,
+    "qemu_language_input": {
+      "launch_with_source_syscall": 39,
+      "bulk_read_syscall": 13,
+      "full_file_bytes": 4096,
+      "fixture_exit_statuses": [
+        73,
+        74,
+        75,
+        76
+      ],
+      "transcript": "native-language-input.txt",
+      "denied_launch_transcript": "language-input-deny.txt",
+      "suite_marker": "scoped native binary and 4096-byte input, errno bounds, read-only rights, and handle cleanup"
+    },
+    "qemu_extended_catalog_code": {
+      "code_address": "0x40010000",
+      "code_pages": 2,
+      "volume_ivx1_limit_bytes": 4096,
+      "separate_second_page_execution_and_usercopy_probe": "extended-code.txt",
+      "oversized_early_probe_rejection": "early-probe-limit.txt"
     }
   },
   "work_directory": "independent",

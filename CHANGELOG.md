@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added scoped source files for console-launched native tasks and an Invariant Language operation to read them into the private byte page.
+
 - Added checked byte loads and stores for the private data page in native Invariant Language programs.
 
 - Added mutable typed locals and stack-checked native loops to Invariant Language.

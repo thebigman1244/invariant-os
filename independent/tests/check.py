@@ -25,6 +25,7 @@ from desktop_qemu import check_desktop
 from editor_large_qemu import check_large_editor
 from expanded_volume_qemu import check_expanded_volume
 from functions_qemu import check_functions_console
+from input_qemu import check_input
 from installed_qemu import check_installed_disk
 from language_data_qemu import check_language_data
 from large_volume_qemu import check_large_volume
@@ -691,6 +692,8 @@ def main():
                                 args.evidence_dir, image=console_image)
             check_language_data(configuration, scratch / "native-language-data", clang, args.timeout,
                                 args.evidence_dir, image=console_image)
+            check_input(configuration, scratch / "native-language-input", console_image,
+                        args.timeout, args.evidence_dir)
             check_export(configuration, scratch / "console-export", console_image,
                          args.timeout, args.evidence_dir)
             check_directory_volumes(configuration, scratch / "typed-volume", console_image,
