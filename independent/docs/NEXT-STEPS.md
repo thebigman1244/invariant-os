@@ -79,7 +79,7 @@ shifts, and bitwise operations used in storage layouts and device flags.
 Register-immediate ALU instructions cover common arithmetic, masks,
 comparisons, and flag tests. Byte and word register operations cover
 console byte handling. Immediate stores and ALU operations also work on
-byte, word, dword, and qword base or indexed addresses.
+byte, word, dword, and qword base, indexed, or RIP-relative addresses.
 Boot and kernel sources still need support for includes, data directives,
 additional instruction forms, and privileged instructions.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1

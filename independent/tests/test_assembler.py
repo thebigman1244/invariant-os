@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 from language.assembler import (
-    AssemblyError, IVX2_HEADER, IVX2_IMAGE_LIMIT, assemble_object, assemble_source, instruction_layout,
+    AssemblyError, IVX2_HEADER, IVX2_IMAGE_LIMIT, assemble_object, assemble_source, instruction_boundaries,
+    instruction_layout,
 )
 from language.compiler import HEADER, IMAGE_LIMIT, SOURCE_LIMIT
 
@@ -237,7 +238,7 @@ int 128
 
     def test_memory_immediate_rejects_unsupported_addresses_and_payloads(self):
         for statement in (
-            "mov [rax], 1", "mov byte ptr [rax], eax", "cmp dword ptr [rip + start], 1",
+            "mov [rax], 1", "mov byte ptr [rax], eax", "cmp dword ptr [rip + start + 1], 1",
             "mov qword ptr [rax], 0x80000000", "or dword ptr [rax], 0x100000000",
             "test qword ptr [rax + rsp * 2], 1", "and dword ptr [rax + 1], [rbx]",
         ):
@@ -245,7 +246,7 @@ int 128
                 assemble_source(task(statement))
         for encoded in (
             "c7 c0 01 00 00 00", "c7 08 01 00 00 00", "f7 08 01 00 00 00",
-            "44 83 00 01", "42 83 00 01", "83 05 00 00 00 00 01",
+            "44 83 00 01", "42 83 00 01", "41 83 05 00 00 00 00 01",
             "c7 04 05 00 00 00 00 01 00 00 00", "c7 00 01 00 00",
             "83 44 24 08", "81 00 7f 00 00 00", "81 40 00 80 00 00 00",
         ):
@@ -318,7 +319,7 @@ int 128
         for statement in (
             "mov byte ptr [rax], 256", "cmp byte ptr [rax], -129",
             "mov word ptr [rax], 65536", "test word ptr [rax], -32769",
-            "cmp word ptr [rip + start], 1", "mov eax, word ptr [rax]",
+            "cmp word ptr [rip - start], 1", "mov eax, word ptr [rax]",
             "mov ax, 65536", "mov al, 256",
         ):
             with self.subTest(statement=statement), self.assertRaises(AssemblyError):
@@ -409,6 +410,27 @@ late: ret
             "90 4c 8d 0d 0d 00 00 00 8b 05 f2 ff ff ff 4c 39 1d 00 00 00 00 c3"
         ))
         self.assertEqual(instruction_layout(code), ({0, 1, 8, 14, 21}, {4, 10, 17}))
+
+    def test_rip_memory_immediate_fixups_count_every_suffix_byte(self):
+        source = task("""cmp byte ptr [rip + near], 0xc3
+test word ptr [rip + near], 0x101
+mov dword ptr [rip + near], 0x78
+cmp qword ptr [rip + near], 127
+near: ret
+mov qword ptr [rip + near], -1
+""")
+        code = assemble_source(source)[HEADER.size:]
+        self.assertEqual(code, bytes.fromhex(
+            "80 3d 1b 00 00 00 c3 "
+            "66 f7 05 12 00 00 00 01 01 "
+            "c7 05 08 00 00 00 78 00 00 00 "
+            "48 83 3d 00 00 00 00 7f c3 "
+            "48 c7 05 f4 ff ff ff ff ff ff ff"
+        ))
+        starts = {0, 7, 16, 26, 34, 35}
+        fields = {2: 7, 10: 16, 18: 26, 29: 34, 38: 46}
+        self.assertEqual(instruction_layout(code), (starts, set(fields)))
+        self.assertEqual(instruction_boundaries(code), (starts, fields))
 
     def test_rip_relative_syntax_requires_a_plain_case_sensitive_symbol(self):
         for operand in ("[rip]", "[rip - start]", "[rip + start + 1]", "[rip + rax]",

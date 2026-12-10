@@ -93,7 +93,7 @@ clear_record:
 
 BAD_SOURCES = {
     "width.asm": "mov [r12],1",
-    "rip.asm": "mov dword ptr [rip+start],1",
+    "rip.asm": "mov dword ptr [rip+start+1],1",
     "qword.asm": "mov qword ptr [r12],0x80000000",
     "dword.asm": "test dword ptr [r12],0x100000000",
 }
@@ -211,7 +211,7 @@ def check_native_memory_alu(configuration, scratch, image, clang, timeout, evide
     ], [(run_linked, exit_status(73))])
 
     invalid_encodings = {
-        "rip.ivo": "c7 05 00 00 00 00 01 00 00 00 c3",
+        "rip.ivo": "42 c7 05 00 00 00 00 01 00 00 00 c3",
         "prefix.ivo": "44 83 00 01 c3",
         "truncated.ivo": "81 00 80 00",
         "long-small.ivo": "81 00 7f 00 00 00 c3",

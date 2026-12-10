@@ -95,7 +95,7 @@ configure_ring:
 
 BAD_SOURCES = {
     "register.asm": "mov word ptr [r12],al",
-    "rip.asm": "mov byte ptr [rip+start],1",
+    "rip.asm": "mov byte ptr [rip+start+1],1",
     "byte-range.asm": "add byte ptr [r12],256",
     "word-range.asm": "test word ptr [r12],-32769",
 }
@@ -210,7 +210,7 @@ def check_native_narrow_memory(configuration, scratch, image, clang, timeout, ev
         "prefix.ivo": "66 c6 00 01 c3",
         "truncated.ivo": "66 c7 00 49",
         "long-small.ivo": "66 81 00 7f 00 c3",
-        "rip.ivo": "f6 05 00 00 00 00 01 c3",
+        "rip.ivo": "41 f6 05 00 00 00 00 01 c3",
     }
     invalid_objects = {name: encode_object(ObjectModule(bytes.fromhex(code), 0, (), (), ()))
                        for name, code in invalid_encodings.items()}

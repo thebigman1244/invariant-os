@@ -46,6 +46,7 @@ from native_memory_alu_qemu import check_native_memory_alu
 from native_memory_qemu import check_native_memory
 from native_narrow_memory_qemu import check_native_narrow_memory
 from native_narrow_register_qemu import check_native_narrow_register
+from native_rip_immediate_qemu import check_native_rip_immediate
 from native_rip_qemu import check_native_rip
 from output_qemu import check_output
 from directory_qemu import check_directory_volumes
@@ -725,6 +726,8 @@ def main():
                                  clang, args.timeout, args.evidence_dir)
             check_native_rip(configuration, scratch / "native-rip", console_image,
                              clang, args.timeout, args.evidence_dir)
+            check_native_rip_immediate(configuration, scratch / "native-rip-immediate", console_image,
+                                       clang, args.timeout, args.evidence_dir)
             check_native_constants(configuration, scratch / "native-constants", console_image,
                                    clang, args.timeout, args.evidence_dir)
             check_native_alu(configuration, scratch / "native-alu", console_image,

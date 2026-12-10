@@ -48,6 +48,10 @@ native_encode:
     mov rdi, r14
     mov rsi, r15
 .Lencode_rel32:
+    xor r12d, r12d
+.Lencode_rel32_with_suffix:
+    # External records point to the field. Local references account
+    # for any trailing immediate when finding the end of the instruction.
     cmp rdi, rsi
     je .Lencode_bad
     xor eax, eax
@@ -55,7 +59,7 @@ native_encode:
     jz .Lencode_rel32_store
     call native_resolve_label
     jc .Lencode_external_rel32
-    lea rdx, [rbx + 4]
+    lea rdx, [rbx + r12 + 4]
     sub rdx, rsp
     add rdx, rbp
     sub rax, rdx
@@ -84,6 +88,8 @@ native_encode:
 .Lencode_rel32_store:
     mov [rbx], eax
     add rbx, 4
+    test r12d, r12d
+    jnz .Lencode_store_immediate
     jmp .Lencode_done
 
 .Lencode_fixed:
@@ -202,9 +208,7 @@ native_encode:
     jmp .Lencode_memory
 
 .Lencode_memory_literal:
-    # The memory width and a non-RIP base are required for immediates.
-    test dword ptr [rsp + NAS_INSTRUCTION_BYTES], NAS_MEM_RIP
-    jnz .Lencode_bad
+    # An immediate cannot infer the memory width.
     mov ecx, [rsp + NAS_INSTRUCTION_BYTES + 8]
     test ecx, ecx
     jz .Lencode_bad
@@ -227,10 +231,14 @@ native_encode:
 .Lencode_memory_immediate:
     mov eax, [rsp + NAS_INSTRUCTION_BYTES]
     mov edx, [rsp + NAS_INSTRUCTION_BYTES + 4]
+    mov r8d, [rsp + NAS_INSTRUCTION_BYTES + 12]
     xor ecx, ecx  # The explicit width already set the prefix and REX.W.
     call native_emit_memory
     jc .Lencode_bad
-    jmp .Lencode_store_immediate
+    test edx, edx
+    jz .Lencode_store_immediate
+    mov r12d, r15d
+    jmp .Lencode_rel32_with_suffix
 
 .Lencode_right_nonregister:
     cmp r13b, 0x89

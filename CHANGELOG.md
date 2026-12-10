@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added RIP-relative memory-immediate instructions. The hosted and guest linkers use the decoded instruction end for both local and external targets, preserving the IVXO v1 record format.
+
 - Added byte and word general-purpose register operands, including legacy high-byte registers when the instruction uses no REX prefix.
 
 - Added byte and word memory-immediate instructions to both assemblers and linkers. The guest test checks the original Virtio ring initialization stores.
