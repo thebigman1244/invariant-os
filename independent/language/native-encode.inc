@@ -132,6 +132,13 @@ native_encode:
     cmp eax, [NAS_METADATA + NAS_RAW_END]
     jae .Lencode_bad
 .Lencode_rel32_address:
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
+    jne .Lencode_rel32_place
+    cmp eax, [NAS_METADATA + NAS_KERNEL_END]
+    jb .Lencode_rel32_place
+    cmp r13b, 0x8d
+    jne .Lencode_bad
+.Lencode_rel32_place:
 .endif
     lea rdx, [rbx + r12 + 4]
     sub rdx, rsp
@@ -152,6 +159,10 @@ native_encode:
     jc .Lencode_bad
     cmp byte ptr [r10 + NAS_DECL_KIND], NAS_IMPORT
     jne .Lencode_bad
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT_V2
+    je .Lencode_kernel_reloc
+.endif
     mov edx, [NAS_METADATA + NAS_RELOC_CURSOR]
     lea ecx, [rdx + 8]
     cmp ecx, NAS_LEGACY_END
@@ -166,6 +177,28 @@ native_encode:
     movzx eax, word ptr [r10 + NAS_DECL_INDEX]
     mov [rdx + 4], eax
     xor eax, eax
+.ifdef INVARIANT_NATIVE_INCLUDE
+    jmp .Lencode_rel32_store
+.Lencode_kernel_reloc:
+    xor r8d, r8d
+    cmp r13b, 0xe8
+    je .Lencode_kernel_reloc_kind
+    cmp r13b, 0x8d
+    jne .Lencode_bad
+    lea rax, [rsp + 3]
+    cmp rbx, rax
+    jne .Lencode_bad
+    mov r8d, NAS_KERNEL_RELOC_LEA
+.Lencode_kernel_reloc_kind:
+    movzx r9d, word ptr [r10 + NAS_DECL_INDEX]
+    mov eax, ebx
+    sub eax, esp
+    add eax, ebp
+    sub eax, NAS_OBJECT_CODE
+    or eax, r8d
+    call native_emit_kernel_reloc
+    jc .Lencode_bad
+.endif
 .Lencode_rel32_store:
     mov [rbx], eax
     add rbx, 4
@@ -183,8 +216,8 @@ native_encode:
 .Lencode_raw:
     cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
     je .Lencode_raw_allowed
-    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
-    jne .Lencode_bad
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], 0
+    jns .Lencode_bad
 .Lencode_raw_allowed:
     cmp ecx, 16
     je .Lencode_setc
@@ -250,7 +283,10 @@ native_encode:
     jz .Lencode_loop_emit
     call native_resolve_label
     jc .Lencode_bad
-    cmp eax, [NAS_METADATA + NAS_RAW_END]
+    mov ecx, [NAS_METADATA + NAS_RAW_END]
+    cmp ecx, NAS_KERNEL_OBJECT_V2
+    cmove ecx, [NAS_METADATA + NAS_KERNEL_END]
+    cmp eax, ecx
     jae .Lencode_bad
     sub rax, rbp
     sub rax, 2
@@ -1107,8 +1143,8 @@ native_encode_value:
 .ifdef INVARIANT_NATIVE_INCLUDE
     cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
     je .Lencode_expression_value
-    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
-    jne native_operand_value
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], 0
+    jns native_operand_value
 .Lencode_expression_value:
     sub rsp, 8
     call native_eval_constant
@@ -1378,8 +1414,8 @@ native_equ_primary:
     jne .Lequ_primary_other
     cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
     je .Lequ_character
-    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], NAS_KERNEL_OBJECT
-    jne .Lequ_primary_bad
+    cmp dword ptr [NAS_METADATA + NAS_KERNEL_MODE], 0
+    jns .Lequ_primary_bad
 .Lequ_character:
     lea rdx, [r12 + 3]
     cmp rdx, r13

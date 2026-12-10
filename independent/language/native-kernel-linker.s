@@ -6,7 +6,16 @@
 .equ KL_OLD_OBJECT_MAX, 2048
 .equ KL_OBJECT_HEADER, 28
 .equ KL_IMAGE_HEADER, 16
-.equ KL_SYMBOL_LIMIT, 16
+.equ KL_V1_SYMBOL_LIMIT, 16
+.equ KL_V2_SYMBOL_LIMIT, 28
+.equ KL_CALL32, 0
+.equ KL_DIFF32, 1
+.equ KL_LEA32, 2
+.equ KL_LEFT_IMPORT, 1
+.equ KL_RIGHT_IMPORT, 2
+.equ KL_IMPORT_FLAGS, KL_LEFT_IMPORT | KL_RIGHT_IMPORT
+# S_VALUE carries this bit for V2 header or payload-end exports.
+.equ KL_BOUNDARY, 0x80000000
 .equ KL_FIX_LIMIT, 256
 .equ KL_NO_ENTRY, 0xffffffff
 .equ KL_INPUT, 0x40004000
@@ -40,11 +49,12 @@
 .equ M_FIX_BASE, 40
 .equ M_FILE_START, 44
 .equ M_EXTENT_SIZE, 48
+.equ M_VERSION, 52
 .equ S_LENGTH, 64
 .equ S_VALUE, 68
 .equ S_BYTES, 72
 .equ NL_REGISTER_COUNT, 68
-.if KL_SYMBOL_LIMIT * S_BYTES > 2048 || KL_FIX_LIMIT * 8 > 2048
+.if KL_V2_SYMBOL_LIMIT * S_BYTES > 2048 || KL_FIX_LIMIT * 8 > 2048
     .error "IVKO metadata exceeds its private module page"
 .endif
 .if KL_READER + KL_MODULE_BYTES > KL_TABLES || KL_DATA_PAGES > 9
@@ -332,8 +342,11 @@ kl_parse:
     jc .Lparse_done
     cmp dword ptr [KL_INPUT], 0x4f4b5649  # IVKO
     jne .Lparse_bad
-    cmp dword ptr [KL_INPUT + 4], 1
-    jne .Lparse_bad
+    mov eax, [KL_INPUT + 4]
+    lea edx, [rax - 1]
+    cmp edx, 1
+    ja .Lparse_bad
+    mov [r12 + M_VERSION], eax
     mov r15d, [KL_INPUT + 8]
     test r15d, r15d
     jz .Lparse_bad
@@ -342,14 +355,18 @@ kl_parse:
     mov [r12 + M_CODELEN], r15d
     mov eax, [KL_INPUT + 16]
     mov edx, [KL_INPUT + 20]
-    cmp eax, KL_SYMBOL_LIMIT
+    mov ecx, KL_V1_SYMBOL_LIMIT
+    mov edi, KL_V2_SYMBOL_LIMIT
+    cmp dword ptr [r12 + M_VERSION], 2
+    cmove ecx, edi
+    cmp eax, ecx
     ja .Lparse_bad
-    cmp edx, KL_SYMBOL_LIMIT
+    cmp edx, ecx
     ja .Lparse_bad
     mov [r12 + M_EXPORTS], eax
     mov [r12 + M_IMPORTS], edx
     add eax, edx
-    cmp eax, KL_SYMBOL_LIMIT
+    cmp eax, ecx
     ja .Lparse_bad
     mov [r12 + M_SYMBOLS], eax
     mov eax, [KL_INPUT + 24]
@@ -394,9 +411,19 @@ kl_parse:
     jc .Lparse_done
     mov eax, [KL_INPUT]
     cmp eax, ebp
-    jb .Lparse_bad
+    jae .Lparse_export_span
+    test eax, eax
+    jnz .Lparse_bad
+    jmp .Lparse_export_boundary
+.Lparse_export_span:
     cmp eax, [r12 + M_CODELEN]
-    jae .Lparse_bad
+    ja .Lparse_bad
+    jne .Lparse_export_store
+.Lparse_export_boundary:
+    cmp dword ptr [r12 + M_VERSION], 2
+    jne .Lparse_bad
+    or eax, KL_BOUNDARY
+.Lparse_export_store:
     mov [r13 + S_VALUE], eax
     movzx r10d, byte ptr [KL_INPUT + 4]
     jmp .Lparse_name
@@ -427,7 +454,8 @@ kl_parse:
 
 .Lparse_fixups_start:
     mov r13d, [r12 + M_FIX_BASE]
-    mov ebp, 1
+    # EBP tracks the end of the preceding footprint. The first module
+    # reserves its IVK1 header before any fixup can be admitted.
     mov r15d, [r12 + M_FIX_COUNT]
 .Lparse_fixup:
     test r15d, r15d
@@ -435,29 +463,101 @@ kl_parse:
     mov r10d, 8
     call kl_read_field
     jc .Lparse_done
+    cmp dword ptr [r12 + M_VERSION], 2
+    je .Lparse_fixup_v2
+
+    # V1's two DWORDs normalize to V2 CALL32 after these range checks.
     mov eax, [KL_INPUT]
-    cmp eax, ebp
-    jb .Lparse_bad
-    mov ecx, [r12 + M_CODELEN]
-    lea rdx, [rax + 4]
-    cmp rdx, rcx
-    ja .Lparse_bad
-    mov edx, [KL_INPUT + 4]
-    cmp edx, [r12 + M_IMPORTS]
+    cmp eax, KL_MAX
     jae .Lparse_bad
-    mov [r13], eax
-    mov [r13 + 4], edx
-    lea ebp, [rax + 5]
+    mov ecx, [KL_INPUT + 4]
+    cmp ecx, [r12 + M_IMPORTS]
+    jae .Lparse_bad
+    mov edx, 1
+    jmp .Lparse_footprint
+
+.Lparse_fixup_v2:
+    movzx eax, word ptr [KL_INPUT]
+    movzx ecx, byte ptr [KL_INPUT + 2]
+    cmp ecx, KL_DIFF32
+    je .Lparse_difference
+    ja .Lparse_lea
+    mov edx, 1
+    jmp .Lparse_pc_relative
+.Lparse_lea:
+    cmp ecx, KL_LEA32
+    jne .Lparse_bad
+    mov edx, 3
+.Lparse_pc_relative:
+    cmp byte ptr [KL_INPUT + 3], 0
+    jne .Lparse_bad
+    cmp word ptr [KL_INPUT + 6], 0
+    jne .Lparse_bad
+    movzx ecx, word ptr [KL_INPUT + 4]
+    cmp ecx, [r12 + M_IMPORTS]
+    jae .Lparse_bad
+    jmp .Lparse_footprint
+
+.Lparse_difference:
+    movzx r8d, byte ptr [KL_INPUT + 3]
+    lea ecx, [r8 - 1]
+    cmp ecx, KL_IMPORT_FLAGS - 1
+    ja .Lparse_bad
+    movzx ecx, word ptr [KL_INPUT + 4]
+    test r8b, KL_LEFT_IMPORT
+    jz .Lparse_left_local
+    cmp ecx, [r12 + M_IMPORTS]
+    jae .Lparse_bad
+    jmp .Lparse_right_term
+.Lparse_left_local:
+    cmp ecx, [r12 + M_CODELEN]
+    ja .Lparse_bad
+.Lparse_right_term:
+    movzx ecx, word ptr [KL_INPUT + 6]
+    test r8b, KL_RIGHT_IMPORT
+    jz .Lparse_right_local
+    cmp ecx, [r12 + M_IMPORTS]
+    jae .Lparse_bad
+    jmp .Lparse_data_field
+.Lparse_right_local:
+    cmp ecx, [r12 + M_CODELEN]
+    ja .Lparse_bad
+.Lparse_data_field:
+    xor edx, edx
+
+.Lparse_footprint:
+    mov ecx, eax
+    sub ecx, edx
+    jc .Lparse_bad
+    cmp ecx, ebp
+    jb .Lparse_bad
+    lea ebp, [rax + 4]
+    cmp ebp, [r12 + M_CODELEN]
+    ja .Lparse_bad
+    mov rax, [KL_INPUT]
+    mov [r13], rax
     push rbx
-    lea ebx, [rax + KL_OBJECT_HEADER - 1]
-    mov r10d, 5
+    lea ebx, [rcx + KL_OBJECT_HEADER]
+    lea r10d, [rdx + 4]
     call kl_read_field
     pop rbx
     jc .Lparse_done
+    cmp dword ptr [KL_INPUT + r10 - 4], 0
+    jne .Lparse_bad
+    cmp r10d, 4
+    je .Lparse_fixup_checked
+    cmp r10d, 5
+    jne .Lparse_lea_prefix
     cmp byte ptr [KL_INPUT], 0xe8
     jne .Lparse_bad
-    cmp dword ptr [KL_INPUT + 1], 0
+    jmp .Lparse_fixup_checked
+.Lparse_lea_prefix:
+    # Accept REX.W with optional R, then LEA with a RIP-relative ModRM.
+    mov eax, [KL_INPUT]
+    and eax, 0x00c7fffb
+    cmp eax, 0x00058d48
     jne .Lparse_bad
+.Lparse_fixup_checked:
     add r13, 8
     dec r15d
     jmp .Lparse_fixup
@@ -540,17 +640,49 @@ kl_resolve:
 .Lresolve_fix:
     test ecx, ecx
     jz .Lresolve_ok
-    mov eax, [rbx]
+    movzx eax, word ptr [rbx]
     add eax, [r12 + M_IMAGE_BASE]
-    mov edx, [rbx + 4]
-    add edx, [r12 + M_EXPORTS]
-    imul edx, S_BYTES
-    add edx, [r12 + M_SYM_BASE]
-    mov edx, [rdx + S_VALUE]
-    sub edx, eax
-    sub edx, 4
+    movzx edx, word ptr [rbx + 4]
+    cmp byte ptr [rbx + 2], KL_DIFF32
+    je .Lresolve_difference
+
+    call kl_import_value
+    test edx, edx
+    jns .Lresolve_pc_targets
+    cmp byte ptr [rbx + 2], KL_CALL32
+    je .Lresolve_bad
+    and edx, ~KL_BOUNDARY
+.Lresolve_pc_targets:
+    mov r15d, edx
+    lea edx, [rax + 4]
+    jmp .Lresolve_value
+
+.Lresolve_difference:
+    test byte ptr [rbx + 3], KL_LEFT_IMPORT
+    jz .Lresolve_left_local
+    call kl_import_value
+    and edx, ~KL_BOUNDARY
+    jmp .Lresolve_difference_right
+.Lresolve_left_local:
+    add edx, [r12 + M_IMAGE_BASE]
+.Lresolve_difference_right:
+    mov r15d, edx
+    movzx edx, word ptr [rbx + 6]
+    test byte ptr [rbx + 3], KL_RIGHT_IMPORT
+    jz .Lresolve_right_local
+    call kl_import_value
+    and edx, ~KL_BOUNDARY
+    jmp .Lresolve_value
+.Lresolve_right_local:
+    add edx, [r12 + M_IMAGE_BASE]
+
+.Lresolve_value:
+    sub r15, rdx
+    movsxd rdx, r15d
+    cmp rdx, r15
+    jne .Lresolve_bad
     mov [rbx], eax
-    mov [rbx + 4], edx
+    mov [rbx + 4], r15d
     add rbx, 8
     dec ecx
     jmp .Lresolve_fix
@@ -564,6 +696,15 @@ kl_resolve:
     pop r14
     pop rbp
     pop rbx
+    ret
+
+# EDX is a validated import index. Return its image-relative offset
+# with the address-only bit inherited from its export, if present.
+kl_import_value:
+    add edx, [r12 + M_EXPORTS]
+    imul edx, S_BYTES
+    add edx, [r12 + M_SYM_BASE]
+    mov edx, [rdx + S_VALUE]
     ret
 
 # RSI/EDX is one checked name. Return the unique global record in RAX

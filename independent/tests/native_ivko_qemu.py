@@ -193,7 +193,7 @@ def check_large(configuration, scratch, console, linker, unit, peer, timeout):
     return saved.lookup(TARGET).data, trace
 
 
-def boot_kernel(configuration, scratch, efi, kernel, timeout):
+def boot_kernel(configuration, scratch, efi, kernel, timeout, *, success=PROBE_SUCCESS, failure=PROBE_FAILURE):
     scratch.mkdir()
     disk = scratch / "invariant-os.img"
     write_disk(disk, efi, kernel, exclusive=True)
@@ -203,10 +203,10 @@ def boot_kernel(configuration, scratch, efi, kernel, timeout):
     )
     (scratch / "serial.txt").write_bytes(result.stdout)
     if result.returncode != EXPORT_EXIT_STATUS or any(
-            marker in result.stdout for marker in (*BOOT_FAILURES, PROBE_FAILURE)):
+            marker in result.stdout for marker in (*BOOT_FAILURES, failure)):
         raise RuntimeError(f"linked IVK1 did not boot: {result.stdout!r}")
     cursor = 0
-    for marker in (b"INV loader: UEFI x86-64 entry", b"INV loader: KERNEL.BIN validated", PROBE_SUCCESS):
+    for marker in (b"INV loader: UEFI x86-64 entry", b"INV loader: KERNEL.BIN validated", success):
         position = result.stdout.find(marker, cursor)
         if position < 0:
             raise RuntimeError(f"linked IVK1 boot did not reach {marker!r}")

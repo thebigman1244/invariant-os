@@ -57,6 +57,8 @@ from native_install_qemu import check_native_install
 from native_install_payload_qemu import check_native_install_payload
 from native_ivkb_qemu import check_native_ivkb
 from native_ivko_qemu import check_native_ivko
+from native_ivko_v2_qemu import check_native_ivko_v2
+from native_launch_qemu import check_native_launch
 from native_linker_qemu import check_native_linker
 from native_local_labels_qemu import check_native_local_labels
 from native_logic_qemu import check_native_logic
@@ -779,6 +781,10 @@ def main():
                               args.timeout, args.evidence_dir)
             check_native_ivkb(configuration, scratch / "native-ivkb", console_image, clang,
                               args.timeout, args.evidence_dir)
+            check_native_ivko_v2(configuration, scratch / "native-ivko-v2", console_image, clang,
+                                 args.timeout, args.evidence_dir)
+            check_native_launch(configuration, scratch / "native-launch", console_image, clang,
+                                args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_memory(configuration, scratch / "native-memory", console_image,
