@@ -358,9 +358,21 @@ labels or IVXO imports.
 ### Conditional assembly
 
 The hosted assembler and the guest tool built with `--with-include`
-support `.if`, `.elseif`, `.else`, and `.endif`. Each `.if` or `.elseif`
-accepts a nonzero test or one signed comparison between two constant
-expressions. Comparisons are `==`, `!=`, `<`, `<=`, `>`, and `>=`.
+support `.if`, `.elseif`, `.else`, and `.endif`. The expression in an
+`.if` or `.elseif` selects a branch when it evaluates to a nonzero value.
+Both directives and `.equ` accept logical `!`, `&&`, and `||`, plus signed
+comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`. Unary `!` binds to its
+operand first. After the arithmetic and bitwise operators, precedence is
+comparisons, then `&&`, then `||`. A comparison returns `-1` for true or
+`0` for false, and a logical operator returns `1` or `0`. Use parentheses
+or a logical operator between comparisons. Parentheses and consecutive
+unary negations each have an eight-level limit.
+
+The assembler evaluates both operands of logical operators in a selected
+expression. An undefined constant or division by zero in either operand
+fails assembly. Raw data and `.zero` expressions keep the arithmetic
+grammar. Use a named `.equ` value to emit a logical result as data.
+
 `.ifdef NAME` and `.ifndef NAME` test whether an earlier active `.equ`
 defined the named constant. Conditional directives occupy their own lines.
 
@@ -379,8 +391,7 @@ or the guest's `.object` directive before any conditional in the main source.
 
 Includes expand before the conditional directives are evaluated. Every
 `.include` must resolve from the scoped input even if a later condition
-discards that branch. Compound logical operators such as `&&` and `||`
-are future work.
+discards that branch.
 
 From `independent/` in the QEMU bundle, boot the filesystem guard example.
 
@@ -391,6 +402,11 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/
 Enter `grant /notes`, then `run assembler.ivx conditionals.asm /notes/conditional.ivx`.
 Run `/notes/conditional.ivx` with the `run` command to see exit status 73.
 Enter `exit` to save the volume for a cold boot.
+
+The QEMU bundle also includes `build/examples/native-assembler-logic-seed.raw`.
+Use it in the same launcher command with a fresh export path. Enter `grant /notes`
+and `run assembler.ivx desktop.asm /notes/logic.ivx`, then `run /notes/logic.ivx`
+to see status 73 from the example's desktop-profile constants.
 
 ### Memory operands
 

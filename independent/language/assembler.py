@@ -38,8 +38,14 @@ CONSTANT_ATOM = re.compile(UNSIGNED_INTEGER + "|" + LABEL.pattern)
 CONSTANT_SIGNED_ATOM = re.compile(INTEGER.pattern + "|" + LABEL.pattern)
 CONSTANT_OPERATOR = re.compile(r"<<|>>|[*/+\-&|]")
 CONSTANT_PRECEDENCE = {"|": 1, "&": 2, "<<": 3, ">>": 3, "+": 4, "-": 4, "*": 5, "/": 5}
-CONDITION_COMPARISON = re.compile(r"==|!=|<=|>=|<|>")
-CONDITION_OPERATORS = {"==": eq, "!=": ne, "<": lt, "<=": le, ">": gt, ">=": ge}
+COMPARISONS = {"==": eq, "!=": ne, "<": lt, "<=": le, ">": gt, ">=": ge}
+LOGICAL_OPERATORS = {"||", "&&"}
+LOGICAL_OPERATOR = re.compile(r"\|\||&&|<<|>>|==|!=|<=|>=|[<>*/+\-&|]")
+LOGICAL_PRECEDENCE = {
+    "||": 1, "&&": 2,
+    **dict.fromkeys(COMPARISONS, 3),
+    **{op: tier + 3 for op, tier in CONSTANT_PRECEDENCE.items()},
+}
 CONDITION_DEPTH_LIMIT = 16
 SPACES = re.compile(r"[ \t]*")
 WORD_BREAK = re.compile(r"[ \t]+")
@@ -196,12 +202,21 @@ def constant_operation(op, left, right):
     return value
 
 
-def constant_expression(expression, constants, cursor=0, minimum_precedence=1, depth=0, allow_sign=True):
+def constant_expression(
+    expression, constants, cursor=0, minimum_precedence=1, depth=0, allow_sign=True, *, logical=False,
+):
     cursor = SPACES.match(expression, cursor).end()
+    negations = 0
+    if logical:
+        while expression.startswith("!", cursor):
+            if negations == CONSTANT_GROUP_LIMIT:
+                raise AssemblyError(f"constant expression exceeds {CONSTANT_GROUP_LIMIT} unary negations")
+            cursor = SPACES.match(expression, cursor + 1).end()
+            negations += 1
     if expression.startswith("(", cursor):
         if depth == CONSTANT_GROUP_LIMIT:
             raise AssemblyError(f"constant expression exceeds {CONSTANT_GROUP_LIMIT} nested groups")
-        value, cursor = constant_expression(expression, constants, cursor + 1, depth=depth + 1)
+        value, cursor = constant_expression(expression, constants, cursor + 1, depth=depth + 1, logical=logical)
         if not expression.startswith(")", cursor):
             raise AssemblyError("expected closing parenthesis in constant expression")
         cursor += 1
@@ -213,19 +228,34 @@ def constant_expression(expression, constants, cursor=0, minimum_precedence=1, d
         value = constant_term(term[0], constants)
         cursor = term.end()
 
+    if negations:
+        value = int(bool(value) != bool(negations % 2))
+    pattern, precedence_table = ((LOGICAL_OPERATOR, LOGICAL_PRECEDENCE) if logical
+                                 else (CONSTANT_OPERATOR, CONSTANT_PRECEDENCE))
+    compared = False
     while True:
         cursor = SPACES.match(expression, cursor).end()
-        operator = CONSTANT_OPERATOR.match(expression, cursor)
+        operator = pattern.match(expression, cursor)
         if operator is None:
             return value, cursor
         op = operator[0]
-        precedence = CONSTANT_PRECEDENCE[op]
+        precedence = precedence_table[op]
         if precedence < minimum_precedence:
             return value, cursor
+        comparison = COMPARISONS.get(op)
+        if comparison is not None and compared:
+            raise AssemblyError("invalid condition expression: chained comparisons")
         amount, cursor = constant_expression(
-            expression, constants, operator.end(), precedence + 1, depth, allow_sign=False,
+            expression, constants, operator.end(), precedence + 1, depth,
+            allow_sign=comparison is not None or op in LOGICAL_OPERATORS, logical=logical,
         )
-        value = constant_operation(op, value, amount)
+        if comparison is not None:
+            value = -int(comparison(value, amount))
+            compared = True
+        elif op in LOGICAL_OPERATORS:
+            value = int(bool(value) and bool(amount) if op == "&&" else bool(value) or bool(amount))
+        else:
+            value = constant_operation(op, value, amount)
 
 
 def define_constant(operands, constants):
@@ -238,7 +268,7 @@ def define_constant(operands, constants):
     if len(constants) == CONSTANT_LIMIT:
         raise AssemblyError(f".equ exceeds {CONSTANT_LIMIT} definitions")
 
-    value, cursor = constant_expression(expression, constants)
+    value, cursor = constant_expression(expression, constants, logical=True)
     if cursor != len(expression):
         raise AssemblyError("invalid constant expression")
     constants[name] = value
@@ -249,16 +279,10 @@ def condition_value(directive, arguments, constants):
         if not SYMBOL.fullmatch(arguments):
             raise AssemblyError(f"{directive} expects one constant name")
         return (arguments in constants) == (directive == ".ifdef")
-    left, cursor = constant_expression(arguments, constants)
-    if cursor == len(arguments):
-        return bool(left)
-    comparison = CONDITION_COMPARISON.match(arguments, cursor)
-    if comparison is None:
-        raise AssemblyError("invalid condition expression")
-    right, cursor = constant_expression(arguments, constants, comparison.end())
+    value, cursor = constant_expression(arguments, constants, logical=True)
     if cursor != len(arguments):
         raise AssemblyError("invalid condition expression")
-    return CONDITION_OPERATORS[comparison[0]](left, right)
+    return bool(value)
 
 
 @dataclass
