@@ -450,6 +450,8 @@ vfs_check_writable:
     je .Lvfs_write_unavailable
 
 vfs_check_generation_writer:
+    cmp byte ptr [rbx + VOLUME_IS_V6], 0
+    jne .Lvfs_write_unavailable
     cmp qword ptr [rbx + VOLUME_GENERATION], 0
     jle .Lvfs_write_unavailable
     cmp byte ptr [rbx + VB_WORKSPACE + VB_INITIALIZED], 1

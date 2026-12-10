@@ -342,7 +342,7 @@ volume_typed_find_child:
     mov r10, rdi
     mov r8d, esi
     mov r9, [rbx + VOLUME_STATE]
-    lea rax, [rbx + VOLUME_DIRECTORY]
+    mov rax, [rbx + VOLUME_DIR_PTR]
 .Ltyped_find_record:
     cmp r9, 1
     jbe .Ltyped_find_missing
@@ -376,7 +376,7 @@ volume_typed_root_file_at:
 # kind. Return a record pointer or zero when there are no more children.
 volume_typed_child_at:
     mov rcx, [rbx + VOLUME_STATE]
-    lea rax, [rbx + VOLUME_DIRECTORY]
+    mov rax, [rbx + VOLUME_DIR_PTR]
 .Ltyped_child_record:
     dec rcx
     jz .Ltyped_child_end

@@ -21,5 +21,17 @@ root_prepare:
     pop rbx
     ret
 
+.if !INVARIANT_INSTALLED_DISK
+root_finish:
+    push rbx
+    mov rbx, [r12 + CTX_WORKSPACE]
+    cmp byte ptr [rbx + VOLUME_IS_V6], 0
+    je .Lroot_finish_done
+    call v6_drop
+.Lroot_finish_done:
+    pop rbx
+    ret
+.endif
+
 root_file_name: .asciz "hello.txt"
     .zero 22

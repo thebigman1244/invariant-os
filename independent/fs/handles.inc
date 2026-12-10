@@ -55,8 +55,7 @@ vfs_open_path:
     jz .Lvfs_is_directory
     cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
     jne .Lvfs_is_directory
-    lea rcx, [rbx + VOLUME_DIRECTORY]
-    sub rax, rcx
+    sub rax, [rbx + VOLUME_DIR_PTR]
     shr rax, 6
     jmp .Lvfs_open_read_index
 .Lvfs_open_typed_flat:
@@ -254,7 +253,7 @@ vfs_match_read_path:
     jne .Lvfs_match_denied
     mov rbp, [rdx + VFS_HANDLE_INDEX]
     shl rbp, 6
-    lea rbp, [rbx + VOLUME_DIRECTORY + rbp]
+    add rbp, [rbx + VOLUME_DIR_PTR]
 
     mov rsi, r14
     mov rdx, r15
@@ -291,7 +290,7 @@ vfs_match_read_path:
     jz .Lvfs_match_root
     cmp eax, VOLUME_ROOT_ID
     je .Lvfs_match_denied
-    lea rbp, [rbx + VOLUME_DIRECTORY]
+    mov rbp, [rbx + VOLUME_DIR_PTR]
     mov r10, [rbx + VOLUME_STATE]
     dec r10
 .Lvfs_match_parent:
@@ -343,6 +342,10 @@ vfs_load_handle:
     jmp .Lvfs_denied
 
 vfs_read_byte:
+.if !INVARIANT_INSTALLED_DISK
+    cmp byte ptr [rbx + VOLUME_IS_V6], 0
+    jne vfs_read_v6_byte
+.endif
     push r14
     mov r14, rsi
     lea rsi, [rbx + VFS_IO_BUFFER]
@@ -363,6 +366,10 @@ vfs_read_byte:
 # RDI handle, RSI offset, RDX user destination, R10 requested byte count.
 # Read up to EOF, returning zero at EOF. Validate the entire copied span.
 vfs_read_bulk:
+.if !INVARIANT_INSTALLED_DISK
+    cmp byte ptr [rbx + VOLUME_IS_V6], 0
+    jne vfs_read_v6_bulk
+.endif
     push rbp
     push r14
     push r15

@@ -255,6 +255,9 @@ next_descriptor:
     call desktop_boot
     jc init_failure
 .endif
+.if !INVARIANT_INSTALLED_DISK
+    call root_finish
+.endif
     call frame_owned
     cmp r15, rax
     jne init_failure
@@ -364,6 +367,11 @@ print_newline:
 .endif
 .include "fs/root.inc"
 .include "fs/handles.inc"
+.if !INVARIANT_INSTALLED_DISK
+.if V6_NEXT_ID + 4 > VFS_NEXT_HANDLE
+    .error "V6 metadata overlaps handle state"
+.endif
+.endif
 .include "fs/write.inc"
 .include "kernel/usercopy.inc"
 .include "userland/init.inc"

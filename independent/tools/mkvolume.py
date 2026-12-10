@@ -42,16 +42,24 @@ def directory_image(root, *, expanded=False, version=None):
 
     if root.is_symlink() or not root.is_dir():
         raise ValueError("tree input must be a directory")
-    layout = format_for_options(expanded=expanded, version=version)
+    if version == 6:
+        from volume_v6 import MAX_FILE_BYTES, MAX_NODES, Snapshot as V6Snapshot, create_volume as create_v6
+
+        if expanded:
+            raise ValueError("V6 is a separate typed layout")
+        max_file_bytes, max_records = MAX_FILE_BYTES, MAX_NODES
+    else:
+        layout = format_for_options(expanded=expanded, version=version)
+        max_file_bytes, max_records = layout.max_file_bytes, MAX_FILES
     entries = []
 
     def add_children(directory, parent_id):
-        children = sorted(islice(directory.iterdir(), MAX_FILES + 1))
-        if len(entries) + len(children) > MAX_FILES:
-            raise ValueError(f"a directory volume supports at most {MAX_FILES} records")
+        children = sorted(islice(directory.iterdir(), max_records + 1))
+        if len(entries) + len(children) > max_records:
+            raise ValueError(f"a directory volume supports at most {max_records} records")
         for child in children:
-            if len(entries) == MAX_FILES:
-                raise ValueError(f"a directory volume supports at most {MAX_FILES} records")
+            if len(entries) == max_records:
+                raise ValueError(f"a directory volume supports at most {max_records} records")
             object_id = ROOT_ID + 1 + len(entries)
             if child.is_symlink():
                 raise ValueError(f"symbolic links are unsupported: {child}")
@@ -60,13 +68,16 @@ def directory_image(root, *, expanded=False, version=None):
                 add_children(child, object_id)
             elif child.is_file():
                 with child.open("rb") as stream:
-                    data = stream.read(layout.max_file_bytes + 1)
+                    data = stream.read(max_file_bytes + 1)
                 entries.append(Entry(object_id, parent_id, EntryType.FILE, child.name, data))
             else:
                 raise ValueError(f"input is not a file or directory: {child}")
 
     add_children(root, ROOT_ID)
-    snapshot = Snapshot(tuple(entries), ROOT_ID + 1 + len(entries), expanded=expanded, version=version)
+    next_id = ROOT_ID + 1 + len(entries)
+    if version == 6:
+        return create_v6(V6Snapshot(tuple(entries), next_id))
+    snapshot = Snapshot(tuple(entries), next_id, expanded=expanded, version=version)
     return create_volume(snapshot, expanded=expanded, version=version)
 
 
@@ -83,6 +94,8 @@ def main():
                               help="use the 64-data-sector typed layout with 8192 bytes per file")
     typed_layout.add_argument("--large", action="store_true",
                               help="use the 120-data-sector typed layout with 16384 bytes per file")
+    typed_layout.add_argument("--v6", action="store_true",
+                              help="use the detached read-only layout with 65536 bytes per file")
     parser.add_argument("--previous", type=Path,
                         help="copy a prior generation volume and commit a new snapshot")
     args = parser.parse_args()
@@ -97,6 +110,8 @@ def main():
         parser.error("--expanded requires --tree")
     if args.large and args.tree is None:
         parser.error("--large requires --tree")
+    if args.v6 and args.tree is None:
+        parser.error("--v6 requires --tree")
     if args.previous and not args.generations:
         parser.error("--previous requires --generations")
     names = {path.name for path in args.files}
@@ -113,7 +128,8 @@ def main():
             with source.open("rb") as stream:
                 files[source.name] = stream.read(SECTOR + 1)
         if args.tree is not None:
-            disk = directory_image(args.tree, expanded=args.expanded, version=5 if args.large else None)
+            version = 6 if args.v6 else 5 if args.large else None
+            disk = directory_image(args.tree, expanded=args.expanded, version=version)
         elif args.generations:
             from generations import DISK_SIZE, create_volume, replace_volume
 
