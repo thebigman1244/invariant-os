@@ -9,7 +9,7 @@
 .equ NL_OBJECT_HEADER, 28
 .equ NL_IMAGE_HEADER, 16
 .equ NL_NO_ENTRY, 0xffffffff
-.equ NL_REGISTER_COUNT, 32
+.equ NL_REGISTER_COUNT, 68
 
 # Both bitmaps cover every possible byte offset in one bounded module.
 .equ NL_METADATA, NL_OUTPUT_LIMIT
@@ -346,8 +346,8 @@ nl_symbol:
 # Match the host assembler's instruction_layout encodings. RDI..RDX is a
 # code span; mark instruction and rel32 operand starts in separate bitmaps.
 .equ NL_WORD_PREFIX, 0x100
-.equ NL_BYTE_GROUP, 0x200
-.equ NL_NARROW_GROUP, NL_WORD_PREFIX | NL_BYTE_GROUP
+.equ NL_BYTE_FORM, 0x200
+.equ NL_NARROW_FORM, NL_WORD_PREFIX | NL_BYTE_FORM
 nl_decode:
     mov r8, rdi
     mov r9, rdx
@@ -371,8 +371,6 @@ nl_decode:
     lea eax, [rdx - 0x40]
     cmp eax, 15
     ja .Ldecode_opcode
-    test eax, eax
-    jz .Ldecode_invalid
     or esi, edx
     inc rdi
     cmp rdi, r9
@@ -383,12 +381,44 @@ nl_decode:
     lea rcx, [rdi + 1]
     test esi, NL_WORD_PREFIX
     jnz .Ldecode_word_opcode
+    lea eax, [rdx - 0xb0]
+    cmp eax, 7
+    jbe .Ldecode_byte_immediate
+    cmp dl, 0x88
+    je .Ldecode_byte_memory_or_registers
+    cmp dl, 0x38
+    je .Ldecode_byte_memory_or_registers
+    cmp dl, 0x8a
+    je .Ldecode_byte_memory_only
+    cmp dl, 0x3a
+    je .Ldecode_byte_memory_only
+    cmp dl, 0x00
+    je .Ldecode_byte_registers
+    cmp dl, 0x08
+    je .Ldecode_byte_registers
+    cmp dl, 0x20
+    je .Ldecode_byte_registers
+    cmp dl, 0x28
+    je .Ldecode_byte_registers
+    cmp dl, 0x30
+    je .Ldecode_byte_registers
+    cmp dl, 0x84
+    je .Ldecode_byte_registers
+    cmp dl, 0x80
+    je .Ldecode_byte_group
+    cmp dl, 0xc6
+    je .Ldecode_byte_group
+    cmp dl, 0xf6
+    je .Ldecode_byte_group
+    cmp esi, 0x40
+    je .Ldecode_invalid
     lea eax, [rdx - 0xb8]
     cmp eax, 7
     jbe .Ldecode_immediate
     lea eax, [rdx - 0x50]
     cmp eax, 15
     jbe .Ldecode_stack
+.Ldecode_data_opcode:
     cmp dl, 0x89
     je .Ldecode_memory_or_registers
     cmp dl, 0x39
@@ -398,7 +428,7 @@ nl_decode:
     cmp dl, 0x3b
     je .Ldecode_memory_only
     cmp dl, 0x8d
-    je .Ldecode_memory_only
+    je .Ldecode_lea
     cmp dl, 0x01
     je .Ldecode_registers
     cmp dl, 0x09
@@ -411,12 +441,6 @@ nl_decode:
     je .Ldecode_registers
     cmp dl, 0x85
     je .Ldecode_registers
-    cmp dl, 0x80
-    je .Ldecode_byte_opcode
-    cmp dl, 0xc6
-    je .Ldecode_byte_opcode
-    cmp dl, 0xf6
-    je .Ldecode_byte_opcode
     cmp dl, 0x81
     je .Ldecode_alu_immediate
     cmp dl, 0x83
@@ -453,15 +477,40 @@ nl_decode:
     jbe .Ldecode_rel32
     jmp .Ldecode_invalid
 .Ldecode_word_opcode:
-    cmp dl, 0x81
-    je .Ldecode_alu_immediate
-    cmp dl, 0x83
-    je .Ldecode_alu_immediate
-    cmp dl, 0xc7
-    je .Ldecode_alu_immediate
-    cmp dl, 0xf7
-    je .Ldecode_alu_immediate
+    test esi, 8
+    jnz .Ldecode_invalid
+    cmp esi, NL_WORD_PREFIX | 0x40
+    je .Ldecode_invalid
+    lea eax, [rdx - 0xb8]
+    cmp eax, 7
+    ja .Ldecode_data_opcode
+    test esi, 6
+    jnz .Ldecode_invalid
+    add rcx, 2
+    jmp .Ldecode_end
+.Ldecode_byte_immediate:
+    test esi, 14  # Only REX.B can extend the register in the opcode.
+    jnz .Ldecode_invalid
+    cmp esi, 0x40
+    jne .Ldecode_consume_byte
+    test dl, 4
+    jnz .Ldecode_consume_byte
     jmp .Ldecode_invalid
+.Ldecode_byte_memory_or_registers:
+    test esi, 8
+    jnz .Ldecode_invalid
+    or esi, NL_BYTE_FORM
+    jmp .Ldecode_memory_or_registers
+.Ldecode_byte_memory_only:
+    test esi, 8
+    jnz .Ldecode_invalid
+    or esi, NL_BYTE_FORM
+    jmp .Ldecode_memory_only
+.Ldecode_byte_registers:
+    test esi, 8
+    jnz .Ldecode_invalid
+    or esi, NL_BYTE_FORM
+    jmp .Ldecode_registers
 
 .Ldecode_interrupt:
     cmp al, 0x80
@@ -484,12 +533,12 @@ nl_decode:
     jz .Ldecode_end
     add rcx, 4
     jmp .Ldecode_end
-.Ldecode_byte_opcode:
-    or esi, NL_BYTE_GROUP
+.Ldecode_byte_group:
+    or esi, NL_BYTE_FORM
 .Ldecode_alu_immediate:
     test esi, 4  # The ModRM extension is an opcode field, never a register.
     jnz .Ldecode_invalid
-    test esi, NL_NARROW_GROUP
+    test esi, NL_NARROW_FORM
     jz .Ldecode_group_modrm
     test esi, 8  # REX.W is invalid on byte/word forms.
     jnz .Ldecode_invalid
@@ -521,7 +570,7 @@ nl_decode:
     jz .Ldecode_group_short
     mov r10d, 2
 .Ldecode_group_short:
-    test esi, NL_BYTE_GROUP
+    test esi, NL_BYTE_FORM
     jnz .Ldecode_group_imm8
     cmp dl, 0x83
     jne .Ldecode_group_destination
@@ -530,10 +579,17 @@ nl_decode:
 .Ldecode_group_destination:
     cmp al, 0xc0
     jb .Ldecode_memory
+    cmp dl, 0xc6
+    je .Ldecode_invalid
     cmp dl, 0xc7  # Register-immediate MOV has its own opcode.
     je .Ldecode_invalid
-    test esi, NL_NARROW_GROUP | 2  # Neither narrow forms nor REX.X allow registers.
+    test esi, 2
     jnz .Ldecode_invalid
+    cmp esi, NL_BYTE_FORM | 0x40
+    jne .Ldecode_group_register
+    test al, 4  # A bare REX must select SPL, BPL, SIL, or DIL.
+    jz .Ldecode_invalid
+.Ldecode_group_register:
     inc rcx
     jmp .Ldecode_group_payload
 .Ldecode_group_payload:
@@ -569,6 +625,10 @@ nl_decode:
 .Ldecode_register_prefix:
     test esi, 2
     jnz .Ldecode_invalid
+    cmp esi, NL_BYTE_FORM | 0x40
+    jne .Ldecode_consume_byte
+    test byte ptr [rcx], 0x24  # Check both ModRM register fields.
+    jz .Ldecode_invalid
 .Ldecode_consume_byte:
     inc rcx
     jmp .Ldecode_end
@@ -580,6 +640,9 @@ nl_decode:
     cmp al, 0xc0
     jae .Ldecode_register_prefix
     jmp .Ldecode_memory
+.Ldecode_lea:
+    test esi, NL_WORD_PREFIX
+    jnz .Ldecode_invalid
 .Ldecode_memory_only:
     cmp rcx, r9
     jae .Ldecode_invalid
@@ -587,6 +650,13 @@ nl_decode:
     cmp al, 0xc0
     jae .Ldecode_invalid
 .Ldecode_memory:
+    cmp esi, NL_BYTE_FORM | 0x40
+    jne .Ldecode_memory_base
+    test r10d, r10d  # A byte immediate group has no register to select.
+    jnz .Ldecode_invalid
+    test al, 0x20
+    jz .Ldecode_invalid
+.Ldecode_memory_base:
     mov r11d, eax
     shr r11d, 6  # ModRM mode
     and eax, 7   # ModRM base, with REX.B already admitted separately
@@ -796,6 +866,11 @@ nl_registers:
     .ascii "r8d\0r9d\0r10dr11dr12dr13dr14dr15d"
     .ascii "rax\0rcx\0rdx\0rbx\0rsp\0rbp\0rsi\0rdi\0"
     .ascii "r8\0\0r9\0\0r10\0r11\0r12\0r13\0r14\0r15\0"
+    .ascii "ax\0\0cx\0\0dx\0\0bx\0\0sp\0\0bp\0\0si\0\0di\0\0"
+    .ascii "r8w\0r9w\0r10wr11wr12wr13wr14wr15w"
+    .ascii "al\0\0cl\0\0dl\0\0bl\0\0spl\0bpl\0sil\0dil\0"
+    .ascii "r8b\0r9b\0r10br11br12br13br14br15b"
+    .ascii "ah\0\0ch\0\0dh\0\0bh\0\0"
 nl_registers_end:
 .if (nl_registers_end - nl_registers) != NL_REGISTER_COUNT * 4
     .error "native linker register table size mismatch"

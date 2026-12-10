@@ -319,15 +319,61 @@ int 128
             "mov byte ptr [rax], 256", "cmp byte ptr [rax], -129",
             "mov word ptr [rax], 65536", "test word ptr [rax], -32769",
             "cmp word ptr [rip + start], 1", "mov eax, word ptr [rax]",
-            "mov ax, 1", "mov al, 1",
+            "mov ax, 65536", "mov al, 256",
         ):
             with self.subTest(statement=statement), self.assertRaises(AssemblyError):
                 assemble_source(task(statement))
         for encoded in (
             "66", "66 66 83 00 01", "41 66 83 00 01", "66 48 83 00 01",
-            "66 83 c0 01", "66 81 00 7f 00", "66 81 00 80", "66 90",
-            "66 c6 00 01", "66 f6 00 01", "48 80 00 01", "80 c0 01",
+            "66 83 c0", "66 81 00 7f 00", "66 81 00 80", "66 90",
+            "66 c6 00 01", "66 f6 00 01", "48 80 00 01", "80 c0",
             "c6 08 01", "f6 08 01", "f6 00", "42 80 00 01",
+        ):
+            with self.subTest(encoded=encoded), self.assertRaises(AssemblyError):
+                instruction_layout(bytes.fromhex(encoded))
+
+    def test_byte_and_word_register_encodings(self):
+        cases = {
+            "mov al, ah": "88 e0",
+            "mov bl, 255": "b3 ff",
+            "mov spl, 0x88": "40 b4 88",
+            "mov r8b, bl": "41 88 d8",
+            "mov r13w, 0xffff": "66 41 bd ff ff",
+            "mov bp, ax": "66 89 c5",
+            "mov dh, [rbp]": "8a 75 00",
+            "mov [r13], bpl": "41 88 6d 00",
+            "cmp word ptr [r12 + r9 * 8], r13w": "66 47 39 2c cc",
+            "cmp bh, byte ptr [rsp]": "3a 3c 24",
+            "add r11w, 0xff80": "66 41 83 c3 80",
+            "sub ax, -129": "66 81 e8 7f ff",
+            "test ah, 0xff": "f6 c4 ff",
+            "test dil, 0x80": "40 f6 c7 80",
+            "or r9b, 0xff": "41 80 c9 ff",
+            "xor sil, al": "40 30 c6",
+            "and ch, dh": "20 f5",
+        }
+        for instruction, expected in cases.items():
+            with self.subTest(instruction=instruction):
+                code = assemble_source(task(instruction))[HEADER.size:]
+                self.assertEqual(code, bytes.fromhex(expected))
+                self.assertEqual(instruction_layout(code), ({0}, set()))
+        code = assemble_source(task("mov sil, byte ptr [rip + near]\nnear: ret"))[HEADER.size:]
+        self.assertEqual(code, bytes.fromhex("40 8a 35 00 00 00 00 c3"))
+        self.assertEqual(instruction_layout(code), ({0, 7}, {3}))
+
+    def test_narrow_registers_reject_width_conflicts_and_redundant_prefixes(self):
+        for statement in (
+            "mov r8b, ah", "mov ah, spl", "and bh, r9b", "cmp ch, [r12]",
+            "mov [rax + r12 * 2], dh", "mov byte ptr [rax], ax",
+            "mov al, 256", "add r8w, -32769", "lea ax, [rax]", "push ax", "pop al",
+            "mov edi, [ax]", "jmp r14w", "ah: ret", ".equ r15b, 1",
+        ):
+            with self.subTest(statement=statement), self.assertRaises(AssemblyError):
+                assemble_source(task(statement))
+        for encoded in (
+            "40 b0 01", "40 88 c0", "40 88 04 24", "40 80 20 01",
+            "48 88 c0", "66 88 c0", "66 8d 00", "66 41 b8 01",
+            "44 b0 01", "66 42 b8 01 00", "66 81 c0 7f 00", "66 48 89 c0",
         ):
             with self.subTest(encoded=encoded), self.assertRaises(AssemblyError):
                 instruction_layout(bytes.fromhex(encoded))
@@ -399,7 +445,7 @@ late: ret
     def test_invalid_instructions_operands_and_widths(self):
         cases = {
             "div ecx": "unknown instruction",
-            "mov bl, 1": "expected a 32-bit or 64-bit register",
+            "mov invalid, 1": "expected a supported register",
             "mov rax, eax": "register widths must match",
             "cmp ecx, rax": "register widths must match",
             "add eax, 4294967296": "literal does not fit 32 bits",
@@ -467,7 +513,7 @@ late: ret
             subprocess.run(command, check=True)
             image = output.read_bytes()
             self.assertEqual(image, assemble_source(sample.read_text(encoding="utf-8")))
-            source.write_text(task("mov rax, bl"), encoding="utf-8")
+            source.write_text(task("mov rax, invalid"), encoding="utf-8")
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(result.returncode, 1)
             self.assertIn(": 3: expected a register or integer literal", result.stderr)

@@ -37,7 +37,7 @@ MEMORY = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 RIP_MEMORY = re.compile(
-    r"(?:(dword|qword)[ \t]+ptr[ \t]*)?\[[ \t]*rip[ \t]*\+[ \t]*([a-z_][a-z0-9_]*)[ \t]*\]",
+    r"(?:(byte|word|dword|qword)[ \t]+ptr[ \t]*)?\[[ \t]*rip[ \t]*\+[ \t]*([a-z_][a-z0-9_]*)[ \t]*\]",
     re.IGNORECASE | re.ASCII,
 )
 IVX2_HEADER = Struct("<4sIIII")
@@ -46,6 +46,8 @@ IVX2_IMAGE_LIMIT = 2 * IMAGE_LIMIT
 REGISTERS = {
     name: (width, index)
     for width, names in (
+        (8, "al cl dl bl spl bpl sil dil r8b r9b r10b r11b r12b r13b r14b r15b ah ch dh bh"),
+        (16, "ax cx dx bx sp bp si di r8w r9w r10w r11w r12w r13w r14w r15w"),
         (32, "eax ecx edx ebx esp ebp esi edi r8d r9d r10d r11d r12d r13d r14d r15d"),
         (64, "rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15"),
     )
@@ -97,7 +99,7 @@ class Fixup:
 def register(text):
     result = REGISTERS.get(text.lower())
     if result is None:
-        raise AssemblyError(f"expected a 32-bit or 64-bit register, got {text!r}")
+        raise AssemblyError(f"expected a supported register, got {text!r}")
     return result
 
 
@@ -205,28 +207,46 @@ def define_constant(operands, constants):
     constants[name] = value
 
 
-def rex(width, reg, rm, sib_index=0):
+def rex(width, reg, rm, sib_index=0, *, force=False):
     # R extends the register field, X the SIB index, and B the base.
     prefix = 0x40 | ((width == 64) << 3) | ((reg >> 3) << 2) | ((sib_index >> 3) << 1) | (rm >> 3)
-    return bytes((prefix,)) if prefix != 0x40 else b""
+    return bytes((prefix,)) if prefix != 0x40 or force else b""
+
+
+def register_index(index):
+    # Keep high byte registers distinct until the REX decision is made.
+    return index if index < 16 else index - 12
+
+
+def operand_prefix(width, reg, rm, sib_index=0, *, byte_registers=()):
+    prefix = rex(width, register_index(reg), register_index(rm), sib_index,
+                 force=any(4 <= index <= 7 for index in byte_registers))
+    if prefix and any(index >= 16 for index in byte_registers):
+        raise AssemblyError("high byte registers cannot be used with a REX prefix")
+    return (b"\x66" if width == 16 else b"") + prefix
 
 
 def register_instruction(op, destination, source, constants):
     width, dest = register(destination)
     if INTEGER.fullmatch(source) or source in constants:
+        prefix = operand_prefix(width, 0, dest, byte_registers=(dest,) if width == 8 else ())
+        dest_code = register_index(dest) & 7
         if op == "mov":
             value = operand_value(source, width, constants) & ((1 << width) - 1)
-            return rex(width, 0, dest) + bytes((0xb8 | (dest & 7),)) + value.to_bytes(width // 8, "little")
+            opcode = 0xb0 if width == 8 else 0xb8
+            return prefix + bytes((opcode | dest_code,)) + value.to_bytes(width // 8, "little")
         opcode, extension, payload = rm_immediate(op, width, source, constants)
-        modrm = 0xc0 | (extension << 3) | (dest & 7)
-        return rex(width, 0, dest) + bytes((opcode, modrm)) + payload
+        modrm = 0xc0 | (extension << 3) | dest_code
+        return prefix + bytes((opcode, modrm)) + payload
     if op == "mov" and source.lower() not in REGISTERS:
         raise AssemblyError(f"expected a register or integer literal, got {source!r}")
     source_width, src = register(source)
     if width != source_width:
         raise AssemblyError("register widths must match")
-    modrm = 0xc0 | ((src & 7) << 3) | (dest & 7)
-    return rex(width, src, dest) + bytes((REGISTER_OPS[op], modrm))
+    byte = width == 8
+    modrm = 0xc0 | ((register_index(src) & 7) << 3) | (register_index(dest) & 7)
+    prefix = operand_prefix(width, src, dest, byte_registers=(src, dest) if byte else ())
+    return prefix + bytes((REGISTER_OPS[op] - byte, modrm))
 
 
 def rm_immediate(op, width, source, constants):
@@ -266,6 +286,11 @@ def memory_instruction(op, destination, source, constants):
     if opcode is None or "[" in other:
         raise AssemblyError(f"{op} requires a supported register and memory operand")
     width, index = register(other)
+    byte = width == 8
+    if op == "lea" and width < 32:
+        raise AssemblyError("lea requires a 32-bit or 64-bit register")
+    opcode -= byte
+    byte_registers = (index,) if byte else ()
     relative = RIP_MEMORY.fullmatch(memory)
     address = relative or MEMORY.fullmatch(memory)
     if address is None:
@@ -277,10 +302,11 @@ def memory_instruction(op, destination, source, constants):
         label = relative[2]
         if label.lower() in REGISTERS:
             raise AssemblyError("RIP-relative memory requires a symbol, not a register")
-        modrm = ((index & 7) << 3) | 5
-        return rex(width, index, 0) + bytes((opcode, modrm)), label
+        modrm = ((register_index(index) & 7) << 3) | 5
+        return operand_prefix(width, index, 0, byte_registers=byte_registers) + bytes((opcode, modrm)), label
 
-    return base_memory_encoding(address, memory, width, index, opcode, constants), None
+    return base_memory_encoding(address, memory, width, index, opcode, constants,
+                                byte_registers=byte_registers), None
 
 
 def memory_immediate_instruction(op, memory, source, constants):
@@ -294,7 +320,7 @@ def memory_immediate_instruction(op, memory, source, constants):
     return base_memory_encoding(address, memory, width, extension, opcode, constants) + payload
 
 
-def base_memory_encoding(address, memory, width, reg_field, opcode, constants):
+def base_memory_encoding(address, memory, width, reg_field, opcode, constants, *, byte_registers=()):
     _, base_text, index_text, scale_text, sign, term = address.groups()
     # An unscaled name after the base can be an index or a displacement.
     if index_text in constants and scale_text is None and term is None:
@@ -335,9 +361,9 @@ def base_memory_encoding(address, memory, width, reg_field, opcode, constants):
     elif base_field == 4:
         sib = b"\x24"
     rm = 4 if sib else base_field
-    modrm = (mode << 6) | ((reg_field & 7) << 3) | rm
-    size_prefix = b"\x66" if width == 16 else b""
-    return size_prefix + rex(width, reg_field, base, sib_index) + bytes((opcode, modrm)) + sib + displacement_bytes
+    modrm = (mode << 6) | ((register_index(reg_field) & 7) << 3) | rm
+    prefix = operand_prefix(width, reg_field, base, sib_index, byte_registers=byte_registers)
+    return prefix + bytes((opcode, modrm)) + sib + displacement_bytes
 
 
 def label_name(text):
@@ -390,9 +416,15 @@ def emit(op, operands, code, fixups, line, constants):
         raise AssemblyError(f"unknown instruction {op!r}")
 
 
-REGISTER_ENCODINGS = frozenset(REGISTER_OPS.values())
-MEMORY_ENCODINGS = frozenset(code for pair in MEMORY_OPS.values() for code in pair if code is not None)
+WIDE_REGISTER_ENCODINGS = frozenset(REGISTER_OPS.values())
+BYTE_REGISTER_ENCODINGS = frozenset(code - 1 for code in WIDE_REGISTER_ENCODINGS)
+REGISTER_ENCODINGS = WIDE_REGISTER_ENCODINGS | BYTE_REGISTER_ENCODINGS
+WORD_MEMORY_ENCODINGS = frozenset((*MEMORY_OPS["mov"], *MEMORY_OPS["cmp"]))
+BYTE_MEMORY_ENCODINGS = frozenset(code - 1 for code in WORD_MEMORY_ENCODINGS)
+MEMORY_ENCODINGS = WORD_MEMORY_ENCODINGS | BYTE_MEMORY_ENCODINGS | {0x8d}
 MEMORY_OPERAND_ENCODINGS = MEMORY_ENCODINGS | RM_IMMEDIATE_BYTES.keys()
+BYTE_ENCODINGS = BYTE_REGISTER_ENCODINGS | BYTE_MEMORY_ENCODINGS | BYTE_IMMEDIATES | set(range(0xb0, 0xb8))
+WORD_ENCODINGS = WIDE_REGISTER_ENCODINGS | WORD_MEMORY_ENCODINGS | WORD_IMMEDIATES | set(range(0xb8, 0xc0))
 BRANCH_ENCODINGS = frozenset(BRANCH_OPS.values())
 FIXED_ENCODINGS = frozenset(FIXED_OPS.values()) | {b"\xcd\x80"}
 
@@ -441,9 +473,7 @@ def rm_immediate_end(code, opcode, start, prefix, word):
     extension = (modrm >> 3) & 7
     register_operand = modrm >= 0xc0
     allowed = {0} if first in (0xc6, 0xc7, 0xf6, 0xf7) else ALU_IMMEDIATE_EXTENSIONS
-    narrow = word or first in BYTE_IMMEDIATES
-    if (prefix & 4 or extension not in allowed or (narrow and prefix & 8)
-            or (register_operand and (narrow or first == 0xc7))):
+    if prefix & 4 or extension not in allowed or (register_operand and first in (0xc6, 0xc7)):
         raise AssemblyError(f"invalid immediate encoding at code offset {start}")
     if not register_operand:
         immediate_start, relocation = memory_instruction_end(code, opcode, start, prefix)
@@ -456,6 +486,19 @@ def rm_immediate_end(code, opcode, start, prefix, word):
     if first == 0x81 and -128 <= int.from_bytes(code[immediate_start:end], "little", signed=True) <= 127:
         raise AssemblyError(f"noncanonical immediate at code offset {start}")
     return end
+
+
+def bare_rex_has_byte_register(opcode, instruction):
+    if 0xb0 <= opcode <= 0xb7:
+        return (opcode & 7) >= 4
+    if len(instruction) < 2:
+        return False
+    modrm = instruction[1]
+    if opcode in BYTE_IMMEDIATES:
+        return modrm >= 0xc0 and (modrm & 7) >= 4
+    if opcode in BYTE_REGISTER_ENCODINGS or opcode in BYTE_MEMORY_ENCODINGS:
+        return (modrm & 0x20) != 0 or (modrm >= 0xc0 and (modrm & 7) >= 4)
+    return False
 
 
 def instruction_layout(code):
@@ -475,13 +518,17 @@ def instruction_layout(code):
         if 0x40 <= code[opcode] <= 0x4f:
             prefix = code[opcode]
             opcode += 1
-            if opcode == len(code) or prefix == 0x40:
+            if opcode == len(code):
                 raise AssemblyError(f"invalid register prefix at code offset {start}")
         first = code[opcode]
-        if word and first not in WORD_IMMEDIATES:
-            raise AssemblyError(f"invalid word prefix at code offset {start}")
         one = code[opcode:opcode + 1]
         two = code[opcode:opcode + 2]
+        if word and first not in WORD_ENCODINGS:
+            raise AssemblyError(f"invalid word prefix at code offset {start}")
+        if prefix & 8 and (word or first in BYTE_ENCODINGS):
+            raise AssemblyError(f"invalid REX.W on narrow operand at code offset {start}")
+        if prefix == 0x40 and not bare_rex_has_byte_register(first, two):
+            raise AssemblyError(f"redundant REX prefix at code offset {start}")
         if prefix & 2 and (first not in MEMORY_OPERAND_ENCODINGS or len(two) != 2 or two[1] >= 0xc0):
             raise AssemblyError(f"invalid index extension at code offset {start}")
         if first in REGISTER_ENCODINGS and len(two) == 2 and two[1] >= 0xc0:
@@ -492,8 +539,9 @@ def instruction_layout(code):
                 displacements.add(displacement)
         elif first in RM_IMMEDIATE_BYTES:
             end = rm_immediate_end(code, opcode, start, prefix, word)
-        elif 0xb8 <= first <= 0xbf and not (prefix & 4):
-            end = opcode + 1 + (8 if prefix & 8 else 4)
+        elif 0xb0 <= first <= 0xbf and not (prefix & 4):
+            width = 1 if first < 0xb8 else 2 if word else 8 if prefix & 8 else 4
+            end = opcode + 1 + width
         elif 0x50 <= first <= 0x5f and prefix in (0, 0x41):
             end = opcode + 1
         elif not prefix and (one in BRANCH_ENCODINGS or two in BRANCH_ENCODINGS):

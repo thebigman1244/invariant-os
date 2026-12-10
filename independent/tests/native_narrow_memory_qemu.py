@@ -94,7 +94,7 @@ configure_ring:
 
 
 BAD_SOURCES = {
-    "register.asm": "mov word ptr [r12],ax",
+    "register.asm": "mov word ptr [r12],al",
     "rip.asm": "mov byte ptr [rip+start],1",
     "byte-range.asm": "add byte ptr [r12],256",
     "word-range.asm": "test word ptr [r12],-32769",
