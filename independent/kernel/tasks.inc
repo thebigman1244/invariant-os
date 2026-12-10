@@ -234,10 +234,11 @@ tasks_spawn_volume:
     push r13
     push r14
     push r15
-    sub rsp, 16
+    sub rsp, 32
     mov [rsp], rcx
     mov [rsp + 8], r8d
     mov [rsp + 12], r9d
+    mov [rsp + 16], r10d
     mov r13, rdi
     mov r14, rsi
     mov r15, rdx
@@ -288,10 +289,11 @@ tasks_spawn_volume:
     mov [rbp + TASK_KERNEL_STACK], rax
 
     mov ecx, [rsp + 8]
-    mov r14d, 1
+    mov r14d, [rsp + 16]
     cmp ecx, IMAGE_VOLUME_IVX
     je .Ltask_alloc_data
 .if INVARIANT_DESKTOP
+    mov r14d, 1
     cmp ecx, IMAGE_DESKTOP
     je .Ltask_alloc_data
 .endif
@@ -355,7 +357,7 @@ tasks_spawn_volume:
 .Ltask_spawn_exists:
     mov rax, -17
 .Ltask_spawn_return:
-    add rsp, 16
+    add rsp, 32
     pop r15
     pop r14
     pop r13

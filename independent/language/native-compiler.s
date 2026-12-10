@@ -1,16 +1,18 @@
 .intel_syntax noprefix
 .text
 
+.equ NC_PAGE_BYTES, 4096
+.equ NC_DATA_PAGES, 3
 .equ NC_SOURCE, 0x40004000
-.equ NC_SOURCE_BYTES, 2048
-.equ NC_OUTPUT, 0x40004800
-.equ NC_OUTPUT_END, 0x40005000
+.equ NC_SOURCE_BYTES, NC_PAGE_BYTES
+.equ NC_OUTPUT, NC_SOURCE + NC_PAGE_BYTES
+.equ NC_OUTPUT_END, NC_OUTPUT + NC_PAGE_BYTES
 .equ NC_HEADER_BYTES, 16
 .equ NC_TRAP_BYTES, 14
 .equ NC_BODY_END, NC_OUTPUT_END - NC_TRAP_BYTES
 
-# Fixed compiler metadata at the bottom of its private task stack.
-.equ NC_METADATA, 0x40002000
+# The third private data page holds fixed compiler metadata.
+.equ NC_METADATA, NC_OUTPUT_END
 .equ NC_DEPTH, 0
 .equ NC_LOCALS, 8
 .equ NC_EXITED, 16
@@ -30,8 +32,11 @@
 .equ NC_STATE_BYTES, 8 + NC_TYPES_MAX
 .equ NC_IF_WORKSPACE, 2 * NC_STATE_BYTES + 8
 .equ NC_WHILE_WORKSPACE, NC_STATE_BYTES + 16
+.if NC_LOCALS_TABLE + NC_LOCALS_MAX * 16 > NC_PAGE_BYTES
+    .error "native compiler metadata exceeds one task page"
+.endif
 # Each nested branch adds a control frame and a parser frame.
-.if NC_LOCALS_TABLE + NC_LOCALS_MAX * 16 + NC_NEST_MAX * (NC_IF_WORKSPACE + 48) + 256 > 4096
+.if NC_NEST_MAX * (NC_IF_WORKSPACE + 48) + 256 > NC_PAGE_BYTES
     .error "native compiler stack reservation exceeds one task page"
 .endif
 
@@ -43,8 +48,8 @@
 .endm
 
 nc_image:
-    .long 0x31585649, 1, nc_image_end - nc_image
-    .long nc_main - nc_image
+    .long 0x32585649, 2, nc_image_end - nc_image  # This compiler is IVX2.
+    .long nc_main - nc_image, NC_DATA_PAGES
 
 nc_main:
     cld

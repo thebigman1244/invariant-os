@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added IVX2 volume programs with up to five private data pages. The guest compiler uses three to accept 4 KiB source files and emit up to 4 KiB of IVX1.
+
 - Added a guest compiler for core Invariant Language tasks and verified a program that compiles and transforms a file inside the guest.
 
 - Added native IVXO object assembly and a two-module guest linker with separately scoped input grants.

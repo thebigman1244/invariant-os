@@ -1,6 +1,7 @@
 # RDI/RSI name the exact supervisor-owned image; R8D selects its catalog ID
-# or the untrusted volume source. Return entry offset and role in RAX/R9D,
-# or negative errno in RAX. Preserve RDI, RSI, RDX and R8.
+# or the untrusted volume source. Return entry offset and role in RAX/R9D
+# and the volume data page count in R10D, or negative errno in RAX.
+# Preserve RDI, RSI, RDX and R8.
 launch_admit:
     xor r9d, r9d
     cmp r8d, IMAGE_VOLUME_IVX

@@ -113,7 +113,7 @@ available. When the GOP framebuffer and PS/2 mouse initialize, moving the
 mouse shows a pointer in the graphical console and editor. Commands still
 use the keyboard. Ordinary `--volume` attachments are read-only.
 
-`run` starts an IVX1 executable as an isolated child and prints its exit
+`run` starts an IVX1 or IVX2 executable as an isolated child and prints its exit
 status in hexadecimal. For a sample executable:
 
 ```sh

@@ -40,7 +40,8 @@ instance its own count, starting at zero. A third launch shows **Full**.
 The launcher omits the `.ivx` suffix when the filename has a stem.
 Longer names wrap across up to four lines. A disk without any
 matching root files shows **No app**. The kernel checks the selected
-file through its usual launch gate.
+file through its usual launch gate. A valid IVX2 app may request additional
+private data pages through the same route.
 The desktop requires a GOP display at least 456 pixels wide and PS/2
 input. With no GOP display, it reports that the session is unavailable
 and exits cleanly.

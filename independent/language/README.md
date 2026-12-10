@@ -238,9 +238,11 @@ The executable including its header fits in one 4,096-byte page.
 The guest compiler accepts one `task status` block. It supports signed
 64-bit literals, checked arithmetic, comparisons, typed locals, conditionals,
 loops, private byte access, and scoped file I/O. It currently accepts up
-to 2,048 bytes of ASCII source, up to 12 levels of control flow, and up to
+to 4,096 bytes of ASCII source, up to 12 levels of control flow, and up to
 64 local declarations and 64 operand slots. It produces an IVX1 image of
-at most 2,048 bytes. User-defined functions still use the hosted compiler.
+at most 4,096 bytes. It runs as an IVX2 task with separate source,
+output, and compiler metadata pages. User-defined functions still use
+the hosted compiler.
 
 From `independent/`, bootstrap the tool and prepare a typed volume with
 the [uppercase example](examples/uppercase.iv) and two empty targets.
@@ -288,6 +290,16 @@ total file size, and unsigned 32-bit entry offset from the beginning of the
 file. The compiler writes 16 as the entry offset. Code expects a clean
 writable stack and terminates using interrupt `0x80`, syscall 1 in RAX,
 and the exit status in RDI.
+
+Volume-launched IVX2 files use magic `IVX2` and version 2. They retain
+the same total-size and entry fields and add an unsigned 32-bit data page
+count at byte 16. The count must be between one and five. The entry must
+follow the 20-byte header and fall within the file. All requested pages
+are contiguous in virtual memory from `0x40004000`. They are private,
+zeroed, writable, and non-executable. Syscall buffers must fit within one
+page. IVX1 tasks retain their single private data page. Both executable
+formats fit in one code page and use the same guarded stack. File and
+device access use the same explicit grants.
 
 The [host assembler and linker](ASSEMBLER.md) build IVX1 executables from
 Intel-style assembly, including separately assembled modules with exports

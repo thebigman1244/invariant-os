@@ -49,7 +49,7 @@ verified code commit and test evidence.
 | Kernel | The original assembly kernel owns CPU tables, exception handling, physical frames, page tables, interrupts, preemptive scheduling, and resource reclamation. |
 | Processes and IPC | Native init supervises ring-3 tasks. Each task has a private address space, and kernel checks enforce endpoint and handle permissions. |
 | Storage | A separate Virtio disk or the root partition on a provisioned Virtio boot disk holds the Invariant volume. Its two-generation layout preserves a previous valid snapshot across an interrupted commit. |
-| Executables | The loader validates IVX1 headers and maps native x86-64 code and a private writable stack. |
+| Executables | The loader validates IVX1 and IVX2 headers and maps native x86-64 code and a private writable stack. IVX2 declares a bounded number of private data pages. |
 | Tools | The host compiler emits IVX1 from typed status tasks. The host assembler emits IVX1 or relocatable IVXO objects, and the host linker combines those objects into IVX1. |
 
 See the [architecture and threat model](independent/docs/ARCHITECTURE.md) and
@@ -112,9 +112,10 @@ applications. Open two apps side by side using the
 ## Native programming language
 
 The [guest compiler](independent/language/README.md#compile-inside-invariant-os)
-compiles status tasks inside Invariant OS. The hosted compiler also supports
-typed functions. Both support checked integer arithmetic,
-Boolean comparisons, typed branches, loops, functions, and bounded byte
+compiles status tasks inside Invariant OS with up to 4 KiB each for source
+and output. The hosted compiler also supports typed functions. Both support
+checked integer arithmetic, Boolean comparisons, typed branches, loops,
+and bounded byte
 access in a private data page. Console launches can grant a task up to two
 read-only inputs and one replace-only output. The
 [native assembler and linker](independent/language/ASSEMBLER.md#assemble-and-link-modules-in-the-guest)

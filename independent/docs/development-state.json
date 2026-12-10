@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "7916a6f7e3fe267d0ccab851d070498b0b166ffa",
+  "latest_verified_code_commit": "39eef1da6ed063c5eb5ce598634290ca223f8136",
   "status": "in_development",
-  "current_milestone": "native Invariant Language compiler for a typed task subset",
+  "current_milestone": "private data page requests and full-page guest compilation",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -101,7 +101,10 @@
     "QEMU verifies previous output preservation after rejected links and runs the published executable after a read-only cold boot",
     "guest-native compilation matches the hosted compiler byte for byte for verified typed task programs",
     "native compiler QEMU fixtures verify checked overflow, typed control flow, durable output, and preservation of previous output after rejection",
-    "the guest compiles and runs an uppercase file copy through scoped grants for the bundled sample and a full 4 KiB data page"
+    "the guest compiles and runs an uppercase file copy through scoped grants for the bundled sample and a full 4 KiB data page",
+    "IVX2 volume images declare one to five zeroed private NX data pages without acquiring built-in roles or file rights",
+    "QEMU verified partial page counts, legacy IVX1 bounds, header rejection, and usable desktop surfaces from a second IVX2 data page",
+    "guest-native compilation accepts 4096-byte source and produces a byte-identical 4096-byte hosted IVX1 image that runs after cold boot"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -206,8 +209,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "8966ea491b3775cc550a99ade0d659357a4830e405790bc2e2a1918bc00e71b6",
-      "KERNEL.BIN": "274cd2c2366b739f22ebb996dbcd83fc866fe8ca2c5a50a35293b10effbffc03",
-      "invariant-os.img": "dc1dd99c4e93e5703aa5d0637d6409b1d3cbb5ba4444b1efb137bc45b102c233"
+      "KERNEL.BIN": "8ff6bebec09ef81cbcd6e257da120f41c41d4a72a9f0db04dd0d3be00ca8d9d6",
+      "invariant-os.img": "99adf2f1b7fd0f9e6d2874c4fcfde7933678c83fb12101cfc0a72c9f7ac26e75"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.56,
@@ -258,7 +261,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 93,
+    "integrated_pass_markers": 94,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -569,7 +572,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "e5d6699ab0061879198e709f84d8172c84b58af4a8638a13aeb25cecb91c4b6a",
+      "installed_image_sha256": "b71aa891e1742621b5c828f3d3e7b6fafb34ed9f2269c1c5c1e7fa3a0687201a",
       "framebuffer_pixels": [
         1280,
         800
@@ -758,10 +761,8 @@
       "ordinary_boot_artifacts_match_previous_checkpoint": true
     },
     "qemu_native_compiler": {
-      "native_tool_ivx1_bytes": 3169,
-      "native_tool_ivx1_sha256": "f6c5358b3e053206802b44f3c224554ffef4c51ef894952bd130539be6c1d043",
-      "maximum_source_bytes": 2048,
-      "maximum_output_bytes": 2048,
+      "maximum_source_bytes": 4096,
+      "maximum_output_bytes": 4096,
       "maximum_locals": 64,
       "maximum_operands": 64,
       "maximum_control_nesting": 12,
@@ -776,8 +777,24 @@
       ],
       "transcript": "native-compiler.txt",
       "ready_to_run_volume_transcript": "native-compiler-example.txt",
-      "suite_marker": "guest compilation matches hosted IVX1, executes checked arithmetic and typed control flow, preserves output on rejection, and runs after cold boot",
-      "ordinary_boot_artifacts_match_previous_checkpoint": true
+      "suite_marker": "guest compilation matches hosted IVX1 through the 4096-byte limit, preserves output on rejection, and runs after cold boot",
+      "ordinary_boot_artifacts_match_previous_checkpoint": false,
+      "native_tool_ivx2_bytes": 3173,
+      "native_tool_ivx2_sha256": "dee7edd5e8349d7a465b4183eb4311e15d0427ca39d74a653a908ffe116d80d1",
+      "native_tool_data_pages": 3
+    },
+    "qemu_ivx2_data_pages": {
+      "maximum_volume_data_pages": 5,
+      "verified_requested_counts": [
+        2,
+        3,
+        5
+      ],
+      "legacy_data_pages": 1,
+      "transcript": "task-data-v2.txt",
+      "desktop_transcript": "desktop-ivx2.txt",
+      "build_denial_transcript": "native-compiler-denied.txt",
+      "suite_marker": "IVX2 header admission, five private zeroed NX data pages, unchanged file rights, and IVX1 page boundary"
     }
   },
   "work_directory": "independent",

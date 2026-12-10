@@ -43,6 +43,7 @@ from surface_qemu import check_surfaces
 from ethernet_qemu import check_arp_echo, check_ethernet, check_ipv4_echo, check_udp, check_udp_task
 from typed_export_qemu import check_typed_export
 from task_data_qemu import check_task_data
+from task_data_v2_qemu import check_task_data_v2
 from disk import write_disk
 from mkvolume import volume_image
 from generations import SLOT_SIZE, SLOT_STARTS, create_volume, replace_volume, replacement_writes, slot_footer
@@ -716,6 +717,8 @@ def main():
                                args.timeout, args.evidence_dir)
             check_task_data(configuration, scratch / "task-data", console_image,
                             args.timeout, args.evidence_dir)
+            check_task_data_v2(configuration, scratch / "task-data-v2", console_image,
+                               clang, args.timeout, args.evidence_dir)
             check_typed_export(configuration, scratch / "typed-export", console_image,
                                args.timeout, args.evidence_dir)
             check_installed_disk(configuration, scratch / "installed-disk", clang,

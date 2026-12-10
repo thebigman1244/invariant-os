@@ -1,7 +1,7 @@
 # Owner-authorized execution
 
 This is the design for a planned Invariant OS security mode. The current
-experimental console and desktop can run structurally valid IVX1 files
+experimental console and desktop can run structurally valid IVX1 or IVX2 files
 from disk. A development build option denies volume-based launches while
 keeping cataloged embedded programs available. Installation signing identity,
 owner approval, fresh launch authorization, and verified boot remain future work.
@@ -40,7 +40,7 @@ hardware or hypervisor integrity.
 | Route | Current behavior | Enforcement boundary |
 | --- | --- | --- |
 | UEFI to kernel | `BOOTX64.EFI` reads `KERNEL.BIN`, checks the IVK1 header and bounds, and jumps to its entry after leaving boot services. | Verify the exact kernel and any policy-bearing boot configuration before their use. Firmware authentication of the EFI loader alone cannot establish trust in the separately loaded kernel. |
-| Console `run` and volume launches | Init's syscall 15 reads a CRC-verified snapshot from an owned handle. `tasks_spawn_volume` admits the volume class without a trusted built-in role, checks the IVX1 structure when permitted, then maps the same snapshot in a private address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
+| Console `run` and volume launches | Init's syscall 15 reads a CRC-verified snapshot from an owned handle. `tasks_spawn_volume` admits the volume class without a trusted built-in role, checks the executable header and any IVX2 data page request when permitted, then maps the same snapshot in a private address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
 | Console launch with source | Syscalls 39–41 use the volume admission gate. They transfer up to two owned read handles and one typed replacement handle. The console retains its executable handle. | Evaluate a future signed policy before admitting the task. Bind file grants to that instance independently of executable approval. |
 | Desktop Open | The built-in launcher requests syscall 15 on a selected file handle. The kernel uses the same volume admission gate as console init. On success it assigns the child a display grant and a window slot. Candidates in the launcher are filenames. | Apply launch policy to the same bytes used for mapping. Bind the display grant to the admitted instance and its policy. Window focus and the label in the launcher carry no approval authority. |
 | Guest-native build tools | The compiler, assembler, and linker are volume programs. They can publish executable bytes through the console's scoped file-output grant. The console can subsequently request launch through the usual volume route. | An output grant authorizes replacement of a file. Look up approval for the exact bytes at launch, even when an earlier revision used the same filename. The builder's approval must never extend to its output. |
@@ -87,7 +87,9 @@ Enter `run app.ivx`. The kernel reports `INV launch: volume executable denied by
 
 **Approval** records the installation and signing-key identity, exact executable
 bytes, executable format and architecture, dependency digests, requested
-capabilities and their resource scopes, and a policy version. A candidate
+capabilities and their resource scopes, and a policy version. Bind declarations
+that affect memory allocation, such as the IVX2 data page count, to the
+authenticated artifact and launch it within configured resource limits. A candidate
 signed manifest format should use bounded, deterministic encoding with a
 version and a domain identifier. The verifier must reject ambiguous or
 noncanonical metadata, duplicate fields, unknown mandatory fields, and
