@@ -123,7 +123,10 @@ read-execute and keep the writable stack and data non-executable. Keep
 every new route and mapping in the architecture inventory. Before enabling owner approval, establish
 authenticated artifact identity, durable policy with rollback protection,
 and verified boot. Invariant Authority will also need a protected input
-and display path.
+and display path. Record guest-built loader bytes and the wrapped boot
+executable separately as the native toolchain advances. An enforcing
+installation must authenticate the final release through its system-update
+authority and verify the separately loaded kernel.
 
 Verify that every scoped launch form reaches the same kernel decision and
 releases its file handles after denial. As new execution routes are added,

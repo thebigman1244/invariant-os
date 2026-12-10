@@ -15,6 +15,11 @@ A native init supervises services, and the kernel can read a CRC-checked
 Two tasks compiled from Invariant Language run as native IVX1 executables.
 The guest reports the results over COM1 and halts.
 
+The planned [owner-authorized execution mode](docs/OWNER-AUTHORIZED-EXECUTION.md)
+will require installation-specific approval of exact executable bytes. Strict
+mode will also require fresh approval for each launch. Today the development
+volume-deny profile can block volume executables as a class.
+
 See the [architecture and threat model](docs/ARCHITECTURE.md) and
 [current validation and known issues](docs/DEVELOPMENT.md), or the
 [historical first-boot record](docs/VALIDATION.md).
