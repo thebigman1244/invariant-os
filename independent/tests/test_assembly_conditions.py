@@ -37,6 +37,41 @@ class AssemblyConditionTests(unittest.TestCase):
                 self.assertEqual(assemble_source(f'.if {expression}\n{MAIN}.else\n.error "wrong result"\n.endif\n'),
                                  assemble_source(MAIN))
 
+    def test_logic_and_comparisons_preserve_distinct_truth_values(self):
+        expressions = {
+            "2 < 3": 255, "3 < 2": 0, "1 && -2": 1, "0 || -2": 1,
+            "!0": 1, "!!-9": 1, "!(!1)": 1, "!-9": 0,
+            "1 || 0 && 0": 1, "(1 || 0) && 0": 0,
+            "(1 | 2) == 3 && (3 << 1) >= 6": 1,
+            "1 | 2 == 3": 255, "3 > 2 && 2 > 1": 1,
+            "(3 > 2) < 0": 255, "1 * !0": 1,
+        }
+        for expression, expected in expressions.items():
+            with self.subTest(expression=expression):
+                source = f".equ Value, {expression}\n{MAIN}.byte Value\n"
+                self.assertEqual(assemble_source(source)[-1], expected)
+
+    def test_logical_operators_evaluate_both_active_operands(self):
+        for expression, message in (
+            ("0 && Undefined", "undefined constant"), ("1 || Undefined", "undefined constant"),
+            ("0 && (1 / 0)", "division by zero"), ("1 || (1 / 0)", "division by zero"),
+        ):
+            with self.subTest(expression=expression), self.assertRaisesRegex(AssemblyError, message):
+                assemble_source(f".equ Value, {expression}\n{MAIN}")
+        inactive = ".if 0\n.equ Value, 1 || Undefined\n.endif\n"
+        self.assertEqual(assemble_source(inactive + MAIN), assemble_source(MAIN))
+
+    def test_logical_group_and_unary_bounds(self):
+        for prefix, suffix in (("!", ""), ("(", ")")):
+            with self.subTest(prefix=prefix):
+                allowed = prefix * 8 + "1" + suffix * 8
+                too_deep = prefix * 9 + "1" + suffix * 9
+                self.assertEqual(assemble_source(f".if {allowed}\n{MAIN}.endif\n"), assemble_source(MAIN))
+                with self.assertRaisesRegex(AssemblyError, "exceeds 8"):
+                    assemble_source(f".if {too_deep}\n{MAIN}.endif\n")
+        with self.assertRaises(AssemblyError):
+            assemble_source(MAIN + ".zero 1 || 0\n")
+
     def test_conditionals_in_scoped_include_pack_and_objects(self):
         pack = encode_include_pack({"/block.inc": b".if SELECT == 1\n.global run\nrun: ret\n.endif"})
         source = '.equ SELECT, 1\n.include "block.inc"\n'

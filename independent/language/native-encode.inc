@@ -877,7 +877,13 @@ native_find_constant:
 
 # Keep the immediate encoder's original sign-and-magnitude interface.
 native_operand_value:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    sub rsp, 8
+.endif
     call native_find_constant
+.ifdef INVARIANT_NATIVE_INCLUDE
+    lea rsp, [rsp + 8]
+.endif
     jc native_immediate
     xor edx, edx
     test rax, rax
@@ -889,12 +895,26 @@ native_operand_value:
     ret
 
 # Evaluate RDI..RSI using a shared cursor. Recursion is bounded by eight
-# groups and five increasing precedence levels. Equal precedence stays
-# in the same frame, so long left-associative chains use constant stack.
+# groups and increasing precedence. Equal precedence stays in the same
+# frame, so long left-associative chains use constant stack.
+.ifdef INVARIANT_NATIVE_INCLUDE
+native_eval_extended_constant:
+    push r15
+    mov r15d, 1
+    jmp .Lequ_enter
 native_eval_constant:
+    push r15
+    xor r15d, r15d
+.Lequ_enter:
+.else
+native_eval_constant:
+.endif
     push r12
     push r13
     push r14
+.ifdef INVARIANT_NATIVE_INCLUDE
+    sub rsp, 8
+.endif
     mov r12, rdi
     mov r13, rsi
     xor r14d, r14d
@@ -906,9 +926,15 @@ native_eval_constant:
     je .Lequ_done
     stc
 .Lequ_done:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    lea rsp, [rsp + 8]
+.endif
     pop r14
     pop r13
     pop r12
+.ifdef INVARIANT_NATIVE_INCLUDE
+    pop r15
+.endif
     ret
 
 # ECX is the minimum operator precedence. EDX allows an attached literal
@@ -916,6 +942,10 @@ native_eval_constant:
 native_equ_expression:
     push rbx
     push rbp
+.ifdef INVARIANT_NATIVE_INCLUDE
+    sub rsp, 8
+    mov byte ptr [rsp + 4], 0
+.endif
     mov ebp, ecx
     call native_equ_primary
     jc .Lequ_expression_done
@@ -925,12 +955,37 @@ native_equ_expression:
     cmp eax, ebp
     jb .Lequ_expression_ok
     add r12, rcx
+.ifdef INVARIANT_NATIVE_INCLUDE
+    mov [rsp], edx
+    cmp eax, 3
+    ja .Lequ_rhs_arithmetic
+    jb .Lequ_rhs_logical
+    cmp byte ptr [rsp + 4], 0
+    jne .Lequ_expression_bad
+    mov byte ptr [rsp + 4], 1
+    jmp .Lequ_rhs_signed
+.Lequ_rhs_logical:
+    mov byte ptr [rsp + 4], 0
+.Lequ_rhs_signed:
+    mov edx, 1
+    jmp .Lequ_rhs_call
+.Lequ_rhs_arithmetic:
+    xor edx, edx
+.Lequ_rhs_call:
+    lea ecx, [rax + 1]
+    call native_equ_expression
+    mov edx, [rsp]
+    jc .Lequ_expression_done
+    test dh, dh
+    jnz .Lequ_extended_operator
+.else
     push rdx
     lea ecx, [rax + 1]
     xor edx, edx
     call native_equ_expression
     pop rdx
     jc .Lequ_expression_done
+.endif
     cmp dl, '*'
     je .Lequ_multiply
     cmp dl, '/'
@@ -991,6 +1046,53 @@ native_equ_expression:
 .Lequ_or:
     or rbx, rax
     jmp .Lequ_operator
+.ifdef INVARIANT_NATIVE_INCLUDE
+.Lequ_extended_operator:
+    cmp dl, '|'
+    je .Lequ_boolean_or
+    cmp dl, '&'
+    je .Lequ_boolean_and
+    cmp rbx, rax
+    setg cl
+    setl ch
+    sete al
+    cmp dl, '='
+    je .Lequ_comparison_result
+    cmp dl, '!'
+    jne .Lequ_ordered_comparison
+    xor al, 1
+    jmp .Lequ_comparison_result
+.Lequ_ordered_comparison:
+    cmp dl, '<'
+    jne .Lequ_order_result
+    mov cl, ch
+.Lequ_order_result:
+    cmp dh, '='
+    jne .Lequ_order_strict
+    or cl, al
+.Lequ_order_strict:
+    mov al, cl
+.Lequ_comparison_result:
+    movzx ebx, al
+    neg rbx
+    jmp .Lequ_operator
+.Lequ_boolean_or:
+    test rbx, rbx
+    setne bl
+    test rax, rax
+    setne al
+    or bl, al
+    jmp .Lequ_boolean_result
+.Lequ_boolean_and:
+    test rbx, rbx
+    setne bl
+    test rax, rax
+    setne al
+    and bl, al
+.Lequ_boolean_result:
+    movzx ebx, bl
+    jmp .Lequ_operator
+.endif
 .Lequ_expression_ok:
     mov rax, rbx
     clc
@@ -998,17 +1100,37 @@ native_equ_expression:
 .Lequ_expression_bad:
     stc
 .Lequ_expression_done:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    lea rsp, [rsp + 8]
+.endif
     pop rbp
     pop rbx
     ret
 
 # Consume one literal, constant name, or grouped expression.
 native_equ_primary:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    sub rsp, 8
+    mov dword ptr [rsp], 0
+.Lequ_unary_next:
+.endif
     call native_equ_space
     cmp r12, r13
     jae .Lequ_primary_bad
     mov rdi, r12
     mov al, [r12]
+.ifdef INVARIANT_NATIVE_INCLUDE
+    test r15d, r15d
+    jz .Lequ_primary_token
+    cmp al, '!'
+    jne .Lequ_primary_token
+    cmp dword ptr [rsp], 8
+    jae .Lequ_primary_bad
+    inc r12
+    inc dword ptr [rsp]
+    jmp .Lequ_unary_next
+.Lequ_primary_token:
+.endif
     cmp al, '('
     je .Lequ_group
     cmp al, '+'
@@ -1047,11 +1169,23 @@ native_equ_primary:
     je .Lequ_read_term
     cmp al, '|'
     je .Lequ_read_term
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp al, '='
+    je .Lequ_read_term
+    cmp al, '!'
+    je .Lequ_read_term
+.endif
     inc r12
     jmp .Lequ_scan_term
 .Lequ_read_term:
     mov rsi, r12
+.ifdef INVARIANT_NATIVE_INCLUDE
+    call native_equ_term
+    jc .Lequ_primary_return
+    jmp .Lequ_primary_result
+.else
     jmp native_equ_term
+.endif
 .Lequ_group:
     cmp r14d, 8
     je .Lequ_primary_bad
@@ -1067,16 +1201,43 @@ native_equ_primary:
     cmp byte ptr [r12], ')'
     jne .Lequ_primary_bad
     inc r12
+.ifdef INVARIANT_NATIVE_INCLUDE
+.Lequ_primary_result:
+    cmp dword ptr [rsp], 0
+    je .Lequ_primary_ok
+    test rax, rax
+    setz al
+    movzx eax, al
+    test byte ptr [rsp], 1
+    jnz .Lequ_primary_ok
+    xor eax, 1
+.Lequ_primary_ok:
+    clc
+    jmp .Lequ_primary_return
+.Lequ_primary_bad:
+    stc
+.Lequ_primary_return:
+    lea rsp, [rsp + 8]
+    ret
+.else
     clc
     ret
 .Lequ_primary_bad:
     stc
     ret
+.endif
 
 # Peek an operator after horizontal whitespace. Return precedence in
-# EAX, byte count in ECX, and its first character in EDX.
+# EAX, byte count in ECX, and the operator in EDX. The opt-in parser
+# tags comparisons and two-character logical operators in DH.
 native_equ_operator:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    sub rsp, 8
+.endif
     call native_equ_space
+.ifdef INVARIANT_NATIVE_INCLUDE
+    lea rsp, [rsp + 8]
+.endif
     xor eax, eax
     cmp r12, r13
     jae .Lequ_operator_done
@@ -1098,27 +1259,105 @@ native_equ_operator:
     je .Lequ_precedence_multiply
     cmp dl, '/'
     je .Lequ_precedence_multiply
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp dl, '='
+    je .Lequ_precedence_equality
+    cmp dl, '!'
+    je .Lequ_precedence_equality
+.endif
     ret
 .Lequ_precedence_or:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    test r15d, r15d
+    jz .Lequ_bitwise_or
+    lea r8, [r12 + 1]
+    cmp r8, r13
+    jae .Lequ_bitwise_or
+    cmp byte ptr [r8], '|'
+    jne .Lequ_bitwise_or
+    mov dh, '|'
+    mov ecx, 2
     mov eax, 1
     ret
+.Lequ_bitwise_or:
+    mov eax, 4
+.else
+    mov eax, 1
+.endif
+    ret
 .Lequ_precedence_and:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    test r15d, r15d
+    jz .Lequ_bitwise_and
+    lea r8, [r12 + 1]
+    cmp r8, r13
+    jae .Lequ_bitwise_and
+    cmp byte ptr [r8], '&'
+    jne .Lequ_bitwise_and
+    mov dh, '&'
+    mov ecx, 2
     mov eax, 2
+    ret
+.Lequ_bitwise_and:
+    mov eax, 5
+.else
+    mov eax, 2
+.endif
     ret
 .Lequ_precedence_shift:
     lea r8, [r12 + 1]
     cmp r8, r13
+.ifdef INVARIANT_NATIVE_INCLUDE
+    jae .Lequ_precedence_order
+    cmp dl, [r8]
+    jne .Lequ_precedence_order
+    mov ecx, 2
+    mov eax, 6
+    ret
+.Lequ_precedence_order:
+    test r15d, r15d
+    jz .Lequ_operator_done
+    mov eax, 3
+    mov dh, 1
+    cmp r8, r13
+    jae .Lequ_operator_done
+    cmp byte ptr [r8], '='
+    jne .Lequ_operator_done
+    jmp .Lequ_comparison_pair
+.Lequ_precedence_equality:
+    test r15d, r15d
+    jz .Lequ_operator_done
+    lea r8, [r12 + 1]
+    cmp r8, r13
+    jae .Lequ_operator_done
+    cmp byte ptr [r8], '='
+    jne .Lequ_operator_done
+.Lequ_comparison_pair:
+    mov dh, '='
+    mov ecx, 2
+    mov eax, 3
+    ret
+.else
     jae .Lequ_operator_done
     cmp dl, [r8]
     jne .Lequ_operator_done
     mov ecx, 2
     mov eax, 3
     ret
+.endif
 .Lequ_precedence_add:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    mov eax, 7
+.else
     mov eax, 4
+.endif
     ret
 .Lequ_precedence_multiply:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    mov eax, 8
+.else
     mov eax, 5
+.endif
 .Lequ_operator_done:
     ret
 
@@ -1136,7 +1375,13 @@ native_equ_space:
     ret
 
 native_equ_term:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    sub rsp, 8
+.endif
     call native_operand_value
+.ifdef INVARIANT_NATIVE_INCLUDE
+    lea rsp, [rsp + 8]
+.endif
     jc .Lequ_term_bad
     test edx, edx
     jz .Lequ_positive

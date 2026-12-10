@@ -1078,7 +1078,7 @@ native_condition_line:
     je .Lcondition_defined
     cmp ebp, 2
     je .Lcondition_defined
-    call native_condition_truth
+    call native_eval_extended_constant
     jc .Lcondition_bad
     jmp .Lcondition_use_value
 .Lcondition_defined:
@@ -1096,7 +1096,7 @@ native_condition_line:
     jne .Lcondition_use_value
     xor eax, 1
 .Lcondition_use_value:
-    test eax, eax
+    test rax, rax
     jz .Lcondition_consume
 .Lcondition_take:
     or byte ptr [r12 + NAS_CONDITION_FRAMES + rbx], NAS_CONDITION_ACTIVE | NAS_CONDITION_TAKEN
@@ -1123,119 +1123,6 @@ native_condition_names:
     .ascii "endif\0\0\0"
     .ascii "error\0\0\0"
 
-# Compare two complete signed constant expressions at a top-level
-# operator. A doubled angle bracket belongs to the expression evaluator.
-native_condition_truth:
-    push rbx
-    push rbp
-    push r13
-    push r14
-    sub rsp, 8
-    mov r13, rdi
-    mov r14, rsi
-    mov rbx, rdi
-    xor ebp, ebp
-.Ltruth_scan:
-    cmp rbx, r14
-    jae .Ltruth_nonzero
-    mov al, [rbx]
-    cmp al, '('
-    je .Ltruth_nested
-    cmp al, ')'
-    je .Ltruth_unnested
-    test ebp, ebp
-    jnz .Ltruth_next
-    cmp al, '<'
-    je .Ltruth_order
-    cmp al, '>'
-    je .Ltruth_order
-    cmp al, '='
-    je .Ltruth_equality
-    cmp al, '!'
-    je .Ltruth_equality
-.Ltruth_next:
-    inc rbx
-    jmp .Ltruth_scan
-.Ltruth_nested:
-    inc ebp
-    jmp .Ltruth_next
-.Ltruth_unnested:
-    dec ebp
-    jmp .Ltruth_next
-.Ltruth_order:
-    lea rdx, [rbx + 1]
-    cmp rdx, r14
-    jae .Ltruth_bare_operator
-    cmp al, [rdx]
-    je .Ltruth_shift
-    cmp byte ptr [rdx], '='
-    je .Ltruth_full_operator
-.Ltruth_bare_operator:
-    movzx ebp, al
-    jmp .Ltruth_operands
-.Ltruth_shift:
-    inc rbx
-    jmp .Ltruth_next
-.Ltruth_equality:
-    lea rdx, [rbx + 1]
-    cmp rdx, r14
-    jae .Ltruth_bad
-    cmp byte ptr [rdx], '='
-    jne .Ltruth_bad
-.Ltruth_full_operator:
-    movzx ebp, al
-    or ebp, 0x100
-    inc rdx
-.Ltruth_operands:
-    mov [rsp], rdx
-    mov rdi, r13
-    mov rsi, rbx
-    call native_eval_constant
-    mov rdx, [rsp]
-    jc .Ltruth_bad
-    mov r13, rax
-    mov rdi, rdx
-    mov rsi, r14
-    call native_eval_constant
-    jc .Ltruth_bad
-    cmp r13, rax
-    sete dl
-    setl cl
-    setg al
-    cmp bpl, '<'
-    je .Ltruth_less
-    cmp bpl, '>'
-    je .Ltruth_order_result
-    mov al, dl
-    cmp bpl, '='
-    je .Ltruth_result
-    xor al, 1
-    jmp .Ltruth_result
-.Ltruth_less:
-    mov al, cl
-.Ltruth_order_result:
-    test ebp, 0x100
-    jz .Ltruth_result
-    or al, dl
-    jmp .Ltruth_result
-.Ltruth_nonzero:
-    call native_eval_constant
-    jc .Ltruth_bad
-    test rax, rax
-    setne al
-.Ltruth_result:
-    movzx eax, al
-    clc
-    jmp .Ltruth_return
-.Ltruth_bad:
-    stc
-.Ltruth_return:
-    lea rsp, [rsp + 8]
-    pop r14
-    pop r13
-    pop rbp
-    pop rbx
-    ret
 .endif
 
 # RDI..RSI holds a list of quoted strings. R8D requests one NUL after
@@ -1330,6 +1217,9 @@ native_data_fields:
     push rbp
     push r13
     push r14
+.ifdef INVARIANT_NATIVE_INCLUDE
+    sub rsp, 8
+.endif
     mov rbp, rdi
     mov rbx, rsi
     mov r14d, r8d
@@ -1390,6 +1280,9 @@ native_data_fields:
 .Ldata_field_bad:
     stc
 .Ldata_fields_return:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    lea rsp, [rsp + 8]
+.endif
     pop r14
     pop r13
     pop rbp
@@ -1637,6 +1530,9 @@ native_record_constant:
     push rbp
     push r12
     push r13
+.ifdef INVARIANT_NATIVE_INCLUDE
+    sub rsp, 8
+.endif
     mov rbx, rsi
     mov rdx, rdi
 .Lconst_find_comma:
@@ -1673,7 +1569,11 @@ native_record_constant:
     jae .Lconst_record_bad
     mov rdi, rbp
     mov rsi, rbx
+.ifdef INVARIANT_NATIVE_INCLUDE
+    call native_eval_extended_constant
+.else
     call native_eval_constant
+.endif
     jc .Lconst_record_bad
     mov r10d, [NAS_METADATA + NAS_CONST_END]
     mov [r10], r12d
@@ -1686,6 +1586,9 @@ native_record_constant:
 .Lconst_record_bad:
     stc
 .Lconst_record_done:
+.ifdef INVARIANT_NATIVE_INCLUDE
+    lea rsp, [rsp + 8]
+.endif
     pop r13
     pop r12
     pop rbp
