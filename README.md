@@ -188,10 +188,10 @@ volume launches at startup, from the desktop, and from the console,
 including commands with scoped file arguments. The planned owner-authorized mode
 will require installation-specific package approval and will offer fresh
 authorization for each launch in strict mode. The planned Invariant Authority
-app depends on a protected approval and authentication path. The kernel
-will still check each application instance’s capability grants. Guest build tools can write
-executables through scoped file grants. The planned mode will require a
-separate approval decision for the compiled artifact.
+app depends on verified boot and a protected approval and authentication path.
+The kernel will still check each application instance’s capability grants.
+Guest build tools can write executables through scoped file grants. The planned
+mode will require a separate approval decision for the compiled artifact.
 See the [owner-authorized execution design](independent/docs/OWNER-AUTHORIZED-EXECUTION.md).
 
 ## Testing
