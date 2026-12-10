@@ -104,14 +104,19 @@ UEFI loader from an explicitly granted V5 source pack. The guest PE wrapper
 produces a bootable EFI file through the same scoped output grants. A second
 guest assembly generates an IVK1 handoff probe from the original boot ABI
 and serial definitions. QEMU boots the exact exported EFI and probe.
-The host still writes the target disk image. The next disk milestone is
-to construct installation records for guest-built files and use the native
-UEFI installer to write the disposable target.
+The guest packager now constructs installation records for those files.
+The native UEFI installer writes a marked blank disk from the guest-built
+payload, then the installed probe cold-boots without its installer media.
+The host prepares the bootstrap transport. Larger boot artifacts need a
+way to supply the payload without the single 16 KiB V5 file limit.
 Raw assembly can embed the kernel's compiled IVX test programs from its
 scoped source pack. The complete kernel still needs more macro and
 repetition forms. Several source files and the console kernel binary exceed
 16 KiB, so the guest toolchain needs larger or streamed inputs and outputs,
-or smaller translation units with a linker that can combine them.
+or smaller translation units with a linker that can combine them. The
+detached V6 host codec now models committed generations for kernel-sized
+files. Next, implement and verify detached read-only mounting before
+adding scoped streamed publication.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4

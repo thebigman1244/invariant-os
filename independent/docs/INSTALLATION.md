@@ -38,6 +38,52 @@ discovery, specify both `--firmware-code` and `--firmware-vars`. The boot
 runner's `--installed-disk` uses the installed root partition and is
 exclusive with `--image`, `--volume`, and `--export-volume`.
 
+### Install a payload built in the guest
+
+The native disk packager takes scoped read grants for an EFI application
+and an IVK1 kernel, then replaces a single `INSTALL.BIN` on V5. The
+packager generates both GPT copies, the FAT32 boot files, and an empty V5
+root. Both boot inputs must fit in 4 KiB each and occupy at most 14 sectors
+combined after rounding to 512-byte sectors. This workflow fits the native
+firmware handoff probe. The full console kernel uses the workflow above.
+
+The QEMU bundle includes both guest-built boot files, the packager, and
+a placeholder output in `build/examples/native-install-payload-seed.raw`.
+Run from `independent/` with a new export path.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-install-payload-seed.raw --export-volume build/install-payload-saved.raw
+```
+
+Enter these commands at the console.
+
+```text
+grant /notes
+run native-disk.ivx BOOTX64.EFI /notes/INSTALL.BIN KERNEL.BIN
+exit
+```
+
+Exit status 0 confirms the packager saved its result. Status 1 reports a
+format or size rejection. Status 2 reports a missing grant or an I/O
+failure.
+
+```sh
+python3 tools/native_install.py --payload-volume build/install-payload-saved.raw /notes/INSTALL.BIN build/probe-installed.raw
+python3 tools/run_qemu.py --installed-disk build/probe-installed.raw
+```
+
+The host packages the exact supplied payload with the existing installer
+on disposable bootstrap media. The installer writes the target, and the
+host verifies its recovered sparse records against the input before
+publishing the new disk. The installed probe prints
+`INV guest-built kernel probe: handoff validated` and exits. Use
+`--payload PATH` if the sparse payload is already a separate host file.
+Use `python3 tools/build_native_disk.py build/native-disk.ivx` to rebuild
+the guest tool.
+
+The bundle also includes the already installed probe at
+`build/installed/native-probe.raw`.
+
 ### Host-only fallback
 
 `python3 tools/install.py build/host-installed.raw` assembles the boot files

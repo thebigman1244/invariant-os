@@ -194,3 +194,27 @@ They also cover nested listings, absolute reads, path errors, and the
 read-only editor. Export checks cover unchanged copies and committed
 root and nested directories, source and destination protection, and directory
 visibility after reboot. Interrupting the guest discards its temporary copy.
+
+## Detached V6 reference images
+
+`tools/volume_v6.py` is the hosted codec for a detached image with two
+generation slots. Each slot has one header sector, eight directory sectors,
+2,048 payload sectors, 17 checksum-table sectors, and one commit footer.
+The 512-byte volume marker precedes both slots. The image is 2,125,312 bytes.
+The directory holds up to 64 records and regular files can hold up to
+65,536 bytes. V3–V5 retain their existing layouts.
+
+The header declares the geometry, generation, record count, next object ID,
+and directory checksum. The checksum table covers every header, directory,
+and payload sector. The footer binds its slot and generation to the table
+checksum and carries a separate CRC. The decoder also checks file checksums,
+extent bounds and overlap, directory ancestry, and zero padding. Recovery
+selects the newest fully validated generation and rejects duplicate valid
+generation numbers.
+
+`replacement_writes` models publication through three ordered writes.
+Invalidate the inactive footer, write the new slot body, then publish its
+footer. A durable implementation must flush after each step. Hosted tests
+exercise exact 39,623-byte and 65,536-byte files, torn publication, and
+fallback after checksum corruption. Guest mounting and streamed writes
+remain future work.

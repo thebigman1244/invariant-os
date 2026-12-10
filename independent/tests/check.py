@@ -54,6 +54,7 @@ from native_include_pack_qemu import check_native_include_pack
 from native_include_qemu import check_native_include
 from native_indexed_qemu import check_native_indexed
 from native_install_qemu import check_native_install
+from native_install_payload_qemu import check_native_install_payload
 from native_linker_qemu import check_native_linker
 from native_local_labels_qemu import check_native_local_labels
 from native_logic_qemu import check_native_logic
@@ -764,6 +765,8 @@ def main():
                               args.timeout, args.evidence_dir)
             check_native_incbin(configuration, scratch / "native-incbin", console_image, clang,
                                 args.timeout, args.evidence_dir)
+            check_native_install_payload(configuration, scratch / "native-install-payload",
+                                         console_image, clang, args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_memory(configuration, scratch / "native-memory", console_image,
