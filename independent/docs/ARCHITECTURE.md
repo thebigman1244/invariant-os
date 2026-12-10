@@ -33,7 +33,12 @@ with the reference. [UEFI 2.11 Block I/O specification](https://uefi.org/specs/U
 
 ## Tasks and system calls
 
-The scheduler uses PIT interrupts to preempt CPL3 tasks and wake sleepers. Each task has private page tables, a read-only executable code page, a writable non-executable user stack, and a separate kernel stack. The kernel tracks runnable and blocked states, a per-task CPU budget, and exit status until init reaps it. Supported user faults terminate the faulting task. Kernel faults use the serial diagnostic and halt path.
+The scheduler uses PIT interrupts to preempt CPL3 tasks and wake sleepers. Each task has private page tables, private read-only executable code, a writable non-executable user stack, and a separate kernel stack. The kernel tracks runnable and blocked states, a per-task CPU budget, and exit status until init reaps it. Supported user faults terminate the faulting task. Kernel faults use the serial diagnostic and halt path.
+
+A cataloged built-in larger than 4 KiB uses two read-execute pages at
+`0x40010000`. Smaller tasks retain the single code page at `0x40000000`.
+The kernel checks the exact embedded span before granting the larger mapping.
+Both layouts keep the same stack guard and data addresses.
 
 The kernel gives a volume-launched task one data page at `0x40004000` and
 the embedded editor five data pages starting there. The frames are zeroed,
@@ -55,8 +60,10 @@ checks, including handle ownership and instance grants.
 
 The volume route validates and maps the same kernel-owned IVX1 snapshot.
 Its child receives a separate address space, no trusted built-in role, and
-no inherited VFS or IPC grants. Typed volumes can hold an IVX1 image up to
-one 4 KiB page. A development build can deny volume launches. The current
+no implicit VFS or IPC grants. A scoped console launch can transfer one
+selected read handle to that child. The executable is still checked by
+the common volume gate. Typed volumes can hold an IVX1 image up to one
+4 KiB page. A development build can deny volume launches. The current
 policy and its future authentication requirements are described in
 [owner-authorized execution](OWNER-AUTHORIZED-EXECUTION.md).
 

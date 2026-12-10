@@ -113,7 +113,8 @@ applications. Open two apps side by side using the
 
 The host compiler supports status tasks with checked integer arithmetic,
 Boolean comparisons, typed branches, loops, functions, and bounded byte
-access in a private data page.
+access in a private data page. Console launches can grant a task a single
+read-only input file.
 `let name` declares an immutable local. `var name` declares a mutable
 local that `set name` can replace with a value of the same type.
 The compiler checks stack types across loop iterations and rejects recursive

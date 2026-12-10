@@ -29,6 +29,7 @@ itself, literals use no leading zeros.
 | `data_size` | | The private byte capacity as `i64` |
 | `load8` | `i64` byte offset | The unsigned byte as `i64` |
 | `store8` | `i64` byte offset, then `i64` byte value | Consumes both operands |
+| `input_read` | `i64` file offset, `i64` data offset, `i64` count | Bytes read or a negative error as `i64` |
 | `while { ... } do { ... }` | The incoming stack | The same sequence of stack types |
 | `call name` | The function's parameter types in order | The declared result type |
 | `return` | Exactly one value of the declared result type | Returns to the caller |
@@ -138,6 +139,30 @@ task status {
 
 The example returns 73. These operations take offsets within the private
 page. They cannot address other memory or open files.
+
+## Source files
+
+In the console, `run reader.ivx source.iv` launches a task with one
+read-only source handle. `input_read` copies up to the requested byte count
+from that file into the private page. The file offset is zero-based. The
+data offset and count must describe a span within the 4,096-byte page.
+An empty span may start at offset 4,096. A read at EOF returns zero.
+A read ending past EOF returns the number of bytes available.
+
+```text
+task status {
+    0 0 data_size input_read let length
+    get length 0 lt if { 1 } else { 0 }
+    to_status exit
+}
+```
+
+An invalid span, negative file offset, or offset beyond EOF returns
+`-22`. An absent or revoked source handle returns `-13`. The kernel
+checks the file when reading and can return `-5` if it cannot read or
+verify the bytes. On error the destination stays unchanged. The caller can
+inspect the result before processing any bytes. The source grant is
+released when the task exits.
 
 ## Typed functions
 

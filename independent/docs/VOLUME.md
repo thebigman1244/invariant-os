@@ -52,6 +52,15 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 28, create empty typed file | RDI canonical absolute path pointer, RSI byte count | Zero for a new direct regular-file child of the writable directory, or a negative error |
 | 30, copy typed file | RDI owned source read handle, RSI destination path pointer, RDX destination byte count | Bytes committed (0–4,096), or a negative error |
 | 35, select typed writable directory | RDI canonical absolute directory path pointer, RSI byte count | Zero or a negative error |
+| 39, launch with source | RDI owned read handle for IVX1, RSI distinct owned read handle for the source | Child PID or a negative error. Available to console init. |
+
+On a successful syscall 39, the child starts with the source handle in
+RDI. The kernel transfers that handle to the child. Console init retains
+its executable handle, and a failed launch leaves both handles with init.
+The child can read with syscall 9 or 13 or close the handle with syscall 11.
+Closing, task exit, and volume-wide handle revocation cancel access.
+Opening a path and changing a file still require their own authority.
+A normal syscall 15 launch starts without a source handle.
 
 On typed volumes, console init can select a writable directory with syscall
 35. The path must name an existing directory on a writable, flush-capable
