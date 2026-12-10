@@ -361,8 +361,6 @@ nl_decode:
     ja .Ldecode_opcode
     test eax, eax
     jz .Ldecode_invalid
-    test al, 2
-    jnz .Ldecode_invalid
     mov esi, edx
     inc rdi
     cmp rdi, r9
@@ -434,7 +432,7 @@ nl_decode:
     add rcx, 4
     jmp .Ldecode_end
 .Ldecode_immediate:
-    test esi, 4
+    test esi, 6  # Neither REX.R nor REX.X has a role in mov reg, immediate.
     jnz .Ldecode_invalid
     add rcx, 4
     test esi, 8
@@ -452,6 +450,9 @@ nl_decode:
     jae .Ldecode_invalid
     cmp byte ptr [rcx], 0xc0
     jb .Ldecode_invalid
+.Ldecode_register_prefix:
+    test esi, 2
+    jnz .Ldecode_invalid
 .Ldecode_consume_byte:
     inc rcx
     jmp .Ldecode_end
@@ -461,7 +462,7 @@ nl_decode:
     jae .Ldecode_invalid
     movzx eax, byte ptr [rcx]
     cmp al, 0xc0
-    jae .Ldecode_consume_byte
+    jae .Ldecode_register_prefix
     jmp .Ldecode_memory
 .Ldecode_memory_only:
     cmp rcx, r9
@@ -475,13 +476,26 @@ nl_decode:
     and eax, 7   # ModRM base, with REX.B already admitted separately
     inc rcx
     cmp eax, 4
-    jne .Ldecode_displacement
-    # RSP/R12 use a SIB with no index and with the base equal to the r/m.
+    jne .Ldecode_no_sib
     cmp rcx, r9
     jae .Ldecode_invalid
-    cmp byte ptr [rcx], 0x24
-    jne .Ldecode_invalid
+    movzx edi, byte ptr [rcx]
     inc rcx
+    mov eax, edi
+    and eax, 7   # Displacement rules apply to the SIB base instead.
+    test esi, 2
+    jnz .Ldecode_displacement  # REX.X makes even index field 4 an actual R12.
+    mov edx, edi
+    and edx, 0x38
+    cmp edx, 0x20
+    jne .Ldecode_displacement
+    # No index means scale 1 and a base of RSP/R12, which requires a SIB.
+    cmp edi, 0x24
+    jne .Ldecode_invalid
+    jmp .Ldecode_displacement
+.Ldecode_no_sib:
+    test esi, 2
+    jnz .Ldecode_invalid
 .Ldecode_displacement:
     test r11d, r11d
     jz .Ldecode_no_displacement
@@ -506,7 +520,7 @@ nl_decode:
     jmp .Ldecode_invalid
 .Ldecode_no_displacement:
     cmp eax, 5
-    je .Ldecode_invalid  # This form is RIP-relative, never a base register.
+    je .Ldecode_invalid  # RIP-relative without SIB, or missing base with SIB.
 .Ldecode_end:
     cmp rcx, r9
     mov r10, rcx

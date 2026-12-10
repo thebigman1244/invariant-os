@@ -1,6 +1,10 @@
-# Parse one complete [base +/- displacement] span with an optional size
-# qualifier. RDI/RSI stay intact. Return the base in EAX, the signed
-# displacement in EDX and qualifier bits in ECX (zero when omitted).
+.equ NAS_MEM_INDEX_SHIFT, 4
+.equ NAS_MEM_SCALE_SHIFT, 8
+.equ NAS_MEM_HAS_INDEX, 1 << 10
+
+# Parse one complete base/index/displacement span. RDI/RSI stay intact.
+# EAX holds the packed base, index and scale. EDX is the signed displacement
+# and ECX the qualifier width (zero when omitted).
 native_memory:
     push rdi
     push rsi
@@ -60,44 +64,70 @@ native_memory:
     inc rdi
     dec rsi
     call native_trim
-    mov r11, rsi
-    mov rsi, rdi
-.Lmemory_base:
-    cmp rsi, r11
-    jae .Lmemory_base_end
-    mov al, [rsi]
-    cmp al, ' '
-    je .Lmemory_base_end
-    cmp al, 9
-    je .Lmemory_base_end
-    cmp al, '+'
-    je .Lmemory_base_end
-    cmp al, '-'
-    je .Lmemory_base_end
-    inc rsi
-    jmp .Lmemory_base
-.Lmemory_base_end:
-    call native_register
+    call native_address_register
     jc .Lmemory_bad
-    test al, 16
-    jz .Lmemory_bad
-    and eax, 15
     mov r12d, eax
+    xor edx, edx
+    cmp rdi, rsi
+    je .Lmemory_ok
+    cmp byte ptr [rdi], '+'
+    jne .Lmemory_displacement_sign
+    inc rdi
+    call native_trim
+    cmp rdi, rsi
+    jae .Lmemory_bad
+    mov al, [rdi]
+    sub al, '0'
+    cmp al, 9
+    ja .Lmemory_index
+    mov r13d, '+'
+    jmp .Lmemory_magnitude
 
-    mov rdi, rsi
-    mov rsi, r11
+.Lmemory_index:
+    call native_address_register
+    jc .Lmemory_bad
+    cmp eax, 4  # RSP cannot serve as an index. R12 uses REX.X.
+    je .Lmemory_bad
+    shl eax, NAS_MEM_INDEX_SHIFT
+    or r12d, eax
+    or r12d, NAS_MEM_HAS_INDEX
+    xor edx, edx
+    cmp rdi, rsi
+    je .Lmemory_ok
+    cmp byte ptr [rdi], '*'
+    jne .Lmemory_displacement_sign
+    inc rdi
+    call native_trim
+    cmp rdi, rsi
+    jae .Lmemory_bad
+    movzx eax, byte ptr [rdi]
+    sub eax, '0'
+    cmp eax, 8
+    ja .Lmemory_bad
+    test eax, eax
+    jz .Lmemory_bad
+    lea edx, [rax - 1]
+    test eax, edx
+    jne .Lmemory_bad
+    bsf eax, eax
+    shl eax, NAS_MEM_SCALE_SHIFT
+    or r12d, eax
+    inc rdi
     call native_trim
     xor edx, edx
     cmp rdi, rsi
     je .Lmemory_ok
+
+.Lmemory_displacement_sign:
     movzx r13d, byte ptr [rdi]
     cmp r13b, '+'
-    je .Lmemory_sign
+    je .Lmemory_skip_sign
     cmp r13b, '-'
     jne .Lmemory_bad
-.Lmemory_sign:
+.Lmemory_skip_sign:
     inc rdi
     call native_trim
+.Lmemory_magnitude:
     cmp rdi, rsi
     jae .Lmemory_bad
     mov al, [rdi]
@@ -133,8 +163,45 @@ native_memory:
     pop rdi
     ret
 
-# EAX base, EDX displacement, ECX qualifier, R12D encoded register, R13B
-# opcode. Advance RBX past the shortest canonical memory encoding.
+# Read one 64-bit address register, leaving the remaining operand span.
+native_address_register:
+    mov r11, rsi
+    mov rsi, rdi
+.Laddress_register_scan:
+    cmp rsi, r11
+    jae .Laddress_register_read
+    mov al, [rsi]
+    cmp al, ' '
+    je .Laddress_register_read
+    cmp al, 9
+    je .Laddress_register_read
+    cmp al, '+'
+    je .Laddress_register_read
+    cmp al, '-'
+    je .Laddress_register_read
+    cmp al, '*'
+    je .Laddress_register_read
+    inc rsi
+    jmp .Laddress_register_scan
+.Laddress_register_read:
+    call native_register
+    jc .Laddress_register_bad
+    test al, 16
+    jz .Laddress_register_bad
+    and eax, 15
+    mov edx, eax
+    mov rdi, rsi
+    mov rsi, r11
+    call native_trim
+    mov eax, edx
+    clc
+    ret
+.Laddress_register_bad:
+    stc
+    ret
+
+# EAX packed address, EDX displacement, ECX qualifier, R12D encoded register,
+# R13B opcode. Advance RBX past the shortest canonical memory encoding.
 native_emit_memory:
     test ecx, ecx
     jz .Lmemory_width_ok
@@ -149,11 +216,31 @@ native_emit_memory:
     mov r11d, edx
     mov edi, r12d
     and edi, 16
+    and eax, 15
     or edi, eax
     mov esi, r12d
-    call native_rex
+    mov edx, r10d
+    shr edx, NAS_MEM_INDEX_SHIFT + 2
+    and edx, 2  # High index bit becomes REX.X.
+    call native_rex_indexed
 
+    mov r8d, r10d
     and r10d, 7
+    mov ecx, r10d
+    test r8d, NAS_MEM_HAS_INDEX
+    jnz .Lmemory_sib_indexed
+    mov r8d, 0x24  # Stack base with no index.
+    jmp .Lmemory_mode
+.Lmemory_sib_indexed:
+    mov ecx, 4
+    mov eax, r8d
+    shr eax, NAS_MEM_INDEX_SHIFT - 3
+    and eax, 0x38
+    shr r8d, NAS_MEM_SCALE_SHIFT - 6
+    and r8d, 0xc0
+    or r8d, eax
+    or r8d, r10d
+.Lmemory_mode:
     xor r9d, r9d
     test r11d, r11d
     jnz .Lmemory_disp
@@ -168,14 +255,14 @@ native_emit_memory:
 .Lmemory_modrm:
     mov eax, r12d
     and eax, 7
-    lea eax, [r10 + rax * 8]
+    lea eax, [rcx + rax * 8]
     or eax, r9d
     mov [rbx], r13b
     mov [rbx + 1], al
     add rbx, 2
-    cmp r10d, 4
+    cmp ecx, 4
     jne .Lmemory_emit_disp
-    mov byte ptr [rbx], 0x24
+    mov [rbx], r8b
     inc rbx
 .Lmemory_emit_disp:
     test r9d, r9d

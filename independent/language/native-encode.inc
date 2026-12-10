@@ -268,8 +268,11 @@ native_encode:
     pop rbx
     ret
 
-# RDI is the encoded destination; RSI is the source. Emit required REX bits.
+# RDI is the encoded r/m operand and RSI the reg field. The indexed entry
+# takes a precomputed REX.X bit in EDX.
 native_rex:
+    xor edx, edx
+native_rex_indexed:
     mov eax, edi
     and eax, 16
     shr eax, 1
@@ -279,6 +282,7 @@ native_rex:
     shr esi, 1
     or eax, edi
     or eax, esi
+    or eax, edx
     jz .Lnative_rex_done
     or al, 0x40
     mov [rbx], al

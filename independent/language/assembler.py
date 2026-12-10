@@ -22,6 +22,7 @@ LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 INTEGER = re.compile(r"[+-]?(?:[0-9]+|0[xX][0-9a-fA-F]+)")
 MEMORY = re.compile(
     r"(?:(dword|qword)[ \t]+ptr[ \t]*)?\[[ \t]*([a-z][a-z0-9]*)[ \t]*"
+    r"(?:\+[ \t]*([a-z][a-z0-9]*)[ \t]*(?:\*[ \t]*([1248])[ \t]*)?)?"
     r"(?:([+-])[ \t]*(0x[0-9a-f]+|[0-9]+)[ \t]*)?\]",
     re.IGNORECASE | re.ASCII,
 )
@@ -94,9 +95,9 @@ def immediate(text, width):
     return value
 
 
-def rex(width, reg, rm):
-    # R extends ModR/M.reg, and B extends ModR/M.r/m or the opcode register.
-    prefix = 0x40 | ((width == 64) << 3) | ((reg >> 3) << 2) | (rm >> 3)
+def rex(width, reg, rm, sib_index=0):
+    # R extends the register field, X the SIB index, and B the base.
+    prefix = 0x40 | ((width == 64) << 3) | ((reg >> 3) << 2) | ((sib_index >> 3) << 1) | (rm >> 3)
     return bytes((prefix,)) if prefix != 0x40 else b""
 
 
@@ -124,27 +125,40 @@ def memory_instruction(op, destination, source):
     address = MEMORY.fullmatch(memory)
     if address is None:
         raise AssemblyError(f"invalid memory operand {memory!r}")
-    qualifier, base_text, sign, digits = address.groups()
+    qualifier, base_text, index_text, scale_text, sign, digits = address.groups()
     base_width, base = register(base_text)
     if base_width != 64:
         raise AssemblyError("memory base must be a 64-bit register")
     if qualifier and width != {"dword": 32, "qword": 64}[qualifier.lower()]:
         raise AssemblyError("memory operand width must match its register")
+    sib_index = 0
+    scale = 0
+    if index_text:
+        index_width, sib_index = register(index_text)
+        if index_width != 64 or sib_index == 4:
+            raise AssemblyError("memory index must be a 64-bit register other than rsp")
+        if scale_text:
+            scale = int(scale_text).bit_length() - 1
     displacement = immediate(sign + digits, 32) if sign else 0
     if not -(1 << 31) <= displacement < 1 << 31:
         raise AssemblyError("memory displacement must fit a signed 32-bit integer")
 
-    rm = base & 7
-    if displacement == 0 and rm != 5:
+    base_field = base & 7
+    if displacement == 0 and base_field != 5:
         displacement_bytes = b""
     elif -128 <= displacement <= 127:
         displacement_bytes = displacement.to_bytes(1, "little", signed=True)
     else:
         displacement_bytes = displacement.to_bytes(4, "little", signed=True)
     mode = {0: 0, 1: 1, 4: 2}[len(displacement_bytes)]
+    sib = b""
+    if index_text:
+        sib = bytes(((scale << 6) | ((sib_index & 7) << 3) | base_field,))
+    elif base_field == 4:
+        sib = b"\x24"
+    rm = 4 if sib else base_field
     modrm = (mode << 6) | ((index & 7) << 3) | rm
-    sib = b"\x24" if rm == 4 else b""
-    return rex(width, index, base) + bytes((opcode, modrm)) + sib + displacement_bytes
+    return rex(width, index, base, sib_index) + bytes((opcode, modrm)) + sib + displacement_bytes
 
 
 def label_name(text):
@@ -196,21 +210,31 @@ BRANCH_ENCODINGS = frozenset(BRANCH_OPS.values())
 FIXED_ENCODINGS = frozenset(FIXED_OPS.values()) | {b"\xcd\x80"}
 
 
-def memory_instruction_end(code, opcode, start):
+def memory_instruction_end(code, opcode, start, prefix):
     modrm = code[opcode + 1]
     mode, rm = modrm >> 6, modrm & 7
-    if mode == 3 or (mode == 0 and rm == 5):
+    if mode == 3:
         raise AssemblyError(f"unsupported memory addressing at code offset {start}")
     offset = opcode + 2
+    base = rm
     if rm == 4:
-        if code[offset:offset + 1] != b"\x24":
-            raise AssemblyError(f"invalid stack-base SIB at code offset {start}")
+        if offset == len(code):
+            raise AssemblyError(f"truncated SIB at code offset {start}")
+        sib = code[offset]
+        base = sib & 7
+        index = ((sib >> 3) & 7) | ((prefix & 2) << 2)
+        if index == 4 and sib != 0x24:
+            raise AssemblyError(f"noncanonical SIB without an index at code offset {start}")
         offset += 1
+    elif prefix & 2:
+        raise AssemblyError(f"index extension without a SIB at code offset {start}")
+    if mode == 0 and base == 5:
+        raise AssemblyError(f"unsupported memory addressing at code offset {start}")
     size = (0, 1, 4)[mode]
     end = offset + size
     if end > len(code):
         raise AssemblyError(f"truncated instruction at code offset {start}")
-    if mode == 1 and code[offset] == 0 and rm != 5:
+    if mode == 1 and code[offset] == 0 and base != 5:
         raise AssemblyError(f"noncanonical zero displacement at code offset {start}")
     if mode == 2 and -128 <= int.from_bytes(code[offset:end], "little", signed=True) <= 127:
         raise AssemblyError(f"noncanonical displacement at code offset {start}")
@@ -229,15 +253,17 @@ def instruction_layout(code):
         if 0x40 <= code[opcode] <= 0x4f:
             prefix = code[opcode]
             opcode += 1
-            if opcode == len(code) or prefix == 0x40 or prefix & 2:
+            if opcode == len(code) or prefix == 0x40:
                 raise AssemblyError(f"invalid register prefix at code offset {start}")
         first = code[opcode]
         one = code[opcode:opcode + 1]
         two = code[opcode:opcode + 2]
+        if prefix & 2 and (first not in MEMORY_ENCODINGS or len(two) != 2 or two[1] >= 0xc0):
+            raise AssemblyError(f"invalid index extension at code offset {start}")
         if first in REGISTER_ENCODINGS and len(two) == 2 and two[1] >= 0xc0:
             end = opcode + 2
         elif first in MEMORY_ENCODINGS and len(two) == 2:
-            end = memory_instruction_end(code, opcode, start)
+            end = memory_instruction_end(code, opcode, start, prefix)
         elif 0xb8 <= first <= 0xbf and not (prefix & 4):
             end = opcode + 1 + (8 if prefix & 8 else 4)
         elif 0x50 <= first <= 0x5f and prefix in (0, 0x41):
