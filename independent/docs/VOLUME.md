@@ -57,6 +57,7 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 41, launch with two sources and output | RDI owned read handle for an executable, RSI owned read handle for first source, RDX owned typed replacement handle, R10 owned read handle for second source | Child PID or a negative error. Available to console init. The four handles must be distinct. |
 | 42, replace from two buffers | RDI owned typed replacement handle, RSI first buffer, RDX first count, R10 second buffer, R8 second count | Bytes committed on V4 or V5, or a negative error. Each count is 1–4,096 and each span fits one readable user page. |
 | 43, replace from slices | RDI owned typed replacement handle, RSI pointer to the slice array, RDX slice count from 1 to 4 | Bytes committed on V5, or a negative error. The array and each slice fit within one readable page. |
+| 44, match read handle path | RDI owned read handle, RSI pointer to a path, RDX byte count | Zero when the path names the same object as the handle on a typed volume, or a negative error |
 
 On a successful syscall 39, the child starts with the source handle in
 RDI. The kernel transfers that handle to the child. Console init retains
@@ -77,6 +78,16 @@ transaction revokes volume handles once it starts, including both grants.
 Syscall 41 transfers a separately selected second read handle and passes
 its ID in the child's RDX. It leaves all ownership with init if it cannot
 launch the child.
+
+Syscall 44 checks an owned read handle against a typed path before the
+assembler reads a dependency. It accepts an absolute path or a path
+relative to the volume root. The entire counted path must fit inside
+one readable page and the absolute spelling must fit in 256 bytes.
+The kernel walks from the held object through its parents and compares
+the canonical components. This operation grants no new handles or rights.
+It returns `-13` for an unowned or non-read handle, a non-typed volume,
+or a different path, `-14` for an unreadable span, and `-22` for invalid
+path syntax or length.
 
 Syscall 43 reads a contiguous array of 16-byte descriptors. Each descriptor
 contains a little-endian 64-bit user address followed by a 64-bit length from

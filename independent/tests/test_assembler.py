@@ -743,6 +743,64 @@ mov qword ptr [rip + near], -1
             self.assertIn(": 3: expected a register or integer literal", result.stderr)
             self.assertEqual(output.read_bytes(), image)
 
+    def test_include_splices_one_explicit_dependency_and_preserves_labels(self):
+        source = (
+            '.ivx2 1\n.entry start\nstart: call .Lworker\nret\n'
+            '.INCLUDE "lib/common.inc" # comment\n.Lfinish: ret\n'
+        )
+        dependency = ".equ Value, 73\n.Lworker: mov edi,Value\njmp .Lfinish"
+        joined = source.replace('.INCLUDE "lib/common.inc" # comment', dependency)
+        self.assertEqual(
+            assemble_source(source, include_file=("/lib/common.inc", dependency)),
+            assemble_source(joined),
+        )
+        object_source = '.include "/lib/common.inc"\n.global worker\n'
+        self.assertEqual(
+            assemble_object(object_source, include_file=("lib/common.inc", "worker: ret")),
+            assemble_object("worker: ret\n.global worker\n"),
+        )
+
+    def test_include_rejects_ungranted_paths_and_duplicate_or_nested_directives(self):
+        dependency = ("lib/common.inc", "ret")
+        for path in ("other/common.inc", "lib/../common.inc", "lib//common.inc",
+                     "lib/Common.inc", "lib\\common.inc", "lib/", "a" * 32):
+            with self.subTest(path=path), self.assertRaises(AssemblyError):
+                assemble_source(task(f'.include "{path}"\nret'), include_file=dependency)
+        source = '.entry start\nstart: ret\n.include "lib/common.inc"\n'
+        with self.assertRaisesRegex(AssemblyError, "no source granted"):
+            assemble_source(source)
+        with self.assertRaisesRegex(AssemblyError, "only one"):
+            assemble_source(source + '.include "/lib/common.inc"', include_file=dependency)
+        with self.assertRaisesRegex(AssemblyError, r"/lib/common\.inc:1: nested"):
+            assemble_source(source, include_file=(dependency[0], '.include "other.inc"'))
+        with self.assertRaisesRegex(AssemblyError, "first directive"):
+            assemble_source('.include "lib/common.inc"\n.ivx2 1\n' + task("ret"),
+                            include_file=(dependency[0], ""))
+        header, suffix = ".entry start\n", "start: ret\n"
+        source = header + '.include "lib/common.inc"\r\n' + suffix
+        filler = "x" * (SOURCE_LIMIT - len(header + suffix) - 2)
+        self.assertEqual(assemble_source(source, include_file=(dependency[0], "#" + filler + "\n")),
+                         assemble_source(task("ret")))
+        with self.assertRaisesRegex(AssemblyError, "expanded source exceeds"):
+            assemble_source(source, include_file=(dependency[0], "#" + filler + "x\n"))
+
+    def test_cli_include_reads_only_explicit_local_file(self):
+        assembler = Path(__file__).resolve().parents[1] / "language" / "assembler.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, dependency, output = (root / name for name in ("main.asm", "local.inc", "task.ivx"))
+            source.write_text('.entry start\n.include "boot/part.inc"\n', encoding="ascii")
+            dependency.write_text("start: ret", encoding="ascii")
+            command = [sys.executable, str(assembler), str(source), str(output)]
+            subprocess.run([*command, "--include", "/boot/part.inc", str(dependency)], check=True)
+            original = output.read_bytes()
+            self.assertEqual(original, assemble_source(task("ret")))
+            rejected = subprocess.run([*command, "--include", "/other/part.inc", str(dependency)],
+                                      capture_output=True, check=False)
+            self.assertEqual(rejected.returncode, 1)
+            self.assertIn(b"no source granted", rejected.stderr)
+            self.assertEqual(output.read_bytes(), original)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -34,6 +34,7 @@
 .equ CONSOLE_LAUNCH_PAIR_SYSCALL, 41
 .equ ROOT_REPLACE_PAIR_SYSCALL, 42
 .equ ROOT_REPLACE_SLICES_SYSCALL, 43
+.equ ROOT_MATCH_READ_PATH_SYSCALL, 44
 .equ SURFACE_TEST_SYNC_SYSCALL, 0x7ff0
 .equ SERVICE_RECEIVER_PID, 2
 .equ SERVICE_SENDER_PID, 3
@@ -71,6 +72,8 @@ task_service_dispatch:
     je vfs_replace_pair
     cmp rax, ROOT_REPLACE_SLICES_SYSCALL
     je vfs_replace_slices
+    cmp rax, ROOT_MATCH_READ_PATH_SYSCALL
+    je vfs_match_read_path
     cmp rax, ROOT_CREATE_STATE_SYSCALL
     je vfs_create_state
     cmp rax, ROOT_RENAME_STATE_SYSCALL

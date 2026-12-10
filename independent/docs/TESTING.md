@@ -79,6 +79,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | V5 guest assembler | Exact 16,384-byte source and IVX2 output, source text spanning page boundaries, rejection at end of input, and cold boot from an entry on page four |
 | Guest initialized data | Byte parity with Clang, all eight console table entries, signed offsets, integer width boundaries, unchanged output on rejection, and cold boot |
 | Guest string data | Byte parity with Clang and the original console strings, quote-aware comments, empty and escaped literals, unchanged output on rejection, and cold boot |
+| Scoped guest include | Shared labels and boot ABI constants, exact path identity, rejection of wrong grants and malformed includes, byte parity with Clang, and cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |

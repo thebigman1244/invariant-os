@@ -230,6 +230,98 @@ vfs_find:
     jne .Lvfs_find_missing
     ret
 
+# Match an owned read handle against a counted absolute or root-relative
+# typed path. Walk only the held record and its parents.
+# RDI: handle, RSI: user path pointer, RDX: byte count.
+.equ VFS_MATCH_COMPONENTS, VOLUME_TYPED_PATH_BYTES + 16
+.equ VFS_MATCH_SCRATCH, VFS_MATCH_COMPONENTS + VOLUME_TYPED_PATH_BYTES
+vfs_match_read_path:
+    cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lvfs_denied
+    lea rax, [rdx - 1]
+    cmp rax, VOLUME_TYPED_PATH_BYTES - 1
+    ja .Lvfs_bounds
+    push rbp
+    push r14
+    push r15
+    sub rsp, VFS_MATCH_SCRATCH
+    mov r14, rsi
+    mov r15, rdx
+    call vfs_find
+    test rdx, rdx
+    jz .Lvfs_match_denied
+    cmp qword ptr [rdx + VFS_HANDLE_RIGHTS], VFS_RIGHT_READ
+    jne .Lvfs_match_denied
+    mov rbp, [rdx + VFS_HANDLE_INDEX]
+    shl rbp, 6
+    lea rbp, [rbx + VOLUME_DIRECTORY + rbp]
+
+    mov rsi, r14
+    mov rdx, r15
+    lea rdi, [rsp + 1]
+    call copy_from_user
+    jc .Lvfs_match_fault
+    lea rdi, [rsp + 1]
+    cmp byte ptr [rdi], '/'
+    je .Lvfs_match_parse
+    cmp r15, VOLUME_TYPED_PATH_BYTES
+    je .Lvfs_match_bounds
+    dec rdi
+    mov byte ptr [rdi], '/'
+    inc r15
+.Lvfs_match_parse:
+    mov rsi, r15
+    lea rdx, [rsp + VFS_MATCH_COMPONENTS]
+    call volume_typed_parse_path
+    test rax, rax
+    js .Lvfs_match_done
+    jz .Lvfs_match_denied
+    mov r15, rax
+    shl rax, 5
+    lea r14, [rsp + VFS_MATCH_COMPONENTS + rax]
+.Lvfs_match_component:
+    sub r14, VOLUME_NAME_BYTES
+    mov rsi, r14
+    mov rdi, rbp
+    mov ecx, VOLUME_NAME_BYTES / 8
+    repe cmpsq
+    jne .Lvfs_match_denied
+    movzx eax, word ptr [rbp + VOLUME_TYPED_PARENT]
+    dec r15d
+    jz .Lvfs_match_root
+    cmp eax, VOLUME_ROOT_ID
+    je .Lvfs_match_denied
+    lea rbp, [rbx + VOLUME_DIRECTORY]
+    mov r10, [rbx + VOLUME_STATE]
+    dec r10
+.Lvfs_match_parent:
+    test r10, r10
+    jz .Lvfs_match_denied
+    cmp ax, [rbp + VOLUME_TYPED_ID]
+    je .Lvfs_match_component
+    add rbp, VOLUME_ENTRY_BYTES
+    dec r10
+    jmp .Lvfs_match_parent
+.Lvfs_match_root:
+    cmp eax, VOLUME_ROOT_ID
+    jne .Lvfs_match_denied
+    xor eax, eax
+    jmp .Lvfs_match_done
+.Lvfs_match_fault:
+    mov rax, -14
+    jmp .Lvfs_match_done
+.Lvfs_match_bounds:
+    mov rax, -22
+    jmp .Lvfs_match_done
+.Lvfs_match_denied:
+    mov rax, -13
+.Lvfs_match_done:
+    add rsp, VFS_MATCH_SCRATCH
+    pop r15
+    pop r14
+    pop rbp
+    ret
+
 # RDI handle, RSI trusted buffer, RDX capacity. Return checked size or errno.
 vfs_load_handle:
     push rdx

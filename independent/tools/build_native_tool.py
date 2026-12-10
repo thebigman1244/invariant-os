@@ -12,11 +12,15 @@ from language.assembler import IVX2_HEADER, IVX2_IMAGE_LIMIT
 from language.compiler import HEADER, IMAGE_LIMIT, write_image
 
 
-def build_tool(source_name, description, *, includes=(), data_pages=None):
+def build_tool(source_name, description, *, includes=(), data_pages=None, supports_include=False):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("output", type=Path, help="destination IVX image")
     parser.add_argument("--clang", default="clang")
+    if supports_include:
+        parser.add_argument("--with-include", action="store_true",
+                            help="build the V5 assembler that supports one scoped include")
     args = parser.parse_args()
+    with_include = supports_include and args.with_include
     clang = shutil.which(args.clang)
     if clang is None:
         parser.error(f"assembly tool not found: {args.clang}")
@@ -27,9 +31,19 @@ def build_tool(source_name, description, *, includes=(), data_pages=None):
 
     try:
         with TemporaryDirectory(prefix="invariant-native-assembler-") as folder:
-            image = assemble(source, clang, Path(folder))
+            temporary = Path(folder)
+            if with_include:
+                wrapper = temporary / source.name
+                wrapper.write_text(
+                    f'.equ INVARIANT_NATIVE_INCLUDE, 1\n.include "language/{source.name}"\n',
+                    encoding="ascii",
+                )
+                source = wrapper
+            image = assemble(source, clang, temporary)
         header_size = HEADER.size if data_pages is None else IVX2_HEADER.size
         image_limit = IMAGE_LIMIT if data_pages is None else IVX2_IMAGE_LIMIT
+        if supports_include and not with_include:
+            image_limit = 2 * IMAGE_LIMIT
         if not header_size < len(image) <= image_limit:
             raise ValueError(f"native tool image must contain code and fit within {image_limit} bytes")
         magic, version, size, entry = HEADER.unpack_from(image)
