@@ -2,7 +2,7 @@
 .text
 
 .equ NC_PAGE_BYTES, 4096
-.equ NC_DATA_PAGES, 3
+.equ NC_DATA_PAGES, 5
 .equ NC_SOURCE, 0x40004000
 .equ NC_SOURCE_BYTES, NC_PAGE_BYTES
 .equ NC_OUTPUT, NC_SOURCE + NC_PAGE_BYTES
@@ -39,6 +39,7 @@
 .if NC_NEST_MAX * (NC_IF_WORKSPACE + 48) + 256 > NC_PAGE_BYTES
     .error "native compiler stack reservation exceeds one task page"
 .endif
+.include "language/native-compile-functions-layout.inc"
 
 .macro nc_require word, on_error
     lea rdx, [rip + nc_text_\word]
@@ -84,28 +85,23 @@ nc_main:
     jnz .Lnc_bad
 
 .Lnc_compile:
-    mov qword ptr [r12 + NC_DEPTH], 0
-    mov qword ptr [r12 + NC_LOCALS], 0
-    mov byte ptr [r12 + NC_EXITED], 0
     mov qword ptr [r12 + NC_TRAP], 0
-    mov qword ptr [r12 + NC_PROLOGUE], 0
+    mov dword ptr [r12 + NC_FN_CALL_TOTAL], 0
     mov r13d, NC_SOURCE
     mov r15d, NC_OUTPUT + NC_HEADER_BYTES
-    call nc_preamble
+    call nc_fn_inventory
     jc .Lnc_bad
-
-    mov r13d, NC_SOURCE
-    nc_require task, .Lnc_bad
-    nc_require status, .Lnc_bad
-    nc_require open, .Lnc_bad
-    xor ecx, ecx
-    call nc_parse_block
+    call nc_emit_handles
+    lea rbx, [r12 + NC_FN_TABLE]
+    mov ebp, [r12 + NC_FN_TOTAL]
+.Lnc_routine:
+    call nc_compile_routine
     jc .Lnc_bad
-    cmp byte ptr [r12 + NC_EXITED], 1
-    jne .Lnc_bad
-    call nc_lex
-    cmp rdi, rsi
-    jne .Lnc_bad
+    add rbx, NC_FN_STRIDE
+    dec ebp
+    jnz .Lnc_routine
+    call nc_fn_check_graph
+    jc .Lnc_bad
     call nc_finish
     jc .Lnc_bad
 
@@ -147,83 +143,20 @@ nc_reserve:
     stc
     ret
 
-# Pre-scan for launch-handle use and potential local declarations. Skip
-# names after named operations because words in that position are contextual.
-nc_preamble:
-    push rbx
-    xor ebx, ebx
-.Lpreamble_token:
-    call nc_lex
-    mov rax, rsi
-    sub rax, rdi
-    jz .Lpreamble_emit
-    cmp eax, 3
-    je .Lpreamble_named
-    cmp eax, 10
-    je .Lpreamble_input
-    cmp eax, 12
-    je .Lpreamble_output
-    jmp .Lpreamble_token
-.Lpreamble_named:
-    movzx edx, word ptr [rdi]
-    movzx eax, byte ptr [rdi + 2]
-    shl eax, 16
-    or edx, eax
-    cmp edx, 0x74656c  # let
-    je .Lpreamble_declaration
-    cmp edx, 0x726176  # var
-    je .Lpreamble_declaration
-    cmp edx, 0x746567  # get
-    je .Lpreamble_skip
-    cmp edx, 0x746573  # set
-    jne .Lpreamble_token
-    jmp .Lpreamble_skip
-.Lpreamble_declaration:
-    or ebx, 1
-.Lpreamble_skip:
-    call nc_lex
-    jmp .Lpreamble_token
-.Lpreamble_input:
-    mov rax, 0x65725f7475706e69  # input_re
-    cmp [rdi], rax
-    jne .Lpreamble_token
-    cmp word ptr [rdi + 8], 0x6461  # ad
-    jne .Lpreamble_token
-    or ebx, 2
-    jmp .Lpreamble_token
-.Lpreamble_output:
-    mov rax, 0x775f74757074756f  # output_w
-    cmp [rdi], rax
-    jne .Lpreamble_token
-    cmp dword ptr [rdi + 8], 0x65746972  # rite
-    jne .Lpreamble_token
-    or ebx, 4
-    jmp .Lpreamble_token
-
-.Lpreamble_emit:
-    test ebx, 2
-    jz .Lpreamble_save_output
+# Run once before the task body. All routines share the launch handles.
+nc_emit_handles:
+    test byte ptr [r12 + NC_FN_IO_FLAGS], 2
+    jz .Lhandles_save_output
     mov word ptr [r15], 0x8949
     mov byte ptr [r15 + 2], 0xff  # mov r15, rdi
     add r15, 3
-.Lpreamble_save_output:
-    test ebx, 4
-    jz .Lpreamble_frame
+.Lhandles_save_output:
+    test byte ptr [r12 + NC_FN_IO_FLAGS], 4
+    jz .Lhandles_done
     mov word ptr [r15], 0x8949
     mov byte ptr [r15 + 2], 0xf6  # mov r14, rsi
     add r15, 3
-.Lpreamble_frame:
-    test ebx, 1
-    jz .Lpreamble_done
-    mov dword ptr [r15], 0x48e58948
-    mov word ptr [r15 + 4], 0xec81
-    mov dword ptr [r15 + 6], 0
-    lea rax, [r15 + 6]
-    mov [r12 + NC_PROLOGUE], rax
-    add r15, 10
-.Lpreamble_done:
-    clc
-    pop rbx
+.Lhandles_done:
     ret
 
 # RDX/ECX supplies an expected token and its length.
@@ -279,6 +212,11 @@ nc_parse_block:
     setz cl
     call nc_emit
     jc .Lparse_bad
+    mov rax, [r12 + NC_FN_CURRENT]
+    mov dx, [r12 + NC_DEPTH]
+    cmp dx, [rax + NC_FN_PEAK]
+    jbe .Lparse_next
+    mov [rax + NC_FN_PEAK], dx
     jmp .Lparse_next
 .Lparse_if:
     cmp ebx, NC_NEST_MAX
@@ -501,4 +439,7 @@ nc_text_do_end:
 
 .include "language/native-compile-lex.inc"
 .include "language/native-compile-emit.inc"
+.include "language/native-compile-functions-scan.inc"
+.include "language/native-compile-functions-emit.inc"
+.include "language/native-compile-functions-driver.inc"
 nc_image_end:

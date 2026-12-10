@@ -1,17 +1,11 @@
-task status {
+fn copy_uppercase -> status {
     0 0 data_size input_read let length
     0 var cursor
-    0 var byte
     1 var result
 
     get length 0 ge if {
         while { get cursor get length lt } do {
-            get cursor load8 set byte
-            get byte 97 ge if {
-                get byte 122 le if {
-                    get cursor get byte 32 sub store8
-                } else {}
-            } else {}
+            get cursor get cursor load8 call uppercase_byte store8
             get cursor 1 add set cursor
         }
         0 get length output_write get length eq if {
@@ -21,5 +15,19 @@ task status {
         }
     } else {}
 
-    get result to_status exit
+    get result to_status return
+}
+
+fn uppercase_byte i64 -> i64 {
+    let byte
+    get byte 97 ge if {
+        get byte 122 le if {
+            get byte 32 sub
+        } else { get byte }
+    } else { get byte }
+    return
+}
+
+task status {
+    call copy_uppercase exit
 }

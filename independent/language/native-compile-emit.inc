@@ -1,5 +1,7 @@
 .equ NC_EMIT_LOCAL, 255
 .equ NC_EMIT_EXIT, 254
+.equ NC_EMIT_CALL, 253
+.equ NC_EMIT_RETURN, 252
 
 # RDI/RSI identify the operation token, ECX is nonzero in the outer body.
 # Update the operand types and emit native instructions, or set carry.
@@ -55,6 +57,10 @@ nc_emit:
     je .Lemit_local
     cmp ecx, NC_EMIT_EXIT
     je .Lemit_exit
+    cmp ecx, NC_EMIT_CALL
+    je .Lemit_call
+    cmp ecx, NC_EMIT_RETURN
+    je .Lemit_function_return
     mov rdx, [r12 + NC_DEPTH]
     cmp rdx, rcx
     jb .Lemit_bad
@@ -79,6 +85,9 @@ nc_emit:
 .Lemit_exit:
     test ebp, ebp
     jz .Lemit_bad
+    lea rax, [r12 + NC_FN_TABLE]
+    cmp [r12 + NC_FN_CURRENT], rax
+    jne .Lemit_bad
     cmp qword ptr [r12 + NC_DEPTH], 1
     jne .Lemit_bad
     cmp byte ptr [r12 + NC_TYPES], 3
@@ -109,6 +118,15 @@ nc_emit:
     mov r15, rsi
     jmp .Lemit_ok
 
+.Lemit_call:
+    call nc_fn_emit_call
+    jc .Lemit_bad
+    jmp .Lemit_ok
+.Lemit_function_return:
+    mov ecx, ebp
+    call nc_fn_emit_return
+    jc .Lemit_bad
+    jmp .Lemit_ok
 .Lemit_local:
     mov rdi, r10
     mov rsi, r11
@@ -147,8 +165,7 @@ nc_add_trap:
     mov [r12 + NC_TRAP], rdi
     ret
 
-# Append the overflow/status trap used by the hosted compiler and fix up
-# the rel32 chain and the optional private stack frame.
+# Append the shared overflow/status trap and fix up its rel32 chain.
 nc_finish:
     lea rax, [r15 + 14]
     cmp rax, NC_OUTPUT_END
@@ -162,7 +179,7 @@ nc_finish:
     mov rdx, [r12 + NC_TRAP]
 .Lfinish_fixup:
     test rdx, rdx
-    jz .Lfinish_frame
+    jz .Lfinish_ok
     mov ecx, [rdx]
     mov r8d, eax
     sub r8d, edx
@@ -170,18 +187,22 @@ nc_finish:
     mov [rdx], r8d
     mov edx, ecx
     jmp .Lfinish_fixup
-.Lfinish_frame:
-    mov rdi, [r12 + NC_PROLOGUE]
-    test rdi, rdi
-    jz .Lfinish_ok
-    mov eax, [r12 + NC_LOCALS]
-    shl eax, 3
-    mov [rdi], eax
 .Lfinish_ok:
     clc
     ret
 .Lfinish_bad:
     stc
+    ret
+
+# Finalize the optional private stack frame of the current routine.
+nc_finish_frame:
+    mov rdi, [r12 + NC_PROLOGUE]
+    test rdi, rdi
+    jz .Lframe_done
+    mov eax, [r12 + NC_LOCALS]
+    shl eax, 3
+    mov [rdi], eax
+.Lframe_done:
     ret
 
 # Each row contains a word, typed stack effect and code template. Trap
@@ -219,6 +240,8 @@ nc_operations:
     nc_opcode get, NC_EMIT_LOCAL, 0, 0, 0
     nc_opcode var, NC_EMIT_LOCAL, 0, 0, 0
     nc_opcode set, NC_EMIT_LOCAL, 0, 0, 0
+    nc_opcode call, NC_EMIT_CALL, 0, 0, 0
+    nc_opcode return, NC_EMIT_RETURN, 0, 0, 0
     .byte 0
 .purgem nc_opcode
 
