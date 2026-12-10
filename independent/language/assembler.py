@@ -32,6 +32,11 @@ STRING_ESCAPE = re.compile(r"\\(.)")
 STRING_LITERAL = re.compile(r'"((?:\\[bfnrt"\\]|[\x20-\x21\x23-\x5b\x5d-\x7e])*)"')
 INCLUDE_DIRECTIVE = re.compile(r"\.include(?:[ \t]|$)", re.IGNORECASE | re.ASCII)
 INCLUDE_LITERAL = re.compile(r'\.include[ \t]+"([^"\\]+)"', re.IGNORECASE | re.ASCII)
+MACRO_PARAMETER = re.compile(r"\\([A-Za-z_][A-Za-z0-9_]*)")
+MACRO_LIMIT = 8
+MACRO_ARGUMENT_LIMIT = 4
+MACRO_EXPANSION_LIMIT = 128
+MACRO_EXPANSION_BYTES = 512
 UNSIGNED_INTEGER = r"(?:0[xX][0-9a-fA-F]+|[0-9]+)"
 INTEGER = re.compile(r"[+-]?" + UNSIGNED_INTEGER)
 CONSTANT_ATOM = re.compile(UNSIGNED_INTEGER + "|" + LABEL.pattern)
@@ -449,6 +454,14 @@ def memory_immediate_instruction(op, memory, source, constants):
     return base_memory_encoding(address, memory, width, extension, opcode, constants), None, payload
 
 
+def indirect_call(operand, constants):
+    address, relative, width = qualified_memory(operand)
+    if relative or width != 64:
+        raise AssemblyError("indirect call requires qword memory with one base register")
+    # Near indirect CALL has a default 64-bit operand size.
+    return base_memory_encoding(address, operand, 32, 2, 0xff, constants, allow_index=False)
+
+
 def unary_instruction(op, operand, constants):
     extension = UNARY_OPS[op]
     return single_operand_group(operand, extension, 0xfe, 0xff, constants)
@@ -523,11 +536,15 @@ def rip_memory_encoding(width, reg_field, opcode, label, *, byte_registers=(), e
     return prefix + escape + bytes((opcode, modrm)), label
 
 
-def base_memory_encoding(address, memory, width, reg_field, opcode, constants, *, byte_registers=(), escape=b""):
+def base_memory_encoding(
+    address, memory, width, reg_field, opcode, constants, *, byte_registers=(), escape=b"", allow_index=True,
+):
     _, base_text, index_text, scale_text, sign, term = address.groups()
     # An unscaled name after the base can be an index or a displacement.
     if index_text in constants and scale_text is None and term is None:
         sign, term, index_text = "+", index_text, None
+    if index_text and not allow_index:
+        raise AssemblyError("indirect call requires qword memory with one base register")
     base_width, base = register(base_text)
     if base_width != 64:
         raise AssemblyError("memory base must be a 64-bit register")
@@ -601,6 +618,56 @@ def include_path(name):
         raise AssemblyError(str(error)) from error
 
 
+@dataclass(frozen=True)
+class AssemblyMacro:
+    parameters: tuple[str, ...]
+    body: tuple[str, ...]
+
+
+MACRO_INSTRUCTIONS = (set(REGISTER_OPS) | set(MEMORY_OPS) | set(STACK_OPS) | set(UNARY_OPS)
+                      | set(SHIFT_OPS) | set(EXTEND_OPS) | set(FIXED_OPS) | set(BRANCH_OPS) | {"int"})
+
+
+def read_macro(arguments, physical_lines, active):
+    words = WORD_BREAK.split(arguments, maxsplit=1)
+    name = words[0]
+    parameters = tuple(part.strip() for part in words[1].split(",")) if len(words) == 2 else ()
+    if active and (not SYMBOL.fullmatch(name) or len(parameters) > MACRO_ARGUMENT_LIMIT
+                   or len(set(parameters)) != len(parameters) or not all(map(SYMBOL.fullmatch, parameters))):
+        raise AssemblyError(".macro expects a name and up to four unique parameter names")
+    body = []
+    for _, physical in physical_lines:
+        text = strip_comment(physical[0].rstrip("\r\n"))
+        op = WORD_BREAK.split(text, maxsplit=1)[0].lower()
+        if op == ".endm":
+            if text.lower() != ".endm":
+                raise AssemblyError(".endm expects no arguments")
+            return name, AssemblyMacro(parameters, tuple(body))
+        if op == ".macro":
+            raise AssemblyError("nested .macro definitions are unsupported")
+        if active and text:
+            if op not in MACRO_INSTRUCTIONS:
+                raise AssemblyError("macro bodies accept supported instructions only")
+            parameters_used = MACRO_PARAMETER.findall(text)
+            if any(item not in parameters for item in parameters_used) or "\\" in MACRO_PARAMETER.sub("", text):
+                raise AssemblyError("unknown macro parameter")
+            body.append(text)
+    raise AssemblyError("missing .endm")
+
+
+def macro_expansion(name, arguments, macro):
+    operands = [part.strip() for part in arguments.split(",")] if arguments else []
+    if (len(operands) != len(macro.parameters)
+            or any(not SYMBOL.fullmatch(part) and not INTEGER.fullmatch(part) for part in operands)):
+        raise AssemblyError(f"{name} expects {len(macro.parameters)} literal arguments")
+    bindings = dict(zip(macro.parameters, operands))
+    lines = [MACRO_PARAMETER.sub(lambda match: bindings[match[1]], line) for line in macro.body]
+    length = sum(len(line) + 1 for line in lines)
+    if length > MACRO_EXPANSION_BYTES:
+        raise AssemblyError(f"macro expansion exceeds {MACRO_EXPANSION_BYTES} bytes")
+    return lines, length
+
+
 def assembly_lines(source, conditions, include_file, include_pack):
     bound_path = None
     bound_text = None
@@ -611,6 +678,8 @@ def assembly_lines(source, conditions, include_file, include_pack):
             raise AssemblyError(f"included source exceeds {SOURCE_LIMIT} characters")
     expanded_length = len(source)
     expansions = 0
+    macro_expansions = 0
+    macros = {}
     members = None
 
     def resolve(path, active):
@@ -637,12 +706,41 @@ def assembly_lines(source, conditions, include_file, include_pack):
         return members[path].decode("utf-8")
 
     def expand(current, active, outer_suffix=False):
-        nonlocal expanded_length, expansions
-        for line, physical in enumerate(PHYSICAL_LINE.finditer(current), 1):
+        nonlocal expanded_length, expansions, macro_expansions
+        physical_lines = enumerate(PHYSICAL_LINE.finditer(current), 1)
+        for line, physical in physical_lines:
             text = strip_comment(physical[0].rstrip("\r\n"))
             if not text:
                 continue
             location = f"{active[-1]}:{line}" if active else line
+            words = WORD_BREAK.split(text, maxsplit=1)
+            name = words[0]
+            arguments = words[1] if len(words) == 2 else ""
+            try:
+                if name.lower() == ".endm":
+                    raise AssemblyError(".endm without an opening macro")
+                if name.lower() == ".macro":
+                    macro_name, macro = read_macro(arguments, physical_lines, conditions.active)
+                    if conditions.active:
+                        if macro_name in macros or len(macros) == MACRO_LIMIT:
+                            raise AssemblyError("duplicate macro name or too many macros")
+                        macros[macro_name] = macro
+                    yield location, None
+                    continue
+                if name in macros and conditions.active:
+                    if macro_expansions == MACRO_EXPANSION_LIMIT:
+                        raise AssemblyError("too many macro expansions")
+                    lines, length = macro_expansion(name, arguments, macros[name])
+                    expanded_length += length - len(physical[0])
+                    if expanded_length > SOURCE_LIMIT:
+                        raise AssemblyError(f"expanded source exceeds {SOURCE_LIMIT} characters")
+                    macro_expansions += 1
+                    yield location, None
+                    for expanded in lines:
+                        yield location, expanded
+                    continue
+            except AssemblyError as error:
+                raise AssemblyError(f"{location}: {error}") from error
             if not INCLUDE_DIRECTIVE.match(text):
                 yield location, text
                 continue
@@ -1042,7 +1140,13 @@ def _assemble(source, relocatable, include_file, include_pack):
                     raise AssemblyError(f"{op} exceeds {SYMBOL_LIMIT} declarations")
                 declarations[name] = line
             else:
-                emit(op, operands, code, fixups, line, constants)
+                if op == "call" and any("[" in operand for operand in operands):
+                    if relocatable:
+                        raise AssemblyError("indirect call requires a standalone executable")
+                    require_operands(op, operands, 1)
+                    code.extend(indirect_call(operands[0], constants))
+                else:
+                    emit(op, operands, code, fixups, line, constants)
                 if header_size + len(code) > image_limit:
                     if data_pages is None:
                         raise AssemblyError(f"executable exceeds one {IMAGE_LIMIT}-byte page")

@@ -40,6 +40,7 @@ from native_alu_qemu import check_native_alu
 from native_assembler_qemu import check_native_assembler
 from native_assembler_v2_qemu import check_native_assembler_v2
 from native_assembler_v5_qemu import check_native_assembler_v5
+from native_boot_macro_qemu import check_native_boot_macro
 from native_compiler_qemu import check_native_compiler
 from native_conditionals_qemu import check_native_conditionals
 from native_constants_qemu import check_native_constants
@@ -749,6 +750,8 @@ def main():
                                       clang, args.timeout, args.evidence_dir)
             check_native_logic(configuration, scratch / "native-logic", console_image,
                                clang, args.timeout, args.evidence_dir)
+            check_native_boot_macro(configuration, scratch / "native-boot-macro", console_image,
+                                    clang, args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_memory(configuration, scratch / "native-memory", console_image,

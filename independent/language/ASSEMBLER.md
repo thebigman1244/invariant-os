@@ -416,6 +416,30 @@ with a fresh export path. Enter `grant /notes`, then
 `run assembler.ivx profile.asm /notes/active.ivx selection.pack` and
 `run /notes/active.ivx`. The result returns status 73.
 
+### Assembly macros and indirect calls
+
+The hosted assembler and the guest tool built with `--with-include` accept
+`.macro NAME` and `.endm` around a block of instructions. Define a macro
+before the first use. Declare up to four comma-separated parameter names and
+write `\parameter` in the body where an argument belongs. Invoke the macro on
+its own line with comma-separated register names, symbols, or integer literals.
+The assembler matches macro and parameter names case-sensitively.
+
+The assembler accepts up to eight definitions, 128 expansions, and 512 bytes
+per expansion. A body can use supported instructions. Labels, directives,
+nested definitions, and macro invocations inside the body are outside this
+subset. Use a separate line for any label before a macro invocation.
+
+Standalone IVX1 and IVX2 can use a near indirect `call qword ptr [base + offset]`
+with a 64-bit base and an optional signed numeric or `.equ` displacement.
+IVXO continues to use its existing direct calls and relocations.
+
+The QEMU bundle ships `build/examples/native-assembler-boot-macro-seed.raw`.
+Boot it with a fresh export path, enter `grant /notes`, and run
+`run assembler.ivx boot-macro.asm /notes/boot-macro.ivx`. Then enter
+`run /notes/boot-macro.ivx` for status 73. The example uses the original
+UEFI `checked_call` macro with simulated method tables in guest memory.
+
 ### Memory operands
 
 Write a 64-bit base register in brackets. You can add a 64-bit index

@@ -40,6 +40,35 @@ native_encode:
     je .Lencode_increment
     ja .Lencode_pair
 
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp r13b, 0xe8
+    jne .Lencode_direct_branch
+    mov rdi, r14
+    mov rsi, r15
+    call native_label
+    jc .Lencode_indirect_call
+    cmp rax, rsi
+    je .Lencode_direct_branch
+.Lencode_indirect_call:
+    cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OBJECT_CODE
+    je .Lencode_bad
+    call native_memory
+    jc .Lencode_bad
+    cmp ecx, 64
+    jne .Lencode_bad
+    test eax, NAS_MEM_HAS_INDEX | NAS_MEM_RIP
+    jnz .Lencode_bad
+    # A near indirect call defaults to 64 bits. Only address extension needs REX.
+    mov r12d, 2
+    mov r13d, 0xff
+    xor ecx, ecx
+    jmp .Lencode_memory
+.Lencode_direct_branch:
+    cmp r13b, 0xe8
+    jne .Lencode_branch_opcode
+    mov ecx, 4
+.Lencode_branch_opcode:
+.endif
     mov byte ptr [rbx], r13b
     inc rbx
     cmp ecx, 5

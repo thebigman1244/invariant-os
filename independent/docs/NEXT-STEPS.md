@@ -97,9 +97,11 @@ granted, pathname-matched file or expand multiple and nested dependencies
 from an explicitly granted source pack. It resolves only active includes
 and carries configuration constants across their boundaries. The optional
 guest tool also supports nested conditions, logical profile definitions,
-and assembly-time assertions. Building the full boot and kernel sources
-still requires alignment and macro directives, more instruction forms,
-and support for privileged instructions. Several individual system sources
+and bounded instruction macros. The original UEFI `checked_call` macro and
+standalone indirect calls assemble and run against a simulated method table.
+Building the full boot and kernel sources still requires alignment, more
+macro and repetition forms, extra operand forms, and privileged instructions.
+Several individual system sources
 exceed 16 KiB, so building them in the guest also requires larger or
 streamed inputs, or smaller translation units.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
