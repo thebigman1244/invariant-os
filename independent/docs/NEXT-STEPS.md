@@ -122,8 +122,9 @@ serial routines as separate objects, creates a module archive, and links
 a four-module IVK1 probe. It can publish a five-member archive at the
 64 KiB V6 file limit. IVKO V2 supports the relocations needed by
 `kernel/launch.inc`, including imported symbol differences for image
-offsets and sizes. The default allow and deny catalog probes now include
-the guest-built process probe and init services. The full kernel still
+offsets and sizes. The default allow and deny catalog probes now compile
+and pack their IVX1 inputs in V6 before assembling and linking the original
+process probe and init services. The full kernel still
 needs guest-produced privileged process, memory, and scheduler modules,
 along with the bootstrap that connects them.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1

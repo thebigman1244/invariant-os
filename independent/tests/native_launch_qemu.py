@@ -11,6 +11,7 @@ from directory_volume import create_volume as create_directory_volume
 from directory_volume import recover_volume
 from disk import write_disk
 from mkkernelpack import kernel_source_pack
+from native_assembler_qemu import exit_status
 from native_ivkb_qemu import verify_serial
 from native_ivko_qemu import NOTE_DIRECTORY, PRIOR, build_tools, file, run, v6_session, verify_unit
 from run_qemu import EXPORT_EXIT_STATUS, ROOT, command
@@ -45,6 +46,7 @@ SOURCE_FILES = (
 )
 ARCHIVES = ("pair", "trio", "quad", "modules")
 SERVICE_NAMES = ("init", "receiver", "sender", "fault_service")
+IVX_INPUTS = ("status", "overflow")
 COFF_SYMBOL = Struct("<8sIhHBB")
 PROBE_FAILURE = b"INV launch IVKO v2: admission probe failed"
 
@@ -89,7 +91,7 @@ def profile_source(deny):
 
 
 def probe_pack(deny, success):
-    files = decode_include_pack(kernel_source_pack(full_serial=True))
+    files = decode_include_pack(kernel_source_pack(full_serial=True, empty_ivx=True))
     files.update({
         "/kernel/launch.inc": (ROOT / "kernel/launch.inc").read_bytes(),
         "/kernel/launch-probe-profile.inc": profile_source(deny),
@@ -109,6 +111,22 @@ def init_pack(deny):
         "/kernel/launch-probe-profile.inc": profile_source(deny),
         "/userland/init.inc": (ROOT / "userland/init.inc").read_bytes(),
     })
+
+
+def verify_generated_inputs(seed, artifacts):
+    expected = decode_include_pack(seed)
+    for name, pack_name in zip(IVX_INPUTS, ("first.pack", "complete.pack"), strict=True):
+        filename = f"{name}.ivx"
+        slot = f"/{filename}"
+        if expected[slot]:
+            raise RuntimeError(f"the source pack seeded a compiled {filename}")
+        payload = artifacts[filename]
+        source = (ROOT / "userland" / f"{name}.iv").read_text(encoding="utf-8")
+        if payload != compile_source(source):
+            raise RuntimeError(f"the guest compiler did not reproduce {filename}")
+        expected[slot] = payload
+        if artifacts[pack_name] != encode_include_pack(expected):
+            raise RuntimeError(f"native pack publication changed data outside {slot}")
 
 
 def verify_catalog(bootstrap, bootstrap_symbols, head, archive, linked, spans):
@@ -235,7 +253,7 @@ def boot_services(configuration, scratch, clang, efi, timeout, deny, spans, iden
 def check_profile(configuration, scratch, console, clang, timeout, evidence, efi, tools, *,
                   deny, run_guest, verify_output):
     scratch.mkdir()
-    assembler, linker, bundler = tools
+    assembler, linker, bundler, compiler, packer = tools
     profile = "deny" if deny else "allow"
     success = f"INV launch IVKO v2: source-built catalog and {profile} profile passed".encode("ascii")
     bootstrap = assemble_kernel(clang, scratch, deny_volume_exec=deny)
@@ -247,19 +265,34 @@ def check_profile(configuration, scratch, console, clang, timeout, evidence, efi
         file(5, "linker.ivx", linker), file(6, "kernel.pack", pack), file(7, "init.pack", services),
         *(file(index, f"{name}.asm", (ROOT / "language/examples" / source).read_bytes())
           for index, (name, source) in enumerate(SOURCE_FILES, 8)),
+        file(14, "compiler.ivx", compiler), file(15, "pack-slot.ivx", packer),
+        *(file(index, f"{name}.iv", (ROOT / "userland" / f"{name}.iv").read_bytes())
+          for index, name in enumerate(IVX_INPUTS, 16)),
+        # A corrupt reserved header must be rejected after path and payload checks.
+        file(18, "bad.pack", pack[:10] + b"\x01" + pack[11:]),
     )
-    names = tuple(f"{name}.ivko" for name, _ in SOURCE_FILES)
-    names += (*(f"{name}.ivkb" for name in ARCHIVES), "kernel.bin")
-    outputs = tuple(file(index, name, PRIOR, parent=2) for index, name in enumerate(names, 14))
+    names = ("status.ivx", "overflow.ivx", "first.pack", "complete.pack",
+             *(f"{name}.ivko" for name, _ in SOURCE_FILES),
+             *(f"{name}.ivkb" for name in ARCHIVES), "kernel.bin")
+    outputs = tuple(file(index, name, PRIOR, parent=2) for index, name in enumerate(names, 19))
     chain = scratch / "chain"
     saved, trace = v6_session(configuration, chain, console, inputs + outputs, [
+        run("pack-slot", "kernel.pack", "/notes/first.pack", "/notes/status.ivx", status=1),
+        run("compiler", "status.iv", "/notes/status.ivx"),
+        (b"run /notes/status.ivx", exit_status(42)),
+        run("compiler", "overflow.iv", "/notes/overflow.ivx"),
+        (b"run /notes/overflow.ivx", exit_status(255)),
+        run("pack-slot", "bad.pack", "/notes/first.pack", "/notes/status.ivx", status=1),
+        run("pack-slot", "kernel.pack", "/notes/first.pack", "/notes/status.ivx"),
+        run("pack-slot", "/notes/first.pack", "/notes/complete.pack", "/notes/overflow.ivx"),
+        run("pack-slot", "/notes/complete.pack", "/notes/first.pack", "/notes/status.ivx", status=1),
         *(run("assembler", f"{name}.asm", f"/notes/{name}.ivko",
-               "init.pack" if name == "init" else "kernel.pack") for name, _ in SOURCE_FILES),
+               "init.pack" if name == "init" else "/notes/complete.pack") for name, _ in SOURCE_FILES),
         run("bundler", "/notes/unit.ivko", "/notes/pair.ivkb", "/notes/validator.ivko"),
         *(run("bundler", f"/notes/{left}.ivkb", f"/notes/{right}.ivkb", f"/notes/{member}.ivko")
           for left, right, member in zip(ARCHIVES[:-1], ARCHIVES[1:], ("serial", "process", "init"), strict=True)),
         run("linker", "/notes/head.ivko", "/notes/kernel.bin", "/notes/modules.ivkb"),
-    ], 12, timeout)
+    ], 16, timeout)
     artifacts = {name: saved.lookup(f"/notes/{name}").data for name in names}
     head, unit, validator, serial, process, init, archive, image = (
         artifacts[name] for name in ("head.ivko", "unit.ivko", "validator.ivko", "serial.ivko",
@@ -275,9 +308,11 @@ def check_profile(configuration, scratch, console, clang, timeout, evidence, efi
     counts = tuple(sum(fixup.kind == kind for fixup in launch.relocations) for kind in Kind)
     if launch.version != 2 or counts != (1, 16, 1):
         raise RuntimeError("the original catalog did not assemble as the expected 18 typed relocations")
-    verify_unit(validator, pack)
-    verify_serial(serial, pack)
-    spans, identity = program_spans(process, init, pack)
+    verify_generated_inputs(pack, artifacts)
+    complete = artifacts["complete.pack"]
+    verify_unit(validator, complete)
+    verify_serial(serial, complete)
+    spans, identity = program_spans(process, init, complete)
     verify_catalog(bootstrap, symbols, head, archive, image, spans)
     runtime_trace = boot_services(configuration, scratch / "services", clang, efi, timeout, deny,
                                   spans, identity, run_guest, verify_output)
@@ -299,11 +334,14 @@ def check_native_launch(configuration, scratch, console, clang, timeout, evidenc
         _, prior = recover_volume((scratch.parent / "native-boot/chain/export.raw").read_bytes())
         efi = prior.lookup("/notes/BOOTX64.EFI").data
     assembler, linker = build_tools(scratch / "tools", clang, timeout)
-    bundler = scratch / "tools/bundler.ivx"
-    subprocess.run([sys.executable, ROOT / "tools/build_native_kernel_bundler.py", bundler, "--clang", clang],
-                   check=True, timeout=timeout)
-    tools = (assembler, linker, bundler.read_bytes())
+    additional_tools = []
+    for name in ("kernel_bundler", "compiler", "pack_ivx_slot"):
+        output = scratch / "tools" / f"{name}.ivx"
+        subprocess.run([sys.executable, ROOT / "tools" / f"build_native_{name}.py", output, "--clang", clang],
+                       check=True, timeout=timeout)
+        additional_tools.append(output.read_bytes())
+    tools = (assembler, linker, *additional_tools)
     for deny in (False, True):
         check_profile(configuration, scratch / ("deny" if deny else "allow"), console, clang, timeout, evidence,
                       efi, tools, deny=deny, run_guest=run_guest, verify_output=verify_output)
-    print("PASS native V2 builds every launch catalog program and runs the process and init services under both volume policies", flush=True)
+    print("PASS V6 compiles and packs both IVX inputs, links every launch payload, and runs the original process and init services", flush=True)

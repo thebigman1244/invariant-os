@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "bdb55c791bad9f7058b648574204cf36ebc293ed",
+  "latest_verified_code_commit": "b658ffca2fe5776a8461363c1f790f3f89a1ee49",
   "status": "in_development",
-  "current_milestone": "source-built process and init service payloads in both native launch catalogs",
+  "current_milestone": "guest-native compilation and scoped IVX pack publication in both launch catalogs",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -223,7 +223,10 @@
     "the production launch catalog is assembled and linked in the guest and exercised in allow and deny profiles",
     "the native toolchain builds all five formerly imported process and service payloads from the canonical source",
     "both default policy catalogs build six objects, package five modules and publish the exact guest-linked IVK1",
-    "the production scheduler runs the exact guest-produced CPL3 process and init service bytes through eight supervision cycles"
+    "the production scheduler runs the exact guest-produced CPL3 process and init service bytes through eight supervision cycles",
+    "both native launch catalogs compile status and overflow from original Invariant source and build the exact IVX include pack inside V6",
+    "the V6 compiler publishes and runs an exact 4096-byte IVX1 and preserves it after rejected larger source and output",
+    "the native IVX slot writer publishes an exact 16384-byte canonical pack and rejects invalid bounds and paths without advancing generation"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -380,7 +383,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 132,
+    "integrated_pass_markers": 134,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -899,8 +902,8 @@
       "ready_to_run_volume_transcript": "native-compiler-example.txt",
       "suite_marker": "guest compilation matches hosted IVX1 through the 4096-byte limit, preserves output on rejection, and runs after cold boot",
       "ordinary_boot_artifacts_match_previous_checkpoint": true,
-      "native_tool_ivx2_bytes": 4696,
-      "native_tool_ivx2_sha256": "52406314256543a7f0c07738d63e08d41b9cab2691ca7c8ce2a678966fc43caf",
+      "native_tool_ivx2_bytes": 4825,
+      "native_tool_ivx2_sha256": "14370d21937f185e0521a9f2e8401704a1f907c6d92841e984a48d8dccad4e4e",
       "native_tool_data_pages": 5
     },
     "qemu_ivx2_data_pages": {
@@ -1558,7 +1561,7 @@
         },
         "trace.txt": {
           "bytes": 7514,
-          "sha256": "2c8497d90bbd89eeb8354736f51847ba092b95f39809f46d3f314c8efe39b630"
+          "sha256": "06841f6e13366eb2e09662232967b2cc75910506df4e42d42e9155b848d62e56"
         }
       },
       "generation_change": [
@@ -1613,7 +1616,7 @@
         },
         "trace.txt": {
           "bytes": 7250,
-          "sha256": "d62469acb198125de6fa2dec5836ad7113d61343b7e42702b1d66d28d467f5ac"
+          "sha256": "69933ba45c22a777f65fc30fa0272148b3864e69b53f2459325cde33b9fed13a"
         }
       },
       "generation_change": [
@@ -1672,28 +1675,44 @@
             "sha256": "238133b40a0f22941d5c7ad62ea1ab7b82deaec05435147f147c40207340da8b"
           },
           "pack": {
-            "bytes": 13971,
-            "sha256": "48d5e8ab89a6f2600c13eb3c5897d5857e73adce7940d0324678b23a824f315f"
+            "bytes": 13794,
+            "sha256": "83a0ab3b28195f81c3f1ff23cf41c362f83d0fda6bd99e09a1d364956b5fbb90"
           },
           "init.pack": {
             "bytes": 9231,
             "sha256": "1c41d35de23b87d6ce7f8bcc42a0022a86e0b28d21f4192b69d13e055aed21d1"
           },
           "trace.txt": {
-            "bytes": 4153,
-            "sha256": "4ba456955adc33b0086f1cceb6d609946a424dc0d1789c5e164279aca460d699"
+            "bytes": 4973,
+            "sha256": "814b791836c10d0c6c7095c726f255ba28a19cd9abe51cc96bcc8d3574ca371b"
           },
           "services.txt": {
             "bytes": 2439,
-            "sha256": "034c7bd8879d81c9be2d08909a2b50810018d4ff3eb3fb9b914373bb7a8cb001"
+            "sha256": "ea73e4cfb4bb19c8777faa17d618a3e92687ddf46cf7d152cb28eeb4ebffc21d"
           },
           "seed.raw": {
             "bytes": 2125312,
-            "sha256": "7f94fe340830da1d6f8401faa3df0eeb30f07b5689e0c5bdcba24d40c8ee1f95"
+            "sha256": "cef8349e463724af3362eb6ac7d2be1c14ae4f30e4d7870ae791246346863e0d"
           },
           "export.raw": {
             "bytes": 2125312,
-            "sha256": "3d955135645eceb2af5461fe9550facee0722947d62599f3d6cf8b9c9c30d7a4"
+            "sha256": "5edfddfe06b81038fdfd260c4bdae3696019b7e1cc10f8b9b3e6b700c6a56c1e"
+          },
+          "status.ivx": {
+            "bytes": 89,
+            "sha256": "1a979c126818a01633fc3f581f64c9e19a2edc7d5aaf35c3b79f2b339deb4bf8"
+          },
+          "overflow.ivx": {
+            "bytes": 88,
+            "sha256": "15d527082105be33ba794f05af99273fcc97f74a8a9833027a5509d864bb6c34"
+          },
+          "first.pack": {
+            "bytes": 13883,
+            "sha256": "0b68f9c23f53de02025f6c4943edf928913acd14ef17c32a6def8bee89c5293f"
+          },
+          "complete.pack": {
+            "bytes": 13971,
+            "sha256": "48d5e8ab89a6f2600c13eb3c5897d5857e73adce7940d0324678b23a824f315f"
           }
         },
         "deny": {
@@ -1742,34 +1761,50 @@
             "sha256": "7f55fccd86cda0ab760c638b8f406624d62681b591ccb7e4ae9ce69f9bb462ff"
           },
           "pack": {
-            "bytes": 13970,
-            "sha256": "3455436007edd54269c7abf8791b6889bd72e1e4093356333bdabded81734c84"
+            "bytes": 13793,
+            "sha256": "c051c715cad9b50495ffb7da6d9633f685f4011e839023ca71887ed443d584ce"
           },
           "init.pack": {
             "bytes": 9231,
             "sha256": "d3853f22417e9dd9118718cc381beec539c0d690bf0d3232d07b1d0dd1c82a0e"
           },
           "trace.txt": {
-            "bytes": 4151,
-            "sha256": "e4ef35ecbbfa91127c9fc5c86dc58004d1346319bd2d861480f024793458c6b2"
+            "bytes": 4971,
+            "sha256": "e2660c6947076429dc532906721f47e65a1b447d0d3129fd1ee7b80543180034"
           },
           "services.txt": {
             "bytes": 2439,
-            "sha256": "20feec918391f6bd2ab094fc606b87c23aa6d9797f7011cc4da03360ea00b92d"
+            "sha256": "ac350b71ab77dc92110f41b5d2a38af63b18f81f84356f0a7ce6e31ebadacf6d"
           },
           "seed.raw": {
             "bytes": 2125312,
-            "sha256": "d2e81e4ae7d3f949b1b69f5ced971d10af25ac16d5a862c353e203be269ed8bb"
+            "sha256": "c51ea4301de54cec3f5ec82a993945c322b49016360ea9753572ebebb7af7c63"
           },
           "export.raw": {
             "bytes": 2125312,
-            "sha256": "da9502abfe3a86ac706a7dc2cefdbfd385f1368299870cb21365240cf5d9a581"
+            "sha256": "76e1e108f9b11d527f8c9359913bbf553802401fcfa651c835b95dae9ae1c57a"
+          },
+          "status.ivx": {
+            "bytes": 89,
+            "sha256": "1a979c126818a01633fc3f581f64c9e19a2edc7d5aaf35c3b79f2b339deb4bf8"
+          },
+          "overflow.ivx": {
+            "bytes": 88,
+            "sha256": "15d527082105be33ba794f05af99273fcc97f74a8a9833027a5509d864bb6c34"
+          },
+          "first.pack": {
+            "bytes": 13882,
+            "sha256": "1ecea1ebe9c66650448979dfbfe90b9a798869b922cc178a76228ec630c625b5"
+          },
+          "complete.pack": {
+            "bytes": 13970,
+            "sha256": "3455436007edd54269c7abf8791b6889bd72e1e4093356333bdabded81734c84"
           }
         }
       },
       "generation_change": [
         1,
-        12
+        16
       ],
       "typed_relocations_per_profile": 18,
       "catalog_bytes": 288,
@@ -1779,7 +1814,61 @@
       "bootstrap_parity_sha256": "18ada9a6eb93766eba593d4534e49dd4638d853c93b76648888e12bcb068a147",
       "installed_disk_sha256": "ce618674d73da852241ce3a5dcf05c70687043b9116ec41d00ebdd3f19e60157",
       "installed_transcript": "native-launch-installed.txt",
-      "suite_marker": "native V2 builds every launch catalog program and runs the process and init services under both volume policies"
+      "suite_marker": "V6 compiles and packs both IVX inputs, links every launch payload, and runs the original process and init services"
+    },
+    "qemu_native_compiler_v6": {
+      "artifacts": {
+        "native-compiler-v6.ivx": {
+          "bytes": 4825,
+          "sha256": "14370d21937f185e0521a9f2e8401704a1f907c6d92841e984a48d8dccad4e4e"
+        },
+        "native-compiler-v6.txt": {
+          "bytes": 3048,
+          "sha256": "14b03ba4143b7724b98c9156526f03c0db3c49a0ab2bd8f59d7d3e5cef828d44"
+        },
+        "native-compiler-v6-program.ivx": {
+          "bytes": 4096,
+          "sha256": "9bec0be61247c715bddd7ac3b5a9d078ca27717d4c6cb6128c5ec71a891a26bb"
+        },
+        "native-compiler-v6-seed.raw": {
+          "bytes": 2125312,
+          "sha256": "9d58ffea037e55608cf4178833a7658b92df15279b0b0352e812f0efe5404125"
+        },
+        "native-compiler-v6-export.raw": {
+          "bytes": 2125312,
+          "sha256": "9b1c285d319c8cab9be215434436cbe387a7fd35660720aec33c8566216086c9"
+        }
+      },
+      "suite_marker": "native compiler publishes and runs an exact 4096-byte IVX1 on V6 and preserves it on rejection",
+      "generation_change": [
+        1,
+        2
+      ]
+    },
+    "qemu_native_pack_ivx_slot": {
+      "artifacts": {
+        "native-pack-ivx-slot-bounds.txt": {
+          "bytes": 3285,
+          "sha256": "7fb9e7eeee5c025fae53fe2131fc57233c021866926fda34ad1b254d44538699"
+        },
+        "native-pack-ivx-slot-bounds-seed.raw": {
+          "bytes": 2125312,
+          "sha256": "34976cbe9a81fd16fc28d84be0b82fc31265b2d8db29b448c0217cbfb4541b72"
+        },
+        "native-pack-ivx-slot-bounds-export.raw": {
+          "bytes": 2125312,
+          "sha256": "602ff159237a6d5040123563cfdc5d507adbce93a7970cc497fc325128ac8e08"
+        },
+        "native-pack-ivx-slot-max.pack": {
+          "bytes": 16384,
+          "sha256": "af21084717113aef1bf70d5593e4638e3fff93c23271f89722a785fc7e31b124"
+        }
+      },
+      "suite_marker": "native IVX slot packs exact 16 KiB and rejects invalid directory bounds and paths",
+      "generation_change": [
+        1,
+        2
+      ]
     }
   },
   "work_directory": "independent",

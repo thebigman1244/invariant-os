@@ -77,6 +77,11 @@ bootloader must separately authenticate the kernel bytes it transfers
 control to. Ordinary application approval keys grant authority only within
 the application launch policy.
 
+The native compiler and include-slot writer can now generate the
+validator's embedded programs in the same V6 build. Record the resolved
+pack alongside its compile inputs in build provenance. The authorization
+decision still applies to the final boot image and its policy.
+
 Kernel relocation records become executable addresses and catalog spans
 during linking. The final kernel signature must cover the resolved image
 and catalog together. A successful link exercises the format and bounds
