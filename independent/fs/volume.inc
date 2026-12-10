@@ -326,7 +326,8 @@ volume_read:
 
 # RDI is a directory index, RSI trusted output, RDX its byte capacity.
 # An insufficient capacity leaves the mount valid. A failed data check
-# invalidates it. Only checked logical bytes are copied to the caller.
+# invalidates it. Only checked logical bytes are copied to another buffer.
+# A caller using VFS_IO_BUFFER directly may consume it only on success.
 volume_read_index:
     push rbx
     push rbp
@@ -355,40 +356,23 @@ volume_read_index:
     jz .Lvolume_read_empty
     test r13, r13
     jz .Lvolume_read_bad
-    cmp ebp, VOLUME_SECTOR_BYTES
-    jbe .Lvolume_read_typed_small
 
-    call vm_zero_frame
-    jc .Lvolume_read_bad
-    mov r15, rax
+    lea r15, [rbx + VFS_IO_BUFFER]
     mov rdi, [r14 + VOLUME_LBA_FIELD]
     add rdi, [rbx + VOLUME_BASE]
     mov rsi, r15
     lea edx, [rbp + VOLUME_SECTOR_BYTES - 1]
     shr edx, 9
     call volume_read_sector_run
-    jc .Lvolume_read_typed_reject
+    jc .Lvolume_read_invalidate
     mov rdi, r14
     mov rsi, r15
     call volume_check_typed_extent
-    jc .Lvolume_read_typed_reject
-    mov rdi, r13
+    jc .Lvolume_read_invalidate
+    cmp r13, r15
+    je .Lvolume_read_success
     mov rsi, r15
-    mov ecx, ebp
-    rep movsb
-    mov rdi, r15
-    call frame_free
-    jc .Lvolume_read_bad
-    jmp .Lvolume_read_success
-
-.Lvolume_read_typed_small:
-    call .Lvolume_read_cached_sector
-    jc .Lvolume_read_invalidate
-    mov rdi, r14
-    lea rsi, [rbx + VOLUME_BUFFER]
-    call volume_check_typed_extent
-    jc .Lvolume_read_invalidate
-    jmp .Lvolume_read_copy_cached
+    jmp .Lvolume_read_copy
 .Lvolume_read_flat:
     test r13, r13
     jz .Lvolume_read_bad
@@ -399,9 +383,9 @@ volume_read_index:
     call volume_crc32
     cmp eax, [r14 + VOLUME_CRC_FIELD]
     jne .Lvolume_read_invalidate
-.Lvolume_read_copy_cached:
-    mov rdi, r13
     lea rsi, [rbx + VOLUME_BUFFER]
+.Lvolume_read_copy:
+    mov rdi, r13
     mov ecx, ebp
     rep movsb
 .Lvolume_read_success:
@@ -410,9 +394,6 @@ volume_read_index:
     clc
     jmp .Lvolume_read_done
 
-.Lvolume_read_typed_reject:
-    mov rdi, r15
-    call frame_free
 .Lvolume_read_invalidate:
     call volume_unpublish
 .Lvolume_read_bad:
@@ -436,7 +417,7 @@ volume_read_index:
 volume_read_sector_run:
     test rdx, rdx
     jz .Lvolume_run_bad
-    cmp rdx, VOLUME_TYPED_DATA_SECTORS
+    cmp rdx, VOLUME_TYPED_V4_FILE_BYTES / VOLUME_SECTOR_BYTES
     ja .Lvolume_run_bad
     push r13
     push r14

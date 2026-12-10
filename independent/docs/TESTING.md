@@ -40,6 +40,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | State rename and remove | Read-only and protected-name denial, existing destination preservation, authorized rename and removal, and committed state after reboot |
 | Typed directory volume | Latest valid generation, fallback from invalid typed metadata, duplicate-generation rejection, legacy root-file visibility, empty file EOF, and denied writes |
 | Multi-sector typed files | Full read and launch, scoped copy, replace, rename and remove, contiguous capacity, cold boot, and fallback from invalid extents |
+| Two-page IVX2 | Cross-page instructions and calls, execute and write protection, scoped reads, 8,192-byte V4 copy, and read-only reboot |
 | Expanded V4 volume | Full 64-sector data budget, detached and installed export, native installation, and upper-sector corruption fallback |
 | Typed paths | Root and nested directory listings, absolute reads, read-only editor open, malformed path errors, and paths beyond the legacy flat-name limit |
 | Typed directory creation | Root and nested creation, missing or non-directory parent, sibling collisions, read-only denial, export and cold reboot, and interruption without export |
@@ -70,7 +71,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 104 host unit tests
-and 94 verification pass markers at code commit `39eef1d`. The markers cover
+and 95 verification pass markers at code commit `87d9a4f`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -171,6 +172,27 @@ whose drawing buffer is on its second data page. The deny-volume-execution
 profile rejects the IVX2 compiler and preserves the source volume. The
 transcripts are `task-data-v2.txt`, `desktop-ivx2.txt`, and
 `native-compiler-denied.txt`.
+
+A separate V4 fixture admits an exact 8,192-byte IVX2 that enters in the
+second page, executes an instruction across the page boundary, and reads
+the final bytes. The fixture verifies read-execute code, non-executable
+data, and launch rejection for a bad entry and a 4,097-byte IVX1. It also
+reads both halves of an 8,192-byte document through the scoped source
+handle, checks EOF, and verifies exact console copy after cold boot. The
+editor rejects the oversized document without changing it. A V3 fixture
+continues to launch an exact 4,096-byte IVX1. A standalone installed disk
+also launches the two-page program. The deny-volume build refuses it
+and leaves the exported generation unchanged. The transcripts are
+`wide-volume.txt`, `wide-volume-installed.txt`, and
+`wide-volume-denied.txt`.
+
+The QEMU bundle includes the preformatted V4 fixture. Run this from
+`independent/` and then enter `run wide.ivx /notes/wide.txt`. It exits with
+status `0x0049`.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/wide-volume.raw
+```
 
 The editor suite checks undo after append, replacement, and deletion. A
 failed line command and a rejected empty-file save preserve the pending

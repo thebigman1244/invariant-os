@@ -50,11 +50,11 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 26, typed directory entry | RDI absolute directory path pointer, RSI byte count from 1 to 256, RDX zero-based child index, R10 output pointer for 33 bytes | One for an entry, zero at end, or a negative error |
 | 27, create typed directory | RDI absolute path pointer, RSI byte count from 2 to 256 | Zero or a negative error |
 | 28, create empty typed file | RDI canonical absolute path pointer, RSI byte count | Zero for a new direct regular-file child of the writable directory, or a negative error |
-| 30, copy typed file | RDI owned source read handle, RSI destination path pointer, RDX destination byte count | Bytes committed (0–4,096), or a negative error |
+| 30, copy typed file | RDI owned source read handle, RSI destination path pointer, RDX destination byte count | Bytes committed (0–4,096 on V3 or 0–8,192 on V4), or a negative error |
 | 35, select typed writable directory | RDI canonical absolute directory path pointer, RSI byte count | Zero or a negative error |
-| 39, launch with source | RDI owned read handle for IVX1, RSI distinct owned read handle for the source | Child PID or a negative error. Available to console init. |
-| 40, launch with source and output | RDI owned read handle for IVX1, RSI distinct owned read handle for the source, RDX distinct owned typed replacement handle for the output | Child PID or a negative error. Available to console init. |
-| 41, launch with two sources and output | RDI owned read handle for IVX1, RSI owned read handle for first source, RDX owned typed replacement handle, R10 owned read handle for second source | Child PID or a negative error. Available to console init. The four handles must be distinct. |
+| 39, launch with source | RDI owned read handle for an executable, RSI distinct owned read handle for the source | Child PID or a negative error. Available to console init. |
+| 40, launch with source and output | RDI owned read handle for an executable, RSI distinct owned read handle for the source, RDX distinct owned typed replacement handle for the output | Child PID or a negative error. Available to console init. |
+| 41, launch with two sources and output | RDI owned read handle for an executable, RSI owned read handle for first source, RDX owned typed replacement handle, R10 owned read handle for second source | Child PID or a negative error. Available to console init. The four handles must be distinct. |
 
 On a successful syscall 39, the child starts with the source handle in
 RDI. The kernel transfers that handle to the child. Console init retains
@@ -117,8 +117,10 @@ transferred handle.
 
 Path reads can use the task's code, stack, or data pages. Directory and
 bulk-read output must fit entirely within the writable stack page or one
-owned data page. A failed span check copies no bytes. File data is
-verified against its CRC before read or launch.
+owned data page. Read larger files with successive offsets. A failed span
+check copies no bytes. File data is verified against its CRC before read or
+launch. Whole-file copy can preserve an existing 8 KiB V4 file. Typed
+replacement from a user buffer still accepts up to 4 KiB.
 
 Init looks for the optional `service.ivx` and waits for its child. To try the
 same program used by the VM test, run these from `independent/` after building:
@@ -130,10 +132,11 @@ python3 tools/run_qemu.py --volume build/root.img
 ```
 
 The program exits with status 73, recorded as hex `49` in the serial log.
-Flat volumes hold executables up to 512 bytes. Typed volumes can hold an
-executable image up to 4,096 bytes, including its IVX1 header.
-The scheduler maps private code, stack, and a writable non-executable data
-page for the child. It starts without VFS or IPC capability. The driver
+Flat volumes hold executables up to 512 bytes. V3 files and IVX1
+executables are limited to 4,096 bytes. A V4 volume can hold an IVX2
+executable of up to 8,192 bytes, including its header. The scheduler
+maps private code, a guarded stack, and writable non-executable data
+pages for the child. It starts without VFS or IPC capability. The driver
 supports sector writes and flushes. Standalone format-1 volumes support
 read operations only.
 

@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "39eef1da6ed063c5eb5ce598634290ca223f8136",
+  "latest_verified_code_commit": "87d9a4f71c6ad4f1b7cf59fa615cd7c8118fee09",
   "status": "in_development",
-  "current_milestone": "private data page requests and full-page guest compilation",
+  "current_milestone": "8 KiB V4 files and two-page native executables",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -104,7 +104,10 @@
     "the guest compiles and runs an uppercase file copy through scoped grants for the bundled sample and a full 4 KiB data page",
     "IVX2 volume images declare one to five zeroed private NX data pages without acquiring built-in roles or file rights",
     "QEMU verified partial page counts, legacy IVX1 bounds, header rejection, and usable desktop surfaces from a second IVX2 data page",
-    "guest-native compilation accepts 4096-byte source and produces a byte-identical 4096-byte hosted IVX1 image that runs after cold boot"
+    "guest-native compilation accepts 4096-byte source and produces a byte-identical 4096-byte hosted IVX1 image that runs after cold boot",
+    "V4 accepts 8192-byte files while the V3 file and IVX1 executable limits remain 4096 bytes",
+    "QEMU verifies a two-page IVX2 executable crossing its code-page seam, rejecting a write to its last page, and rejecting instruction fetch from writable data",
+    "QEMU verifies exact two-page V4 reads and scoped copy across cold boot, with oversized editor refusal and stock volume-policy denial"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -141,7 +144,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 104,
+    "host_unit_tests": 108,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -208,9 +211,9 @@
       "volume-user-write"
     ],
     "clean_build_artifact_sha256": {
-      "BOOTX64.EFI": "8966ea491b3775cc550a99ade0d659357a4830e405790bc2e2a1918bc00e71b6",
-      "KERNEL.BIN": "8ff6bebec09ef81cbcd6e257da120f41c41d4a72a9f0db04dd0d3be00ca8d9d6",
-      "invariant-os.img": "99adf2f1b7fd0f9e6d2874c4fcfde7933678c83fb12101cfc0a72c9f7ac26e75"
+      "BOOTX64.EFI": "6baf565fd8f74bef82262b6fbe91918aa399d91a286fbc988bc4d311f372c59a",
+      "KERNEL.BIN": "f6f7bc0815908e6b77eec651a6488f0eaefe8d05083cf384d068b4d64b742dab",
+      "invariant-os.img": "97fbcef27c88217da90dbf69f72806756ced8741a8c9ee590824ba8e4449f073"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.56,
@@ -261,7 +264,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 94,
+    "integrated_pass_markers": 95,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -572,7 +575,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "b71aa891e1742621b5c828f3d3e7b6fafb34ed9f2269c1c5c1e7fa3a0687201a",
+      "installed_image_sha256": "9d27d977422915592ed42040ea2f809dae6c4edf3c4abd44acacdae422db7efb",
       "framebuffer_pixels": [
         1280,
         800
@@ -795,6 +798,19 @@
       "desktop_transcript": "desktop-ivx2.txt",
       "build_denial_transcript": "native-compiler-denied.txt",
       "suite_marker": "IVX2 header admission, five private zeroed NX data pages, unchanged file rights, and IVX1 page boundary"
+    },
+    "qemu_wide_volume": {
+      "maximum_v4_file_bytes": 8192,
+      "maximum_v3_file_bytes": 4096,
+      "maximum_ivx2_code_bytes": 8192,
+      "maximum_ivx1_code_bytes": 4096,
+      "wide_demo_entry_offset": 4101,
+      "wide_demo_ivx2_sha256": "5e9d10389a7bc2860fa46f856574369eb4538255b2319ee807c6dcbb977c2bcc",
+      "wide_code_base": "0x40010000",
+      "copy_exported_generation": 2,
+      "transcript": "wide-volume.txt",
+      "installed_transcript": "wide-volume-installed.txt",
+      "build_denial_transcript": "wide-volume-denied.txt"
     }
   },
   "work_directory": "independent",

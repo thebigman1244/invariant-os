@@ -2,7 +2,8 @@
 
 Formats 3 and 4 store typed file and directory records with stable object
 IDs. V3 is the default. Opt-in V4 expands the shared data area from 4 KiB
-to 32 KiB. Both formats hold up to eight records and 4 KiB per file.
+to 32 KiB. Both formats hold up to eight records. V3 allows regular files
+up to 4 KiB, and V4 allows up to 8 KiB.
 The guest validates these volumes before init enumerates directories or
 opens regular files by absolute path, including empty files. Ordinary
 attachments are read-only. Console init can create directories when an
@@ -74,8 +75,8 @@ object ID. Placement within the table never determines object identity.
 | 53–63 | Zero |
 
 Directories and zero-length files have zeroes in the LBA, length, and CRC
-fields. A nonempty file holds 1–4,096 bytes in `ceil(length / 512)`
-contiguous sectors. Data may occupy logical LBAs 2–9 in V3 or 2–65 in V4.
+fields. A nonempty file holds up to 4,096 bytes in V3 or 8,192 bytes in
+V4. It occupies `ceil(length / 512)` contiguous sectors. Data may occupy logical LBAs 2–9 in V3 or 2–65 in V4.
 Extents may not overlap. The total budget is eight or 64 sectors
 respectively, including each file's last-sector padding. The file CRC
 covers exactly its logical bytes, and the remaining

@@ -28,8 +28,9 @@ def build_tool(source_name, description, *, includes=(), data_pages=None):
         with TemporaryDirectory(prefix="invariant-native-assembler-") as folder:
             image = assemble(source, clang, Path(folder))
         header_size = HEADER.size + (4 if data_pages is not None else 0)
-        if not header_size < len(image) <= IMAGE_LIMIT:
-            raise ValueError("native tool image must fit one code page")
+        image_limit = IMAGE_LIMIT if data_pages is None else 2 * IMAGE_LIMIT
+        if not header_size < len(image) <= image_limit:
+            raise ValueError(f"native tool image must contain code and fit within {image_limit} bytes")
         magic, version, size, entry = HEADER.unpack_from(image)
         expected_format = (b"IVX1", 1) if data_pages is None else (b"IVX2", 2)
         if (magic, version) != expected_format or size != len(image) or not header_size <= entry < size:

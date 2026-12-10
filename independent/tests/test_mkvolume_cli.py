@@ -7,7 +7,7 @@ import unittest
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
 
-from directory_volume import EntryType, recover_volume
+from directory_volume import EntryType, EXPANDED_VOLUME_MARKER, recover_volume
 
 
 class FormatTreeTests(unittest.TestCase):
@@ -78,4 +78,26 @@ class FormatTreeTests(unittest.TestCase):
         result = self.format(self.disk)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b"8-sector data area", result.stderr)
+        self.assertEqual(self.disk.read_bytes(), image)
+
+    def test_tree_applies_file_limit_for_selected_format(self):
+        large = self.tree / "binary"
+        data = bytes(range(256)) * 32
+        large.write_bytes(data[:4097])
+        result = self.format(self.disk)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"file exceeds 4096 bytes", result.stderr)
+        self.assertFalse(self.disk.exists())
+
+        large.write_bytes(data)
+        result = self.format(self.disk, "--expanded")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        image = self.disk.read_bytes()
+        self.assertTrue(image.startswith(EXPANDED_VOLUME_MARKER))
+        self.assertEqual(recover_volume(image)[1].lookup("/binary").data, data)
+
+        large.write_bytes(data + b"x")
+        result = self.format(self.disk, "--expanded")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"file exceeds 8192 bytes", result.stderr)
         self.assertEqual(self.disk.read_bytes(), image)

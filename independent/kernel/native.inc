@@ -12,10 +12,10 @@
 native_validate:
     cmp rcx, NATIVE_HEADER
     jbe .Lnative_reject
-    cmp rcx, PAGE_SIZE
-    ja .Lnative_reject
     cmp dword ptr [rsi], NATIVE_MAGIC
     jne .Lnative_extended
+    cmp rcx, PAGE_SIZE
+    ja .Lnative_reject
     cmp dword ptr [rsi + 4], NATIVE_VERSION
     jne .Lnative_reject
     mov r10d, 1
@@ -26,6 +26,8 @@ native_validate:
     jne .Lnative_reject
     cmp rcx, NATIVE_EXT_HEADER
     jbe .Lnative_reject
+    cmp rcx, 2 * PAGE_SIZE
+    ja .Lnative_reject
     cmp dword ptr [rsi], NATIVE_EXT_MAGIC
     jne .Lnative_reject
     cmp dword ptr [rsi + 4], NATIVE_EXT_VERSION

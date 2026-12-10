@@ -150,6 +150,51 @@ class DirectoryVolumeTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "incorrect file CRC or padding"):
                     v3.decode_payload(malformed)
 
+    def test_expanded_two_page_extent_retains_the_existing_v4_markers(self):
+        data = bytes(range(256)) * 32
+        entry = v3.Entry(2, 1, v3.EntryType.FILE, "two-pages", data)
+        snapshot = v3.Snapshot((entry,), 3, expanded=True)
+        image = v3.create_volume(snapshot, expanded=True)
+        self.assertEqual(image[:SECTOR], v3.EXPANDED_VOLUME_MARKER)
+        self.assertIs(v3.volume_format(image), v3.V4_FORMAT)
+        self.assertEqual(v3.HEADER.unpack_from(image, SECTOR)[:2], (b"INVFS004", 4))
+        self.assertEqual(struct.unpack_from("<QII", image, 2 * SECTOR + 32),
+                         (2, 8192, crc32(data)))
+        slot, decoded = v3.recover_volume(image)
+        self.assertEqual(slot.generation, 1)
+        self.assertTrue(decoded.expanded)
+        self.assertEqual(decoded.lookup("/two-pages").data, data)
+        self.assertEqual(v3.create_volume(decoded, expanded=True), image)
+        with self.assertRaisesRegex(ValueError, "4096 bytes"):
+            v3.encode_payload(snapshot)
+        with self.assertRaisesRegex(ValueError, "8192 bytes"):
+            replace(snapshot, entries=(replace(entry, data=data + b"x"),))
+        with self.assertRaisesRegex(ValueError, "expected an Invariant generation volume"):
+            v3.recover_volume(v3.VOLUME_MARKER + image[SECTOR:])
+
+    def test_expanded_recovery_rejects_an_oversized_file_with_valid_checksums(self):
+        entry = v3.Entry(2, 1, v3.EntryType.FILE, "notes", b"old")
+        previous = v3.Snapshot((entry,), 3, expanded=True)
+        image = bytearray(v3.create_volume(previous, expanded=True))
+        data = b"a" * 8192
+        newer = replace(previous, entries=(replace(entry, data=data),))
+        (start, payload), (footer_start, footer) = v3.replacement_writes(image, newer)
+        image[start:footer_start] = payload
+        image[footer_start:footer_start + SECTOR] = footer
+        self.assertEqual(v3.recover_volume(image)[1], newer)
+
+        malformed = bytearray(payload)
+        malformed[2 * SECTOR + len(data)] = ord("x")
+        struct.pack_into("<II", malformed, SECTOR + 40, len(data) + 1, crc32(data + b"x"))
+        repair_directory_checksum(malformed)
+        with self.assertRaisesRegex(ValueError, "8192 bytes"):
+            v3.decode_payload(malformed)
+        image[start:footer_start] = malformed
+        image[footer_start:footer_start + SECTOR] = v3.expanded_slot_footer(2, malformed)
+        slot, decoded = v3.recover_volume(image)
+        self.assertEqual(slot.generation, 1)
+        self.assertEqual(decoded, previous)
+
     def test_unsorted_records_decode_to_stable_object_order(self):
         reordered = bytearray(self.payload)
         first = reordered[SECTOR:SECTOR + 64]

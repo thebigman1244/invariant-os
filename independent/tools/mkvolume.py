@@ -38,10 +38,11 @@ def volume_image(files):
 
 
 def directory_image(root, *, expanded=False):
-    from directory_volume import Entry, EntryType, MAX_FILE_BYTES, ROOT_ID, Snapshot, create_volume
+    from directory_volume import Entry, EntryType, ROOT_ID, Snapshot, V3_FORMAT, V4_FORMAT, create_volume
 
     if root.is_symlink() or not root.is_dir():
         raise ValueError("tree input must be a directory")
+    layout = V4_FORMAT if expanded else V3_FORMAT
     entries = []
 
     def add_children(directory, parent_id):
@@ -59,7 +60,7 @@ def directory_image(root, *, expanded=False):
                 add_children(child, object_id)
             elif child.is_file():
                 with child.open("rb") as stream:
-                    data = stream.read(MAX_FILE_BYTES + 1)
+                    data = stream.read(layout.max_file_bytes + 1)
                 entries.append(Entry(object_id, parent_id, EntryType.FILE, child.name, data))
             else:
                 raise ValueError(f"input is not a file or directory: {child}")
@@ -78,7 +79,7 @@ def main():
     parser.add_argument("--tree", type=Path, metavar="DIRECTORY",
                         help="format a directory tree as an experimental typed volume")
     parser.add_argument("--expanded", action="store_true",
-                        help="use the 64-data-sector typed layout with --tree")
+                        help="use the 64-data-sector typed layout with 8192 bytes per file")
     parser.add_argument("--previous", type=Path,
                         help="copy a prior generation volume and commit a new snapshot")
     args = parser.parse_args()

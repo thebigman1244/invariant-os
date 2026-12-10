@@ -38,8 +38,8 @@ Preserve flat-volume reads and writes. Verify authorization, bounds,
 rollback, and cold-reboot persistence with each new mutation.
 
 Expanded typed volumes provide 64 data sectors for up to 32 KiB of file
-contents. Both typed layouts allow up to eight entries and 4 KiB per file.
-The original typed layout remains the default. General file permissions
+contents and up to 8 KiB in a single file. Both typed layouts allow up to
+eight entries. The original 4 KiB typed layout remains the default. General file permissions
 and expanded process memory management remain future work.
 
 The native UEFI installer writes a prepared system image to a fresh 64 MiB
@@ -72,8 +72,10 @@ assembler produces standalone IVX1 or IVXO inside the guest, and a
 native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including scoped file I/O. IVX2
 gives the compiler separate 4 KiB source and output pages and a private
-metadata page. The hosted compiler still supplies user-defined functions. The native tools,
-loader, and kernel bootstrap through Clang. Self-hosting still needs
+metadata page. The hosted compiler still supplies user-defined functions. A
+native tool can now use two code pages from a V4 volume, giving the compiler
+room to implement that function support. Guest-generated output still uses
+one-page replacement. The native tools, loader, and kernel bootstrap through Clang. Self-hosting still needs
 the rest of the language and support for building the system's own
 source and images.
 

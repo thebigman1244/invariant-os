@@ -18,7 +18,7 @@
 .endif
 
 # RDI and RSI are owned read and optional replace handles. RDX is the
-# mounted format's maximum file size. R15 points to five private data pages.
+# maximum editable size for the mounted format. R15 points to five private data pages.
 # Keep the document page-aligned for whole-file I/O. The command spans
 # pages two and three, with the undo length just past its maximum extent.
 # R14 holds the document length, R12 the replace handle, and R11 the limit.
@@ -41,6 +41,18 @@ editor_start:
     test rax, rax
     js .Leditor_read_error
     mov r14, rax
+    cmp r14, PAGE_SIZE
+    jb .Leditor_read_complete
+    # A full read may be the first page of a larger V4 file.
+    mov eax, EDITOR_READ
+    mov esi, PAGE_SIZE
+    lea rdx, [r15 + EDITOR_SCRATCH_OFFSET]
+    mov r10d, 1
+    int 0x80
+    test rax, rax
+    js .Leditor_read_error
+    jnz .Leditor_read_too_large
+.Leditor_read_complete:
     xor ecx, ecx
 .Leditor_validate:
     cmp rcx, r14
@@ -365,6 +377,9 @@ editor_start:
     jmp .Leditor_exit
 .Leditor_read_error:
     lea rsi, [rip + editor_read_error]
+    jmp .Leditor_start_error
+.Leditor_read_too_large:
+    lea rsi, [rip + editor_file_full]
     jmp .Leditor_start_error
 .Leditor_binary:
     lea rsi, [rip + editor_binary]
