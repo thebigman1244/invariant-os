@@ -3,9 +3,9 @@
 The host assembler converts a small Intel-style x86-64 subset into either
 a standalone IVX1 or IVX2 executable or a relocatable IVXO object. The linker
 combines IVXO objects into an IVX1 executable. Those tools run on host Python.
-The guest assembler supports the same three output formats. The guest linker
-combines two selected IVXO modules in the guest. Clang bootstraps both
-native tools and still builds the operating system's loader and kernel.
+The guest assembler supports the same three output formats. Both assemblers
+also have an opt-in headerless mode for the UEFI loader. Clang bootstraps
+the guest tools and remains the default loader and kernel assembler.
 
 ## Run the example
 
@@ -91,7 +91,7 @@ Give the tool the matching file as the fourth argument to `run`, after
 the main source and the output. The assembler verifies that the path
 identifies that read handle, inserts the included bytes at the directive,
 and assembles both files with shared labels and constants. The main file
-selects IVX1, IVX2, or IVXO. The expanded input must fit the selected
+selects IVX1, IVX2, IVXO, or raw output. The expanded input must fit the selected
 mode's source limit. An absent or mismatched grant, malformed path, or
 second active include causes an assembly failure before publication.
 
@@ -111,6 +111,41 @@ file explicitly.
 ```sh
 python3 language/assembler.py main.asm include.ivx --include /boot/scoped-abi.inc scoped-abi.inc
 ```
+
+### Assemble the UEFI loader
+
+The include-enabled guest assembler accepts the following wrapper as the
+main source. Pack the original files at `/boot/uefi.s`, `/boot/abi.inc`, and
+`/boot/serial.inc` using the source-pack workflow below.
+
+```asm
+.raw
+.entry uefi_entry
+.include "boot/uefi.s"
+```
+
+The `.raw` directive must be the first non-comment statement. The image
+starts directly with code, and `uefi_entry` must be at byte zero. The
+guest accepts up to 119 named constants in this mode. It can read and
+write up to 16 KiB on V5. From a writable V5 console, grant `/notes` and
+run `run assembler.ivx loader.asm /notes/loader.bin sources.pack`. The
+output file must already exist. The equivalent host command is
+`python3 language/assembler.py loader.asm loader.bin --raw --include-pack sources.pack`.
+
+The result is the loader's machine code. The QEMU test uses the existing
+host PE32+ writer to wrap it and the host disk writer to pair it with
+the separately assembled kernel. The normal build still defaults to
+Clang.
+
+The QEMU bundle contains the V5 inputs and a placeholder output file in
+`build/examples/native-assembler-raw-loader-seed.raw`. Boot it from
+`independent/` with the console image and a new export path.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-assembler-raw-loader-seed.raw --export-volume build/loader-saved.raw
+```
+
+After the assembly command succeeds, enter `exit` to save the volume.
 
 ### Assemble with multiple source dependencies
 
