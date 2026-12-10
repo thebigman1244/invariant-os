@@ -131,37 +131,17 @@ native_encode:
     jmp .Lencode_find_comma
 .Lencode_comma:
     lea r14, [rsi + 1]
-.Lencode_trim_left:
-    cmp rsi, rdi
-    je .Lencode_bad
-    mov al, [rsi - 1]
-    cmp al, ' '
-    je .Lencode_trim_left_step
-    cmp al, 9
-    jne .Lencode_first_register
-.Lencode_trim_left_step:
-    dec rsi
-    jmp .Lencode_trim_left
-.Lencode_first_register:
+    call native_trim
     call native_register
-    jc .Lencode_bad
+    jc .Lencode_left_memory
     mov r12d, eax
-.Lencode_trim_right:
-    cmp r14, r15
-    je .Lencode_bad
-    mov al, [r14]
-    cmp al, ' '
-    je .Lencode_trim_right_step
-    cmp al, 9
-    jne .Lencode_second_operand
-.Lencode_trim_right_step:
-    inc r14
-    jmp .Lencode_trim_right
-.Lencode_second_operand:
     mov rdi, r14
     mov rsi, r15
+    call native_trim
     call native_register
-    jc .Lencode_move_literal
+    jc .Lencode_right_nonregister
+    cmp r13b, 0x8d
+    je .Lencode_bad
     mov ecx, eax
     xor ecx, r12d
     test ecx, 16
@@ -177,6 +157,48 @@ native_encode:
     mov [rbx + 1], al
     add rbx, 2
     jmp .Lencode_done
+
+.Lencode_left_memory:
+    cmp r13b, 0x89
+    je .Lencode_parse_left_memory
+    cmp r13b, 0x39
+    jne .Lencode_bad
+.Lencode_parse_left_memory:
+    call native_memory
+    jc .Lencode_bad
+    # Keep operands beyond the space reserved for the encoded instruction.
+    mov [rsp + 12], eax
+    mov [rsp + 16], edx
+    mov [rsp + 20], ecx
+    mov rdi, r14
+    mov rsi, r15
+    call native_trim
+    call native_register
+    jc .Lencode_bad
+    mov r12d, eax
+    mov eax, [rsp + 12]
+    mov edx, [rsp + 16]
+    mov ecx, [rsp + 20]
+    jmp .Lencode_memory
+
+.Lencode_right_nonregister:
+    cmp r13b, 0x89
+    je .Lencode_parse_right_memory
+    cmp r13b, 0x39
+    je .Lencode_parse_right_memory
+    cmp r13b, 0x8d
+    jne .Lencode_bad
+.Lencode_parse_right_memory:
+    call native_memory
+    jc .Lencode_move_literal
+    cmp r13b, 0x8d
+    je .Lencode_memory
+    or r13b, 2  # MOV/CMP with a register destination.
+.Lencode_memory:
+    call native_emit_memory
+    jc .Lencode_bad
+    jmp .Lencode_done
+
 .Lencode_move_literal:
     cmp r13b, 0x89
     jne .Lencode_bad
@@ -389,6 +411,7 @@ native_mnemonics:
     native_mnemonic push, 2, 0x50
     native_mnemonic pop, 2, 0x58
     native_mnemonic mov, 3, 0x89
+    native_mnemonic lea, 3, 0x8d
     native_mnemonic add, 3, 0x01
     native_mnemonic sub, 3, 0x29
     native_mnemonic xor, 3, 0x31
@@ -402,6 +425,10 @@ native_mnemonics:
     native_mnemonic jae, 5, 0x0f, 0x83
     native_mnemonic je, 5, 0x0f, 0x84
     native_mnemonic jne, 5, 0x0f, 0x85
+    native_mnemonic jz, 5, 0x0f, 0x84
+    native_mnemonic jnz, 5, 0x0f, 0x85
+    native_mnemonic jc, 5, 0x0f, 0x82
+    native_mnemonic jnc, 5, 0x0f, 0x83
     native_mnemonic jbe, 5, 0x0f, 0x86
     native_mnemonic ja, 5, 0x0f, 0x87
     native_mnemonic jl, 5, 0x0f, 0x8c

@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added base-plus-displacement loads, stores, comparisons, and address calculation to the host and guest assemblers. Both linkers validate the new object encodings.
+
 - Added scoped atomic replacement from two page-contained buffers on V4. The host and guest assemblers accept `.ivx2` and can emit standalone executables up to 8 KiB.
 
 - Added typed functions to the guest compiler. Guest compilation handles forward calls, typed arguments and results, local frames, and bounded call graphs.

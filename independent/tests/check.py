@@ -39,6 +39,7 @@ from native_compiler_qemu import check_native_compiler
 from native_functions_qemu import check_native_functions
 from native_install_qemu import check_native_install
 from native_linker_qemu import check_native_linker
+from native_memory_qemu import check_native_memory
 from output_qemu import check_output
 from directory_qemu import check_directory_volumes
 from surface_input_qemu import check_surface_input
@@ -710,6 +711,8 @@ def main():
             check_native_assembler_v2(configuration, scratch / "native-assembler-ivx2", console_image,
                                       clang, args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
+                                clang, args.timeout, args.evidence_dir)
+            check_native_memory(configuration, scratch / "native-memory", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_compiler(configuration, scratch / "native-compiler", console_image,
                                   clang, args.timeout, args.evidence_dir)

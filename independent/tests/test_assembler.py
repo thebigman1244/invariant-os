@@ -5,7 +5,9 @@ import sys
 import tempfile
 import unittest
 
-from language.assembler import AssemblyError, IVX2_HEADER, IVX2_IMAGE_LIMIT, assemble_object, assemble_source
+from language.assembler import (
+    AssemblyError, IVX2_HEADER, IVX2_IMAGE_LIMIT, assemble_object, assemble_source, instruction_layout,
+)
 from language.compiler import HEADER, IMAGE_LIMIT, SOURCE_LIMIT
 
 
@@ -70,6 +72,53 @@ finish: ud2
                 self.assertEqual(assemble_source(task(f"{direction} start"))[HEADER.size:],
                                  bytes((0x0f, opcode, 0xfa, 0xff, 0xff, 0xff)))
 
+    def test_memory_encodings_cover_base_and_displacement_boundaries(self):
+        cases = {
+            "mov eax, [rax]": "8b 00",
+            "mov qword ptr [rsp], r8": "4c 89 04 24",
+            "mov r9d, DWORD PTR[R12 - 128]": "45 8b 4c 24 80",
+            "mov r10, [r13]": "4d 8b 55 00",
+            "mov [rbp], ecx": "89 4d 00",
+            "mov rax, [rdi + 127]": "48 8b 47 7f",
+            "mov rax, [rdi + 128]": "48 8b 87 80 00 00 00",
+            "cmp [r15 - 129], r11": "4d 39 9f 7f ff ff ff",
+            "cmp r11, [r15 - 0x80000000]": "4d 3b 9f 00 00 00 80",
+            "lea eax, [rbp + 0x7fffffff]": "8d 85 ff ff ff 7f",
+            "lea r12, [r13]": "4d 8d 65 00",
+            "lea rsi, qword ptr [rsp + 0]": "48 8d 34 24",
+        }
+        for statement, expected in cases.items():
+            with self.subTest(statement=statement):
+                code = assemble_source(task(statement))[HEADER.size:]
+                self.assertEqual(code, bytes.fromhex(expected))
+                self.assertEqual(instruction_layout(code), ({0}, set()))
+
+    def test_unsupported_memory_forms_are_rejected(self):
+        cases = (
+            "mov rax, [eax]", "lea [rax], rbx", "lea eax, rbx",
+            "mov [rax], [rbx]", "cmp [rax], 1", "mov eax, qword ptr [rax]",
+            "cmp rax, [rip + 1]", "mov rbx, [rsp + rax]", "mov rax, [123]",
+            "mov rax, [rax + 0x80000000]", "mov rax, [rax - 2147483649]",
+        )
+        for statement in cases:
+            with self.subTest(statement=statement), self.assertRaises(AssemblyError):
+                assemble_source(task(statement))
+
+    def test_memory_decoder_rejects_noncanonical_or_truncated_forms(self):
+        cases = (
+            "8d c0", "8b c0", "3b c0", "8b 05 00 00 00 00",
+            "8b 04", "8b 04 64", "8b 44 24", "8b 40 00",
+            "8b 80 7f 00 00 00", "8b 80 01 00", "42 8b 04 24",
+        )
+        for encoded in cases:
+            with self.subTest(encoded=encoded), self.assertRaises(AssemblyError):
+                instruction_layout(bytes.fromhex(encoded))
+
+    def test_branch_aliases_match_the_same_encoding(self):
+        for alias, canonical in (("jz", "je"), ("jnz", "jne"), ("jc", "jb"), ("jnc", "jae")):
+            with self.subTest(alias=alias):
+                self.assertEqual(assemble_source(task(f"{alias} start")), assemble_source(task(f"{canonical} start")))
+
     def test_comments_case_and_label_aliases_are_deterministic(self):
         formatted = ".ENTRY Start # declaration\n\nStart: ; alias\nSame:\tMOV\tEDI, 0x49\n"
         self.assertEqual(assemble_source(formatted), assemble_source(task("mov edi, 73")))
@@ -102,7 +151,7 @@ finish: ud2
             "mov rax, eax": "register widths must match",
             "cmp ecx, rax": "register widths must match",
             "add eax, 2": "expected a 32-bit or 64-bit register",
-            "mov eax, [rax]": "expected a register or integer literal",
+            "mov eax, [rax + rcx]": "invalid memory operand",
             "mov eax, 0x": "expected a register or integer literal",
             "mov eax, 4294967296": "literal does not fit 32 bits",
             "mov eax, -2147483649": "literal does not fit 32 bits",

@@ -59,6 +59,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest typed functions | Host byte parity, typed forward calls, cycle and type rejection, exact stack and routine limits, scoped input, and read-only reboot |
 | Guest Invariant compiler | Hosted IVX1 byte parity at the 4,096-byte source and output limits, typed branches and loops, rejection preservation, and read-only cold boot |
 | Guest object assembly and linking | Exact IVXO and both linked images, malformed and unresolved rejection, and execution after a read-only cold boot |
+| Guest assembler memory operands | Scoped binary load/store and comparison, exact hosted standalone and linked bytes, malformed SIB rejection, and cold boot |
 | Guest IVX2 assembler | Exact 8,192-byte source and output, hosted byte parity, invalid profile and output rejection, and execution from the second code page after reboot |
 | Guest assembler | Exact hosted byte parity, checked source boundary, malformed-input preservation, and execution after cold boot |
 | Two-buffer native output | Exact 8,192-byte atomic publication, invalid second-buffer rollback, rights and replay denial, V3 rejection, and cold boot |
@@ -73,8 +74,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 111 host unit tests
-and 98 verification pass markers at code commit `d5ed1e0`. The markers cover
+The [development tracker](development-state.json) records 115 host unit tests
+and 99 verification pass markers at code commit `7a45b82`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -146,6 +147,18 @@ Separate QEMU runs compare all register names and supported opcode forms
 with the hosted assembler and exercise the bundle's preformatted example.
 The transcripts are `native-assembler-forms.txt` and
 `native-assembler-example.txt`.
+
+The memory-operand fixture verifies register-width checks and canonical
+encodings for RSP/R12, RBP/R13, and both displacement sizes. The guest
+assembler builds and runs a scoped file transform and emits two IVXO
+modules using memory operands. The guest linker resolves a call between the
+modules, rejects an indexed SIB outside the supported subset, and
+preserves the prior executable. Both saved programs run after cold boot.
+The transcript is `native-assembler-memory.txt`.
+
+The bundled page copy separately verifies exact short and full-page binary
+copies, refusal of an oversized source, and use of the saved executable
+after a cold boot. The transcript is `native-memory-copy-example.txt`.
 
 The paired-output fixture verifies that a failed second range leaves the
 file and replacement handle usable. It then commits both 4 KiB ranges as

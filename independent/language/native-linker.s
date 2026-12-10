@@ -378,14 +378,20 @@ nl_decode:
     cmp eax, 15
     jbe .Ldecode_stack
     cmp dl, 0x89
-    je .Ldecode_registers
+    je .Ldecode_memory_or_registers
+    cmp dl, 0x39
+    je .Ldecode_memory_or_registers
+    cmp dl, 0x8b
+    je .Ldecode_memory_only
+    cmp dl, 0x3b
+    je .Ldecode_memory_only
+    cmp dl, 0x8d
+    je .Ldecode_memory_only
     cmp dl, 0x01
     je .Ldecode_registers
     cmp dl, 0x29
     je .Ldecode_registers
     cmp dl, 0x31
-    je .Ldecode_registers
-    cmp dl, 0x39
     je .Ldecode_registers
     cmp dl, 0x85
     je .Ldecode_registers
@@ -446,7 +452,61 @@ nl_decode:
     jae .Ldecode_invalid
     cmp byte ptr [rcx], 0xc0
     jb .Ldecode_invalid
+.Ldecode_consume_byte:
     inc rcx
+    jmp .Ldecode_end
+
+.Ldecode_memory_or_registers:
+    cmp rcx, r9
+    jae .Ldecode_invalid
+    movzx eax, byte ptr [rcx]
+    cmp al, 0xc0
+    jae .Ldecode_consume_byte
+    jmp .Ldecode_memory
+.Ldecode_memory_only:
+    cmp rcx, r9
+    jae .Ldecode_invalid
+    movzx eax, byte ptr [rcx]
+    cmp al, 0xc0
+    jae .Ldecode_invalid
+.Ldecode_memory:
+    mov r11d, eax
+    shr r11d, 6  # ModRM mode
+    and eax, 7   # ModRM base, with REX.B already admitted separately
+    inc rcx
+    cmp eax, 4
+    jne .Ldecode_displacement
+    # RSP/R12 use a SIB with no index and with the base equal to the r/m.
+    cmp rcx, r9
+    jae .Ldecode_invalid
+    cmp byte ptr [rcx], 0x24
+    jne .Ldecode_invalid
+    inc rcx
+.Ldecode_displacement:
+    test r11d, r11d
+    jz .Ldecode_no_displacement
+    cmp r11d, 1
+    je .Ldecode_disp8
+    lea rdi, [rcx + 4]
+    cmp rdi, r9
+    ja .Ldecode_invalid
+    mov edx, [rcx]
+    add edx, 128
+    cmp edx, 255
+    jbe .Ldecode_invalid  # Must use disp8 for -128 through 127.
+    mov rcx, rdi
+    jmp .Ldecode_end
+.Ldecode_disp8:
+    cmp rcx, r9
+    jae .Ldecode_invalid
+    cmp byte ptr [rcx], 0
+    jne .Ldecode_consume_byte
+    cmp eax, 5
+    je .Ldecode_consume_byte  # RBP/R13 require a displacement byte.
+    jmp .Ldecode_invalid
+.Ldecode_no_displacement:
+    cmp eax, 5
+    je .Ldecode_invalid  # This form is RIP-relative, never a base register.
 .Ldecode_end:
     cmp rcx, r9
     mov r10, rcx

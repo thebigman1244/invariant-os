@@ -110,8 +110,10 @@ the same width.
 
 | Instructions | Operands |
 | --- | --- |
-| `mov` | Two registers of the same width, or a register and an integer literal |
-| `add`, `sub`, `xor`, `cmp`, `test` | Two registers of the same width |
+| `mov` | Two registers of the same width, a register and an integer literal, or a register and a memory operand in either order |
+| `cmp` | Two registers of the same width, or a register and a memory operand in either order |
+| `lea` | A 32-bit or 64-bit destination register and a memory operand |
+| `add`, `sub`, `xor`, `test` | Two registers of the same width |
 | `push`, `pop` | One 64-bit register |
 | `jmp`, `call`, `je`, `jne`, `jl`, `jle`, `jg`, `jge`, `jb`, `jbe`, `ja`, `jae`, `jo`, `jno` | A direct label |
 | `int` | The IVX1 syscall vector `0x80` |
@@ -129,6 +131,38 @@ follow x86-64 behavior and are the assembly programmer's responsibility.
 The assembler supports register operands, literals, and direct label
 branches in a single code section. Memory operands and data directives are
 outside the supported instruction subset.
+
+### Memory operands
+
+Write a 64-bit base register in brackets, optionally followed by a plus
+or minus and an integer displacement. The displacement must fit a signed
+32-bit integer. The register operand determines the operation's width.
+An explicit `dword ptr` or `qword ptr` must match it. The supported form
+uses a single base register and excludes scaled indexes and RIP-relative
+addresses. The assembler selects the shortest valid encoding. The linker
+validates its instruction boundaries before resolving relocations.
+
+```asm
+mov rax, [r13]
+mov qword ptr [rsp - 8], rax
+cmp eax, dword ptr [r12 + 128]
+lea rsi, [r12 + 4096]
+```
+
+The conditional aliases `jz`, `jnz`, `jc`, and `jnc` encode the same
+branches as `je`, `jne`, `jb`, and `jae`.
+
+The [page copy example](examples/copy-page.asm) uses memory operands to
+copy up to 4 KiB between two private data pages. It receives its source
+and destination through scoped file handles. The QEMU bundle includes
+`build/examples/native-memory-copy.raw`. Attach it as a writable copy
+using the console image and a new export path, then run these commands.
+
+```text
+run assembler.ivx copy.asm /notes/copy.ivx
+run /notes/copy.ivx short.bin /notes/result.bin
+exit
+```
 
 ## Assemble and link modules in the guest
 
