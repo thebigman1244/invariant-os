@@ -105,8 +105,8 @@ to make and export a disposable copy. See the
 Install to one bootable raw image and export native console changes with
 the [virtual disk installation workflow](independent/docs/INSTALLATION.md).
 
-The desktop boots with its own launcher and a native counter app. Follow
-the [desktop setup and controls](independent/docs/DESKTOP.md).
+The desktop discovers volume apps and ships native Counter and Status
+applications. Follow the [desktop setup and controls](independent/docs/DESKTOP.md).
 
 ## Native programming language
 

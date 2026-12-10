@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "a2000e3a307acb90e3907c03d301cfd39030855a",
+  "latest_verified_code_commit": "ab960a0c6afbcfe475fae5bed02acc70871ad001",
   "status": "in_development",
-  "current_milestone": "native desktop with one owned application window and focused PS/2 input",
+  "current_milestone": "desktop application discovery and live Status window",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -70,7 +70,9 @@
     "native editor saves an exact 4096-byte CRLF document on an installed disk, preserves undo on failure, and reopens the document after cold boot",
     "desktop boot mode launches a native counter from an installed disk through the volume gate and grants that task its own display surface",
     "focused desktop surfaces receive local pointer and ASCII input, clean up on window close, and support keyboard navigation and session exit",
-    "desktop handles missing apps and no GOP cleanly; a separate deny-build probe keeps the launcher available while blocking the volume app"
+    "desktop handles missing apps and no GOP cleanly; a separate deny-build probe keeps the launcher available while blocking the volume app",
+    "desktop launcher enumerates root regular files by lowercase .ivx suffix, wraps a 27-character stem, and invokes the normal volume gate for the selected program",
+    "native Status app displays its process ID and elapsed desktop seconds through a display-granted syscall"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -227,7 +229,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 84,
+    "integrated_pass_markers": 85,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -538,23 +540,31 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "5b5a1834de486b4520cc8f1c6cdf235a39601e416d9160cdde42ead350ffc802",
+      "installed_image_sha256": "ff1a6cbf72aa1195826c54fdc40a4e82007c8705852783f677f7836a8a6e17dc",
       "framebuffer_pixels": [
         1280,
         800
       ],
-      "app": "/counter.ivx",
+      "default_apps": [
+        "/counter.ivx",
+        "/status.ivx"
+      ],
       "suite_markers": [
-        "installed desktop pointer launch, keyboard focus, counter, relaunch and cleanup (1280x800)",
+        "installed desktop discovers Counter and Status, routes input, measures uptime and reclaims windows (1280x800)",
         "headless installed desktop reports unavailable and exits cleanly",
-        "installed desktop displays missing-app error without a child window"
+        "installed desktop displays missing-app error without a child window",
+        "installed desktop wraps and launches a custom root app, skipping directories and unrelated files"
       ],
       "transcripts": [
         "desktop-installed.txt",
         "desktop-headless.txt",
-        "desktop-missing-counter.txt"
+        "desktop-missing-counter.txt",
+        "desktop-custom-catalog.txt"
       ],
-      "separate_volume_denial_probe": true
+      "custom_app_stem_bytes": 27,
+      "status_uptime_syscall": 38,
+      "separate_volume_denial_probe": true,
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },
   "work_directory": "independent",
