@@ -87,10 +87,11 @@ The assemblers can use the source tree's `.L` labels directly, including
 in the console's byte classifier and buffer updates.
 Register or memory shifts and extending moves cover console byte reads
 and parts of the filesystem record parser.
-The standalone assemblers support `.zero` for reserving bytes at explicit
-output offsets. Building boot and kernel sources still needs includes,
-initialized data directives, additional instruction forms, and privileged
-instructions.
+The standalone assemblers support reserved bytes, initialized
+little-endian integers, and the local address differences used by
+the console's jump table. Building boot and kernel sources still
+needs includes, string directives, additional instruction forms, and
+privileged instructions.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4

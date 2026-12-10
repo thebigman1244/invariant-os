@@ -645,6 +645,56 @@ mov qword ptr [rip + near], -1
         extended = assemble_source(".ivx2 1\n" + source)
         self.assertEqual(extended[IVX2_HEADER.size:], legacy[HEADER.size:])
 
+    def test_standalone_initialized_data_and_local_address_differences(self):
+        image = assemble_source("""
+            .ivx2 1
+            .equ Small, 7
+            .equ Large, 11
+            .entry start
+            start: ret
+            .Ltable: .long later - .Ltable, start-.Ltable, Large - Small
+            .Byte 1, -128, 255
+            .word -32768, 65535
+            .short Small * Large
+            .long -1, 4294967295
+            .quad -9223372036854775808, 9223372036854775807
+            later: ret
+        """)
+        data = (
+            b"\x01\x80\xff" + b"\x00\x80\xff\xff\x4d\x00"
+            + b"\xff" * 8
+            + b"\x00" * 7 + b"\x80" + b"\xff" * 7 + b"\x7f"
+        )
+        self.assertEqual(
+            image[IVX2_HEADER.size:],
+            b"\xc3" + (12 + len(data)).to_bytes(4, "little")
+            + b"\xff" * 4 + b"\x04\0\0\0" + data + b"\xc3",
+        )
+
+    def test_initialized_data_rejects_bad_operands_and_image_overflow(self):
+        for directive in (
+            ".byte", ".byte ,1", ".word 1,", ".long 1,,2", ".short 1 2",
+            ".byte 256", ".byte -129", ".word 65536", ".short -32769",
+            ".long 4294967296", ".long -2147483649", ".quad 9223372036854775808",
+            ".quad start - start", ".long missing - start", ".long start - .Lmissing",
+            ".long start - start + 1",
+        ):
+            with self.subTest(directive=directive), self.assertRaises(AssemblyError):
+                assemble_source(task("ret\n" + directive))
+        with self.assertRaisesRegex(AssemblyError, "exceeds the 4096-byte image limit"):
+            assemble_source(task("ret\n.zero 4077\n.long 0"))
+        with self.assertRaisesRegex(AssemblyError, "standalone executable"):
+            assemble_object(task("ret\n.byte 0"))
+        with self.assertRaisesRegex(AssemblyError, "signed 64-bit range"):
+            assemble_source("""
+                .equ High, 9223372036854775807
+                .equ Low, -1
+                .entry High
+                High: ret
+                Low: ret
+                .long High - Low
+            """)
+
     def test_cli_output_is_atomic_and_sample_is_reproducible(self):
         language = Path(__file__).resolve().parents[1] / "language"
         sample = language / "examples" / "status.asm"
