@@ -356,7 +356,7 @@ task_service_dispatch:
     sub rsp, 8
 .endif
     lea rsi, [rbx + VFS_IO_BUFFER]
-    mov edx, PAGE_SIZE
+    mov edx, offset VFS_IO_BYTES
     call vfs_load_handle
     test rax, rax
     js .Lservice_volume_done

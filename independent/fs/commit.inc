@@ -1,8 +1,6 @@
 .equ COMMIT_SECTOR, 512
-.equ COMMIT_SLOT_SECTORS, 10
 .equ COMMIT_FIRST_SLOT, 1
 .equ COMMIT_FIRST_DATA_SECTOR, 2
-.equ COMMIT_DATA_BYTES, (COMMIT_SLOT_SECTORS - COMMIT_FIRST_DATA_SECTOR) * COMMIT_SECTOR
 .equ COMMIT_MAGIC, 0x32304d4f43564e49  # INVCOM02
 .equ COMMIT_DIRECTORY, COMMIT_SECTOR
 .equ COMMIT_FOOTER, 2 * COMMIT_SECTOR
@@ -75,8 +73,6 @@ volume_commit_file:
 # Replace a console-authorized typed file in place in the directory.
 # RDI is the record index, RSI is trusted content and RDX is its length.
 volume_commit_typed_file:
-    cmp rdx, COMMIT_DATA_BYTES
-    ja .Lcommit_invalid
     test rdx, rdx
     jz .Lcommit_typed_file_args
     test rsi, rsi
@@ -88,8 +84,6 @@ volume_commit_typed_file:
 # RDI is a preflighted padded name, ESI its parent ID, EDX its kind,
 # RCX its trusted content buffer, and R8 its byte count.
 volume_commit_typed_node:
-    cmp r8, COMMIT_DATA_BYTES
-    ja .Lcommit_invalid
     test r8, r8
     jz .Lcommit_typed_node_args
     cmp edx, VOLUME_KIND_FILE
@@ -162,6 +156,15 @@ volume_commit_typed_rename:
     mov r14, [r12 + CTX_WORKSPACE]
     cmp [r14 + VOLUME_FORMAT], r9d
     jne .Lcommit_no_page
+    cmp r8d, COMMIT_TYPED_NODE
+    je .Lcommit_typed_size
+    cmp r8d, COMMIT_TYPED_REPLACE
+    jne .Lcommit_device
+.Lcommit_typed_size:
+    mov rax, [r14 + VOLUME_SLOT_PAYLOAD]
+    call volume_typed_file_limit
+    cmp rbp, rax
+    ja .Lcommit_no_page
     cmp r8d, COMMIT_TYPED_NODE
     jne .Lcommit_device
     mov [rsp + COMMIT_TYPED_PARENT], r10d

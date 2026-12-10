@@ -32,6 +32,7 @@ EXPANDED_VOLUME_MARKER = b"INVSL004".ljust(SECTOR, b"\0")
 EXPANDED_PAYLOAD_MAGIC = b"INVFS004"
 EXPANDED_FOOTER_MAGIC = b"INVCOM04"
 EXPANDED_DATA_SECTORS = 64
+EXPANDED_MAX_FILE_BYTES = 8192
 EXPANDED_SLOT_SECTORS = DATA_FIRST_LBA + EXPANDED_DATA_SECTORS
 EXPANDED_SLOT_SIZE = EXPANDED_SLOT_SECTORS * SECTOR
 EXPANDED_SLOT_STARTS = (SECTOR, (EXPANDED_SLOT_SECTORS + 2) * SECTOR)
@@ -47,6 +48,7 @@ class VolumeFormat:
     slot_sectors: int
     slot_starts: tuple[int, int]
     disk_size: int
+    max_file_bytes: int
 
     @property
     def slot_size(self) -> int:
@@ -57,9 +59,11 @@ class VolumeFormat:
         return self.slot_sectors - DATA_FIRST_LBA
 
 
-V3_FORMAT = VolumeFormat(VOLUME_MARKER, PAYLOAD_MAGIC, 3, SLOT_SECTORS, SLOT_STARTS, DISK_SIZE)
+V3_FORMAT = VolumeFormat(VOLUME_MARKER, PAYLOAD_MAGIC, 3, SLOT_SECTORS, SLOT_STARTS,
+                         DISK_SIZE, MAX_FILE_BYTES)
 V4_FORMAT = VolumeFormat(EXPANDED_VOLUME_MARKER, EXPANDED_PAYLOAD_MAGIC, 4,
-                         EXPANDED_SLOT_SECTORS, EXPANDED_SLOT_STARTS, EXPANDED_DISK_SIZE)
+                         EXPANDED_SLOT_SECTORS, EXPANDED_SLOT_STARTS,
+                         EXPANDED_DISK_SIZE, EXPANDED_MAX_FILE_BYTES)
 
 
 def _format_from_marker(marker_sector: bytes) -> VolumeFormat:
@@ -172,8 +176,6 @@ def _validate_tree(snapshot):
             raise ValueError("unknown directory record type")
         if not isinstance(entry.data, bytes):
             raise ValueError("file contents must be immutable bytes")
-        if len(entry.data) > MAX_FILE_BYTES:
-            raise ValueError(f"file exceeds {MAX_FILE_BYTES} bytes")
         if entry.kind == EntryType.DIRECTORY and entry.data:
             raise ValueError("directory has a data extent")
         siblings.add(sibling)
@@ -191,8 +193,17 @@ def _validate_tree(snapshot):
             parent_id = parent.parent_id
 
 
+def _validate_file_size(length: int, layout: VolumeFormat) -> None:
+    if length > layout.max_file_bytes:
+        raise ValueError(f"file exceeds {layout.max_file_bytes} bytes")
+
+
 def _validate_capacity(snapshot: Snapshot, layout: VolumeFormat) -> None:
-    needed = sum(_extent_sectors(len(entry.data)) for entry in snapshot.entries)
+    needed = 0
+    for entry in snapshot.entries:
+        length = len(entry.data)
+        _validate_file_size(length, layout)
+        needed += _extent_sectors(length)
     if needed > layout.data_sectors:
         raise ValueError(f"files exceed the {layout.data_sectors}-sector data area")
 
@@ -245,6 +256,7 @@ def decode_payload(payload: bytes) -> Snapshot:
                 raise ValueError("directory or empty file has extent fields")
             contents = b""
         else:
+            _validate_file_size(length, layout)
             stop_lba = lba + _extent_sectors(length)
             extent_lbas = range(lba, stop_lba)
             if (not DATA_FIRST_LBA <= lba < stop_lba <= layout.slot_sectors

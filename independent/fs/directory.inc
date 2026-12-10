@@ -69,6 +69,9 @@ volume_mount_typed:
     cmp eax, r15d
     jne .Ltyped_bad
 
+    mov rax, [rbx + VOLUME_SLOT_PAYLOAD]
+    call volume_typed_file_limit
+    mov r8d, eax
     xor r15d, r15d  # One bit per allocated LBA.
     mov r11d, r14d
 .Ltyped_record:
@@ -96,7 +99,7 @@ volume_mount_typed:
     mov edx, [r13 + VOLUME_LENGTH_FIELD]
     test edx, edx
     jz .Ltyped_no_extent
-    cmp edx, VOLUME_TYPED_FILE_BYTES
+    cmp edx, r8d
     ja .Ltyped_bad
     mov rax, [r13 + VOLUME_LBA_FIELD]
     cmp rax, VOLUME_TYPED_DATA_FIRST

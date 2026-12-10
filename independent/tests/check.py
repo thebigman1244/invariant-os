@@ -44,6 +44,7 @@ from ethernet_qemu import check_arp_echo, check_ethernet, check_ipv4_echo, check
 from typed_export_qemu import check_typed_export
 from task_data_qemu import check_task_data
 from task_data_v2_qemu import check_task_data_v2
+from wide_volume_qemu import check_wide_volume
 from disk import write_disk
 from mkvolume import volume_image
 from generations import SLOT_SIZE, SLOT_STARTS, create_volume, replace_volume, replacement_writes, slot_footer
@@ -731,6 +732,8 @@ def main():
                                 args.timeout, args.evidence_dir)
             check_expanded_volume(configuration, scratch / "expanded-volume", console_image, clang,
                                   args.timeout, args.evidence_dir)
+            check_wide_volume(configuration, scratch / "wide-volume", console_image, clang,
+                              args.timeout, args.evidence_dir)
             check_desktop(configuration, scratch / "desktop", clang, args.timeout, args.evidence_dir)
 
 

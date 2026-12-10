@@ -11,7 +11,7 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import disk
-from directory_volume import create_volume as create_typed_volume, recover_volume
+from directory_volume import Entry, EntryType, Snapshot, create_volume as create_typed_volume, recover_volume
 from generations import create_volume
 import install
 from language.compiler import compile_source
@@ -155,6 +155,15 @@ class InstalledDiskTests(unittest.TestCase):
         legacy = create_volume({"test": b"legacy generation"})
         self.write_image(legacy)
         self.assertEqual(disk.read_installed_volume(self.image), legacy)
+
+    def test_expanded_install_round_trips_an_8192_byte_file(self):
+        data = bytes(range(256)) * 32
+        tree = Snapshot((Entry(2, 1, EntryType.FILE, "source.iv", data),), 3, expanded=True)
+        volume = create_typed_volume(tree, expanded=True)
+        self.write_image(volume)
+        installed = disk.read_installed_volume(self.image)
+        self.assertEqual(installed, volume)
+        self.assertEqual(recover_volume(installed)[1].lookup("/source.iv").data, data)
 
     def test_nonregular_and_wrong_layout_inputs(self):
         disk.write_disk(self.image, b"loader", b"kernel")

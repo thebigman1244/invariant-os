@@ -1,5 +1,8 @@
+# Snapshot reads and volume validation share this buffer on the
+# single-CPU, interrupt-masked storage path.
 .equ VFS_IO_BUFFER, 131072
-.if VFS_IO_BUFFER + PAGE_SIZE > WORKSPACE_BYTES
+.equ VFS_IO_BYTES, VOLUME_TYPED_V4_FILE_BYTES
+.if VFS_IO_BUFFER + VFS_IO_BYTES > WORKSPACE_BYTES
 .error "VFS I/O buffer exceeds kernel workspace"
 .endif
 .equ VFS_NEXT_HANDLE, 105600
@@ -251,7 +254,7 @@ vfs_read_byte:
     push r14
     mov r14, rsi
     lea rsi, [rbx + VFS_IO_BUFFER]
-    mov edx, PAGE_SIZE
+    mov edx, VFS_IO_BYTES
     call vfs_load_handle
     test rax, rax
     js .Lvfs_byte_done
@@ -275,7 +278,7 @@ vfs_read_bulk:
     mov r14, rdx
     mov r15, r10
     lea rsi, [rbx + VFS_IO_BUFFER]
-    mov edx, PAGE_SIZE
+    mov edx, VFS_IO_BYTES
     call vfs_load_handle
     test rax, rax
     js .Lvfs_bulk_done

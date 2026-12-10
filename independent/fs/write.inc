@@ -728,7 +728,7 @@ vfs_copy_note:
     # The full source is loaded and checked before any handle revocation
     # or writes to the inactive generation.
     lea rsi, [rbx + VFS_IO_BUFFER]
-    mov edx, PAGE_SIZE
+    mov edx, VFS_IO_BYTES
     call vfs_load_handle
     test rax, rax
     js .Lvfs_node_return

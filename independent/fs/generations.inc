@@ -15,9 +15,18 @@
 .equ VOLUME_TYPED_DATA_FIRST, 2
 .equ VOLUME_TYPED_DATA_SECTORS, VOLUME_SLOT_SECTORS - VOLUME_TYPED_DATA_FIRST
 .equ VOLUME_TYPED_FILE_BYTES, VOLUME_TYPED_DATA_SECTORS * VOLUME_SECTOR_BYTES
-.if VOLUME_TYPED_FILE_BYTES > PAGE_SIZE
-.error "typed slot data must fit one frame"
+.equ VOLUME_TYPED_V4_FILE_BYTES, 2 * PAGE_SIZE
+.if VOLUME_TYPED_V4_FILE_BYTES > (VOLUME_EXPANDED_SLOT_SECTORS - VOLUME_TYPED_DATA_FIRST) * VOLUME_SECTOR_BYTES
+.error "expanded typed file limit exceeds its slot data area"
 .endif
+
+# RAX is the slot size in sectors. Return its typed-file ceiling in EAX.
+volume_typed_file_limit:
+    cmp rax, VOLUME_EXPANDED_SLOT_SECTORS
+    mov eax, VOLUME_TYPED_FILE_BYTES
+    mov ecx, VOLUME_TYPED_V4_FILE_BYTES
+    cmove eax, ecx
+    ret
 
 # Validate both slots before ranking them. Fully valid duplicate generations
 # make the disk ambiguous. RDI is capacity, ESI is the inner format selector,
@@ -221,7 +230,7 @@ volume_validate_slot_data:
 
 
 # The validated directory supplies non-overlapping extents. Walk runs and
-# gaps in sector order using one page, regardless of total volume capacity.
+# gaps in sector order using the shared bounded VFS scratch buffer.
 volume_validate_typed_slot_data:
     push rbx
     push rbp
@@ -230,9 +239,7 @@ volume_validate_typed_slot_data:
     push r15
     mov rbx, [r12 + CTX_WORKSPACE]
     cld
-    call vm_zero_frame
-    jc .Ltyped_data_bad
-    mov rbp, rax
+    lea rbp, [rbx + VFS_IO_BUFFER]
     mov r13d, VOLUME_TYPED_DATA_FIRST
 .Ltyped_data_sector:
     mov r15, [rbx + VOLUME_STATE]
@@ -256,33 +263,29 @@ volume_validate_typed_slot_data:
     add edx, VOLUME_SECTOR_BYTES - 1
     shr edx, 9
     call volume_read_sector_run
-    jc .Ltyped_data_reject
+    jc .Ltyped_data_bad
     mov rsi, rbp
     mov rdi, r14
     call volume_check_typed_extent
-    jc .Ltyped_data_reject
+    jc .Ltyped_data_bad
     add eax, VOLUME_SECTOR_BYTES - 1
     shr eax, 9
     jmp .Ltyped_data_next
 .Ltyped_data_gap:
     call volume_read_sector
-    jc .Ltyped_data_reject
+    jc .Ltyped_data_bad
     mov rdi, rbp
     mov ecx, VOLUME_SECTOR_BYTES / 8
     xor eax, eax
     repe scasq
-    jne .Ltyped_data_reject
+    jne .Ltyped_data_bad
     mov eax, 1
 .Ltyped_data_next:
     add r13d, eax
     cmp r13, [rbx + VOLUME_SLOT_PAYLOAD]
     jb .Ltyped_data_sector
-    mov rdi, rbp
-    call frame_free
+    clc
     jmp .Ltyped_data_return
-.Ltyped_data_reject:
-    mov rdi, rbp
-    call frame_free
 .Ltyped_data_bad:
     stc
 .Ltyped_data_return:
