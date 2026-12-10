@@ -1,6 +1,8 @@
 # Typed directory volume format
 
-Format 3 stores typed file and directory records with stable object IDs.
+Formats 3 and 4 store typed file and directory records with stable object
+IDs. V3 is the default. Opt-in V4 expands the shared data area from 4 KiB
+to 32 KiB. Both formats hold up to eight records and 4 KiB per file.
 The guest validates these volumes before init enumerates directories or
 opens regular files by absolute path, including empty files. Ordinary
 attachments are read-only. Console init can create directories when an
@@ -11,25 +13,30 @@ clean console exit.
 
 ## Volume and commit records
 
-A format-3 image uses the same [two-generation placement and commit footer](VOLUME.md#recoverable-generation-volume)
-as format 2. All sectors are 512 bytes. Logical LBAs below are relative to
-a slot payload.
+All sectors are 512 bytes. The outer marker sets the geometry of both
+slots. V3 shares its geometry and footer with the
+[flat V2 generation format](VOLUME.md#recoverable-generation-volume).
 
-| Physical LBA | Contents |
-| --- | --- |
-| 0 | Eight-byte magic `INVSL003`, followed by zeroes |
-| 1–10 | First slot payload |
-| 11 | First slot `INVCOM02` commit footer |
-| 12–21 | Second slot payload |
-| 22 | Second slot `INVCOM02` commit footer |
+| Record | V3 physical LBA | V4 physical LBA |
+| --- | --- | --- |
+| Outer marker, zero-padded | 0, `INVSL003` | 0, `INVSL004` |
+| First slot payload | 1–10 | 1–66 |
+| First commit footer | 11, `INVCOM02` | 67, `INVCOM04` |
+| Second slot payload | 12–21 | 68–133 |
+| Second commit footer | 22, `INVCOM02` | 134, `INVCOM04` |
 
-Validate the footer, ten logical sector CRCs, and the entire typed payload
-before ranking a slot. Choose the highest valid generation from 1 through
+The V4 footer contains an eight-byte magic, a u64 generation, and 66 u32
+sector CRCs covering every payload sector in order. At byte offset 280,
+a u32 CRC covers all preceding footer fields. Bytes 284–511 are zero.
+Both formats use little-endian integers and IEEE CRC32.
+
+Validate the footer, all sector CRCs, and the entire typed payload before
+ranking a slot. Choose the highest valid generation from 1 through
 2⁶³−1. Two valid slots with the same generation make the volume ambiguous.
 A torn or invalid newer slot leaves the older committed snapshot mountable.
 
-The guest and host fixture writers select the inactive slot, write all ten
-payload sectors, flush, write the new footer, then flush again. Object IDs in each
+The guest selects the inactive slot, writes all payload sectors, flushes,
+writes the new footer, then flushes again. Object IDs in each
 committed slot must remain meaningful when mounted alone. The format
 keeps an issued object's ID and type across renames or changes to data.
 Directory creation appends an extent-free record whose ID equals the
@@ -39,12 +46,13 @@ and high-water mark while preserving existing records and data.
 
 ## Slot payload
 
-Logical LBA 0 contains the header. Integers use little-endian encoding.
+Logical LBAs are relative to the beginning of each slot payload. Logical
+LBA 0 contains the header. Integers use little-endian encoding.
 
 | Byte offset | Field |
 | --- | --- |
-| 0 | Eight-byte magic `INVFS003` |
-| 8 | u32 format version 3 |
+| 0 | Eight-byte magic `INVFS003` for V3 or `INVFS004` for V4 |
+| 8 | u32 format version, 3 or 4 |
 | 12 | u32 populated record count, from 0 to 8 |
 | 16 | u32 IEEE CRC32 of all 512 bytes of logical LBA 1 |
 | 20 | u32 next object ID, from 2 to 65,536 |
@@ -67,9 +75,10 @@ object ID. Placement within the table never determines object identity.
 
 Directories and zero-length files have zeroes in the LBA, length, and CRC
 fields. A nonempty file holds 1–4,096 bytes in `ceil(length / 512)`
-contiguous sectors from logical LBA 2 through 9. Extents may not overlap.
-The total budget is eight sectors, including each file's last-sector
-padding. The file CRC covers exactly its logical bytes, and the remaining
+contiguous sectors. Data may occupy logical LBAs 2–9 in V3 or 2–65 in V4.
+Extents may not overlap. The total budget is eight or 64 sectors
+respectively, including each file's last-sector padding. The file CRC
+covers exactly its logical bytes, and the remaining
 bytes of its final sector and all unused sectors must be zero. Empty files
 and directories are distinguished by type. Existing one-sector records use
 the same representation.
@@ -113,15 +122,22 @@ printf 'Stored below the root.\n' > build/tree/examples/nested.txt
 python3 tools/mkvolume.py build/directory-v3.raw --tree build/tree
 ```
 
+Use the following command to create an expanded V4 volume from the same tree.
+
+```sh
+python3 tools/mkvolume.py build/directory-v4.raw --tree build/tree --expanded
+```
+
 The tool includes empty directories and empty regular files. The whole tree
-has room for eight records and eight sectors of file data. Symbolic links
-and other special files are rejected. Keep the disk image outside its input
-tree. Boot with `--volume build/directory-v3.raw` and enter `ls /` to list
-the root. Directory labels include a trailing slash. Use `ls /examples`,
+has room for eight records in either format. Symbolic links and other
+special files are rejected. Keep the disk image outside its input tree.
+Boot with `--volume build/directory-v3.raw` or the V4 image and enter
+`ls /` to list the root. Directory labels include a trailing slash. Use `ls /examples`,
 `cat /examples/nested.txt`, or `edit /examples/nested.txt` to browse and view
 the sample. The editor opens the example read-only. Append
 `--export-volume build/directory-copy.raw` when starting the launcher to
-use a writable temporary copy. Enter `mkdir /notes` and then
+use a writable temporary copy. The export preserves the format. Enter
+`mkdir /notes` and then
 `mkdir /notes/projects`. Each command requires an existing parent directory.
 Enter `exit` to publish the verified image. The original stays intact,
 and the launcher rejects an existing destination. On a writable copy, use
@@ -157,8 +173,10 @@ Path("build/directory-v3.raw").write_bytes(create_volume(snapshot))
 PY
 ```
 
-`encode_payload` and `decode_payload` work with a single ten-sector
-snapshot. `create_volume` emits the initial full image, `recover_volume`
+`encode_payload` and `decode_payload` work with a single slot payload.
+To construct V4 explicitly, use `Snapshot(..., expanded=True)` and pass
+`expanded=True` to `encode_payload` or `create_volume`. `create_volume`
+emits the initial full image, `recover_volume`
 returns its highest valid commit and decoded snapshot, and
 `replacement_writes` returns the two ordered writes for an inactive slot.
 These APIs support deterministic fixtures for path validation, malformed

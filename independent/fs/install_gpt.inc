@@ -1,5 +1,5 @@
 # Fixed GPT geometry of an Invariant installation disk. A valid CRC is
-# necessary, but only the hard-coded volume extent can become writable.
+# necessary, but only one of the two fixed root extents can become writable.
 .equ INSTALL_GPT_CAPACITY, 131072
 .equ INSTALL_GPT_PRIMARY_HEADER, 1
 .equ INSTALL_GPT_PRIMARY_TABLE, 2
@@ -15,9 +15,11 @@
 .equ INSTALL_GPT_ESP_LAST, 129023
 .equ INSTALL_GPT_VOLUME_FIRST, 129024
 .equ INSTALL_GPT_VOLUME_LAST, 129046
+.equ INSTALL_GPT_EXPANDED_LAST, INSTALL_GPT_VOLUME_FIRST + VOLUME_EXPANDED_DISK_SECTORS - 1
 .equ INSTALL_GPT_COPY_DAMAGED, 0
 .equ INSTALL_GPT_COPY_FIXED, 1
 .equ INSTALL_GPT_COPY_CONFLICT, 2
+.equ INSTALL_GPT_COPY_EXPANDED, 4
 
 # RDI physical sector capacity, R12 boot context. Return an absolute LBA
 # only after checking both GPT copies. At least one must be intact, and
@@ -50,8 +52,13 @@ installed_find_volume:
     mov rdi, rbx
     call frame_free
     jc .Linstall_gpt_failed
+    mov edx, VOLUME_DISK_SECTORS
     cmp ebp, INSTALL_GPT_COPY_FIXED
+    je .Linstall_gpt_found
+    cmp ebp, INSTALL_GPT_COPY_EXPANDED
     jne .Linstall_gpt_failed
+    mov edx, VOLUME_EXPANDED_DISK_SECTORS
+.Linstall_gpt_found:
     mov eax, INSTALL_GPT_VOLUME_FIRST
     clc
     jmp .Linstall_gpt_done
@@ -144,6 +151,7 @@ installed_find_volume:
     jnz .Linstall_gpt_empty_entries
     call .Linstall_gpt_check_partitions
     setc byte ptr [rsp]
+    mov [rsp + 4], eax
     lea rdi, [rbx + 2 * INSTALL_GPT_ENTRY_BYTES]
     mov ecx, (512 - 2 * INSTALL_GPT_ENTRY_BYTES) / 8
 .Linstall_gpt_empty_entries:
@@ -169,7 +177,7 @@ installed_find_volume:
     # the checksummed table and only invalidates an otherwise fixed copy.
     cmp byte ptr [rsp + 1], 0
     jne .Linstall_gpt_copy_bad
-    mov eax, INSTALL_GPT_COPY_FIXED
+    mov eax, [rsp + 4]
     jmp .Linstall_gpt_copy_return
 .Linstall_gpt_copy_conflict:
     mov eax, INSTALL_GPT_COPY_CONFLICT
@@ -201,9 +209,14 @@ installed_find_volume:
     jne .Linstall_gpt_partition_bad
     cmp qword ptr [rdx + 32], INSTALL_GPT_VOLUME_FIRST
     jne .Linstall_gpt_partition_bad
+    mov r8d, INSTALL_GPT_COPY_FIXED
     cmp qword ptr [rdx + 40], INSTALL_GPT_VOLUME_LAST
+    je .Linstall_gpt_partition_ids
+    cmp qword ptr [rdx + 40], INSTALL_GPT_EXPANDED_LAST
     jne .Linstall_gpt_partition_bad
+    mov r8d, INSTALL_GPT_COPY_EXPANDED
 
+.Linstall_gpt_partition_ids:
     mov rax, [rbx + 16]
     or rax, [rbx + 24]
     jz .Linstall_gpt_partition_bad
@@ -216,6 +229,7 @@ installed_find_volume:
     xor rcx, [rdx + 24]
     or rax, rcx
     jz .Linstall_gpt_partition_bad
+    mov eax, r8d
     clc
     ret
 .Linstall_gpt_partition_bad:

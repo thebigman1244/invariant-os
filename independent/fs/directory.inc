@@ -1,4 +1,5 @@
 .equ VOLUME_TYPED_SLOT_MAGIC, 0x3330304c53564e49  # INVSL003
+.equ VOLUME_EXPANDED_MAGIC, 0x3430305346564e49  # INVFS004
 .equ VOLUME_TYPED_MAGIC, 0x3330305346564e49       # INVFS003
 .equ VOLUME_TYPED_HEADER, 24
 .equ VOLUME_TYPED_NEXT_ID, 20
@@ -31,9 +32,15 @@ volume_mount_typed:
     jc .Ltyped_bad
 
     movabs rax, VOLUME_TYPED_MAGIC
+    mov ecx, VOLUME_TYPED
+    cmp qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_EXPANDED_SLOT_SECTORS
+    jne .Ltyped_check_header
+    movabs rax, VOLUME_EXPANDED_MAGIC
+    mov ecx, 4
+.Ltyped_check_header:
     cmp [r13], rax
     jne .Ltyped_bad
-    cmp dword ptr [r13 + 8], VOLUME_TYPED
+    cmp [r13 + 8], ecx
     jne .Ltyped_bad
     mov r14d, [r13 + 12]
     cmp r14d, VOLUME_ENTRIES
@@ -94,22 +101,22 @@ volume_mount_typed:
     mov rax, [r13 + VOLUME_LBA_FIELD]
     cmp rax, VOLUME_TYPED_DATA_FIRST
     jb .Ltyped_bad
-    cmp rax, VOLUME_SLOT_SECTORS
+    cmp rax, [rbx + VOLUME_SLOT_PAYLOAD]
     jae .Ltyped_bad
     lea ecx, [rdx + VOLUME_SECTOR_BYTES - 1]
     shr ecx, 9
-    lea edx, [rax + rcx]
-    cmp edx, VOLUME_SLOT_SECTORS
+    lea rdx, [rax + rcx]
+    cmp rdx, [rbx + VOLUME_SLOT_PAYLOAD]
     ja .Ltyped_bad
-    # Expand the complete contiguous extent into the sector ownership map.
+    # Bit zero is the first data sector, excluding header and directory.
     mov edx, 1
-    shl edx, cl
-    dec edx
-    mov ecx, eax
-    shl edx, cl
-    test r15d, edx
+    shl rdx, cl
+    dec rdx
+    lea ecx, [rax - VOLUME_TYPED_DATA_FIRST]
+    shl rdx, cl
+    test r15, rdx
     jnz .Ltyped_bad
-    or r15d, edx
+    or r15, rdx
     jmp .Ltyped_unique
 .Ltyped_no_extent:
     mov rax, [r13 + VOLUME_LBA_FIELD]

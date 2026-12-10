@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "9a0b09178a0c4e7129e74383b31e57852eefae99",
+  "latest_verified_code_commit": "fc7dc776627525b291c0b89318742614b661abae",
   "status": "in_development",
-  "current_milestone": "desktop keyboard focus switching and visible active-window cue",
+  "current_milestone": "opt-in 32 KiB typed volume with native installation and cold-boot persistence",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -77,7 +77,11 @@
     "desktop applications receive increasing session PIDs from 5, keep independent state and input focus, and close without disturbing the other window",
     "desktop clears pointer capture on close or focus change, preventing a pending release from reaching another window",
     "desktop consumes Alt+Tab and Shift+Alt+Tab, cycles visible slots in order, and suppresses the shortcut during live pointer capture",
-    "orange focus stripes show the active window and restore cursor backing while leaving uploaded app pixels unpublished until present"
+    "orange focus stripes show the active window and restore cursor backing while leaving uploaded app pixels unpublished until present",
+    "V4 fills 64 data sectors with eight 4096-byte files and exports the exact detached image",
+    "the native UEFI installer reproduces the prepared V4 disk byte for byte, and installed writes and removal persist across a read-only cold boot",
+    "guest and host recover the preceding V4 generation after independent failures of a high-sector checksum or the logical file CRC",
+    "host GPT repair preserves the expanded geometry, and host and guest reject disagreement between valid V3 and V4 layouts"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -109,12 +113,12 @@
     "editor undo holds only one buffered edit and is available for writable documents",
     "volume denial is a kernel build policy; owner approvals, cryptographic verification, and fresh launch grants remain planned",
     "native installer writes a prebuilt image to a fresh marked QEMU disk; physical hardware, repartitioning existing disks, and Secure Boot are pending",
-    "typed files share eight data sectors per generation, each file uses a contiguous run, and IVX1 images fit in one code page",
+    "typed volumes hold eight records and contiguous files up to 4096 bytes, with eight shared data sectors in V3 and 64 in opt-in V4",
     "catalog IDs designate internal executable spans; authenticated artifact identities, signed approvals, and boot verification are pending"
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 82,
+    "host_unit_tests": 83,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -182,12 +186,12 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "8966ea491b3775cc550a99ade0d659357a4830e405790bc2e2a1918bc00e71b6",
-      "KERNEL.BIN": "dc1d129ae3d7a9efb455593db8987f5c6d4d7fca175cb47a87cecc97a475f0a4",
-      "invariant-os.img": "1582d5ab48d855e991a782d4cb56116101e9a53cf5a497273a2f7bc0e2d86652"
+      "KERNEL.BIN": "55875f071a088193a7e56e41412053f75cd39e5538f0c6000da9c1c848eb91c3",
+      "invariant-os.img": "12386ccf486de9915f116681780a6a2618d6a551c57966a629d097d27d9a1ba5"
     },
     "qemu_launch_to_idle_seconds": {
-      "boot-256": 2.33,
-      "boot-512": 2.36
+      "boot-256": 2.41,
+      "boot-512": 2.46
     },
     "scheduler_event_counts": {
       "boot-256": {
@@ -234,7 +238,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 85,
+    "integrated_pass_markers": 86,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -468,7 +472,7 @@
       "outside_release_marker": "INV surface input: outside release matched the press owner",
       "ordinary_boot_artifacts_match_previous_checkpoint": true
     },
-    "host_installed_disk_unit_tests": 8,
+    "host_installed_disk_unit_tests": 9,
     "qemu_installed_disk": {
       "disk_bytes": 67108864,
       "root_partition_lbas_inclusive": [
@@ -545,7 +549,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "b56eb66ba9901f7b8b8d2c042d08fff239370fce5f056df1b9a033f7d1a87a25",
+      "installed_image_sha256": "6aa1c7c810188aa94979389a971e3b87d8bf7f572ceb665c224eca7b9a3bb653",
       "framebuffer_pixels": [
         1280,
         800
@@ -569,7 +573,7 @@
       "custom_app_stem_bytes": 27,
       "status_uptime_syscall": 38,
       "separate_volume_denial_probe": true,
-      "ordinary_boot_artifacts_match_previous_checkpoint": true,
+      "ordinary_boot_artifacts_match_previous_checkpoint": false,
       "app_window_limit": 2,
       "app_window_origins": [
         [
@@ -601,6 +605,22 @@
       ],
       "separate_focus_ordered_key_probe": true,
       "separate_keyboard_scan_sequence_probe": true
+    },
+    "qemu_expanded_typed_volume": {
+      "format": 4,
+      "disk_sectors": 135,
+      "data_sectors": 64,
+      "max_records": 8,
+      "max_file_bytes": 4096,
+      "installed_root_lbas_inclusive": [
+        129024,
+        129158
+      ],
+      "suite_marker": "expanded typed volume fills all 64 data sectors, persists installed changes and recovers upper-sector corruption",
+      "transcript": "expanded-volume.txt",
+      "full_volume": "expanded-volume-full.raw",
+      "extracted_saved_volume": "expanded-volume-saved.raw",
+      "separate_guest_rejects_mixed_canonical_gpt_layouts_in_both_orders": true
     }
   },
   "work_directory": "independent",

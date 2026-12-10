@@ -173,8 +173,10 @@ enforces a timer budget for ordinary tasks, and reclaims pages and handles at
 exit. Current coverage is single-CPU with a limited syscall and device surface.
 See [security scope](SECURITY.md). A separate development image can deny
 all volume-based launches in the kernel. The planned owner-authorized mode
-will keep package approval, per-launch authorization, and application
-capabilities separate. See the [owner-authorized execution design](independent/docs/OWNER-AUTHORIZED-EXECUTION.md).
+will require installation-specific package approval and will offer fresh
+authorization for each launch in strict mode. The kernel will still check
+each application instance’s capability grants.
+See the [owner-authorized execution design](independent/docs/OWNER-AUTHORIZED-EXECUTION.md).
 
 ## Testing
 

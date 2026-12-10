@@ -7,8 +7,10 @@ the installer, then starts QEMU with that boot media and one marked blank
 after the app exits successfully and the disk exactly matches the reference.
 
 A single Virtio disk holds the GPT, a FAT32 EFI System Partition with
-`BOOTX64.EFI` and `KERNEL.BIN`, and a 23-sector Invariant root partition.
-After installation, the disk boots on its own.
+`BOOTX64.EFI` and `KERNEL.BIN`, and an Invariant root partition. The root
+uses 23 sectors for V2 or V3 and 135 sectors for expanded V4. The disk
+capacity and boot partition remain the same. After installation, the disk
+boots on its own.
 
 Run these commands from `independent/` on macOS with the usual
 [host prerequisites](../README.md#host-tools).
@@ -26,9 +28,11 @@ root volume as read-only. Enter `exit` to close the guest. Add `--display`
 to use the graphical console.
 
 Pass `--volume PATH` to `native_install.py` to seed the disk from a regular
-23-sector flat-generation or typed-directory image with a valid committed
-generation. Use `--clang` to select Clang, `--timeout SECONDS` for a slower
-host, or `--qemu` for a different QEMU binary. To override firmware
+flat-generation or typed-directory image with a valid committed generation.
+The installer uses a V3 root by default and accepts V4 images created with
+`tools/mkvolume.py --tree ... --expanded`. Use `--clang` to select Clang,
+`--timeout SECONDS` for a slower host, or `--qemu` for a different QEMU
+binary. To override firmware
 discovery, specify both `--firmware-code` and `--firmware-vars`. The boot
 runner's `--installed-disk` uses the installed root partition and is
 exclusive with `--image`, `--volume`, and `--export-volume`.

@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from build import ROOT, assemble, assemble_kernel, pe32_plus
 from directory_volume import Entry, EntryType, Snapshot, create_volume
-from disk import INSTALLED_VOLUME_SIZE, open_regular_image, validate_install_volume, write_disk
+from disk import INSTALLED_VOLUME_SIZES, open_regular_image, validate_install_volume, write_disk
 from language.compiler import compile_source
 
 
@@ -30,7 +30,7 @@ def build_installed_disk(output: Path, clang: str, volume_path: Path | None = No
     volume = None
     if volume_path is not None:
         with open_regular_image(volume_path) as image:
-            volume = image.read(INSTALLED_VOLUME_SIZE + 1)
+            volume = image.read(max(INSTALLED_VOLUME_SIZES) + 1)
         validate_install_volume(volume)
 
     with TemporaryDirectory(prefix="invariant-install-") as scratch:

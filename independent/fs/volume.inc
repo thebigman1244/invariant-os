@@ -6,6 +6,8 @@
 .equ VOLUME_FORMAT, VOLUME_GENERATION + 8
 .equ VOLUME_NEXT_OBJECT_ID, VOLUME_FORMAT + 4
 .equ VOLUME_INSTALLED_LBA, VOLUME_NEXT_OBJECT_ID + 4
+.equ VOLUME_SLOT_PAYLOAD, VOLUME_INSTALLED_LBA + 8
+.equ VOLUME_INSTALLED_SECTORS, VOLUME_SLOT_PAYLOAD + 8
 .equ VOLUME_TYPED, 3
 .equ VOLUME_SECTOR_BYTES, 512
 .equ VOLUME_ENTRIES, 8
@@ -29,18 +31,18 @@ volume_write_sector:
     test rdi, rdi
     jz .Lvolume_sector_denied
     mov rax, [r12 + CTX_WORKSPACE]
-    mov rax, [rax + VOLUME_INSTALLED_LBA]
-    cmp rdi, VOLUME_DISK_SECTORS
+    cmp rdi, [rax + VOLUME_INSTALLED_SECTORS]
     jae .Lvolume_sector_denied
+    mov rax, [rax + VOLUME_INSTALLED_LBA]
     test rax, rax
     jz .Lvolume_sector_denied
     add rdi, rax
     jmp virtio_block_write
 volume_read_sector:
     mov rax, [r12 + CTX_WORKSPACE]
-    mov rax, [rax + VOLUME_INSTALLED_LBA]
-    cmp rdi, VOLUME_DISK_SECTORS
+    cmp rdi, [rax + VOLUME_INSTALLED_SECTORS]
     jae .Lvolume_sector_denied
+    mov rax, [rax + VOLUME_INSTALLED_LBA]
     test rax, rax
     jz .Lvolume_sector_denied
     add rdi, rax
@@ -54,7 +56,7 @@ volume_read_sector:
 .endif
 
 # R12 is the boot context. RDI is physical capacity for a direct volume.
-# A validated installed root uses a 23-sector partition instead.
+# A validated installed root uses its authorized partition capacity instead.
 volume_mount:
     push rbx
     push rbp
@@ -62,8 +64,9 @@ volume_mount:
     mov rbx, [r12 + CTX_WORKSPACE]
     call volume_unpublish
     mov rbp, rdi
+    mov qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_SLOT_SECTORS
 .if INVARIANT_INSTALLED_DISK
-    mov ebp, VOLUME_DISK_SECTORS
+    mov rbp, [rbx + VOLUME_INSTALLED_SECTORS]
 .endif
     cmp rbp, 2
     jb .Lvolume_discover_bad
@@ -75,12 +78,27 @@ volume_mount:
     xor esi, esi
     movabs rax, VOLUME_SLOT_MAGIC
     cmp qword ptr [rbx + VOLUME_BUFFER], rax
-    je .Lvolume_discover_generations
-    movabs rax, VOLUME_TYPED_SLOT_MAGIC
-    cmp qword ptr [rbx + VOLUME_BUFFER], rax
-    jne .Lvolume_discover_v1
+    jne .Lvolume_check_typed_marker
+.if INVARIANT_INSTALLED_DISK
     cmp rbp, VOLUME_DISK_SECTORS
     jne .Lvolume_discover_bad
+.endif
+    jmp .Lvolume_discover_generations
+.Lvolume_check_typed_marker:
+    movabs rax, VOLUME_TYPED_SLOT_MAGIC
+    cmp qword ptr [rbx + VOLUME_BUFFER], rax
+    je .Lvolume_discover_typed
+    movabs rax, VOLUME_EXPANDED_SLOT_MAGIC
+    cmp qword ptr [rbx + VOLUME_BUFFER], rax
+    jne .Lvolume_discover_v1
+    cmp rbp, VOLUME_EXPANDED_DISK_SECTORS
+    jne .Lvolume_discover_bad
+    mov qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_EXPANDED_SLOT_SECTORS
+    jmp .Lvolume_discover_typed_format
+.Lvolume_discover_typed:
+    cmp rbp, VOLUME_DISK_SECTORS
+    jne .Lvolume_discover_bad
+.Lvolume_discover_typed_format:
     mov esi, VOLUME_TYPED
 .Lvolume_discover_generations:
     call volume_mount_generations

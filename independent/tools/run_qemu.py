@@ -7,12 +7,14 @@ import shutil
 import subprocess
 import tempfile
 
-from directory_volume import VOLUME_MARKER as DIRECTORY_VOLUME_MARKER, recover_volume
+from directory_volume import (
+    EXPANDED_VOLUME_MARKER, VOLUME_MARKER as DIRECTORY_VOLUME_MARKER, recover_volume,
+)
 from disk import (
     DISK_SECTORS, INSTALLED_VOLUME_FIRST_LBA, SECTOR_SIZE, open_regular_image,
     read_installed_volume, restore_installed_gpt,
 )
-from generations import DISK_SIZE, committed_slots
+from generations import committed_slots
 from mkvolume import SECTOR
 
 EXPORT_EXIT_STATUS = 33
@@ -100,7 +102,7 @@ def add_options(parser):
 
 
 def export_generation(image):
-    if image[:SECTOR] == DIRECTORY_VOLUME_MARKER:
+    if image[:SECTOR] in (DIRECTORY_VOLUME_MARKER, EXPANDED_VOLUME_MARKER):
         active, _ = recover_volume(image)
         return active.generation
     slots = committed_slots(image, validate_payloads=True)
@@ -110,7 +112,7 @@ def export_generation(image):
 
 
 def verify_export(initial, updated, initial_generation):
-    if initial[:SECTOR] != updated[:SECTOR]:
+    if len(initial) != len(updated) or initial[:SECTOR] != updated[:SECTOR]:
         raise ValueError("guest output changed the volume format")
     generation = export_generation(updated)
     if generation < initial_generation or (generation == initial_generation and updated != initial):
@@ -239,7 +241,7 @@ def main():
             if status != EXPORT_EXIT_STATUS:
                 raise ValueError(f"guest did not complete a clean exit (QEMU status {status})")
             with (scratch / "data.raw").open("rb") as stream:
-                updated = stream.read(DISK_SIZE + 1)
+                updated = stream.read(len(volume) + 1)
             generation = verify_export(volume, updated, initial_generation)
             publish_export(destination, updated)
             print(f"Exported generation {generation} to {destination}")

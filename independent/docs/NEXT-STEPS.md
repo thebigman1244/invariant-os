@@ -37,10 +37,10 @@ rules before untrusted applications can receive write access.
 Preserve flat-volume reads and writes. Verify authorization, bounds,
 rollback, and cold-reboot persistence with each new mutation.
 
-Typed files can span the eight-sector data area. Both IVX1 images and
-editor documents can now reach 4 KiB on typed volumes. Larger volumes,
-general file permissions, and expanded process memory management remain
-future work.
+Expanded typed volumes provide 64 data sectors for up to 32 KiB of file
+contents. Both typed layouts allow up to eight entries and 4 KiB per file.
+The original typed layout remains the default. General file permissions
+and expanded process memory management remain future work.
 
 The native UEFI installer writes a prepared system image to a fresh 64 MiB
 QEMU disk. Installation on physical devices, existing-disk partitioning,
@@ -72,11 +72,12 @@ for self-hosting.
 Maintain the [owner-authorized execution design](OWNER-AUTHORIZED-EXECUTION.md)
 when adding process or executable-memory entry points. The current kernel
 gate resolves embedded spans to stable internal catalog slots and roles.
-Volume programs start without a trusted role. Next, bind executable
-contents and launch policy to authenticated identities and the boot chain.
-Installation keys, signed package approvals, fresh
-strict-mode grants, and Invariant Authority depend on the boot, storage,
-loader, and trusted input and display work described in that design.
+Volume programs start without a trusted role through the same admission
+path in the console and desktop. Keep every new route and mapping in the
+architecture inventory. Before enabling owner approval, establish
+authenticated artifact identity, durable policy with rollback protection,
+and verified boot. Invariant Authority will also need a protected input
+and display path.
 
 Only commit and push changes after their relevant checks have run. Record
 the code commit verified by the tests in the tracker. The following

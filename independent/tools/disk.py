@@ -11,7 +11,9 @@ import zlib
 from pathlib import Path
 from typing import BinaryIO
 
-from directory_volume import VOLUME_MARKER as TYPED_MARKER, recover_volume
+from directory_volume import (
+    EXPANDED_DISK_SIZE, EXPANDED_VOLUME_MARKER, VOLUME_MARKER as TYPED_MARKER, recover_volume,
+)
 from generations import DISK_SIZE as GENERATION_VOLUME_SIZE, committed_slots
 
 
@@ -33,6 +35,7 @@ INSTALLED_VOLUME_LAST_LBA = 129046
 INSTALLED_VOLUME_TYPE = uuid.UUID("0963b5e0-23fa-56e5-aae2-fc1fdf5c0bc9")
 INSTALLED_VOLUME_ID = uuid.UUID("0e6c396d-b12d-52f0-81d6-9bb1a5e5e59b")
 INSTALLED_VOLUME_SIZE = (INSTALLED_VOLUME_LAST_LBA - INSTALLED_VOLUME_FIRST_LBA + 1) * SECTOR_SIZE
+INSTALLED_VOLUME_SIZES = (INSTALLED_VOLUME_SIZE, EXPANDED_DISK_SIZE)
 GPT_LOCATIONS = ((1, LAST_LBA, 2), (LAST_LBA, 1, LAST_LBA - GPT_TABLE_SECTORS))
 
 RESERVED_SECTORS = 32
@@ -85,21 +88,22 @@ def gpt_entry(type_id, identity, first, last, name):
                        first, last, 0, encoded)
 
 
-def gpt_table(*, installed=False):
+def gpt_table(*, installed=False, volume_size=INSTALLED_VOLUME_SIZE):
     esp_last = INSTALLED_ESP_LAST_LBA if installed else LAST_USABLE_LBA
     table = gpt_entry(ESP_TYPE, ESP_ID, ESP_FIRST_LBA, esp_last, "EFI System")
     if installed:
         if (INSTALLED_VOLUME_FIRST_LBA != esp_last + 1
-                or INSTALLED_VOLUME_SIZE != GENERATION_VOLUME_SIZE):
+                or volume_size not in INSTALLED_VOLUME_SIZES):
             raise ValueError("Invalid installed volume placement")
+        volume_last = INSTALLED_VOLUME_FIRST_LBA + volume_size // SECTOR_SIZE - 1
         table += gpt_entry(INSTALLED_VOLUME_TYPE, INSTALLED_VOLUME_ID,
-                           INSTALLED_VOLUME_FIRST_LBA, INSTALLED_VOLUME_LAST_LBA,
+                           INSTALLED_VOLUME_FIRST_LBA, volume_last,
                            "Invariant Volume")
     return table.ljust(GPT_ENTRY_COUNT * GPT_ENTRY_SIZE, b"\0")
 
 
-def write_gpt(image: BinaryIO, *, installed=False) -> None:
-    table = gpt_table(installed=installed)
+def write_gpt(image: BinaryIO, *, installed=False, volume_size=INSTALLED_VOLUME_SIZE) -> None:
+    table = gpt_table(installed=installed, volume_size=volume_size)
     write_at(image, 0, protective_mbr())
     for current, alternate, table_lba in GPT_LOCATIONS:
         write_at(image, table_lba, table)
@@ -216,14 +220,16 @@ def read_at(image: BinaryIO, lba: int, length: int) -> bytes:
     return image.read(length)
 
 
-def validate_installed_gpt(image: BinaryIO) -> int:
-    """Return the number of intact copies, rejecting conflicting valid metadata."""
+def installed_gpt_geometry(image: BinaryIO) -> tuple[int, int]:
+    """Return intact copy count and agreed volume size. Reject valid conflicts."""
     if os.fstat(image.fileno()).st_size != DISK_SECTORS * SECTOR_SIZE:
         raise ValueError("Invalid installed disk size")
     if read_at(image, 0, SECTOR_SIZE) != protective_mbr():
         raise ValueError("Invalid installed protective MBR")
-    expected = gpt_table(installed=True)
+    layouts = {gpt_table(installed=True, volume_size=size): size for size in INSTALLED_VOLUME_SIZES}
+    expected = next(iter(layouts))
     intact = 0
+    volume_size = 0
     for current, alternate, table_lba in GPT_LOCATIONS:
         header = read_at(image, current, SECTOR_SIZE)
         if len(header) != SECTOR_SIZE:
@@ -241,39 +247,50 @@ def validate_installed_gpt(image: BinaryIO) -> int:
         table = read_at(image, table_lba, len(expected))
         if len(table) != len(expected) or zlib.crc32(table) != struct.unpack_from("<I", header, 88)[0]:
             continue
-        if table != expected:
+        size = layouts.get(table)
+        if size is None:
             raise ValueError("Conflicting installed GPT geometry")
         if not any(header[92:]):
+            if intact and size != volume_size:
+                raise ValueError("Conflicting installed GPT geometry")
+            volume_size = size
             intact += 1
     if intact == 0:
         raise ValueError("No valid installed GPT copy")
+    return intact, volume_size
+
+
+def validate_installed_gpt(image: BinaryIO) -> int:
+    """Return the number of intact copies, rejecting conflicting valid metadata."""
+    intact, _ = installed_gpt_geometry(image)
     return intact
 
 
 def restore_installed_gpt(image: BinaryIO) -> bool:
     """Restore damaged GPT metadata only on a caller-owned writable copy."""
-    if validate_installed_gpt(image) == len(GPT_LOCATIONS):
+    intact, volume_size = installed_gpt_geometry(image)
+    if intact == len(GPT_LOCATIONS):
         return False
-    write_gpt(image, installed=True)
+    write_gpt(image, installed=True, volume_size=volume_size)
     return True
 
 
 def read_installed_volume(image_path: Path) -> bytes:
     """Verify the fixed installed GPT layout and extract its generation volume."""
     with open_regular_image(image_path) as image:
-        validate_installed_gpt(image)
-        volume = read_at(image, INSTALLED_VOLUME_FIRST_LBA, INSTALLED_VOLUME_SIZE)
-        if len(volume) != INSTALLED_VOLUME_SIZE:
+        _, volume_size = installed_gpt_geometry(image)
+        volume = read_at(image, INSTALLED_VOLUME_FIRST_LBA, volume_size)
+        if len(volume) != volume_size:
             raise ValueError("Truncated installed data partition")
         return volume
 
 
 def validate_install_volume(volume: bytes) -> None:
-    if len(volume) != INSTALLED_VOLUME_SIZE:
-        raise ValueError("Installed volume must be a complete 23-sector generation image")
-    if volume[:SECTOR_SIZE] == TYPED_MARKER:
+    if len(volume) not in INSTALLED_VOLUME_SIZES:
+        raise ValueError("Installed volume must be a complete 23-sector or 135-sector generation image")
+    if volume[:SECTOR_SIZE] in (TYPED_MARKER, EXPANDED_VOLUME_MARKER):
         recover_volume(volume)
-    elif not committed_slots(volume, validate_payloads=True):
+    elif len(volume) != GENERATION_VOLUME_SIZE or not committed_slots(volume, validate_payloads=True):
         raise ValueError("Installed volume has no valid committed generation")
 
 
@@ -300,7 +317,7 @@ def write_disk(path: Path, loader: bytes, kernel: bytes | None, *, volume: bytes
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as image:
             temporary = Path(image.name)
             image.truncate(DISK_SECTORS * SECTOR_SIZE)
-            write_gpt(image, installed=installed)
+            write_gpt(image, installed=installed, volume_size=len(volume) if installed else INSTALLED_VOLUME_SIZE)
             write_fat(image, loader, kernel, esp_sectors=esp_sectors, root_name=root_name)
             if installed:
                 write_at(image, INSTALLED_VOLUME_FIRST_LBA, volume)

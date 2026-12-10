@@ -11,12 +11,11 @@ from disk import (
     DISK_SECTORS,
     GPT_LOCATIONS,
     INSTALLED_VOLUME_FIRST_LBA,
-    INSTALLED_VOLUME_SIZE,
     SECTOR_SIZE,
     open_regular_image,
     read_at,
     validate_install_volume,
-    validate_installed_gpt,
+    installed_gpt_geometry,
     write_disk,
 )
 
@@ -35,9 +34,10 @@ def encode_install_payload(installed_image_path: Path) -> bytes:
     empty_sector = bytes(SECTOR_SIZE)
     with open_regular_image(installed_image_path) as image:
         original = os.fstat(image.fileno())
-        if validate_installed_gpt(image) != len(GPT_LOCATIONS):
+        intact, volume_size = installed_gpt_geometry(image)
+        if intact != len(GPT_LOCATIONS):
             raise ValueError("Installer source requires both installed GPT copies")
-        validate_install_volume(read_at(image, INSTALLED_VOLUME_FIRST_LBA, INSTALLED_VOLUME_SIZE))
+        validate_install_volume(read_at(image, INSTALLED_VOLUME_FIRST_LBA, volume_size))
 
         image.seek(0)
         for start_lba in range(0, DISK_SECTORS, READ_SECTORS):

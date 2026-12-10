@@ -1,11 +1,10 @@
 # Owner-authorized execution
 
 This is the design for a planned Invariant OS security mode. The current
-experimental image normally runs a structurally valid IVX1 file when
-console init requests it. A development build option denies every volume
-launch while keeping cataloged embedded programs available. Installation signing
-identity, owner approval, fresh launch authorization, and verified boot
-remain future work.
+experimental console and desktop can run structurally valid IVX1 files
+from disk. A development build option denies volume-based launches while
+keeping cataloged embedded programs available. Installation signing identity,
+owner approval, fresh launch authorization, and verified boot remain future work.
 
 ## Security invariant and threat model
 
@@ -42,6 +41,7 @@ hardware or hypervisor integrity.
 | --- | --- | --- |
 | UEFI to kernel | `BOOTX64.EFI` reads `KERNEL.BIN`, checks the IVK1 header and bounds, and jumps to its entry after leaving boot services. | Verify the exact kernel and any policy-bearing boot configuration before their use. Firmware authentication of the EFI loader alone cannot establish trust in the separately loaded kernel. |
 | Console `run` and volume launches | Init's syscall 15 reads a CRC-verified snapshot from an owned handle. `tasks_spawn_volume` admits the volume class without a trusted built-in role, checks the IVX1 structure when permitted, then maps the same snapshot in a private address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
+| Desktop Open | The built-in launcher requests syscall 15 on a selected file handle. The kernel uses the same volume admission gate as console init. On success it assigns the child a display grant and a window slot. Candidates in the launcher are filenames. | Apply launch policy to the same bytes used for mapping. Bind the display grant to the admitted instance and its policy. Window focus and the label in the launcher carry no approval authority. |
 | Built-in init, services, and editor | `tasks_spawn` checks the exact pointer and length for the kernel-selected catalog slot, then uses its role before allocating or publishing the task. The editor receives scoped terminal and file handles through separate grants. | Bind the embedded catalog and its role definitions to a verified boot chain. Keep test code scoped to development configurations. |
 | Bootstrap process probes | `native_exec` and the early process smoke test use catalog checks before the separate early-process mapper. The smoke test patches a fixed field in the admitted template's private copy using a kernel-selected value. | Account for sealed image contents and generated probe variations before an enforcing build uses either early route. |
 | Executable page creation | `vm_create_user` maps private code user read/execute, and the stack and any data frames user read/write with NX. The kernel populates code and zeroes writable frames before activation. | Keep executable pages immutable after admission, including through writable aliases and DMA. Keep data and writable memory NX. Treat any future new executable mapping as an explicit policy boundary. |
@@ -143,7 +143,11 @@ identity, firmware or system updates, and recovery. Evaluate Ed25519 for
 manifest signatures and AES-256-GCM for optional package confidentiality.
 Authenticated encryption requires unique nonces per key and authenticated
 metadata. In particular, a VM snapshot must not lead to nonce reuse after
-restore. If package encryption is enabled, verify the authentication tag
+restore. When a cloned installation needs a new identity, provision fresh keys and
+obtain new approvals. If a platform permits restoring the same encrypted
+state and key, the nonce allocator needs rollback-resistant state or a
+fresh key epoch before further encryption.
+If package encryption is enabled, verify the authentication tag
 early enough that unauthenticated plaintext never becomes executable. A
 signature supplies approval, launch policy authorizes the current attempt,
 and isolation grants resource access. Compare maintained, independently
@@ -182,6 +186,28 @@ capability scopes. The review, signature, and launch decision must bind to the
 same bytes and context. Ordinary apps receive neither raw private keys nor an
 unrestricted signing endpoint. Test fake dialogs, input interception, swapped
 artifacts, and requests that overlap or outlive the approval session.
+
+## Dependencies in the current roadmap
+
+Dual-generation volume recovery makes interrupted writes recoverable.
+Both generations stay on writable storage. A usable policy store needs
+authenticated records, an update and revocation transaction, and a version
+anchor outside the same rollback domain. The expanded volume supplies
+more file space within the existing record and per-file limits. It can
+hold development fixtures but carries no policy authority.
+
+Route new process and executable-memory requests through a common kernel
+admission decision before exposing them to user programs. Keep the current
+console and desktop development profiles distinct from a future enforcing
+profile. An enforcing image must bind its policy to verified boot and must
+prevent a mode switch from silently enabling unrestricted launches.
+
+Treat the trust path as a separate prerequisite for Invariant Authority.
+The current console forwards output to UART and the compositor accepts
+ordinary desktop input. A protected approval session needs explicit input
+ownership and protected output, including a decision about firmware,
+serial consoles, virtualization, and any other active input path. Exercise
+that path in an isolated VM before enabling owner credentials or keys.
 
 ## Implementation sequence and verification gates
 

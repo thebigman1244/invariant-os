@@ -37,7 +37,7 @@ def volume_image(files):
     return header.ljust(SECTOR, b"\0") + directory + data
 
 
-def directory_image(root):
+def directory_image(root, *, expanded=False):
     from directory_volume import Entry, EntryType, MAX_FILE_BYTES, ROOT_ID, Snapshot, create_volume
 
     if root.is_symlink() or not root.is_dir():
@@ -65,7 +65,8 @@ def directory_image(root):
                 raise ValueError(f"input is not a file or directory: {child}")
 
     add_children(root, ROOT_ID)
-    return create_volume(Snapshot(tuple(entries), ROOT_ID + 1 + len(entries)))
+    snapshot = Snapshot(tuple(entries), ROOT_ID + 1 + len(entries), expanded=expanded)
+    return create_volume(snapshot, expanded=expanded)
 
 
 def main():
@@ -76,6 +77,8 @@ def main():
                         help="create a two-generation volume")
     parser.add_argument("--tree", type=Path, metavar="DIRECTORY",
                         help="format a directory tree as an experimental typed volume")
+    parser.add_argument("--expanded", action="store_true",
+                        help="use the 64-data-sector typed layout with --tree")
     parser.add_argument("--previous", type=Path,
                         help="copy a prior generation volume and commit a new snapshot")
     args = parser.parse_args()
@@ -86,6 +89,8 @@ def main():
             parser.error("--tree cannot be combined with flat files or generation options")
         if args.disk.resolve().is_relative_to(args.tree.resolve()):
             parser.error("disk output must be outside the input tree")
+    if args.expanded and args.tree is None:
+        parser.error("--expanded requires --tree")
     if args.previous and not args.generations:
         parser.error("--previous requires --generations")
     names = {path.name for path in args.files}
@@ -102,7 +107,7 @@ def main():
             with source.open("rb") as stream:
                 files[source.name] = stream.read(SECTOR + 1)
         if args.tree is not None:
-            disk = directory_image(args.tree)
+            disk = directory_image(args.tree, expanded=args.expanded)
         elif args.generations:
             from generations import DISK_SIZE, create_volume, replace_volume
 

@@ -222,6 +222,9 @@ inst_validate_payload:
     mov r9, rax
     cmp eax, INST_VOLUME_LBA
     jne .Linst_record_checked
+    movabs rax, 0x3430304c53564e49  # INVSL004
+    cmp [rdi + 8], rax
+    je .Linst_volume_found
     movabs rax, 0x3330304c53564e49  # INVSL003
     cmp [rdi + 8], rax
     je .Linst_volume_found

@@ -2,6 +2,9 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added an opt-in typed volume with 32 KiB of file data, dual-generation recovery, and support in the native UEFI installer.
+- Extended the owner-authorized execution design to cover desktop launches, authenticated policy storage, and the trusted input and display path.
+
 - Added desktop Alt+Tab and Shift+Alt+Tab shortcuts with an orange focus stripe and capture-aware pointer routing.
 - Added two concurrent desktop app windows with separate process IDs, owned input focus, and independent cleanup.
 - Added desktop app discovery and a native Status app with live session time.
