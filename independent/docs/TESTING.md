@@ -80,6 +80,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest initialized data | Byte parity with Clang, all eight console table entries, signed offsets, integer width boundaries, unchanged output on rejection, and cold boot |
 | Guest string data | Byte parity with Clang and the original console strings, quote-aware comments, empty and escaped literals, unchanged output on rejection, and cold boot |
 | Scoped guest include | Shared labels and boot ABI constants, exact path identity, rejection of wrong grants and malformed includes, byte parity with Clang, and cold boot |
+| Guest include pack | Nested and repeated dependencies through one owned read handle, byte parity with Clang and the hosted assembler, malformed source pack rejection, preserved volume generation, and cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -293,6 +294,17 @@ toolchain byte for byte. Missing grants, an incomplete object, and an
 unresolved import preserve the previous executable. The guest reboots
 the exported disk read-only and runs the saved result. The transcript
 is `native-linker.txt`.
+
+The guest include-pack fixture uses the original boot ABI, nested calls,
+and a repeated include with no final newline. The 52-byte IVX2 matches
+both the hosted assembler and Clang. A missing member cannot be supplied
+by a same-named file on the mounted volume. Missing grants, malformed
+records, cycles, and excessive nesting preserve the previous executable
+and volume generation. After a cold boot, the committed executable still
+returns status 73. The transcript is `native-assembler-include-pack.txt`.
+The bundle also records a separate deny-volume build that rejected ten scoped
+assembler launches while leaving the pack readable and the disk unchanged.
+Its transcript is `native-assembler-include-pack-denied.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

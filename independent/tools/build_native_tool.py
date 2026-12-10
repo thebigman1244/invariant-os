@@ -18,7 +18,7 @@ def build_tool(source_name, description, *, includes=(), data_pages=None, suppor
     parser.add_argument("--clang", default="clang")
     if supports_include:
         parser.add_argument("--with-include", action="store_true",
-                            help="build the V5 assembler that supports one scoped include")
+                            help="build the V5 assembler with scoped includes and source packs")
     args = parser.parse_args()
     with_include = supports_include and args.with_include
     clang = shutil.which(args.clang)

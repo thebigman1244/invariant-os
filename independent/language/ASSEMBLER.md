@@ -111,6 +111,45 @@ file explicitly.
 python3 language/assembler.py main.asm include.ivx --include /boot/scoped-abi.inc scoped-abi.inc
 ```
 
+### Assemble with multiple source dependencies
+
+Give the same include-enabled assembler a source pack as its fourth `run`
+argument to resolve multiple or nested `.include` directives. Every logical
+path is relative to the volume root or starts with `/`. Include names resolve
+only to members of the granted pack. The pack grants no access to a directory
+or to files outside the pack, even if they share a member's logical name.
+
+Build a pack by explicitly listing each logical path and local file. The
+host assembler can use the same pack when building the same main source.
+
+```sh
+python3 tools/mkinclude.py includes.pack --file /boot/abi.inc boot/abi.inc --file /lib/helper.inc helper.inc
+python3 language/assembler.py main.asm packed.ivx --include-pack includes.pack
+```
+
+On a writable typed volume, put `includes.pack` beside `main.asm` and
+`assembler.ivx`, and create `/notes/packed.ivx` as the output target.
+Enter `grant /notes` and
+`run assembler.ivx main.asm /notes/packed.ivx includes.pack`.
+The bundled `native-assembler-include-pack-seed.raw` uses `packed.asm`
+as the main source. Its output returns status 73.
+
+A pack holds up to 16,384 bytes and 32 explicitly named sources. The
+assembler permits eight active include levels and 128 expansions. Repeated
+includes after a previous expansion returns are permitted. Active cycles,
+missing members, malformed packs, and expanded input larger than the
+selected output mode's source limit fail before output replacement.
+
+The pack begins with the eight-byte magic `INVINC01`, a 16-bit member
+count, a reserved zero 16-bit field, and a 32-bit total file size. All
+integers are little-endian. Each table entry contains four 16-bit fields
+for the absolute path offset, path length, source offset, and source length.
+After the table, each exact path and its source follow in order without
+padding. Canonical absolute ASCII paths are strictly sorted by byte value.
+Use the guest's ASCII assembly syntax for portable sources. The hosted
+assembler verifies the supplied pack structure when it starts. The guest
+reads and verifies the auxiliary file when it encounters the first include.
+
 ### Run the two-page example
 
 From `independent/` in the QEMU bundle, start the console with the
