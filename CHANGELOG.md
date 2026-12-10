@@ -2,6 +2,14 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added native PE32+ wrapping of the guest-assembled UEFI loader. QEMU boots
+  the exact exported EFI with the full console kernel and with a guest-built
+  IVK1 firmware handoff probe.
+
+- Added scoped raw binary includes and terminal-label size expressions.
+  QEMU embeds the kernel's compiled IVX programs across a page boundary and
+  verifies that rejected assembly preserves saved output.
+
 - Added one scoped `.include` per assembly source. The V5 guest tool matches the path to an explicitly granted read handle before assembling the dependency with the main file.
 
 - The native editor opens, edits, and atomically saves V5 text files up to 16 KiB, including tab-indented assembly source.

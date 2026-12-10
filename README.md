@@ -164,9 +164,11 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/
 Enter `run status.ivx` to see `Exit status 0x0049`. The assembler runs
 on host Python and handles register operands, named constants, memory
 operands, and direct label branches. The native assembler supports the
-same forms inside Invariant OS. The bootloader and kernel still build
-with Clang. See the
-[assembler reference](independent/language/ASSEMBLER.md).
+same forms inside Invariant OS. On V5 it can also assemble the original
+UEFI loader and wrap it as an EFI application with a native tool. QEMU
+boots that file with the console kernel and with a guest-built firmware
+handoff probe. The default build still uses Clang for the full kernel.
+See the [native EFI workflow](independent/language/ASSEMBLER.md#wrap-efi-inside-invariant-os).
 
 Use `assembler.py --object` to assemble separate modules, then pass their
 IVXO object files to `language/linker.py`. The linked example calls a
