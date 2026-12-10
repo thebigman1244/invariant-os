@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "3d1df5584284671a0a9087537ed9ae6bd8521de5",
+  "latest_verified_code_commit": "4109cb1eff8a71ff3de4bfb21154d5736f41edd5",
   "status": "in_development",
-  "current_milestone": "local assembly labels, unary arithmetic, and sign and parity branches",
+  "current_milestone": "native shifts and extending moves",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -152,7 +152,10 @@
     "the hosted and guest assemblers accept case-sensitive .L labels in entries, branches, and RIP-relative operands while keeping them module-local",
     "both linkers validate four-width register and memory INC/DEC and near sign and parity branches",
     "208 tested unary encodings match Clang and the native assembler exports",
-    "QEMU runs original console classifier, append, overflow, and erase fragments and verifies preserved carry, correct branches, protected code, and cold execution"
+    "QEMU runs original console classifier, append, overflow, and erase fragments and verifies preserved carry, correct branches, protected code, and cold execution",
+    "hosted and guest toolchains assemble and link immediate and CL shifts plus MOVZX, MOVSX, and MOVSXD",
+    "598 checked shift and extending-move encodings match across Clang, hosted assembly, and guest disk exports",
+    "QEMU runs the original console byte, hexadecimal digit, and jump-table read instructions, tests sign and zero extension, and verifies RIP-relative shift relocation in both link orders"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -189,7 +192,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 138,
+    "host_unit_tests": 140,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -309,7 +312,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 108,
+    "integrated_pass_markers": 109,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -786,13 +789,13 @@
       "instruction_form_transcript": "native-assembler-forms.txt",
       "suite_marker": "native assembly matches hosted IVX1 bytes, preserves output on errors, and runs after cold boot",
       "ordinary_boot_artifacts_match_previous_checkpoint": true,
-      "native_tool_ivx2_bytes": 6455,
-      "native_tool_ivx2_sha256": "b006b24fa74bfe7b8fc70ae65c828f9ec9b5b2f7f9be82b30fc51555315e0222",
+      "native_tool_ivx2_bytes": 7172,
+      "native_tool_ivx2_sha256": "f5014d7659903c8eb1ca0ed6e3ffa1b17f8ea7267fd0ec755b14693a8ca6cab1",
       "native_tool_data_pages": 5
     },
     "qemu_native_linker": {
-      "native_tool_ivx1_bytes": 3175,
-      "native_tool_ivx1_sha256": "4ae0ef611f4b09967285eb86bef1a5abaaef6d7bbd7f70a7fcb841bc7c1aa054",
+      "native_tool_ivx1_bytes": 3501,
+      "native_tool_ivx1_sha256": "10a3a149b6d9c9b4682c794a3dec98abc7231ac75cce4d19ffe87efc76150da8",
       "module_limit": 2,
       "maximum_object_bytes": 2048,
       "maximum_output_bytes": 2048,
@@ -1055,6 +1058,21 @@
       "transcript": "native-assembler-local-labels.txt",
       "clang_comparison_transcript": "assembler-clang-local-labels.txt",
       "suite_marker": "local labels and INC/DEC match hosted bytes, preserve carry and prior output, and run after cold boot"
+    },
+    "qemu_native_shift_extend": {
+      "ivx2_fixture_bytes": 836,
+      "ivxo_fixture_bytes": [
+        199,
+        78
+      ],
+      "linked_ivx1_fixture_bytes": 161,
+      "cold_boot_exit_status": 73,
+      "clang_encoding_cases": 598,
+      "clang_code_bytes_across_fixture_layouts": 3422,
+      "all_clang_encoding_cases_verified_in_guest_exports": true,
+      "transcript": "native-assembler-shift-extend.txt",
+      "clang_comparison_transcript": "assembler-clang-shift-extend.txt",
+      "suite_marker": "shifts and extending moves match hosted bytes, preserve RX and prior output, and run after cold boot"
     }
   },
   "work_directory": "independent",
