@@ -24,6 +24,7 @@ PAYLOAD_MAGIC = b"INVINS01"
 PAYLOAD_HEADER = struct.Struct("<8sIIII")
 PAYLOAD_RECORD = struct.Struct("<Q512s")
 MAX_RECORDS = 1024
+MAX_PAYLOAD_BYTES = PAYLOAD_HEADER.size + MAX_RECORDS * PAYLOAD_RECORD.size
 INSTALL_NAME = b"INSTALL BIN"
 READ_SECTORS = 128
 
@@ -66,7 +67,36 @@ def build_native_media(media_path: Path, installed_image_path: Path, clang: str)
     """Publish a fresh virtual boot disk containing the EFI installer and its payload."""
     if os.path.lexists(media_path):
         raise FileExistsError(f"Installer media destination already exists: {media_path}")
-    payload = encode_install_payload(installed_image_path)
+    build_native_media_from_payload(media_path, encode_install_payload(installed_image_path), clang)
+
+
+def validate_install_payload(payload: bytes) -> None:
+    """Check the sparse payload envelope and canonical sector layout."""
+    if not PAYLOAD_HEADER.size <= len(payload) <= MAX_PAYLOAD_BYTES:
+        raise ValueError("Invalid installer payload size")
+    magic, version, count, digest, reserved = PAYLOAD_HEADER.unpack_from(payload)
+    records = memoryview(payload)[PAYLOAD_HEADER.size:]
+    if (magic != PAYLOAD_MAGIC or version != 1 or reserved or not 3 <= count <= MAX_RECORDS
+            or len(records) != count * PAYLOAD_RECORD.size or crc32(records) != digest):
+        raise ValueError("Invalid installer payload header or checksum")
+
+    previous = -1
+    zero = bytes(SECTOR_SIZE)
+    for lba, sector in PAYLOAD_RECORD.iter_unpack(records):
+        if not previous < lba < DISK_SECTORS or sector == zero:
+            raise ValueError("Invalid installer payload sector records")
+        previous = lba
+    first, = struct.unpack_from("<Q", records, 0)
+    second, = struct.unpack_from("<Q", records, PAYLOAD_RECORD.size)
+    if (first, second, previous) != (0, 1, DISK_SECTORS - 1):
+        raise ValueError("Installer payload is missing required disk sectors")
+
+
+def build_native_media_from_payload(media_path: Path, payload: bytes, clang: str) -> None:
+    """Transport an existing sparse payload with the unchanged UEFI installer."""
+    if os.path.lexists(media_path):
+        raise FileExistsError(f"Installer media destination already exists: {media_path}")
+    validate_install_payload(payload)
     with TemporaryDirectory(prefix="invariant-installer-media-") as scratch:
         efi = pe32_plus(assemble(ROOT / "boot" / "installer.s", clang, Path(scratch)))
         write_disk(media_path, efi, payload, root_name=INSTALL_NAME, exclusive=True)
