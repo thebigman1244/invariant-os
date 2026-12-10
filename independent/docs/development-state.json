@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "9258daa67a124a561e9bc168b74377707dcddf7e",
+  "latest_verified_code_commit": "1c16d1b5d6d950e1481968cbe81855e752fd6e64",
   "status": "in_development",
-  "current_milestone": "V5 typed storage and four-page volume executables",
+  "current_milestone": "guest assembly and atomic publication of 16 KiB IVX2",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -159,7 +159,12 @@
     "V5 packs 120 data sectors into each dual-generation slot and accepts regular files of up to 16384 bytes",
     "QEMU runs a V5 IVX2 image from its fourth code page through all three page seams with immutable user code and NX data",
     "V5 copies exact full-size binaries, supports native UEFI installation, and boots the preceding generation after damage to the latest slot",
-    "the development deny build rejects four-page IVX2 for every console launch form and exports an unchanged V5 volume"
+    "the development deny build rejects four-page IVX2 for every console launch form and exports an unchanged V5 volume",
+    "V5 syscall 43 stages one to four page-contained file slices before the existing scoped commit",
+    "QEMU checks late-slice rejection with same-grant retry, revoked-handle denial, exact reordered short and 16384-byte output, and V4 rejection without disk changes",
+    "host and guest assemble the same exact 16384-byte IVX2 from an 8192-byte source using bounded zero padding",
+    "the guest assembler saves through four slices and its output runs from page four after a read-only cold boot",
+    "the current development deny profile rejects both the native assembler and its V5 output while preserving exact volume bytes"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -196,7 +201,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 143,
+    "host_unit_tests": 144,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -264,8 +269,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "d8d67bcd150015d51b2d7b6964ec8d8c7ab05202e5edcb4bb830469f4855dc06",
-      "KERNEL.BIN": "e9da8adb48719f8be16e2912f160d89f0f028c1089b2c6b8e3ce162576542d0c",
-      "invariant-os.img": "69377ce53b8abc275169ff9996a70a27c41170eaeb0903a6cad397c1d3d17dee"
+      "KERNEL.BIN": "6568555d78e85343dd8c90333bc56ee7d2637c8ffcf1025db2073338bd1ac706",
+      "invariant-os.img": "ac7fddfe8f9ca177dcb0544d9cc121a83590c324f7c5c86435d35e70b8ce4ad0"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.56,
@@ -316,7 +321,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 110,
+    "integrated_pass_markers": 112,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -627,7 +632,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "fe7d57c9c22975f7fb5533e0f0583520d004c63a7386329d19c732aab022f40e",
+      "installed_image_sha256": "ae15323a4b0ea58ec5ad45091a72226fbe7564d63e0a848884399bcc2a96a4a9",
       "framebuffer_pixels": [
         1280,
         800
@@ -792,10 +797,10 @@
       "ready_to_run_volume_transcript": "native-assembler-example.txt",
       "instruction_form_transcript": "native-assembler-forms.txt",
       "suite_marker": "native assembly matches hosted IVX1 bytes, preserves output on errors, and runs after cold boot",
-      "ordinary_boot_artifacts_match_previous_checkpoint": true,
-      "native_tool_ivx2_bytes": 7172,
-      "native_tool_ivx2_sha256": "f5014d7659903c8eb1ca0ed6e3ffa1b17f8ea7267fd0ec755b14693a8ca6cab1",
-      "native_tool_data_pages": 5
+      "ordinary_boot_artifacts_match_previous_checkpoint": false,
+      "native_tool_ivx2_bytes": 7354,
+      "native_tool_ivx2_sha256": "73495b859c32a7f938ed9a1fdcc4398d4a6adad56826477104ed6f120274350f",
+      "native_tool_data_pages": 7
     },
     "qemu_native_linker": {
       "native_tool_ivx1_bytes": 3501,
@@ -840,17 +845,17 @@
       "native_tool_data_pages": 5
     },
     "qemu_ivx2_data_pages": {
-      "maximum_volume_data_pages": 5,
+      "maximum_volume_data_pages": 7,
       "verified_requested_counts": [
         2,
         3,
-        5
+        7
       ],
       "legacy_data_pages": 1,
       "transcript": "task-data-v2.txt",
       "desktop_transcript": "desktop-ivx2.txt",
       "build_denial_transcript": "native-compiler-denied.txt",
-      "suite_marker": "IVX2 header admission, five private zeroed NX data pages, unchanged file rights, and IVX1 page boundary"
+      "suite_marker": "IVX2 header admission, seven private zeroed NX data pages, unchanged file rights, and IVX1 page boundary"
     },
     "qemu_wide_volume": {
       "maximum_v4_file_bytes": 8192,
@@ -904,12 +909,12 @@
     },
     "qemu_native_assembler_ivx2": {
       "maximum_guest_source_bytes": 8192,
-      "maximum_guest_image_bytes": 8192,
       "verified_entry_offset": 4096,
       "verified_native_exit_status": 73,
       "transcript": "native-assembler-ivx2.txt",
       "ready_to_run_transcript": "native-wide-assembly-example.txt",
-      "suite_marker": "guest assembly matches hosted IVX2 at 8192 bytes, rejects invalid profiles, and runs from page two after cold boot"
+      "suite_marker": "guest assembly matches hosted IVX2 at 8192 bytes, rejects invalid profiles, and runs from page two after cold boot",
+      "maximum_v4_guest_image_bytes": 8192
     },
     "qemu_native_memory_operands": {
       "host_clang_matched_encodings": 2240,
@@ -1095,6 +1100,30 @@
       "deny_transcript": "v5-launch-denied.txt",
       "detached_volume_sha256": "3de343c2eaa6533e70dece1ae1669b4ef58b09d58f2fd6387b9d41bd68a94a0c",
       "suite_marker": "V5 copies exact 16 KiB binary files, runs four-page IVX2, installs, and recovers from corruption"
+    },
+    "qemu_native_assembler_v5": {
+      "maximum_guest_source_bytes": 8192,
+      "maximum_guest_image_bytes": 16384,
+      "verified_entry_offset": 12288,
+      "verified_native_exit_status": 73,
+      "guest_output_sha256": "afba14903a6d7c323db4ae26c99a84a9c52bf3feb7af289cca166e36414dccdd",
+      "seed_volume_sha256": "f45b2207fcd1831e6753a5f08b737da81ed3e397142edea93e6f62e0419d2521",
+      "transcript": "native-assembler-v5.txt",
+      "deny_transcript": "native-assembler-v5-denied.txt",
+      "suite_marker": "guest assembly publishes an exact 16 KiB IVX2 on V5, preserves output on overflow, and runs from page four after cold boot"
+    },
+    "qemu_v5_sliced_output": {
+      "syscall": 43,
+      "maximum_slice_count": 4,
+      "maximum_slice_bytes": 4096,
+      "verified_output_sizes": [
+        16384,
+        9
+      ],
+      "same_grant_retry_after_invalid_slice": true,
+      "v4_denial_preserves_volume": true,
+      "transcript": "v5-scatter-output.txt",
+      "suite_marker": "V5 scatter output rejects invalid spans, revoked grants and V4, publishes exact full and short output, and survives cold boot"
     }
   },
   "work_directory": "independent",
