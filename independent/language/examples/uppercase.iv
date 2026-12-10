@@ -1,0 +1,25 @@
+task status {
+    0 0 data_size input_read let length
+    0 var cursor
+    0 var byte
+    1 var result
+
+    get length 0 ge if {
+        while { get cursor get length lt } do {
+            get cursor load8 set byte
+            get byte 97 ge if {
+                get byte 122 le if {
+                    get cursor get byte 32 sub store8
+                } else {}
+            } else {}
+            get cursor 1 add set cursor
+        }
+        0 get length output_write get length eq if {
+            0 set result
+        } else {
+            2 set result
+        }
+    } else {}
+
+    get result to_status exit
+}
