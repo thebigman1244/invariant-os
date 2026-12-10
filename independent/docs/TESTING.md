@@ -33,6 +33,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Typed functions | Nested functions, branch selection, function reuse, typed results and overflow in native IVX1, plus host recursion and stack-limit checks |
 | Native editor | Foreground PS/2 input, one-step undo for append, replacement, and deletion, failed edits preserving undo, read-only denial, and ordinary IVX1 children lacking terminal access |
 | Full-page editor | Exact 4,096-byte CRLF document, replacement, undo and cold-boot persistence on one installed disk, with rejected oversized edits, a save without enough sectors, and the flat 512-byte limit |
+| V5 editor | Edit and save an exact 16 KiB assembly source on an installed disk, preserve CRLF and tabs, undo after rejected growth, save an empty typed file, then assemble and cold-boot the result |
 | Private IVX1 data | Writes at both ends of the data page, zero initialization across launches, an NX instruction-fetch fault, and a clean relaunch after the fault |
 | IVX2 data pages | Malformed header rejection, exact page count, fresh zeroed pages, NX, unchanged file rights, and the IVX1 guard |
 | Data page validation | Profile 33 checks exact-page copies, NX page-table entries, independent task frames, complete rejection of invalid spans, and allocation rollback |
@@ -90,7 +91,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 148 host unit tests
-and 114 verification pass markers at code commit `4762636`. The markers cover
+and 115 verification pass markers at code commit `376b0df`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified

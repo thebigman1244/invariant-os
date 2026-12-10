@@ -123,9 +123,13 @@ console_launch_editor:
     mov rsi, [rsp + 8]
     mov [rcx + TASK_SAVE_RSI], rsi
     mov r8d, offset VOLUME_SECTOR_BYTES
-    mov edi, PAGE_SIZE
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
+    jne .Lconsole_editor_set_limit
+    mov r8d, PAGE_SIZE
+    mov edi, VOLUME_TYPED_V5_FILE_BYTES
+    cmp qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_V5_SLOT_SECTORS
     cmove r8d, edi
+.Lconsole_editor_set_limit:
     mov [rcx + TASK_SAVE_RDX], r8
     mov [rbp + VFS_HANDLE_OWNER], rax
     test r15, r15

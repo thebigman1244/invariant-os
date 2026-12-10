@@ -239,7 +239,7 @@ def check_local_large_volume(configuration, scratch, image, clang, timeout, evid
         (b"run four.ivx filler.bin", fault),
         verify_source,
         grant,
-        (b"edit /notes/source.bin", b"File exceeds 4096 bytes"),
+        (b"edit /notes/source.bin", b"Not an ASCII text file"),
         (b"cp /notes/source.bin /notes/copy.bin", b"Copied"),
         verify_copy,
         no_room,

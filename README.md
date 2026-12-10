@@ -16,7 +16,7 @@ verified code commit and test evidence.
   capability-scoped IPC, recoverable storage commits, native executable
   loading, and a console with PS/2 keyboard, framebuffer, and UART support.
   The console can list files, run IVX1 and IVX2 programs, and open an isolated line
-  editor with single-step undo and support for 4,096-byte typed files. On
+  editor with single-step undo and support for 16 KiB files on V5. On
   a writable volume copy, it can create, copy, rename, or remove
   designated state files and export the committed
   changes. On typed volumes, it can browse by absolute path, create

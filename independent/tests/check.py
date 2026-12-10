@@ -24,6 +24,7 @@ from build import ROOT, assemble_kernel, build
 from console_qemu import check_console, check_denied_volume_launch, check_export
 from desktop_qemu import check_desktop
 from editor_large_qemu import check_large_editor
+from editor_v5_qemu import check_editor_v5
 from expanded_volume_qemu import check_expanded_volume
 from functions_qemu import check_functions_console
 from input_qemu import check_input
@@ -767,6 +768,7 @@ def main():
                                args.timeout, args.evidence_dir)
             check_large_editor(configuration, scratch / "large-editor", console_image, clang,
                                args.timeout, args.evidence_dir)
+            check_editor_v5(configuration, scratch / "editor-v5", clang, args.timeout, args.evidence_dir)
             check_task_data(configuration, scratch / "task-data", console_image,
                             args.timeout, args.evidence_dir)
             check_task_data_v2(configuration, scratch / "task-data-v2", console_image,

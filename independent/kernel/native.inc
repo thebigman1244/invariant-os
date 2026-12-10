@@ -34,7 +34,7 @@ native_validate:
     jne .Lnative_reject
     mov r10d, [rsi + NATIVE_HEADER]
     lea r11d, [r10d - 1]
-    cmp r11d, VM_USER_DATA_MAX_PAGES - 1
+    cmp r11d, VM_VOLUME_DATA_MAX_PAGES - 1
     ja .Lnative_reject
     mov r11d, NATIVE_EXT_HEADER
 .Lnative_span:

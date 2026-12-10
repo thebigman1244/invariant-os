@@ -44,7 +44,7 @@ and data addresses.
 
 Volume-launched IVX1 tasks receive one data page at `0x40004000`. IVX2
 tasks request one to nine pages starting there. The embedded editor
-gets five data pages. The frames are zeroed,
+uses ten data pages. The frames are zeroed,
 private, writable and non-executable. The task owns them until exit or
 launch rollback. Syscall input may read from code, the user stack, or
 owned data. Output may use the writable stack or owned data. Each
@@ -146,11 +146,12 @@ uses the existing fixed-name creation syscall for `state.txt`. The launcher disa
 `edit` starts a built-in assembly editor as a separate CPL3 task. Console init
 waits while the editor holds exclusive terminal access. The kernel transfers
 a read handle for the selected file and, when authorized, a replacement
-handle for that same file. The editor keeps the document, command, scratch,
-and single undo buffer in private data pages. The document occupies one
-page and can be read or saved in one checked syscall. The limit is 4,096
-bytes on typed volumes and 512 bytes on flat volumes. Saves use the
-ordinary generation commit path. The editor takes one byte snapshot before
+handle for that same file. The editor uses four private data pages each
+for the document and a single undo snapshot, with two more for command
+input and metadata. It reads documents in page-contained chunks. The
+limit is 16 KiB on V5, 4 KiB on V3 and V4, and 512 bytes on flat volumes.
+A V5 save larger than one page uses the existing slice replacement syscall
+to commit one generation. The editor takes one byte snapshot before
 each successful append, replacement, or deletion. `u` restores that
 snapshot, including line endings. Rejected commands and failed saves keep
 the pending snapshot. Exit releases the editor's handles and returns
