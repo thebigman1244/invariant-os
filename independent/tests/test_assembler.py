@@ -695,6 +695,37 @@ mov qword ptr [rip + near], -1
                 .long High - Low
             """)
 
+    def test_quoted_ascii_data_preserves_punctuation_and_string_boundaries(self):
+        image = assemble_source(r'''
+            .entry start
+            start: jmp after
+            message: .ASCII "Usage: #; , \"quoted\"", "", "\\" # outside comment
+            words: .asciz "", "hi\n\r\b\t\f", "end" ; outside comment
+            after: ret
+        ''')
+        data = b'Usage: #; , "quoted"\\\0hi\n\r\b\t\f\0end\0'
+        self.assertEqual(image[HEADER.size:],
+                         b"\xe9" + len(data).to_bytes(4, "little") + data + b"\xc3")
+
+    def test_string_data_rejects_invalid_literals_and_overflow(self):
+        for directive in (
+            '.ascii', '.ascii "open', '.ascii "dangling\\', '.ascii "one" "two"',
+            '.asciz , "a"', '.asciz "a",', '.ascii "a",,"b"', '.ascii "a" stray',
+            r'.ascii "\0"', r'.asciz "\a"', r'.asciz "\v"', r'.asciz "\z"',
+            '.ascii "raw\tcontrol"', '.ascii "raw\0control"',
+            '.ascii "café"', '.ascii\u00a0"one"', '.ascii "one"\u00a0',
+            '.ascii "one"\v.ascii "two"',
+        ):
+            with self.subTest(directive=directive), self.assertRaises(AssemblyError):
+                assemble_source(task("ret\n" + directive))
+        with self.assertRaisesRegex(AssemblyError, "standalone executable"):
+            assemble_object(task('ret\n.asciz "a"'))
+
+        payload = "x" * (IMAGE_LIMIT - HEADER.size - 1)
+        self.assertEqual(len(assemble_source(task(f'ret\n.ascii "{payload}"'))), IMAGE_LIMIT)
+        with self.assertRaisesRegex(AssemblyError, "exceeds the 4096-byte image limit"):
+            assemble_source(task(f'ret\n.asciz "{payload}"'))
+
     def test_cli_output_is_atomic_and_sample_is_reproducible(self):
         language = Path(__file__).resolve().parents[1] / "language"
         sample = language / "examples" / "status.asm"

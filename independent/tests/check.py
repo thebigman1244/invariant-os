@@ -53,6 +53,7 @@ from native_narrow_register_qemu import check_native_narrow_register
 from native_rip_immediate_qemu import check_native_rip_immediate
 from native_rip_qemu import check_native_rip
 from native_shift_extend_qemu import check_native_shift_extend
+from native_strings_qemu import check_native_strings
 from output_qemu import check_output
 from directory_qemu import check_directory_volumes
 from surface_input_qemu import check_surface_input
@@ -728,6 +729,8 @@ def main():
                                       clang, args.timeout, args.evidence_dir)
             check_native_data_directives(configuration, scratch / "native-data-directives", console_image,
                                          clang, args.timeout, args.evidence_dir)
+            check_native_strings(configuration, scratch / "native-strings", console_image,
+                                 clang, args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_memory(configuration, scratch / "native-memory", console_image,

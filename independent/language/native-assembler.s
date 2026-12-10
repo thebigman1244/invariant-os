@@ -19,6 +19,7 @@
 .equ NAS_LABEL_LIMIT, 64
 .equ NAS_LABEL_STRIDE, 16
 .equ NAS_SYMBOL_BYTES, 63
+.equ NAS_ESCAPE_COUNT, 7
 .equ NAS_DECL_LIMIT, 256
 .equ NAS_DECL_STRIDE, 8
 .equ NAS_DECL_NAME, 0
@@ -416,6 +417,8 @@ native_pass:
 .Ldata_or_entry:
     mov eax, [rdi + 1]
     or eax, 0x20202020
+    cmp eax, 0x69637361  # asci
+    je .Lstring_directive
     cmp eax, 0x726f6873  # shor
     jne .Lentry_directive
     mov al, [rdi + 5]
@@ -423,6 +426,24 @@ native_pass:
     cmp al, 't'
     jne .Lpass_error
     jmp .Ldata_word
+
+.Lstring_directive:
+    mov al, [rdi + 5]
+    or al, 0x20
+    xor r8d, r8d
+    cmp al, 'i'
+    je .Lstring_fields
+    cmp al, 'z'
+    jne .Lpass_error
+    inc r8d
+.Lstring_fields:
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
+    je .Lpass_error
+    mov rdi, rdx
+    mov rsi, rcx
+    call native_string_fields
+    jc .Lpass_error
+    jmp .Lnext_line
 
 .Ldata_directive:
     mov eax, [rdi + 1]
@@ -510,6 +531,91 @@ native_pass:
     pop r13
     pop rbx
     ret
+
+# RDI..RSI holds a list of quoted strings. R8D requests one NUL after
+# each string. The same parser measures and emits through R15.
+native_string_fields:
+.Lstring_open:
+    call native_trim
+    cmp rdi, rsi
+    jae .Lstring_bad
+    cmp byte ptr [rdi], '"'
+    jne .Lstring_bad
+    inc rdi
+.Lstring_character:
+    cmp rdi, rsi
+    jae .Lstring_bad
+    mov al, [rdi]
+    inc rdi
+    cmp al, '"'
+    je .Lstring_close
+    cmp al, 92
+    je .Lstring_escape
+    cmp al, 0x20
+    jb .Lstring_bad
+    cmp al, 0x7e
+    ja .Lstring_bad
+.Lstring_emit:
+    call native_string_byte
+    jc .Lstring_bad
+    jmp .Lstring_character
+.Lstring_escape:
+    cmp rdi, rsi
+    jae .Lstring_bad
+    mov al, [rdi]
+    inc rdi
+    lea rdx, [rip + native_escape_input]
+    mov ecx, NAS_ESCAPE_COUNT - 1
+.Lstring_find_escape:
+    cmp al, [rdx + rcx]
+    je .Lstring_decode
+    dec ecx
+    jns .Lstring_find_escape
+    jmp .Lstring_bad
+.Lstring_decode:
+    mov al, [rdx + rcx + NAS_ESCAPE_COUNT]
+    jmp .Lstring_emit
+.Lstring_close:
+    test r8d, r8d
+    jz .Lstring_separator
+    xor eax, eax
+    call native_string_byte
+    jc .Lstring_bad
+.Lstring_separator:
+    call native_trim
+    cmp rdi, rsi
+    je .Lstring_success
+    cmp byte ptr [rdi], ','
+    jne .Lstring_bad
+    inc rdi
+    jmp .Lstring_open
+
+native_string_byte:
+    cmp r15d, [r12 + NAS_OUTPUT_LIMIT]
+    jae .Lstring_bad
+    cmp dword ptr [r12 + NAS_PASS], 1
+    je .Lstring_advance
+    mov [r15], al
+.Lstring_advance:
+    inc r15
+.Lstring_success:
+    clc
+    ret
+.Lstring_bad:
+    stc
+    ret
+
+native_escape_input:
+    .ascii "bfnrt"
+    .byte 92, 34
+.if (. - native_escape_input) != NAS_ESCAPE_COUNT
+    .error "native escape table has an incorrect size"
+.endif
+native_escape_output:
+    .byte 8, 12, 10, 13, 9, 92, 34
+.if (. - native_escape_output) != NAS_ESCAPE_COUNT
+    .error "native escape value table has an incorrect size"
+.endif
 
 # RDI..RSI holds a comma-separated list and R8D the element width.
 # Validate each field before advancing the output cursor in either pass.
@@ -702,11 +808,12 @@ native_select_mode:
     stc
     ret
 
-# Consume one physical line. Return its trimmed, comment-free span.
+# Consume one physical line. Outside quoted strings, skip any comment.
 native_read_line:
     mov rdi, r13
     mov rsi, r13
     xor ebx, ebx
+    xor edx, edx
 .Lscan_line:
     cmp rsi, r14
     jae .Lline_scanned
@@ -717,12 +824,28 @@ native_read_line:
     je .Lline_scanned
     test rbx, rbx
     jnz .Lscan_next
+    test dl, dl
+    jnz .Lscan_escaped
+    cmp al, '"'
+    je .Lscan_quote
+    test dh, dh
+    jnz .Lscan_string
     cmp al, '#'
     je .Lcomment
     cmp al, ';'
     jne .Lscan_next
 .Lcomment:
     mov rbx, rsi
+    jmp .Lscan_next
+.Lscan_escaped:
+    xor dl, dl
+    jmp .Lscan_next
+.Lscan_quote:
+    xor dh, 1
+    jmp .Lscan_next
+.Lscan_string:
+    cmp al, 92
+    sete dl
 .Lscan_next:
     inc rsi
     jmp .Lscan_line
