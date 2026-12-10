@@ -36,6 +36,7 @@ from loops_qemu import check_loops_console
 from native_assembler_qemu import check_native_assembler
 from native_assembler_v2_qemu import check_native_assembler_v2
 from native_compiler_qemu import check_native_compiler
+from native_constants_qemu import check_native_constants
 from native_functions_qemu import check_native_functions
 from native_indexed_qemu import check_native_indexed
 from native_install_qemu import check_native_install
@@ -720,6 +721,8 @@ def main():
                                  clang, args.timeout, args.evidence_dir)
             check_native_rip(configuration, scratch / "native-rip", console_image,
                              clang, args.timeout, args.evidence_dir)
+            check_native_constants(configuration, scratch / "native-constants", console_image,
+                                   clang, args.timeout, args.evidence_dir)
             check_native_compiler(configuration, scratch / "native-compiler", console_image,
                                   clang, args.timeout, args.evidence_dir)
             check_native_functions(configuration, scratch / "native-compiler-functions", console_image,

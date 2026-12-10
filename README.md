@@ -162,8 +162,10 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/
 ```
 
 Enter `run status.ivx` to see `Exit status 0x0049`. The assembler runs
-on host Python and handles register operands, literals, and direct label
-branches. The bootloader and kernel still build with Clang. See the
+on host Python and handles register operands, named constants, memory
+operands, and direct label branches. The native assembler supports the
+same forms inside Invariant OS. The bootloader and kernel still build
+with Clang. See the
 [assembler reference](independent/language/ASSEMBLER.md).
 
 Use `assembler.py --object` to assemble separate modules, then pass their

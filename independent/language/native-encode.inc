@@ -93,7 +93,7 @@ native_encode:
 .Lencode_interrupt:
     mov rdi, r14
     mov rsi, r15
-    call native_immediate
+    call native_operand_value
     jc .Lencode_bad
     test edx, edx
     jnz .Lencode_bad
@@ -207,7 +207,7 @@ native_encode:
 .Lencode_move_literal:
     cmp r13b, 0x89
     jne .Lencode_bad
-    call native_immediate
+    call native_operand_value
     jc .Lencode_bad
     test r12d, 16
     jnz .Lencode_limit_qword
@@ -399,6 +399,152 @@ native_immediate:
     clc
     ret
 .Lnative_immediate_bad:
+    stc
+    ret
+
+# Resolve an exact case-sensitive constant name in RDI..RSI, keeping the
+# input span intact. Return its signed value in RAX or set carry.
+native_find_constant:
+    push rdi
+    push rsi
+    mov edx, esi
+    sub edx, edi
+    mov r10d, NAS_METADATA + NAS_CONSTANTS
+    mov r11d, [NAS_METADATA + NAS_CONST_END]
+.Lconstant_lookup:
+    cmp r10d, r11d
+    jae .Lconstant_missing
+    cmp edx, [r10 + NAS_CONST_NAME_LEN]
+    jne .Lconstant_next
+    mov rdi, [rsp + 8]
+    mov esi, [r10]
+    mov ecx, edx
+    repe cmpsb
+    jne .Lconstant_next
+    mov rax, [r10 + NAS_CONST_VALUE]
+    clc
+    jmp .Lconstant_lookup_done
+.Lconstant_next:
+    add r10d, NAS_CONST_STRIDE
+    jmp .Lconstant_lookup
+.Lconstant_missing:
+    stc
+.Lconstant_lookup_done:
+    pop rsi
+    pop rdi
+    ret
+
+# Keep the immediate encoder's original sign-and-magnitude interface.
+native_operand_value:
+    call native_find_constant
+    jc native_immediate
+    xor edx, edx
+    test rax, rax
+    jns .Loperand_value_done
+    neg rax
+    mov edx, 1
+.Loperand_value_done:
+    clc
+    ret
+
+# Evaluate a source-ordered signed expression. The first term may carry
+# a literal sign. Later signs are operators, with overflow checked at
+# each step. The operand cursor and subtotal survive term parsing.
+native_eval_constant:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    mov r13, rsi
+    xor ebp, ebp
+.Lequ_term:
+    mov rsi, r13
+    call native_trim
+    cmp rdi, rsi
+    jae .Lequ_bad
+    mov r12, rdi
+    mov al, [r12]
+    cmp al, '+'
+    je .Lequ_unary
+    cmp al, '-'
+    jne .Lequ_scan
+.Lequ_unary:
+    test ebp, ebp
+    jnz .Lequ_bad
+    inc r12
+.Lequ_scan:
+    cmp r12, rsi
+    jae .Lequ_read_term
+    mov al, [r12]
+    cmp al, ' '
+    je .Lequ_read_term
+    cmp al, 9
+    je .Lequ_read_term
+    cmp al, '+'
+    je .Lequ_read_term
+    cmp al, '-'
+    je .Lequ_read_term
+    inc r12
+    jmp .Lequ_scan
+.Lequ_read_term:
+    mov rsi, r12
+    call native_equ_term
+    jc .Lequ_bad
+    test ebp, ebp
+    jz .Lequ_seed
+    cmp ebp, '+'
+    jne .Lequ_subtract
+    add rbx, rax
+    jo .Lequ_bad
+    jmp .Lequ_operator
+.Lequ_subtract:
+    sub rbx, rax
+    jo .Lequ_bad
+    jmp .Lequ_operator
+.Lequ_seed:
+    mov rbx, rax
+.Lequ_operator:
+    mov rdi, r12
+    mov rsi, r13
+    call native_trim
+    cmp rdi, rsi
+    je .Lequ_success
+    movzx ebp, byte ptr [rdi]
+    inc rdi
+    cmp ebp, '+'
+    je .Lequ_term
+    cmp ebp, '-'
+    je .Lequ_term
+.Lequ_bad:
+    stc
+    jmp .Lequ_done
+.Lequ_success:
+    mov rax, rbx
+    clc
+.Lequ_done:
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+native_equ_term:
+    call native_operand_value
+    jc .Lequ_term_bad
+    test edx, edx
+    jz .Lequ_positive
+    movabs rcx, 0x8000000000000000
+    cmp rax, rcx
+    ja .Lequ_term_bad
+    neg rax
+    jmp .Lequ_term_ok
+.Lequ_positive:
+    test rax, rax
+    js .Lequ_term_bad
+.Lequ_term_ok:
+    clc
+    ret
+.Lequ_term_bad:
     stc
     ret
 

@@ -81,14 +81,12 @@ declare their inputs and one result. The compiler rejects recursive call
 cycles and bounds stack use across calls and loop iterations. On the
 scheduled volume route, checked byte operations address the task's
 separate writable, non-executable data page.
-The [IVX1 assembler](../language/ASSEMBLER.md)
-runs on host Python and emits IVX1 or relocatable IVXO objects from a
-bounded Intel-style x86-64 subset, including memory operands with a
-base, an optional scaled index, and an integer displacement, and
-RIP-relative references to symbols. The host linker resolves explicit
-imports to exports, patches relative branch displacements, and uses the
-single nominated entry to emit IVX1. The guest loader consumes the final
-executable.
+The [host and guest assemblers](../language/ASSEMBLER.md) emit IVX1, IVX2,
+or relocatable IVXO from a bounded Intel-style x86-64 subset. They support
+named integer constants, indexed memory operands, and RIP-relative
+references to instruction symbols. The linkers resolve explicit imports
+to exports, patch relative displacements, and use the single nominated
+entry to emit IVX1. The guest loader consumes the final executable.
 
 ## Storage and console
 

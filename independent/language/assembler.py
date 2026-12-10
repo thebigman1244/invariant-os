@@ -19,11 +19,17 @@ class AssemblyError(ValueError):
 
 
 LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-INTEGER = re.compile(r"[+-]?(?:[0-9]+|0[xX][0-9a-fA-F]+)")
+UNSIGNED_INTEGER = r"(?:0[xX][0-9a-fA-F]+|[0-9]+)"
+INTEGER = re.compile(r"[+-]?" + UNSIGNED_INTEGER)
+CONSTANT_FIRST_TERM = re.compile(r"[+-]?" + UNSIGNED_INTEGER + "|" + LABEL.pattern)
+CONSTANT_NEXT_TERM = re.compile(r"[ \t]*([+-])[ \t]*(" + UNSIGNED_INTEGER + "|" + LABEL.pattern + ")")
+CONSTANT_LIMIT = 56
+I64_MIN = -(1 << 63)
+I64_MAX = (1 << 63) - 1
 MEMORY = re.compile(
     r"(?:(dword|qword)[ \t]+ptr[ \t]*)?\[[ \t]*([a-z][a-z0-9]*)[ \t]*"
     r"(?:\+[ \t]*([a-z][a-z0-9]*)[ \t]*(?:\*[ \t]*([1248])[ \t]*)?)?"
-    r"(?:([+-])[ \t]*(0x[0-9a-f]+|[0-9]+)[ \t]*)?\]",
+    r"(?:([+-])[ \t]*(" + UNSIGNED_INTEGER + "|" + LABEL.pattern + r")[ \t]*)?\]",
     re.IGNORECASE | re.ASCII,
 )
 RIP_MEMORY = re.compile(
@@ -100,16 +106,55 @@ def immediate(text, width):
     return value
 
 
+def constant_term(text, constants):
+    if INTEGER.fullmatch(text):
+        value = immediate(text, 64)
+        if I64_MIN <= value <= I64_MAX:
+            return value
+        raise AssemblyError("constant term must fit a signed 64-bit integer")
+    try:
+        return constants[text]
+    except KeyError:
+        raise AssemblyError(f"undefined constant {text!r}") from None
+
+
+def define_constant(operands, constants):
+    require_operands(".equ", operands, 2)
+    name, expression = operands
+    if not SYMBOL.fullmatch(name) or name.lower() in REGISTERS or name.lower() == "rip":
+        raise AssemblyError(f"invalid constant name {name!r}")
+    if name in constants:
+        raise AssemblyError(f"duplicate constant {name!r}")
+    if len(constants) == CONSTANT_LIMIT:
+        raise AssemblyError(f".equ exceeds {CONSTANT_LIMIT} definitions")
+
+    first = CONSTANT_FIRST_TERM.match(expression)
+    if first is None:
+        raise AssemblyError("invalid constant expression")
+    value = constant_term(first[0], constants)
+    cursor = first.end()
+    while cursor < len(expression):
+        term = CONSTANT_NEXT_TERM.match(expression, cursor)
+        if term is None:
+            raise AssemblyError("invalid constant expression")
+        amount = constant_term(term[2], constants)
+        value = value + amount if term[1] == "+" else value - amount
+        if not I64_MIN <= value <= I64_MAX:
+            raise AssemblyError("constant expression exceeds signed 64-bit range")
+        cursor = term.end()
+    constants[name] = value
+
+
 def rex(width, reg, rm, sib_index=0):
     # R extends the register field, X the SIB index, and B the base.
     prefix = 0x40 | ((width == 64) << 3) | ((reg >> 3) << 2) | ((sib_index >> 3) << 1) | (rm >> 3)
     return bytes((prefix,)) if prefix != 0x40 else b""
 
 
-def register_instruction(op, destination, source):
+def register_instruction(op, destination, source, constants):
     width, dest = register(destination)
-    if op == "mov" and INTEGER.fullmatch(source):
-        value = immediate(source, width) & ((1 << width) - 1)
+    if op == "mov" and (INTEGER.fullmatch(source) or source in constants):
+        value = operand_value(source, width, constants) & ((1 << width) - 1)
         return rex(width, 0, dest) + bytes((0xb8 | (dest & 7),)) + value.to_bytes(width // 8, "little")
     if op == "mov" and source.lower() not in REGISTERS:
         raise AssemblyError(f"expected a register or integer literal, got {source!r}")
@@ -120,7 +165,16 @@ def register_instruction(op, destination, source):
     return rex(width, src, dest) + bytes((REGISTER_OPS[op], modrm))
 
 
-def memory_instruction(op, destination, source):
+def operand_value(text, width, constants):
+    if text not in constants:
+        return immediate(text, width)
+    value = constants[text]
+    if not -(1 << (width - 1)) <= value < 1 << width:
+        raise AssemblyError(f"constant {text!r} does not fit {width} bits")
+    return value
+
+
+def memory_instruction(op, destination, source, constants):
     memory_first = "[" in destination
     memory, other = (destination, source) if memory_first else (source, destination)
     opcode = MEMORY_OPS[op][0 if memory_first else 1]
@@ -141,7 +195,10 @@ def memory_instruction(op, destination, source):
         modrm = ((index & 7) << 3) | 5
         return rex(width, index, 0) + bytes((opcode, modrm)), label
 
-    _, base_text, index_text, scale_text, sign, digits = address.groups()
+    _, base_text, index_text, scale_text, sign, term = address.groups()
+    # An unscaled name after the base can be an index or a displacement.
+    if index_text in constants and scale_text is None and term is None:
+        sign, term, index_text = "+", index_text, None
     base_width, base = register(base_text)
     if base_width != 64:
         raise AssemblyError("memory base must be a 64-bit register")
@@ -153,7 +210,14 @@ def memory_instruction(op, destination, source):
             raise AssemblyError("memory index must be a 64-bit register other than rsp")
         if scale_text:
             scale = int(scale_text).bit_length() - 1
-    displacement = immediate(sign + digits, 32) if sign else 0
+    displacement = 0
+    if sign:
+        if term in constants:
+            displacement = constants[term] if sign == "+" else -constants[term]
+        elif INTEGER.fullmatch(term):
+            displacement = immediate(sign + term, 32)
+        else:
+            raise AssemblyError(f"invalid memory operand {memory!r}")
     if not -(1 << 31) <= displacement < 1 << 31:
         raise AssemblyError("memory displacement must fit a signed 32-bit integer")
 
@@ -186,20 +250,20 @@ def require_operands(op, operands, count):
         raise AssemblyError(f"{op} expects {count} operand{'s' if count != 1 else ''}")
 
 
-def emit(op, operands, code, fixups, line):
+def emit(op, operands, code, fixups, line, constants):
     if op in FIXED_OPS:
         require_operands(op, operands, 0)
         code.extend(FIXED_OPS[op])
     elif op in MEMORY_OPS and (op == "lea" or any("[" in operand for operand in operands)):
         require_operands(op, operands, 2)
-        encoding, label = memory_instruction(op, *operands)
+        encoding, label = memory_instruction(op, *operands, constants)
         if label is None:
             code.extend(encoding)
         else:
             fixups.append(Fixup(line, label, jump_placeholder(code, encoding), "RIP-relative"))
     elif op in REGISTER_OPS:
         require_operands(op, operands, 2)
-        code.extend(register_instruction(op, *operands))
+        code.extend(register_instruction(op, *operands, constants))
     elif op in STACK_OPS:
         require_operands(op, operands, 1)
         width, index = register(operands[0])
@@ -215,7 +279,7 @@ def emit(op, operands, code, fixups, line):
         fixups.append(Fixup(line, label, jump_placeholder(code, BRANCH_OPS[op])))
     elif op == "int":
         require_operands(op, operands, 1)
-        if immediate(operands[0], 8) != 0x80:
+        if operand_value(operands[0], 8, constants) != 0x80:
             raise AssemblyError("only the IVX1 system call vector 0x80 is supported")
         code.extend(b"\xcd\x80")
     else:
@@ -311,6 +375,7 @@ def _assemble(source, relocatable):
         raise AssemblyError(f"source exceeds {SOURCE_LIMIT} characters")
     code = bytearray()
     labels = {}
+    constants = {}
     globals_declared = {}
     externs_declared = {}
     fixups = []
@@ -349,7 +414,9 @@ def _assemble(source, relocatable):
             words = text.split(maxsplit=1)
             op = words[0].lower()
             operands = [part.strip() for part in words[1].split(",")] if len(words) == 2 else []
-            if op == ".entry":
+            if op == ".equ":
+                define_constant(operands, constants)
+            elif op == ".entry":
                 require_operands(op, operands, 1)
                 if entry is not None:
                     raise AssemblyError("duplicate .entry directive")
@@ -366,7 +433,7 @@ def _assemble(source, relocatable):
                     raise AssemblyError(f"{op} exceeds {SYMBOL_LIMIT} declarations")
                 declarations[name] = line
             else:
-                emit(op, operands, code, fixups, line)
+                emit(op, operands, code, fixups, line, constants)
                 if header_size + len(code) > image_limit:
                     if data_pages is None:
                         raise AssemblyError(f"executable exceeds one {IMAGE_LIMIT}-byte page")

@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added named assembly constants with checked signed expressions to both assemblers. The page-copy and indexed-sum examples use them for file syscalls, buffer addresses, and sizes.
+
 - Extended QEMU volume-deny coverage to all scoped console launch forms and checked that repeated denials leave the writable volume byte-identical.
 
 - Added RIP-relative labels for native loads, comparisons, stores, and address calculation. Both linkers resolve external references through the IVXO rel32 table.

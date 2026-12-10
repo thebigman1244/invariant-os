@@ -64,6 +64,73 @@ finish: ud2
             with self.subTest(statement=statement):
                 self.assertEqual(assemble_source(task(statement))[HEADER.size:], bytes.fromhex(encoded))
 
+    def test_named_constants_encode_like_literals(self):
+        definition = (
+            ".EQU PAGE, +0x40004000\n"
+            ".equ slot, 0x100 - 0x80\n"
+            ".equ delta, -0x80 - 1\n"
+            ".equ vector_0, slot + delta + 129\n"
+            ".equ SLOT, 8\n"
+            ".equ min64, -9223372036854775808\n"
+            ".equ max64, 9223372036854775807\n"
+            ".equ smallest, min64 + max64 + 1\n"
+        )
+        named = """mov r12, PAGE
+mov eax, [r12 + slot]
+cmp [r12 + r9 * 4 + SLOT], r8d
+lea r10, [r12 + delta]
+lea r11, [r12 - delta]
+mov rax, min64
+mov rdx, smallest
+int vector_0
+"""
+        literal = """mov r12, 0x40004000
+mov eax, [r12 + 128]
+cmp [r12 + r9 * 4 + 8], r8d
+lea r10, [r12 - 129]
+lea r11, [r12 + 129]
+mov rax, -9223372036854775808
+mov rdx, 0
+int 128
+"""
+        self.assertEqual(assemble_source(definition + task(named)), assemble_source(task(literal)))
+        self.assertEqual(assemble_object(definition + task(named)), assemble_object(task(literal)))
+
+    def test_constants_reject_invalid_expressions_and_operands(self):
+        cases = (
+            ".equ A, 1\n.equ A, 2\n" + task("ret"),
+            ".equ RaX, 1\n" + task("ret"),
+            ".equ RIP, 1\n" + task("ret"),
+            ".equ " + "A" * 64 + ", 1\n" + task("ret"),
+            ".equ A, B + 1\n.equ B, 2\n" + task("ret"),
+            task("mov rax, A\n.equ A, 1"),
+            ".equ A, 1 + -2\n" + task("ret"),
+            ".equ A, 1 * 2\n" + task("ret"),
+            ".equ A, 1 +\n" + task("ret"),
+            ".equ A, 1\n.equ B, -A\n" + task("ret"),
+            ".equ A, 9223372036854775808\n" + task("ret"),
+            ".equ A, 9223372036854775807 + 1 - 1\n" + task("ret"),
+            ".equ A, -9223372036854775808 - 1 + 1\n" + task("ret"),
+            ".equ A, 0 - 9223372036854775808\n" + task("ret"),
+            ".equ A, 4294967296\n" + task("mov eax, A"),
+            ".equ A, 2147483648\n" + task("mov rax, [rax + A]"),
+            ".equ A, -9223372036854775808\n" + task("mov rax, [rax - A]"),
+            ".equ A, 128\n" + task("lea rax, [rip + A]"),
+            ".equ A, 1\n.ivx2 1\n" + task("ret"),
+        )
+        for source in cases:
+            with self.subTest(source=source), self.assertRaises(AssemblyError):
+                assemble_source(source)
+
+    def test_constant_definition_limit(self):
+        definitions = "".join(f".equ C_{index}, {index}\n" for index in range(56))
+        self.assertEqual(
+            assemble_source(definitions + task("mov eax, C_55")),
+            assemble_source(task("mov eax, 55")),
+        )
+        with self.assertRaisesRegex(AssemblyError, "exceeds 56 definitions"):
+            assemble_source(definitions + ".equ LAST, 56\n" + task("ret"))
+
     def test_conditional_opcodes(self):
         for direction, opcode in (("jo", 0x80), ("jno", 0x81), ("jb", 0x82), ("jae", 0x83),
                                   ("je", 0x84), ("jne", 0x85), ("jbe", 0x86), ("ja", 0x87),
