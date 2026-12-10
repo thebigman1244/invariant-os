@@ -15,6 +15,9 @@ import tempfile
 HEADER = struct.Struct("<4sIII")
 IMAGE_LIMIT = 4096
 STACK_BYTES = 4096
+# Scheduled IVX1 volume-task ABI from kernel/paging.inc and kernel/tasks.inc.
+DATA_PAGE_ADDRESS = 0x40004000
+DATA_PAGE_BYTES = 4096
 VALUE_BYTES = 8
 CALL_FRAME_SLOTS = 2  # Return address and saved frame pointer.
 STACK_SLOTS = STACK_BYTES // VALUE_BYTES
@@ -91,6 +94,8 @@ class Op(Enum):
     LE_I64 = auto()
     GT_I64 = auto()
     GE_I64 = auto()
+    LOAD_BYTE = auto()
+    STORE_BYTE = auto()
     TO_STATUS = auto()
     STORE_LOCAL = auto()
     LOAD_LOCAL = auto()
@@ -439,6 +444,18 @@ def lower_block(body, stack, state, *, top_level=False):
                 raise token.error(f"{word} requires two i64 operands")
             stack[-2:] = ["bool"]
             program.append(Instruction(COMPARISON[word]))
+        elif word == "data_size":
+            push_type(stack, "i64", state, token)
+            program.append(Instruction(Op.PUSH_I64, DATA_PAGE_BYTES))
+        elif word == "load8":
+            if stack[-1:] != ["i64"]:
+                raise token.error("load8 requires an i64 offset")
+            program.append(Instruction(Op.LOAD_BYTE))
+        elif word == "store8":
+            if stack[-2:] != ["i64", "i64"]:
+                raise token.error("store8 requires an i64 offset and an i64 byte value")
+            del stack[-2:]
+            program.append(Instruction(Op.STORE_BYTE))
         elif word == "to_status":
             if stack[-1:] != ["i64"]:
                 raise token.error("to_status requires an i64")
@@ -493,6 +510,10 @@ MACHINE_LOCAL = {
 FRAME_PROLOGUE = bytes.fromhex("48 89 e5 48 81 ec")  # mov rbp, rsp; sub rsp, imm32
 POP_TEST_JUMP_IF_FALSE = bytes.fromhex("58 48 85 c0 0f 84")
 TRAP = bytes.fromhex("bf ff 00 00 00") + EXIT
+# Offset in RAX, optional store value in RCX, private page base in EDX.
+CHECK_DATA_OFFSET = b"\x48\x3d" + struct.pack("<I", DATA_PAGE_BYTES) + b"\x0f\x83"
+CHECK_BYTE_VALUE = bytes.fromhex("48 81 f9 ff 00 00 00 0f 87")
+LOAD_DATA_BASE = b"\xba" + struct.pack("<I", DATA_PAGE_ADDRESS)
 
 
 def jump_placeholder(code, opcode):
@@ -535,6 +556,18 @@ def emit_block(program, code, traps, calls):
                 code.extend(bytes.fromhex("59 58 48 39 c8 0f"))  # pop right, pop left, cmp
                 code.extend((MACHINE_COMPARISON[op], 0xc0))  # setcc al
                 code.extend(bytes.fromhex("0f b6 c0 50"))  # movzx eax, al; push rax
+            elif op is Op.LOAD_BYTE:
+                # Unsigned checks reject negative offsets before forming an address.
+                code.extend(b"\x58")  # pop rax
+                traps.append(jump_placeholder(code, CHECK_DATA_OFFSET))
+                code.extend(LOAD_DATA_BASE)
+                code.extend(bytes.fromhex("0f b6 04 02 50"))  # movzx eax, byte [rdx + rax]; push rax
+            elif op is Op.STORE_BYTE:
+                code.extend(b"\x59\x58")  # pop value, pop offset
+                traps.append(jump_placeholder(code, CHECK_DATA_OFFSET))
+                traps.append(jump_placeholder(code, CHECK_BYTE_VALUE))
+                code.extend(LOAD_DATA_BASE)
+                code.extend(bytes.fromhex("88 0c 02"))  # mov byte [rdx + rax], cl
             elif op is Op.TO_STATUS:
                 # Unsigned comparison includes negative i64s in the out-of-range values.
                 opcode = bytes.fromhex("48 81 3c 24 ff 00 00 00 0f 87")

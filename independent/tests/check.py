@@ -26,6 +26,7 @@ from editor_large_qemu import check_large_editor
 from expanded_volume_qemu import check_expanded_volume
 from functions_qemu import check_functions_console
 from installed_qemu import check_installed_disk
+from language_data_qemu import check_language_data
 from large_volume_qemu import check_large_volume
 from linker_qemu import check_linked_console
 from locals_qemu import check_locals_console
@@ -687,6 +688,8 @@ def main():
             check_functions_console(configuration, scratch / "native-typed-functions", clang, args.timeout,
                                     args.evidence_dir, image=console_image)
             check_loops_console(configuration, scratch / "native-typed-loops", clang, args.timeout,
+                                args.evidence_dir, image=console_image)
+            check_language_data(configuration, scratch / "native-language-data", clang, args.timeout,
                                 args.evidence_dir, image=console_image)
             check_export(configuration, scratch / "console-export", console_image,
                          args.timeout, args.evidence_dir)
