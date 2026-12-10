@@ -253,7 +253,6 @@ task_service_dispatch:
 
 .if INVARIANT_CONSOLE
 # RDI executable, RSI source, optional RDX output and R10 second source.
-# The interrupt gate keeps the child from running before grants are installed.
 .Lservice_launch_source:
     xor edx, edx
     xor r10d, r10d
@@ -318,7 +317,7 @@ task_service_dispatch:
     mov [rsp + 8], rdx
 .Lservice_scoped_spawn:
     mov rdi, [rsp]
-    call .Lservice_launch_volume
+    call .Lservice_prepare_volume
     test rax, rax
     js .Lservice_scoped_done
     mov rcx, [rdx + TASK_CONTEXT]
@@ -326,16 +325,18 @@ task_service_dispatch:
     mov [rcx + TASK_SAVE_RDI], rdi
     mov [rbp + VFS_HANDLE_OWNER], rax
     test r15, r15
-    jz .Lservice_scoped_done
+    jz .Lservice_scoped_publish
     mov rdi, [r15 + VFS_HANDLE_ID]
     mov [rcx + TASK_SAVE_RSI], rdi
     mov [r15 + VFS_HANDLE_OWNER], rax
     mov rsi, [rsp + 8]
     test rsi, rsi
-    jz .Lservice_scoped_done
+    jz .Lservice_scoped_publish
     mov rdi, [rsi + VFS_HANDLE_ID]
     mov [rcx + TASK_SAVE_RDX], rdi
     mov [rsi + VFS_HANDLE_OWNER], rax
+.Lservice_scoped_publish:
+    call tasks_publish
     jmp .Lservice_scoped_done
 .Lservice_scoped_denied:
     mov rax, SERVICE_DENIED
@@ -346,8 +347,18 @@ task_service_dispatch:
     ret
 .endif
 
-# Use one CRC-verified, supervisor-owned snapshot for admission and mapping.
 .Lservice_launch_volume:
+    sub rsp, 8
+    call .Lservice_prepare_volume
+    lea rsp, [rsp + 8]
+    test rax, rax
+    js .Lservice_launch_volume_return
+    jmp tasks_publish
+.Lservice_launch_volume_return:
+    ret
+
+# Use one CRC-verified, supervisor-owned snapshot for admission and mapping.
+.Lservice_prepare_volume:
     cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lservice_denied
 .if INVARIANT_DESKTOP
@@ -376,7 +387,7 @@ task_service_dispatch:
 .else
     mov edx, SERVICE_VOLUME_PID
 .endif
-    call tasks_spawn_volume
+    call tasks_prepare_volume
 .if INVARIANT_DESKTOP
     test rax, rax
     js .Lservice_check_launch_error

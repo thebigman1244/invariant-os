@@ -10,16 +10,95 @@ user_data_test:
     xor r15d, r15d
     mov rbx, [r12 + CTX_WORKSPACE]
     lea rbp, [rbx + VFS_IO_BUFFER]
+    mov rax, [rbx + VFS_NEXT_HANDLE]
+    mov [rsp + 24], rax
     call frame_owned
     mov [rsp], rax
     call .Ldata_test_rollback
     jc .Ldata_test_failed
 
+    mov rax, [rbx + TASKS_LAUNCHES]
+    mov [rsp + 8], rax
     mov edi, 7
-    call .Ldata_test_spawn
-    cmp eax, 7
+    call .Ldata_test_prepare
+    cmp rax, 7
     jne .Ldata_test_failed
     mov r14, rdx
+    cmp qword ptr [r14 + TASK_STATE], TASK_PREPARED
+    jne .Ldata_test_failed
+    mov edi, 7
+    call tasks_find
+    test rax, rax
+    jnz .Ldata_test_failed
+    mov edi, 7
+    call tasks_find_reserved
+    cmp rax, r14
+    jne .Ldata_test_failed
+
+    call frame_owned
+    mov [rsp + 16], rax
+    mov edi, 7
+    call .Ldata_test_prepare
+    cmp rax, -17
+    jne .Ldata_test_failed
+    call frame_owned
+    cmp rax, [rsp + 16]
+    jne .Ldata_test_failed
+
+    # Issue representative VFS grants and populate the same saved arguments
+    # the scoped console launcher installs before it publishes the task.
+    mov r13, r14
+    xor eax, eax
+    mov esi, offset VFS_RIGHT_READ
+    mov r8d, TASK_SAVE_RDI
+    call .Ldata_test_grant
+    jc .Ldata_test_failed
+    mov eax, 1
+    mov esi, offset VFS_RIGHT_TYPED_REPLACE
+    mov r8d, TASK_SAVE_RSI
+    call .Ldata_test_grant
+    jc .Ldata_test_failed
+    mov eax, 2
+    mov esi, offset VFS_RIGHT_READ
+    mov r8d, TASK_SAVE_RDX
+    call .Ldata_test_grant
+    jc .Ldata_test_failed
+
+    mov rax, [rbx + TASKS_LAUNCHES]
+    cmp rax, [rsp + 8]
+    jne .Ldata_test_failed
+    cmp qword ptr [r14 + TASK_STATE], TASK_PREPARED
+    jne .Ldata_test_failed
+    mov eax, 7
+    mov rdx, r14
+    call tasks_publish
+    jc .Ldata_test_failed
+    cmp rax, 7
+    jne .Ldata_test_failed
+    cmp rdx, r14
+    jne .Ldata_test_failed
+    call tasks_publish
+    jnc .Ldata_test_failed
+    mov rax, [rsp + 8]
+    inc rax
+    cmp [rbx + TASKS_LAUNCHES], rax
+    jne .Ldata_test_failed
+    cmp qword ptr [r14 + TASK_STATE], TASK_RUNNABLE
+    jne .Ldata_test_failed
+    mov edi, 7
+    call tasks_find
+    cmp rax, r14
+    jne .Ldata_test_failed
+    mov rcx, [r14 + TASK_CONTEXT]
+    mov rdi, [rcx + TASK_SAVE_RSI]
+    call vfs_find
+    test rdx, rdx
+    jz .Ldata_test_failed
+    cmp qword ptr [rdx + VFS_HANDLE_RIGHTS], offset VFS_RIGHT_TYPED_REPLACE
+    jne .Ldata_test_failed
+    lea rsi, [rip + .Ldata_test_publication_pass]
+    call serial_string
+
     mov edi, 8
     call .Ldata_test_spawn
     cmp eax, 8
@@ -149,6 +228,8 @@ user_data_test:
     call .Ldata_test_release
     stc
 .Ldata_test_done:
+    mov rax, [rsp + 24]
+    mov [rbx + VFS_NEXT_HANDLE], rax
     lea rsp, [rsp + 32]
     pop r15
     pop r14
@@ -229,6 +310,43 @@ user_data_test:
     lea rsp, [rsp + 40]
     ret
 
+.Ldata_test_prepare:
+    mov edx, edi
+    lea rdi, [rip + native_status]
+    lea rsi, [rip + native_status_end]
+    sub rsi, rdi
+    jmp tasks_prepare_volume
+
+# R13 prepared task, RAX mock directory index, RSI rights, R8 saved register.
+.Ldata_test_grant:
+    sub rsp, 24
+    mov [rsp], rax
+    mov [rsp + 8], rsi
+    mov [rsp + 16], r8
+    call vfs_issue_index
+    test rax, rax
+    jle .Ldata_test_grant_failed
+    mov rcx, [r13 + TASK_CONTEXT]
+    mov r8, [rsp + 16]
+    mov [rcx + r8], rax
+    mov rdi, rax
+    call vfs_find
+    test rdx, rdx
+    jz .Ldata_test_grant_failed
+    mov rax, [rsp]
+    cmp [rdx + VFS_HANDLE_INDEX], rax
+    jne .Ldata_test_grant_failed
+    mov rax, [rsp + 8]
+    cmp [rdx + VFS_HANDLE_RIGHTS], rax
+    jne .Ldata_test_grant_failed
+    clc
+    jmp .Ldata_test_grant_return
+.Ldata_test_grant_failed:
+    stc
+.Ldata_test_grant_return:
+    lea rsp, [rsp + 24]
+    ret
+
 .Ldata_test_spawn:
     mov edx, edi
     lea rdi, [rip + native_status]
@@ -281,6 +399,9 @@ user_data_test:
     jz .Ldata_test_release_none
     sub rsp, 8
     mov [rsp], rdi
+    mov rdi, [rdi + TASK_PID]
+    call vfs_release_owner
+    mov rdi, [rsp]
     call tasks_release_resources
     mov rdi, [rsp]
     mov qword ptr [rdi + TASK_PID], 0
@@ -291,4 +412,5 @@ user_data_test:
     clc
     ret
 
+.Ldata_test_publication_pass: .asciz "INV task: prepared publication and grants checked\r\n"
 .Ldata_test_pass: .asciz "INV task: private NX data pages checked\r\n"

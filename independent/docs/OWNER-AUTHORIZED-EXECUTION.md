@@ -40,11 +40,11 @@ hardware or hypervisor integrity.
 | Route | Current behavior | Enforcement boundary |
 | --- | --- | --- |
 | UEFI to kernel | `BOOTX64.EFI` reads `KERNEL.BIN`, checks the IVK1 header and bounds, and jumps to its entry after leaving boot services. | Verify the exact kernel and any policy-bearing boot configuration before their use. Firmware authentication of the EFI loader alone cannot establish trust in the separately loaded kernel. |
-| Startup service and console `run` | Init requests optional startup `service.ivx` through syscall 15. The console uses the same syscall for interactive launches without file arguments. The kernel reads a CRC-verified snapshot from an owned handle. `tasks_spawn_volume` admits the volume class without a trusted built-in role, checks the executable header and any IVX2 data page request when permitted, then maps the same snapshot in a private address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
+| Startup service and console `run` | Init requests optional startup `service.ivx` through syscall 15. The console uses the same syscall for interactive launches without file arguments. The kernel reads a CRC-verified snapshot from an owned handle. `tasks_prepare_volume` admits the volume class without a trusted built-in role, checks the executable header and any IVX2 data page request when permitted, then maps the same snapshot in a private address space. | Check approval and launch policy using the exact kernel-owned bytes passed to the mapper, before publishing a runnable task. CRC protects storage integrity against accidental corruption. |
 | Console launch with source | Syscalls 39–41 use the volume admission gate. They transfer up to two owned read handles and one typed replacement handle. The console retains its executable handle. | Evaluate a future signed policy before admitting the task. Bind file grants to that instance independently of executable approval. |
 | Desktop Open | The built-in launcher requests syscall 15 on a selected file handle. The kernel uses the same volume admission gate as console init. On success it assigns the child a display grant and a window slot. Candidates in the launcher are filenames. | Apply launch policy to the same bytes used for mapping. Bind the display grant to the admitted instance and its policy. Window focus and the label in the launcher carry no approval authority. |
 | Guest-native build tools | The compiler, assembler, and linker are volume programs. They can publish executable bytes through the console's scoped file-output grant. V5 can atomically publish a complete four-page assembler output. The optional assembler can test the pathname of its already-owned include handle using syscall 44. The console can subsequently request launch through the usual volume route. | An output grant authorizes replacement of a file. Look up approval for the exact bytes at launch, even when an earlier revision used the same filename. The builder's approval must never extend to its output. Source dependencies describe build provenance. Bind executable-time dependencies separately if the loader gains them. |
-| Built-in init, services, and editor | `tasks_spawn` checks the exact pointer and length for the kernel-selected catalog slot, then uses its role before allocating or publishing the task. The editor receives scoped terminal and file handles through separate grants. | Bind the embedded catalog and its role definitions to a verified boot chain. Keep test code scoped to development configurations. |
+| Built-in init, services, and editor | `tasks_prepare` checks the exact pointer and length for the kernel-selected catalog slot, then uses its role before allocating the task. The editor receives scoped terminal and file handles before publication. | Bind the embedded catalog and its role definitions to a verified boot chain. Keep test code scoped to development configurations. |
 | Bootstrap process probes | `native_exec` and the early process smoke test use catalog checks before the separate early-process mapper. The smoke test patches a fixed field in the admitted template's private copy using a kernel-selected value. | Account for sealed image contents and generated probe variations before an enforcing build uses either early route. |
 | Executable page creation | `vm_create_user` and `vm_create_user_code_pages` map private code user read/execute and map the stack and data user read/write with NX. The kernel copies the admitted bytes and zeroes unused frame contents before activation. | Bind admission to the complete image across all code pages. Keep executable pages immutable after admission, including through writable aliases and DMA. Keep data and writable memory NX. Treat any future new executable mapping as an explicit policy boundary. |
 
@@ -130,12 +130,15 @@ handles must be scoped to the instance. Children need independently evaluated
 launch and delegation, with no ambient inheritance. Exit or failure releases
 transient resources, while explicitly authorized persistent state can survive.
 
-The current loader calls `launch_admit` before allocating the task. It marks
-the task runnable inside `tasks_spawn`, and the syscall then installs scoped
-file handles or desktop display state. On the current single CPU, the syscall
-interrupt gate keeps the child from running before the handler returns. Before adding a protected
-launch session, make the publication boundary explicit. Prepare the private
-address space and effective grants, then serialize the final policy check,
+Scheduled launch first calls `launch_admit`, then reserves a PID and prepares
+the private address space. A prepared record stays hidden from ordinary PID
+lookup and cannot be selected by the scheduler. The launcher installs its
+file, terminal, display, or test network grants, then calls `tasks_publish`
+to make the task runnable and count the launch. Preparation and publication
+run with interrupts masked on the current single CPU. Early bootstrap probes
+use their separately audited execution path.
+
+A future protected launch transaction must serialize the final policy check,
 single-use grant consumption, and publication. A policy change or preparation
 failure must leave no runnable task or transferred authority. Denial and
 failure tests should retry using the same task and capability slots to verify
@@ -252,9 +255,10 @@ and a simultaneous launch test for single-use grants once those exist.
 2. **Execution policy foundation.** Scheduled and early execution routes now
    share the kernel admission interface. Volume launches map the same
    snapshot checked by the gate. Exercise images spanning all executable
-   pages, both guard boundaries, and rollback of partial allocation. Move
-   per-instance grant setup before runnable publication as part of introducing
-   the protected launch transaction.
+   pages, both guard boundaries, and rollback of partial allocation.
+   Scheduled launches install per-instance grants before runnable publication.
+   A protected launch transaction still needs the final policy decision and
+   grant consumption at that boundary.
    Define how an enforcing build seals and verifies
    embedded contents, including any retained early probes.
 3. **Cryptographic approval.** After installer entropy, durable policy storage,

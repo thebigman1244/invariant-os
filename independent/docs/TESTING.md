@@ -498,7 +498,11 @@ transcript is `task-data-nx.txt`.
 Profile 33 checks simultaneous task mappings, full-page copies in both
 directions, and no partial copy when a span crosses a page boundary or
 targets an unmapped slot. It checks that a launch under allocator pressure
-releases its partial backing frames and page tables. The transcript is
+releases its partial backing frames and page tables. It also checks that a
+prepared task reserves its PID without appearing in ordinary lookup or
+counting as a launch. The fixture attaches read and replacement handles
+before publishing, then verifies the saved arguments, the single launch
+counter increment, and rejection of a second publication. The transcript is
 `user-data.txt`.
 
 The installed-disk test boots with one Virtio disk. It saves a file with

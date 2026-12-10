@@ -61,6 +61,11 @@ These IDs identify internal catalog slots. PIDs remain task lifecycle
 identifiers. File, terminal, IPC and device access still use syscall-specific
 checks, including handle ownership and instance grants.
 
+Scheduled launch reserves the PID and builds the private context in a
+prepared state. The kernel installs instance grants before publication makes
+the task runnable. A prepared task is invisible to ordinary PID lookup and
+ineligible for scheduling.
+
 The volume route validates and maps the same kernel-owned IVX snapshot.
 Its child receives a separate address space, no trusted built-in role, and
 no implicit VFS or IPC grants. A scoped console launch can transfer up to two

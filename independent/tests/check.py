@@ -640,6 +640,8 @@ def check_guests(configuration, scratch, first, clang, timeout, evidence, jobs):
                 require(b"INV launch: exact images and catalog roles checked" in output,
                         "the kernel did not verify catalog admission")
             if name == "user-data":
+                require(b"INV task: prepared publication and grants checked" in output,
+                        "the kernel did not exercise prepared task publication")
                 require(b"INV task: private NX data pages checked" in output,
                         "the kernel did not exercise frame ownership and usercopy")
             if name == "allocator-synthetic":

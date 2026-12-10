@@ -24,8 +24,7 @@ net_task_spawn:
     mov edx, SERVICE_VOLUME_PID
     sub rsp, 8
     mov r8d, IMAGE_NET_PEER
-    call tasks_spawn
-    lea rsp, [rsp + 8]
+    call tasks_prepare
     test rax, rax
     js .Lnet_spawn_return
     inc qword ptr [rbx + NET_GRANT_SEQUENCE]
@@ -34,7 +33,9 @@ net_task_spawn:
     mov [rdx + TASK_NET_GRANT], rcx
     mov rsi, [rdx + TASK_CONTEXT]
     mov [rsi + TASK_SAVE_RDI], rcx
+    call tasks_publish
 .Lnet_spawn_return:
+    lea rsp, [rsp + 8]
     ret
 
 # RDI grant, RSI user source, RDX length, R10 user reply, R8 capacity.

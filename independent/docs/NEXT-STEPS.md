@@ -122,9 +122,9 @@ and display path.
 Verify that every scoped launch form reaches the same kernel decision and
 releases its file handles after denial. As new execution routes are added,
 exercise their rejection and cleanup in QEMU before exposing them in an
-enforcing configuration. Before introducing strict launch decisions, make the
-transition to runnable explicit so file and display grants are installed and
-checked in the same transaction that consumes a single-use authorization.
+enforcing configuration. Scheduled launches now install grants before making
+the task runnable. When adding strict launch decisions, use that boundary to
+validate and consume a single-use authorization before publication.
 
 Preserve the boundary between writing a program and launching it as the
 guest toolchain grows. A compiler with a writable destination can publish
