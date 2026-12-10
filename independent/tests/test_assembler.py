@@ -554,8 +554,8 @@ mov qword ptr [rip + near], -1
         cases = {
             "ret": "missing .entry",
             ".entry nowhere\nret": "^1: undefined entry label",
-            ".entry start\nstart:": "^2: label.*precede an instruction",
-            ".entry start\nstart: jmp end\nend:": "^3: label.*precede an instruction",
+            ".entry start\nstart:": "^2: label.*end of the image",
+            ".entry start\nstart: jmp end\nend:": "^3: label.*end of the image",
             ".entry start\nstart: nop\nstart: ret": "^3: duplicate label",
             ".entry start\n.entry start\nstart: ret": "^2: duplicate .entry",
             ".entry start, other\nstart: ret": "^1: .entry expects 1 operand",
@@ -602,19 +602,19 @@ mov qword ptr [rip + near], -1
         with self.assertRaisesRegex(AssemblyError, "source exceeds 65536 characters"):
             assemble_source(" " * (SOURCE_LIMIT + 1))
 
-    def test_ivx2_header_and_entry_in_second_page(self):
-        source = "# wide task\n.IVX2\t5 ; data pages\n.entry start\nearly: ret\n"
-        source += "mov r8,0\n" * 817 + "start: ret\n"
+    def test_ivx2_header_and_entry_in_fourth_page(self):
+        source = "# wide task\n.IVX2\t7 ; data pages\n.entry start\nearly: ret\n"
+        source += "mov r8,0\n" * 1636 + "nop\nnop\nstart: ret\n"
         image = assemble_source(source)
         self.assertEqual(len(image), IVX2_IMAGE_LIMIT)
-        self.assertEqual(IVX2_HEADER.unpack_from(image), (b"IVX2", 2, len(image), len(image) - 1, 5))
+        self.assertEqual(IVX2_HEADER.unpack_from(image), (b"IVX2", 2, len(image), len(image) - 1, 7))
         self.assertEqual(image[IVX2_HEADER.size], 0xc3)
         self.assertEqual(image[-1], 0xc3)
-        with self.assertRaisesRegex(AssemblyError, "IVX2 executable exceeds 8192 bytes"):
+        with self.assertRaisesRegex(AssemblyError, "IVX2 executable exceeds 16384 bytes"):
             assemble_source(source + "nop\n")
 
     def test_ivx2_requires_one_leading_directive(self):
-        for value in ("", "0", "6", "01", "+3", "1 2"):
+        for value in ("", "0", "8", "01", "+3", "1 2", "７"):
             with self.subTest(value=value), self.assertRaisesRegex(AssemblyError, "data page count"):
                 assemble_source(f".ivx2 {value}\n" + task("ret"))
         for misplaced in (".entry start\n.ivx2 1\nstart: ret", ".ivx2 1\n.ivx2 2\n" + task("ret")):
@@ -622,6 +622,22 @@ mov qword ptr [rip + near], -1
                 assemble_source(misplaced)
         with self.assertRaisesRegex(AssemblyError, "standalone executable"):
             assemble_object(".ivx2 1\n" + task("ret"))
+
+    def test_zero_data_advances_labels_and_checks_bounds(self):
+        source = ".equ Count, 8\n.entry start\nstart: jmp after\n.zero (Count * 2) - 1\nafter: ret\n"
+        image = assemble_source(source)
+        self.assertEqual(image[HEADER.size:], b"\xe9\x0f\0\0\0" + bytes(15) + b"\xc3")
+        count = IVX2_IMAGE_LIMIT - IVX2_HEADER.size - 1
+        padded = assemble_source(f".ivx2 6\n.entry start\n.zero {count}\nstart: ret\n")
+        self.assertEqual(IVX2_HEADER.unpack_from(padded), (b"IVX2", 2, IVX2_IMAGE_LIMIT, IVX2_IMAGE_LIMIT - 1, 6))
+        self.assertEqual(padded[IVX2_HEADER.size:-1], bytes(count))
+        for expression in ("-1", "999999999", "Before", "2 junk"):
+            with self.subTest(expression=expression), self.assertRaises(AssemblyError):
+                assemble_source(task(f".zero {expression}\nret"))
+        with self.assertRaisesRegex(AssemblyError, "standalone executable"):
+            assemble_object(task(".zero 1\nret"))
+        with self.assertRaisesRegex(AssemblyError, "end of the image"):
+            assemble_source(task("ret\nend: .zero 0"))
 
     def test_ivx2_preserves_relative_branch_encodings(self):
         source = task("call worker\nret\nworker: jmp start\n")

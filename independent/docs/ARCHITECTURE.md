@@ -43,7 +43,7 @@ volume snapshot before mapping it. Both layouts keep the same stack guard
 and data addresses.
 
 Volume-launched IVX1 tasks receive one data page at `0x40004000`. IVX2
-tasks request one to five pages starting there. The embedded editor also
+tasks request one to seven pages starting there. The embedded editor
 gets five data pages. The frames are zeroed,
 private, writable and non-executable. The task owns them until exit or
 launch rollback. Syscall input may read from code, the user stack, or
@@ -67,7 +67,8 @@ no implicit VFS or IPC grants. A scoped console launch can transfer up to two
 selected read handles and one optional typed replacement handle. The
 replacement handle covers a single existing file in the selected writable
 directory. On V4 and V5, a single transaction can replace that file from
-two page-contained buffers after validating and staging both. The executable
+two page-contained buffers after validating and staging both. V5 can also
+commit a replacement staged from up to four page-contained slices. The executable
 is still checked by the common volume gate. V3 images fit one 4 KiB page.
 V4 can hold an IVX2 image spanning up to two pages and V5 supports up to
 four pages. IVX1 retains its single code page. A development build can

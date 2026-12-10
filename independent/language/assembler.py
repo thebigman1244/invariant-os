@@ -43,7 +43,8 @@ RIP_MEMORY = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 IVX2_HEADER = Struct("<4sIIII")
-IVX2_IMAGE_LIMIT = 2 * IMAGE_LIMIT
+IVX2_IMAGE_LIMIT = 4 * IMAGE_LIMIT
+IVX2_DATA_PAGES = 7
 
 REGISTERS = {
     name: (width, index)
@@ -721,8 +722,9 @@ def _assemble(source, relocatable):
             if directive[0].lower() == ".ivx2":
                 if not first_line or relocatable:
                     raise AssemblyError(".ivx2 must be the first directive in a standalone executable")
-                if len(directive) != 2 or directive[1] not in ("1", "2", "3", "4", "5"):
-                    raise AssemblyError(".ivx2 requires a data page count from 1 to 5")
+                if (len(directive) != 2 or len(directive[1]) != 1
+                        or not "1" <= directive[1] <= str(IVX2_DATA_PAGES)):
+                    raise AssemblyError(f".ivx2 requires a data page count from 1 to {IVX2_DATA_PAGES}")
                 data_pages = int(directive[1])
                 header_size = IVX2_HEADER.size
                 image_limit = IVX2_IMAGE_LIMIT
@@ -744,6 +746,18 @@ def _assemble(source, relocatable):
             operands = [part.strip() for part in words[1].split(",")] if len(words) == 2 else []
             if op == ".equ":
                 define_constant(operands, constants)
+            elif op == ".zero":
+                if relocatable:
+                    raise AssemblyError(".zero requires a standalone executable")
+                require_operands(op, operands, 1)
+                count, cursor = constant_expression(operands[0], constants)
+                if cursor != len(operands[0]):
+                    raise AssemblyError("invalid constant expression")
+                if count < 0:
+                    raise AssemblyError(".zero count must be nonnegative")
+                if count > image_limit - header_size - len(code):
+                    raise AssemblyError(f".zero exceeds the {image_limit}-byte image limit")
+                code.extend(bytes(count))
             elif op == ".entry":
                 require_operands(op, operands, 1)
                 if entry is not None:
@@ -780,7 +794,7 @@ def _assemble(source, relocatable):
         entry_offset, _ = labels[entry_name]
     for name, (offset, line) in labels.items():
         if offset == len(code):
-            raise AssemblyError(f"{line}: label {name!r} must precede an instruction")
+            raise AssemblyError(f"{line}: label {name!r} lies at the end of the image")
     for name, line in globals_declared.items():
         if name not in labels:
             raise AssemblyError(f"{line}: undefined global label {name!r}")

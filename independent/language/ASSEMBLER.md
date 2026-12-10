@@ -38,8 +38,8 @@ status in RDI. The trailing `ud2` traps if the exit call returns.
 ## Assemble inside Invariant OS
 
 From `independent/`, bootstrap the native tool and put it beside the
-assembly source on a V4 volume. The assembler itself uses two code pages.
-The target must already exist in the
+assembly source on a V4 or V5 volume. The assembler itself uses two code
+pages and seven private data pages. The target must already exist in the
 console's writable directory. This example creates an empty target.
 
 ```sh
@@ -68,12 +68,15 @@ two passes. The source and completed IVX1 can each be up to 2,048 bytes,
 with up to 64 labels. Start the source with `.object` to emit IVXO
 instead of a standalone executable. Start with `.ivx2 3` to emit IVX2
 with three private data pages. The count must be a single digit from
-1 to 5. Include `.entry` as for IVX1. IVX2 source and output can each
-reach 8,192 bytes in the guest. Output larger than 4,096 bytes requires
-a writable V4 volume and uses a single two-buffer replacement.
-Status 1 indicates malformed, unresolved, or oversized source. A source
-error preserves the prior output. Status 2 indicates a source or output
-grant or I/O failure.
+1 to 7. Include `.entry` as for IVX1. The guest accepts up to 8,192 bytes
+of IVX2 source and emits up to 16,384 bytes. It saves up to 4,096 bytes
+with a single-buffer replacement, and up to 8,192 bytes with an atomic
+two-buffer replacement on a writable V4 or V5 volume. Larger output
+requires a writable V5 volume and commits all slices together.
+Status 1 indicates malformed or unresolved source or a size limit
+failure during assembly. Status 2 indicates a source or output grant
+or I/O failure. Rejections before the write transaction preserve the
+existing output.
 
 ### Run the two-page example
 
@@ -89,6 +92,20 @@ the complete 8,192-byte image in one commit. Enter
 `run /notes/wide.ivx` to call from the second code page into the first.
 It exits with status 73. Enter `exit` to publish the volume.
 
+### Run the four-page example
+
+From `independent/` in the QEMU bundle, start with the V5 example volume
+and choose a new export path.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-assembler-v5-seed.raw --export-volume build/native-assembler-v5-saved.raw
+```
+
+Enter `run assembler.ivx four.asm /notes/four.ivx` to publish a 16,384-byte
+executable. Enter `run /notes/four.ivx` to start on the fourth code page
+and call a helper on the first. It exits with status 73. Enter `exit`
+to save the updated volume.
+
 ## Source and instructions
 
 Write one instruction or directive per line with destination first. A label
@@ -103,8 +120,13 @@ A hash or semicolon starts a comment to the end of the line.
 Operands are comma-separated.
 
 A standalone program declares exactly one `.entry name` with a defined
-label. Labels bind to the next emitted instruction, so a label at the end of
-the file is invalid.
+label. Labels bind to the current output offset. A label at the end of
+the file is invalid. Put the entry label before its first instruction.
+
+In a standalone source, `.zero expression` emits that many zero bytes.
+The expression accepts earlier `.equ` constants and the same checked
+arithmetic. The count must be nonnegative and fit within the executable
+limit. Use it for reserved data before or between instruction sequences.
 Branches can refer to labels defined earlier or later in the file. Each
 direct branch uses a signed 32-bit displacement from the end of the
 instruction.
@@ -380,13 +402,14 @@ up to 64 objects.
 
 ## Image limits
 
-Each source is limited to 65,536 characters. The IVX1 header and code fit
-in one 4,096-byte page. The IVX2 header and code fit within 8,192 bytes.
-Both headers record the selected entry's byte offset from the start of
-the file. The IVX2 header also records the requested private data page
-count. V4 typed volumes can hold the full 8,192-byte image. Flat volumes hold files up to 512 bytes. Failed assembly or linking
-leaves an existing output file intact. The guest loader and syscall checks
-enforce the usual IVX1 process and capability boundaries.
+The host assembler accepts up to 65,536 source characters. The IVX1
+header and code fit in one 4,096-byte page. The IVX2 header and code fit
+within 16,384 bytes. Both headers record the selected entry's byte offset
+from the start of the file. The IVX2 header also records the requested
+private data page count. V4 typed volumes hold files up to 8,192 bytes,
+V5 typed volumes hold files up to 16,384 bytes, and flat volumes hold
+files up to 512 bytes. Failed assembly or linking leaves an existing
+output file intact.
 
 Volume IVX1 programs have one zeroed 4,096-byte data page at
 `0x40004000`. IVX2 programs receive the declared number starting at

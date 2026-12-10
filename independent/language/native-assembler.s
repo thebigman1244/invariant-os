@@ -2,13 +2,15 @@
 .text
 
 .equ NAS_PAGE_BYTES, 4096
-.equ NAS_DATA_PAGES, 5
+.equ NAS_SOURCE_PAGES, 2
+.equ NAS_OUTPUT_PAGES, 4
+.equ NAS_DATA_PAGES, NAS_SOURCE_PAGES + NAS_OUTPUT_PAGES + 1
 .equ NAS_LEGACY_BYTES, 2048
 .equ NAS_SOURCE, 0x40004000
-.equ NAS_SOURCE_BYTES, 2 * NAS_PAGE_BYTES
+.equ NAS_SOURCE_BYTES, NAS_SOURCE_PAGES * NAS_PAGE_BYTES
 .equ NAS_OUTPUT, NAS_SOURCE + NAS_SOURCE_BYTES
 .equ NAS_LEGACY_END, NAS_OUTPUT + NAS_LEGACY_BYTES
-.equ NAS_OUTPUT_END, NAS_OUTPUT + 2 * NAS_PAGE_BYTES
+.equ NAS_OUTPUT_END, NAS_OUTPUT + NAS_OUTPUT_PAGES * NAS_PAGE_BYTES
 .equ NAS_EXEC_CODE, NAS_OUTPUT + 16
 .equ NAS_EXT_CODE, NAS_OUTPUT + 20
 .equ NAS_OBJECT_CODE, NAS_OUTPUT + 28
@@ -26,7 +28,7 @@
 .equ NAS_EXPORT, 0
 .equ NAS_IMPORT, 1
 
-# Dedicated metadata follows the two source pages and two output pages.
+# Dedicated metadata follows the source and output pages.
 .equ NAS_INPUT_HANDLE, 0
 .equ NAS_OUTPUT_HANDLE, 8
 .equ NAS_SOURCE_END, 16
@@ -128,8 +130,8 @@ native_main:
     mov r14d, eax
 
 .Lvalidate_labels:
-    # Label addresses are monotonic. A trailing label cannot name an
-    # instruction, so checking the final table entry covers them all.
+    # Label addresses are monotonic. Labels can name emitted zero data
+    # but cannot point one past the image. The final label covers them all.
     mov rdx, [r12 + NAS_LABEL_END]
     lea rax, [r12 + NAS_LABELS]
     cmp rdx, rax
@@ -194,10 +196,34 @@ native_main:
     mov eax, 17
     cmp edx, NAS_PAGE_BYTES
     jbe .Lcommit
+    cmp edx, 2 * NAS_PAGE_BYTES
+    ja .Lcommit_vector
     lea r8d, [rdx - NAS_PAGE_BYTES]
     mov edx, NAS_PAGE_BYTES
     mov r10d, NAS_OUTPUT + NAS_PAGE_BYTES
     mov eax, 42
+    jmp .Lcommit
+
+.Lcommit_vector:
+    # Both passes have finished. Reuse the start of the source as
+    # the page-contained array of qword address/length descriptors.
+    mov r8d, r13d
+    mov r10d, NAS_OUTPUT
+    mov esi, NAS_SOURCE
+    mov r9, rsi
+    xor edx, edx
+.Lcommit_slice:
+    mov ecx, NAS_PAGE_BYTES
+    cmp r8d, ecx
+    cmovb ecx, r8d
+    mov [r9], r10
+    mov [r9 + 8], rcx
+    add r9, 16
+    inc edx
+    add r10d, NAS_PAGE_BYTES
+    sub r8d, ecx
+    jnz .Lcommit_slice
+    mov eax, 43
 .Lcommit:
     int 0x80
     cmp rax, r13
@@ -339,6 +365,8 @@ native_pass:
     sub rax, rdi
     cmp eax, 4
     je .Lconstant_directive
+    cmp eax, 5
+    je .Lzero_directive
     cmp eax, 6
     je .Lentry_directive
     cmp eax, 7
@@ -383,6 +411,32 @@ native_pass:
     mov rsi, rcx
     call native_record_constant
     jc .Lpass_error
+    jmp .Lnext_line
+
+.Lzero_directive:
+    mov eax, [rdi + 1]
+    or eax, 0x20202020
+    cmp eax, 0x6f72657a  # zero
+    jne .Lpass_error
+    cmp dword ptr [r12 + NAS_CODE_START], NAS_OBJECT_CODE
+    je .Lpass_error
+    mov rdi, rdx
+    mov rsi, rcx
+    call native_eval_constant
+    jc .Lpass_error
+    mov ecx, [r12 + NAS_OUTPUT_LIMIT]
+    sub rcx, r15
+    cmp rax, rcx
+    ja .Lpass_error
+    lea r8, [r15 + rax]
+    cmp dword ptr [r12 + NAS_PASS], 1
+    je .Lzero_advance
+    mov rdi, r15
+    mov rcx, rax
+    xor eax, eax
+    rep stosb
+.Lzero_advance:
+    mov r15, r8
     jmp .Lnext_line
 
 .Lentry_directive:
@@ -468,7 +522,7 @@ native_select_mode:
     jne .Lselect_mode_bad
     movzx eax, byte ptr [rdi]
     sub eax, '1'
-    cmp eax, 4
+    cmp eax, NAS_DATA_PAGES - 1
     ja .Lselect_mode_bad
     inc eax
     mov [r12 + NAS_TARGET_PAGES], eax

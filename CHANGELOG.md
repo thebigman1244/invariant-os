@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- The guest assembler can publish 16 KiB IVX2 programs in one V5 transaction and supports `.zero` for bounded standalone image layout. The kernel stages up to four readable slices before replacing the file.
+
 - Added opt-in V5 directory volumes with 16 KiB files, 60 KiB of shared storage, and native installation. The kernel runs four-page IVX2 programs from V5 using the existing launch gate.
 
 - Updated the planned owner-authorized execution design for multi-page images and single-use launch authorization.

@@ -37,6 +37,7 @@ from loops_qemu import check_loops_console
 from native_alu_qemu import check_native_alu
 from native_assembler_qemu import check_native_assembler
 from native_assembler_v2_qemu import check_native_assembler_v2
+from native_assembler_v5_qemu import check_native_assembler_v5
 from native_compiler_qemu import check_native_compiler
 from native_constants_qemu import check_native_constants
 from native_functions_qemu import check_native_functions
@@ -60,6 +61,7 @@ from typed_export_qemu import check_typed_export
 from task_data_qemu import check_task_data
 from task_data_v2_qemu import check_task_data_v2
 from wide_volume_qemu import check_wide_volume
+from v5_output_qemu import check_v5_output
 from disk import write_disk
 from mkvolume import volume_image
 from generations import SLOT_SIZE, SLOT_STARTS, create_volume, replace_volume, replacement_writes, slot_footer
@@ -721,6 +723,8 @@ def main():
                                    clang, args.timeout, args.evidence_dir)
             check_native_assembler_v2(configuration, scratch / "native-assembler-ivx2", console_image,
                                       clang, args.timeout, args.evidence_dir)
+            check_native_assembler_v5(configuration, scratch / "native-assembler-v5", console_image,
+                                      clang, args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_memory(configuration, scratch / "native-memory", console_image,
@@ -777,6 +781,8 @@ def main():
                               args.timeout, args.evidence_dir)
             check_local_large_volume(configuration, scratch / "v5-volume", console_image, clang,
                                      args.timeout, args.evidence_dir)
+            check_v5_output(configuration, scratch / "v5-output", console_image, clang,
+                            args.timeout, args.evidence_dir)
             check_atomic_output(configuration, scratch / "atomic-output", console_image, clang,
                                 args.timeout, args.evidence_dir,
                                 deny_image=scratch / "volume-launch-denied" / "boot" / "invariant-os.img")

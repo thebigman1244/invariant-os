@@ -4,7 +4,7 @@ from dataclasses import replace
 import subprocess
 import sys
 
-from directory_volume import Entry, EntryType, Snapshot, create_volume, recover_volume
+from directory_volume import Entry, EntryType, Snapshot, create_volume, recover_volume, volume_format
 from installed_qemu import installed_session
 from language.assembler import assemble_object, assemble_source
 from language.linker import link_objects
@@ -143,11 +143,11 @@ def build_guest_assembly_tools(scratch, clang, timeout):
 
 
 def run_assembly_fixture(configuration, directory, image, timeout, entries, expected, generation, commands,
-                         cold_commands):
+                         cold_commands, *, version=4):
     directory.mkdir()
     source = directory / "source.raw"
     exported = directory / "export.raw"
-    initial = create_volume(Snapshot(entries, 10, expanded=True), expanded=True)
+    initial = create_volume(Snapshot(entries, 10, version=version), version=version)
     source.write_bytes(initial)
     qemu, firmware, variables = configuration
     args = [sys.executable, str(ROOT / "tools/run_qemu.py"), "--qemu", str(qemu),
@@ -156,7 +156,8 @@ def run_assembly_fixture(configuration, directory, image, timeout, entries, expe
     warm = installed_session(args, [(b"grant /notes", b"Write scope: /notes"), *commands], timeout)
     saved = exported.read_bytes()
     active, actual = recover_volume(saved)
-    if active.generation != generation or actual != Snapshot(expected, 10, expanded=True):
+    if (active.generation != generation or volume_format(saved).version != version
+            or actual != Snapshot(expected, 10, version=version)):
         raise RuntimeError(f"{directory.name} export did not retain the exact published files")
     if source.read_bytes() != initial:
         raise RuntimeError(f"{directory.name} export changed the initial image")

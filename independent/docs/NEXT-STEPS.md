@@ -69,10 +69,9 @@ The compiler emits native typed loops and checked byte loads and stores
 within a private 4 KiB page. A console launch can transfer a selected
 read-only source handle and an optional scoped output handle. Native tasks
 can read source in page-contained chunks and replace output in one
-transaction. V4 and V5 accept two slices per replacement, for up to
-8 KiB of tool output. The V5 loader can run IVX2 images up to 16 KiB.
-Extending the replacement path and native tools to publish those larger
-images is the next dependency. A native assembler
+transaction. V4 accepts two slices for up to 8 KiB of output. V5 accepts
+up to four slices, so the guest assembler can publish and run a 16 KiB
+IVX2 image. The assembler still reads up to 8 KiB of source. A native assembler
 produces standalone IVX1 or IVX2, or relocatable IVXO. It accepts
 base registers, optional scaled indexes, and integer displacements
 for loads, stores, comparisons, and address calculation. It can also
@@ -88,8 +87,10 @@ The assemblers can use the source tree's `.L` labels directly, including
 in the console's byte classifier and buffer updates.
 Register or memory shifts and extending moves cover console byte reads
 and parts of the filesystem record parser.
-Boot and kernel sources still need support for includes, data directives,
-additional instruction forms, and privileged instructions.
+The standalone assemblers support `.zero` for reserving bytes at explicit
+output offsets. Building boot and kernel sources still needs includes,
+initialized data directives, additional instruction forms, and privileged
+instructions.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4
