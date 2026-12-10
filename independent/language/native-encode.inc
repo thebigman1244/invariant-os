@@ -126,6 +126,13 @@ native_encode:
     jz .Lencode_rel32_store
     call native_resolve_label
     jc .Lencode_external_rel32
+.ifdef INVARIANT_NATIVE_INCLUDE
+    cmp dword ptr [NAS_METADATA + NAS_CODE_START], NAS_OUTPUT
+    jne .Lencode_rel32_address
+    cmp eax, [NAS_METADATA + NAS_RAW_END]
+    jae .Lencode_bad
+.Lencode_rel32_address:
+.endif
     lea rdx, [rbx + r12 + 4]
     sub rdx, rsp
     add rdx, rbp
@@ -204,6 +211,8 @@ native_encode:
     jz .Lencode_loop_emit
     call native_resolve_label
     jc .Lencode_bad
+    cmp eax, [NAS_METADATA + NAS_RAW_END]
+    jae .Lencode_bad
     sub rax, rbp
     sub rax, 2
     movsx rcx, al

@@ -132,10 +132,9 @@ run `run assembler.ivx loader.asm /notes/loader.bin sources.pack`. The
 output file must already exist. The equivalent host command is
 `python3 language/assembler.py loader.asm loader.bin --raw --include-pack sources.pack`.
 
-The result is the loader's machine code. The QEMU test uses the existing
-host PE32+ writer to wrap it and the host disk writer to pair it with
-the separately assembled kernel. The normal build still defaults to
-Clang.
+The result is the loader's machine code. Wrap it as an EFI application in
+the guest using the native PE tool below. The normal build still defaults
+to Clang.
 
 The QEMU bundle contains the V5 inputs and a placeholder output file in
 `build/examples/native-assembler-raw-loader-seed.raw`. Boot it from
@@ -146,6 +145,51 @@ python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/
 ```
 
 After the assembly command succeeds, enter `exit` to save the volume.
+
+### Wrap EFI inside Invariant OS
+
+Bootstrap the native wrapper with
+`python3 tools/build_native_pe.py build/native-pe.ivx`. Put it on a writable V5
+volume alongside the assembler or an existing raw payload. The intended EFI
+entry must be the first byte of position-independent x86-64 code. The
+replacement file must already exist in the selected writable directory.
+
+The bundle includes both tools, the original loader source pack, and
+two placeholder output files in `build/examples/native-boot-chain-seed.raw`.
+Boot that volume with the console image and a new export path.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-boot-chain-seed.raw --export-volume build/efi-saved.raw
+```
+
+At the prompt, enter the following commands.
+
+```text
+grant /notes
+run assembler.ivx loader.asm /notes/loader.bin sources.pack
+run native-pe.ivx /notes/loader.bin /notes/BOOTX64.EFI
+exit
+```
+
+The wrapper reads up to 15,360 bytes through the input handle and publishes
+the PE32+ image in one scoped replacement. Exit status 1 means the payload
+was empty or too large. Status 2 reports a missing handle or an I/O failure.
+The tool writes only the selected V5 file. EFI deployment and authentication
+are separate operations. The QEMU regression places the exported EFI and
+kernel bytes on a disposable disk using the host disk writer.
+
+### Emit binary data from a scoped source pack
+
+In raw mode, `.incbin "status.ivx"` appends the named pack member as exact
+bytes. Use the same fourth argument to `run` as for a source pack. The
+assembler searches only the granted pack, and inactive branches skip
+the directive. Empty pack members emit zero bytes. The full output remains
+subject to the 16 KiB V5 limit. Text `.include` retains its existing rules.
+
+Raw metadata can use a label at the end of the image in size expressions
+such as `.long image_end - uefi_entry`. All branch and RIP-relative targets
+must resolve inside the image. This allows a guest program to emit an IVK1
+size field calculated from the finished image.
 
 ### Assemble with multiple source dependencies
 

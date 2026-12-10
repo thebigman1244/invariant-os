@@ -100,13 +100,18 @@ guest tool also supports nested conditions, logical profile definitions,
 and bounded instruction macros. The original UEFI `checked_call` macro and
 standalone indirect calls assemble and run against a simulated method table.
 The assembler can align standalone images and assemble the complete original
-UEFI loader from an explicitly granted V5 source pack. The QEMU fixture
-boots those bytes after wrapping them with the host PE32+ writer and pairing
-them with a separate console kernel. Move PE wrapping and boot image creation
-into the guest to advance the native build.
-The full kernel also needs more macro and repetition forms. Several source
-files exceed 16 KiB, so the guest toolchain needs larger or streamed inputs,
-or smaller translation units.
+UEFI loader from an explicitly granted V5 source pack. The guest PE wrapper
+produces a bootable EFI file through the same scoped output grants. A second
+guest assembly generates an IVK1 handoff probe from the original boot ABI
+and serial definitions. QEMU boots the exact exported EFI and probe.
+The host still writes the target disk image. The next disk milestone is
+to construct installation records for guest-built files and use the native
+UEFI installer to write the disposable target.
+Raw assembly can embed the kernel's compiled IVX test programs from its
+scoped source pack. The complete kernel still needs more macro and
+repetition forms. Several source files and the console kernel binary exceed
+16 KiB, so the guest toolchain needs larger or streamed inputs and outputs,
+or smaller translation units with a linker that can combine them.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4

@@ -43,11 +43,13 @@ from native_assembler_qemu import check_native_assembler
 from native_assembler_v2_qemu import check_native_assembler_v2
 from native_assembler_v5_qemu import check_native_assembler_v5
 from native_boot_macro_qemu import check_native_boot_macro
+from native_boot_qemu import check_native_boot
 from native_compiler_qemu import check_native_compiler
 from native_conditionals_qemu import check_native_conditionals
 from native_constants_qemu import check_native_constants
 from native_data_directives_qemu import check_native_data_directives
 from native_functions_qemu import check_native_functions
+from native_incbin_qemu import check_native_incbin
 from native_include_pack_qemu import check_native_include_pack
 from native_include_qemu import check_native_include
 from native_indexed_qemu import check_native_indexed
@@ -758,6 +760,10 @@ def main():
                                    clang, args.timeout, args.evidence_dir)
             check_native_raw_loader(configuration, scratch / "native-raw-loader", clang,
                                     args.timeout, args.evidence_dir)
+            check_native_boot(configuration, scratch / "native-boot", console_image, clang,
+                              args.timeout, args.evidence_dir)
+            check_native_incbin(configuration, scratch / "native-incbin", console_image, clang,
+                                args.timeout, args.evidence_dir)
             check_native_linker(configuration, scratch / "native-linker", console_image,
                                 clang, args.timeout, args.evidence_dir)
             check_native_memory(configuration, scratch / "native-memory", console_image,
