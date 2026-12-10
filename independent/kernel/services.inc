@@ -77,7 +77,7 @@ task_service_dispatch:
     je vfs_copy_note
     cmp rax, ROOT_SELECT_WRITE_DIRECTORY_SYSCALL
     je vfs_select_write_directory
-.if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
+.if INVARIANT_SURFACES
     cmp rax, SURFACE_CREATE_SYSCALL
     je surface_create
     cmp rax, SURFACE_UPLOAD_SYSCALL
@@ -86,14 +86,17 @@ task_service_dispatch:
     je surface_present
     cmp rax, SURFACE_RELEASE_SYSCALL
     je surface_release
-    cmp rax, SURFACE_TEST_SYNC_SYSCALL
-.if INVARIANT_TEST == 25
-    je surface_fixture_sync
-.else
-    je surface_input_fixture_sync
+    .if INVARIANT_SURFACE_INPUT
     cmp rax, SURFACE_INPUT_SYSCALL
     je surface_poll_input
+    .endif
 .endif
+.if INVARIANT_TEST == 25
+    cmp rax, SURFACE_TEST_SYNC_SYSCALL
+    je surface_fixture_sync
+.elseif INVARIANT_TEST == 31
+    cmp rax, SURFACE_TEST_SYNC_SYSCALL
+    je surface_input_fixture_sync
 .endif
 .if INVARIANT_TEST == 30
     cmp rax, NET_EXCHANGE_SYSCALL
@@ -187,6 +190,15 @@ task_service_dispatch:
     mov rdi, rax
     jmp tasks_collect
 .Lservice_wait_running:
+.if INVARIANT_DESKTOP
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_DESKTOP
+    jne .Lservice_wait_block
+    cmp rsi, 1
+    jne .Lservice_wait_block
+    mov rax, IPC_WOULD_BLOCK
+    ret
+.Lservice_wait_block:
+.endif
     mov rdi, [rax + TASK_PID]
     mov [r13 + TASK_WAIT_PID], rdi
     mov qword ptr [r13 + TASK_STATE], TASK_BLOCKED_JOIN
@@ -204,6 +216,10 @@ task_service_dispatch:
 .Lservice_launch_volume:
     cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lservice_denied
+.if INVARIANT_DESKTOP
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_DESKTOP
+    jne .Lservice_denied
+.endif
     sub rsp, 8
     lea rsi, [rbx + VFS_IO_BUFFER]
     mov edx, PAGE_SIZE
@@ -214,6 +230,13 @@ task_service_dispatch:
     mov rsi, rax
     mov edx, SERVICE_VOLUME_PID
     call tasks_spawn_volume
+.if INVARIANT_DESKTOP
+    test rax, rax
+    js .Lservice_check_launch_error
+    mov byte ptr [rdx + TASK_DISPLAY_GRANTED], 1
+    jmp .Lservice_volume_done
+.Lservice_check_launch_error:
+.endif
     cmp rax, LAUNCH_MALFORMED
     je .Lservice_volume_bad_image
 .if INVARIANT_DENY_VOLUME_EXEC

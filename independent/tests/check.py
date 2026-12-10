@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 from build import ROOT, assemble_kernel, build
 from console_qemu import check_console, check_denied_volume_launch, check_export
+from desktop_qemu import check_desktop
 from editor_large_qemu import check_large_editor
 from functions_qemu import check_functions_console
 from installed_qemu import check_installed_disk
@@ -703,6 +704,7 @@ def main():
                            args.timeout, args.evidence_dir)
             check_surface_input(configuration, scratch / "surface-input", clang,
                                 args.timeout, args.evidence_dir)
+            check_desktop(configuration, scratch / "desktop", clang, args.timeout, args.evidence_dir)
 
 
 if __name__ == "__main__":

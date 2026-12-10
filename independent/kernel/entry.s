@@ -19,6 +19,7 @@
 .equ IMAGE_SURFACE_INPUT_PEER, 14
 .equ IMAGE_NET_INIT, 15
 .equ IMAGE_NET_PEER, 16
+.equ IMAGE_DESKTOP, 17
 
 .equ TASK_ROLE_NONE, 0
 .equ TASK_ROLE_INIT, 1
@@ -27,9 +28,14 @@
 .equ LAUNCH_MALFORMED, -8
 .equ LAUNCH_DENIED, -13
 .equ CONSOLE_ACTIVE, 106016
+.if INVARIANT_DESKTOP && (INVARIANT_TEST || INVARIANT_CONSOLE)
+.error "the desktop is a separate boot mode"
+.endif
 .if (INVARIANT_TEST == 25 || INVARIANT_TEST == 31) && INVARIANT_CONSOLE
 .error "the surface scene and the native console are separate boot profiles"
 .endif
+.equ INVARIANT_SURFACE_INPUT, INVARIANT_DESKTOP || INVARIANT_TEST == 31
+.equ INVARIANT_SURFACES, INVARIANT_SURFACE_INPUT || INVARIANT_TEST == 25
 
 image_start:
     .long IMAGE_MAGIC, IMAGE_VERSION
@@ -245,6 +251,9 @@ next_descriptor:
 .if INVARIANT_CONSOLE
     call console_boot
     jc init_failure
+.elseif INVARIANT_DESKTOP
+    call desktop_boot
+    jc init_failure
 .endif
     call frame_owned
     cmp r15, rax
@@ -257,7 +266,7 @@ next_descriptor:
     call print_newline
     lea rsi, [rip + idle_message]
     call serial_string
-.if INVARIANT_CONSOLE
+.if INVARIANT_CONSOLE || INVARIANT_DESKTOP
     # The optional QEMU export device observes this only after clean shutdown.
     mov dx, 0xf4
     mov eax, 0x10
@@ -303,7 +312,7 @@ print_newline:
 .if INVARIANT_TEST == 33
 .include "tests/user_data.inc"
 .endif
-.if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
+.if INVARIANT_SURFACES
 .include "kernel/surface.inc"
 .endif
 .include "kernel/virtio_blk.inc"
@@ -335,10 +344,10 @@ print_newline:
 .endif
 .include "kernel/services.inc"
 .include "kernel/keyboard.inc"
-.if INVARIANT_TEST == 24 || INVARIANT_TEST == 31 || INVARIANT_CONSOLE
+.if INVARIANT_TEST == 24 || INVARIANT_SURFACE_INPUT || INVARIANT_CONSOLE
 .include "kernel/mouse.inc"
 .endif
-.if INVARIANT_TEST == 31
+.if INVARIANT_SURFACE_INPUT
 .include "kernel/console_pointer.inc"
 .include "kernel/surface_input.inc"
 .endif
@@ -349,6 +358,9 @@ print_newline:
 .include "kernel/console_pointer.inc"
 .include "userland/console.inc"
 .include "userland/editor.inc"
+.elseif INVARIANT_DESKTOP
+.include "kernel/desktop.inc"
+.include "userland/desktop.inc"
 .endif
 .include "fs/root.inc"
 .include "fs/handles.inc"

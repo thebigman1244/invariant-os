@@ -22,13 +22,13 @@ def default_install_volume() -> bytes:
     ), 5))
 
 
-def build_installed_disk(output: Path, clang: str, volume_path: Path | None = None) -> None:
+def build_installed_disk(output: Path, clang: str, volume_path: Path | None = None,
+                         *, desktop: bool = False, deny_volume_exec: bool = False) -> None:
     """Build from original sources and publish a new fixed-layout image."""
     if os.path.lexists(output):
         raise FileExistsError(f"Installed disk destination already exists: {output}")
-    if volume_path is None:
-        volume = default_install_volume()
-    else:
+    volume = None
+    if volume_path is not None:
         with open_regular_image(volume_path) as image:
             volume = image.read(INSTALLED_VOLUME_SIZE + 1)
         validate_install_volume(volume)
@@ -36,7 +36,18 @@ def build_installed_disk(output: Path, clang: str, volume_path: Path | None = No
     with TemporaryDirectory(prefix="invariant-install-") as scratch:
         temporary = Path(scratch)
         loader = pe32_plus(assemble(ROOT / "boot" / "uefi.s", clang, temporary))
-        kernel = assemble_kernel(clang, temporary, console=True, installed_disk=True)
+        session_flags = {"desktop": True} if desktop else {"console": True}
+        if deny_volume_exec:
+            session_flags["deny_volume_exec"] = True
+        kernel = assemble_kernel(clang, temporary, installed_disk=True, **session_flags)
+        if volume is None:
+            if desktop:
+                counter = assemble(ROOT / "userland" / "counter.s", clang, temporary, desktop=True)
+                volume = create_volume(Snapshot((
+                    Entry(2, 1, EntryType.FILE, "counter.ivx", counter),
+                ), 3))
+            else:
+                volume = default_install_volume()
         write_disk(output, loader, kernel, volume=volume)
 
 
@@ -44,13 +55,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new regular raw disk image to create")
     parser.add_argument("--volume", type=Path, help="use an existing valid generation image")
+    parser.add_argument("--desktop", action="store_true", help="boot the native graphical desktop")
+    parser.add_argument("--deny-volume-exec", action="store_true", help="deny programs loaded from the volume")
     parser.add_argument("--clang", default="clang")
     args = parser.parse_args()
     clang = shutil.which(args.clang)
     if clang is None:
         parser.error(f"assembly tool not found: {args.clang}")
     try:
-        build_installed_disk(args.output, clang, args.volume)
+        build_installed_disk(args.output, clang, args.volume, desktop=args.desktop,
+                             deny_volume_exec=args.deny_volume_exec)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
     print(args.output.resolve())

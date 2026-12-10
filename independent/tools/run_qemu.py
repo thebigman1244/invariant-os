@@ -169,7 +169,7 @@ def run_installed(configuration, args):
                                          data_readonly=destination is None, graphical=args.display,
                                          installed_disk=True))
         if status != EXPORT_EXIT_STATUS:
-            raise ValueError(f"guest did not complete a clean console exit (QEMU status {status})")
+            raise ValueError(f"guest did not complete a clean exit (QEMU status {status})")
         if destination is None:
             return 0
         updated_image = read_disk_image(attached)
@@ -237,7 +237,7 @@ def main():
             if destination is None:
                 return status
             if status != EXPORT_EXIT_STATUS:
-                raise ValueError(f"guest did not complete a clean console exit (QEMU status {status})")
+                raise ValueError(f"guest did not complete a clean exit (QEMU status {status})")
             with (scratch / "data.raw").open("rb") as stream:
                 updated = stream.read(DISK_SIZE + 1)
             generation = verify_export(volume, updated, initial_generation)

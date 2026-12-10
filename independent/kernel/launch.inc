@@ -5,7 +5,7 @@ launch_admit:
     xor r9d, r9d
     cmp r8d, IMAGE_VOLUME_IVX
     je .Llaunch_volume
-    cmp r8d, IMAGE_NET_PEER
+    cmp r8d, IMAGE_DESKTOP
     ja .Llaunch_denied
     mov r10d, r8d
     shl r10d, 4
@@ -98,7 +98,12 @@ launch_catalog:
 .else
     .zero 32
 .endif
-.if (. - launch_catalog) != ((IMAGE_NET_PEER + 1) * 16)
+.if INVARIANT_DESKTOP
+    launch_image IMAGE_DESKTOP, desktop_start, desktop_end, TASK_ROLE_INIT
+.else
+    .zero 16
+.endif
+.if (. - launch_catalog) != ((IMAGE_DESKTOP + 1) * 16)
     .error "invalid executable catalog size"
 .endif
 .purgem launch_image

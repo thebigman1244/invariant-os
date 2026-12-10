@@ -115,6 +115,7 @@ init_start:
     call .Linit_check_creation
 .endif
 
+.if !INVARIANT_DESKTOP
     # The optional root volume may supply one startup program for init.
     mov r9d, 28
     lea rdi, [rip + .Linit_volume_program]
@@ -147,6 +148,7 @@ init_start:
     test rax, rax
     js .Linit_exit_error
 
+.endif
 .Linit_trial:
 .if INVARIANT_TEST == 22
     cmp r10d, INIT_TRIALS

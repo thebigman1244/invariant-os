@@ -4,6 +4,11 @@
 keyboard_syscall_poll:
     cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Linput_denied
+.if INVARIANT_DESKTOP
+    # The desktop input pump owns the active controller.
+    cmp byte ptr [rbx + SURFACE_SCENE_ACTIVE], 1
+    je .Linput_denied
+.endif
     cmp byte ptr [rbx + KBD_READY], 1
     jne .Linput_unavailable
 .if INVARIANT_TEST == 22
