@@ -609,6 +609,9 @@ console_start:
     lea rsi, [rip + console_volume_typed_mkdir]
     cmp rax, 5
     je .Lconsole_show_typed_writes
+    lea rsi, [rip + console_volume_v6_stream]
+    cmp rax, 6
+    je .Lconsole_show_typed_writes
     lea rsi, [rip + console_volume_missing]
     jmp .Lconsole_report
 
@@ -1042,6 +1045,7 @@ console_write_error: .asciz "Cannot save file\r\n"
 console_state_exists: .asciz "state.txt already exists\r\n"
 console_volume_full: .asciz "Volume is full\r\n"
 console_volume_typed_ro: .asciz "Typed volume (read-only)\r\n"
+console_volume_v6_stream: .asciz "V6 typed volume (scoped streamed replacement)\r\n"
 console_scope_prefix: .asciz "Write scope: "
 console_grant_not_directory: .asciz "Expected a directory\r\n"
 console_grant_usage: .asciz "Usage: grant /directory\r\n"

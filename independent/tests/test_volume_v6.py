@@ -6,6 +6,7 @@ from zlib import crc32
 from directory_volume import Entry, EntryType
 from generations import MAX_GENERATION
 from mkvolume import directory_image
+from run_qemu import verify_export
 
 import volume_v6 as v6
 
@@ -20,6 +21,18 @@ def fixture(data):
 
 
 class VolumeV6Tests(unittest.TestCase):
+    def test_export_requires_the_unchanged_previous_slot_for_one_commit(self):
+        original = v6.create_volume(fixture(b"original"))
+        next_slot = v6.encode_slot(fixture(b"published"), 1, 2)
+        valid = original[:v6.SLOT_STARTS[1]] + next_slot
+        self.assertEqual(verify_export(original, valid, 1), 2)
+        changed = v6.MARKER + v6.encode_slot(fixture(b"changed prior"), 0, 1) + next_slot
+        with self.assertRaisesRegex(ValueError, "changed the previous committed slot"):
+            verify_export(original, changed, 1)
+        missing = v6.MARKER + bytes(v6.SLOT_BYTES) + next_slot
+        with self.assertRaisesRegex(ValueError, "commit footer"):
+            verify_export(original, missing, 1)
+
     def test_tree_formatter_accepts_more_records_and_full_size_input(self):
         payload = bytes(range(256)) * 256
         with TemporaryDirectory() as directory:

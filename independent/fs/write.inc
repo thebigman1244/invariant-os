@@ -58,7 +58,7 @@ vfs_open_typed_write:
     js .Lvfs_write_typed_return
     mov rdi, rsp
     mov rsi, rax
-    call vfs_resolve_write_parent
+    call vfs_resolve_scoped_write_parent
     test rax, rax
     js .Lvfs_write_typed_return
     mov rdi, rdx
@@ -68,8 +68,7 @@ vfs_open_typed_write:
     jz .Lvfs_write_typed_missing
     cmp byte ptr [rax + VOLUME_TYPED_KIND], VOLUME_KIND_FILE
     jne .Lvfs_write_typed_directory
-    lea rcx, [rbx + VOLUME_DIRECTORY]
-    sub rax, rcx
+    sub rax, [rbx + VOLUME_DIR_PTR]
     shr rax, 6
     mov esi, VFS_RIGHT_TYPED_REPLACE
     add rsp, VOLUME_TYPED_PATH_BYTES + 8
@@ -104,7 +103,7 @@ vfs_select_write_directory:
     cmp dword ptr [rbx + VOLUME_FORMAT], VOLUME_TYPED
     jne .Lvfs_write_grant_readonly
     sub rsp, 8
-    call vfs_check_generation_writer
+    call vfs_check_scoped_writer
     jc .Lvfs_write_grant_device
     call vfs_resolve_typed_path
     call volume_typed_directory_id
@@ -131,14 +130,22 @@ vfs_select_write_directory:
 # parent ID in RAX and the name pointer in RDX, or a negative errno in RAX.
 # A zero session grant leaves the original exact /notes scope in effect.
 vfs_resolve_write_parent:
+    xor edx, edx
+    jmp .Lvfs_write_parent_enter
+vfs_resolve_scoped_write_parent:
+    mov edx, 1
+.Lvfs_write_parent_enter:
     test rsi, rsi
     jz .Lvfs_write_grant_denied
     push r14
     push r15
     sub rsp, 8
+    mov [rsp], edx
     mov r14d, [rbx + VFS_WRITE_DIRECTORY_ID]
     test r14d, r14d
     jnz .Lvfs_write_parent_device
+    cmp byte ptr [rbx + VOLUME_IS_V6], 0
+    jne .Lvfs_write_parent_denied
     cmp rsi, 2
     jne .Lvfs_write_parent_denied
     cmp dword ptr [rdi], 0x65746f6e
@@ -146,7 +153,13 @@ vfs_resolve_write_parent:
     cmp dword ptr [rdi + 4], 's'
     jne .Lvfs_write_parent_denied
 .Lvfs_write_parent_device:
+    cmp dword ptr [rsp], 1
+    jne .Lvfs_write_parent_legacy
+    call vfs_check_scoped_writer
+    jmp .Lvfs_write_parent_checked
+.Lvfs_write_parent_legacy:
     call vfs_check_generation_writer
+.Lvfs_write_parent_checked:
     jc .Lvfs_write_parent_readonly
     dec rsi
     mov r15, rsi
@@ -350,6 +363,8 @@ vfs_replace_slices:
     jz .Lvfs_replace_prepare_denied
     cmp [rdx + VFS_HANDLE_RIGHTS], rcx
     jne .Lvfs_replace_prepare_denied
+    cmp byte ptr [rbx + VOLUME_IS_V6], 0
+    jne .Lvfs_replace_prepare_readonly
     mov r15, [rdx + VFS_HANDLE_INDEX]
     call vfs_check_generation_writer
     jc .Lvfs_replace_prepare_io
@@ -363,6 +378,9 @@ vfs_replace_slices:
     ret
 .Lvfs_replace_prepare_io:
     mov rax, -5
+    ret
+.Lvfs_replace_prepare_readonly:
+    mov rax, -30
     ret
 
 # RDI source and RSI length. The only initial creation grant is state.txt.
@@ -412,6 +430,11 @@ vfs_create_state:
     jmp .Lvfs_replace_done
 
 vfs_revoke_handles:
+.if !INVARIANT_INSTALLED_DISK
+    sub rsp, 8
+    call v6_tx_reset
+    add rsp, 8
+.endif
     lea rdi, [rbx + VFS_HANDLE_TABLE]
     mov ecx, VFS_HANDLE_COUNT * VFS_HANDLE_STRIDE / 8
     xor eax, eax
@@ -452,6 +475,7 @@ vfs_check_writable:
 vfs_check_generation_writer:
     cmp byte ptr [rbx + VOLUME_IS_V6], 0
     jne .Lvfs_write_unavailable
+.Lvfs_check_writer_device:
     cmp qword ptr [rbx + VOLUME_GENERATION], 0
     jle .Lvfs_write_unavailable
     cmp byte ptr [rbx + VB_WORKSPACE + VB_INITIALIZED], 1
@@ -465,6 +489,9 @@ vfs_check_generation_writer:
 .Lvfs_write_unavailable:
     stc
     ret
+
+vfs_check_scoped_writer:
+    jmp .Lvfs_check_writer_device
 
 state_file_name: .asciz "state.txt"
 .equ STATE_FILE_NAME_LENGTH, . - state_file_name - 1

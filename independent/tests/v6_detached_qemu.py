@@ -18,7 +18,7 @@ VARIANTS = {1: (11, 29), 2: (73, 101)}
 DEEP = "/" + "/".join(f"d{level}" for level in range(1, 8))
 CASES = {
     "generation-one": (1, True),
-    "generation-two": (2, False),
+    "generation-two": (2, True),
     "corrupt-newest": (1, True),
     "duplicate-generation": (None, True),
 }
@@ -209,7 +209,7 @@ def verify_guest(configuration, image, scratch, name, fixture, timeout):
             (b"run verify-kernel.ivx " + directory + b"/kernel.bin", exit_status(73)),
             (b"run verify-full.ivx " + directory + b"/max.bin", exit_status(73)),
         ]
-        if not readonly:
+        if name == "generation-two":
             commands += [(b"grant /notes", b"Write denied"),
                          (b"write /notes/guard.txt altered", b"Write denied"),
                          (b"touch /notes/absent.txt", b"Write denied"),
@@ -234,7 +234,7 @@ def verify_export_denied(configuration, image, scratch, source, fixture, timeout
     result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, timeout=timeout)
     error = result.stdout.lower()
-    if (result.returncode != 2 or b"v6" not in error or b"read-only" not in error
+    if (result.returncode != 2 or b"duplicate committed v6 generation" not in error
             or destination.exists() or source.read_bytes() != fixture):
         raise RuntimeError(f"the normal runner did not deny V6 export safely: {result.stdout!r}")
     return result.stdout
@@ -245,11 +245,13 @@ def check_detached_v6(configuration, scratch, console_image, clang, timeout, evi
     directory = scratch / "fixtures"
     fixtures = prepare_fixtures(directory, clang)
     current = fixtures["generation-two"]
+    invalid = fixtures["duplicate-generation"]
     denied = verify_export_denied(configuration, console_image, scratch,
-                                  directory / "generation-two.raw", current, timeout)
+                                  directory / "duplicate-generation.raw", invalid, timeout)
     traces = [verify_guest(configuration, console_image, scratch / name, name, fixture, timeout)
               for name, fixture in fixtures.items()]
     if evidence:
         (evidence / "v6-detached.raw").write_bytes(current)
         (evidence / "v6-detached.txt").write_bytes(denied + b"".join(traces))
-    print("PASS detached V6 exact large-file reads, recovery, and write and export denials", flush=True)
+    print("PASS detached V6 exact large-file reads, recovery, read-only write denial, and invalid export denial",
+          flush=True)

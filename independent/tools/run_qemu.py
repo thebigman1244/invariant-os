@@ -19,7 +19,11 @@ from disk import (
 )
 from generations import committed_slots
 from mkvolume import SECTOR
-from volume_v6 import DISK_BYTES as V6_DISK_BYTES, MARKER as V6_MARKER
+from volume_v6 import (
+    DISK_BYTES as V6_DISK_BYTES, MARKER as V6_MARKER,
+    SLOT_BYTES as V6_SLOT_BYTES, SLOT_STARTS as V6_SLOT_STARTS,
+    decode_slot as decode_v6_slot, recover_volume as recover_v6_volume,
+)
 
 EXPORT_EXIT_STATUS = 33
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,6 +110,8 @@ def add_options(parser):
 
 
 def export_generation(image):
+    if image[:SECTOR] == V6_MARKER:
+        return recover_v6_volume(image).generation
     if image[:SECTOR] in (DIRECTORY_VOLUME_MARKER, EXPANDED_VOLUME_MARKER, LARGE_VOLUME_MARKER):
         active, _ = recover_volume(image)
         return active.generation
@@ -118,7 +124,20 @@ def export_generation(image):
 def verify_export(initial, updated, initial_generation):
     if len(initial) != len(updated) or initial[:SECTOR] != updated[:SECTOR]:
         raise ValueError("guest output changed the volume format")
-    generation = export_generation(updated)
+    if initial[:SECTOR] == V6_MARKER:
+        current = recover_v6_volume(updated)
+        generation = current.generation
+        if generation > initial_generation:
+            previous_slot = 1 - current.slot
+            start = V6_SLOT_STARTS[previous_slot]
+            previous_bytes = updated[start:start + V6_SLOT_BYTES]
+            previous = decode_v6_slot(previous_bytes, previous_slot)
+            if previous.generation != generation - 1:
+                raise ValueError("V6 guest output is missing the previous committed generation")
+            if generation == initial_generation + 1 and previous_bytes != initial[start:start + V6_SLOT_BYTES]:
+                raise ValueError("V6 guest output changed the previous committed slot")
+    else:
+        generation = export_generation(updated)
     if generation < initial_generation or (generation == initial_generation and updated != initial):
         raise ValueError("guest output does not contain the expected committed volume")
     return generation
@@ -233,8 +252,6 @@ def main():
             if volume[:512] == V6_MARKER:
                 if len(volume) != V6_DISK_BYTES:
                     raise ValueError("V6 volume must contain exactly 4151 sectors")
-                if destination is not None:
-                    raise ValueError("detached V6 volumes support read-only mounts")
             elif not 1024 <= len(volume) <= 1024 * 1024 or len(volume) % 512:
                 raise ValueError("volume must contain 2 to 2048 complete 512-byte sectors")
         if destination is not None:
