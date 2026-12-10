@@ -91,7 +91,8 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest binary includes | Exact compiled IVX members, page crossings, and rollback for absent pack grants and invalid sizes |
 | Guest install payload | Scoped packaging of guest EFI and IVK1 files, exact installed disk, 31-record boundary, untouched rejected target, and cold boot without installer media |
 | Detached V6 codec | Hosted 64 KiB and kernel-sized files, slot recovery, and corruption rejection |
-| Detached V6 guest reads | Every byte of 39,623- and 65,536-byte files, deep paths, page-boundary checks, corruption fallback, and write and export denial |
+| Detached V6 guest reads | Every byte of 39,623- and 65,536-byte files, deep paths, page-boundary checks, corruption fallback, and read-only write denial |
+| Detached V6 publication | Exact 39,623- and 65,536-byte exports, unchanged previous slot, cold reopen, and recovery after a process stop before footer publication |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -103,8 +104,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 198 host unit tests
-and 127 verification pass markers at code commit `d148cbb`. The markers cover
+The [development tracker](development-state.json) records 199 host unit tests
+and 128 verification pass markers at code commit `22438d6`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -392,9 +393,16 @@ The detached V6 fixture reads every byte of 39,623- and 65,536-byte
 files through scoped native tasks, including reads across disk sectors and
 checks at user-page and EOF boundaries. It boots two valid generations,
 falls back from corruption, and rejects duplicate generation numbers.
-Write requests leave the backing image byte-identical even when that
-image is writable. The normal runner also rejects V6 export before
-creating an output. See `v6-detached.txt`.
+Write requests leave a read-only backing image byte-identical. The normal
+runner refuses to export from a seed with duplicate valid generations.
+See `v6-detached.txt`.
+
+The native copy fixture exports exact files through the normal V6 launcher,
+then verifies every saved byte in a cold guest. The interruption case lets
+the task finish the new slot body and checksum table before stopping QEMU.
+It verifies the actual footer remains zero, the prior physical slot still
+matches the seed, and the host creates no export. The stopped backing
+reopens to the prior file. See `v6-publication.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

@@ -22,8 +22,8 @@ verified code commit and test evidence.
   changes. On typed volumes, it can browse by absolute path, create
   directories, and mutate regular files in one session-selected directory
   before exporting. Opt-in V5 supports files and IVX2 programs up to 16 KiB
-  within a shared 60 KiB data area. Detached V6 volumes support read-only
-  access to files up to 64 KiB through scoped handles. IVX1 and V3 files
+  within a shared 60 KiB data area. Detached V6 volumes support scoped reads
+  and opt-in streamed replacement of files up to 64 KiB. IVX1 and V3 files
   retain the 4 KiB limit. The default
   write scope is `/notes`. A separate QEMU test profile verifies two
   native applications presenting isolated pixel surfaces and receiving
