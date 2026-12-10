@@ -33,6 +33,7 @@ from linker_qemu import check_linked_console
 from locals_qemu import check_locals_console
 from loops_qemu import check_loops_console
 from native_install_qemu import check_native_install
+from output_qemu import check_output
 from directory_qemu import check_directory_volumes
 from surface_input_qemu import check_surface_input
 from surface_qemu import check_surfaces
@@ -694,6 +695,8 @@ def main():
                                 args.evidence_dir, image=console_image)
             check_input(configuration, scratch / "native-language-input", console_image,
                         args.timeout, args.evidence_dir)
+            check_output(configuration, scratch / "native-language-output", console_image,
+                         args.timeout, args.evidence_dir)
             check_export(configuration, scratch / "console-export", console_image,
                          args.timeout, args.evidence_dir)
             check_directory_volumes(configuration, scratch / "typed-volume", console_image,

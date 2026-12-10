@@ -66,9 +66,10 @@ and asynchronous operation before offering a general guest networking API.
 
 The compiler emits native typed loops and checked byte loads and stores
 within a private 4 KiB page. A console launch can transfer a selected
-read-only source handle, and the task can read it with `input_read`.
-A native source-processing tool can use that interface. Publishing build
-outputs still needs a separate scoped write grant. The compiler, bounded
+read-only source handle and an optional scoped output handle. Native tasks
+can read the source and replace the output within one page. A native
+newline normalizer exercises both operations. A self-hosted assembler
+still needs native parsing and encoding logic. The compiler, bounded
 x86-64 assembler, and IVXO linker run on the host.
 Clang still assembles the system loader and kernel. Expand assembly
 coverage and build the native tools needed for self-hosting.

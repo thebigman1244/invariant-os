@@ -30,6 +30,7 @@ itself, literals use no leading zeros.
 | `load8` | `i64` byte offset | The unsigned byte as `i64` |
 | `store8` | `i64` byte offset, then `i64` byte value | Consumes both operands |
 | `input_read` | `i64` file offset, `i64` data offset, `i64` count | Bytes read or a negative error as `i64` |
+| `output_write` | `i64` data offset and `i64` count | Bytes committed or a negative error as `i64` |
 | `while { ... } do { ... }` | The incoming stack | The same sequence of stack types |
 | `call name` | The function's parameter types in order | The declared result type |
 | `return` | Exactly one value of the declared result type | Returns to the caller |
@@ -163,6 +164,35 @@ checks the file when reading and can return `-5` if it cannot read or
 verify the bytes. On error the destination stays unchanged. The caller can
 inspect the result before processing any bytes. The source grant is
 released when the task exits.
+
+## Output files
+
+Run `run program.ivx source.iv /notes/result.iv` to grant a task one
+read-only source and one replace-only target. The target must already
+exist directly in the console's selected writable typed directory.
+`output_write` replaces the entire target with the selected span of the
+private data page. A span may be empty. A failed bounds check returns
+`-22` before touching the file. A missing or revoked grant returns `-13`.
+A replacement attempt that reaches the transaction revokes both grants,
+so read and prepare the output before committing it.
+
+The [native newline normalizer](examples/normalize-newlines.iv) converts
+CRLF and lone CR to LF in one pass. From `independent/`, prepare a
+disposable input volume and an empty target.
+
+```sh
+mkdir -p build/normalize-tree/notes
+printf 'first\r\nsecond\rlast\n' > build/normalize-tree/source.iv
+: > build/normalize-tree/notes/normalized.iv
+python3 language/compiler.py language/examples/normalize-newlines.iv build/normalize-tree/normalize.ivx
+python3 tools/mkvolume.py build/normalize.raw --tree build/normalize-tree
+python3 tools/build.py --console
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/normalize.raw --export-volume build/normalized.raw
+```
+
+Enter `run normalize.ivx source.iv /notes/normalized.iv`. Status zero
+indicates a committed replacement. Enter `cat /notes/normalized.iv` to
+read the result and `exit` to publish the writable copy.
 
 ## Typed functions
 

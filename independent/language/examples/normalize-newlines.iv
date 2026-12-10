@@ -1,0 +1,42 @@
+fn append_byte i64 i64 -> i64 {
+    let value
+    let position
+    get position get value store8
+    get position 1 add return
+}
+
+task status {
+    0 0 data_size input_read let length
+    0 var cursor
+    0 var written
+    0 var byte
+    0 1 eq var previous_cr
+    1 var result
+
+    get length 0 ge if {
+        while { get cursor get length lt } do {
+            get cursor load8 set byte
+            get byte 13 eq if {
+                get written 10 call append_byte set written
+                0 0 eq set previous_cr
+            } else {
+                get byte 10 eq if {
+                    get previous_cr if {} else {
+                        get written get byte call append_byte set written
+                    }
+                } else {
+                    get written get byte call append_byte set written
+                }
+                0 1 eq set previous_cr
+            }
+            get cursor 1 add set cursor
+        }
+        0 get written output_write get written eq if {
+            0 set result
+        } else {
+            2 set result
+        }
+    } else {}
+
+    get result to_status exit
+}

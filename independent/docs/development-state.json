@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "b08fd523bdd08913b71cde8bd75d2f3f1a9996af",
+  "latest_verified_code_commit": "d835a76545fb30de7bd6066169980ed28bf9d5bc",
   "status": "in_development",
-  "current_milestone": "scoped native source-file input and two-page cataloged code",
+  "current_milestone": "scoped native output and a working native newline normalizer",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -88,7 +88,10 @@
     "QEMU verifies byte offsets 0 and 4095, reading byte 255 as an unsigned value, fresh-task zeroing, nine precise bounds traps, and a 12-byte loop returning 78",
     "console init can transfer one read-only file handle with a normal checked IVX launch, and a compiled child can read it into its private data page",
     "QEMU verifies exact binary and full-page input, invalid spans and denied permissions, repeated handle cleanup, and a usable source after a denied child launch",
-    "cataloged built-ins can use distinct two-page read-execute mappings with existing stack and data layout, including execution on page two and protected syscall copies"
+    "cataloged built-ins can use distinct two-page read-execute mappings with existing stack and data layout, including execution on page two and protected syscall copies",
+    "console init can transfer one selected source and one existing typed replacement handle without granting additional authority",
+    "QEMU verifies full-page and sliced replacement, two consecutive exact logical snapshots, revoked grant replay denial, and read-only cold boot",
+    "native newline normalizer commits LF-normalized output or an empty file while preserving the original volume"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -125,7 +128,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 98,
+    "host_unit_tests": 104,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -245,7 +248,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 89,
+    "integrated_pass_markers": 90,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -687,6 +690,23 @@
       "volume_ivx1_limit_bytes": 4096,
       "separate_second_page_execution_and_usercopy_probe": "extended-code.txt",
       "oversized_early_probe_rejection": "early-probe-limit.txt"
+    },
+    "host_compiler_output_unit_tests": 6,
+    "qemu_language_output": {
+      "launch_with_output_syscall": 40,
+      "replace_syscall": 17,
+      "verified_generation_sequence": [
+        2,
+        3
+      ],
+      "full_output_bytes": 4096,
+      "nonzero_offset_output_bytes": 4,
+      "transcript": "native-language-output.txt",
+      "deny_policy_transcript": "language-output-deny.txt",
+      "native_normalizer_transcript": "normalize-newlines-qemu.txt",
+      "suite_marker": "scoped native output commits exact V4 bytes, denies replay, cleans up grants, and cold boots",
+      "existing_syntax_sources_with_unchanged_bytes": 17,
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },
   "work_directory": "independent",
