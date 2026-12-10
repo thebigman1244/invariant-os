@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "7a45b824d7dc2e7052f9d9428a0ef4d54b2d3401",
+  "latest_verified_code_commit": "4e0cd6a441bae88e9380e393fb74b9b914ab44e5",
   "status": "in_development",
-  "current_milestone": "native memory-addressing assembly and relocatable linking",
+  "current_milestone": "native scaled-index assembly and relocatable linking",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -116,7 +116,10 @@
     "guest assembler matches an exact 8192-byte hosted IVX2 artifact from 8192 source bytes and runs it from code page two after cold boot",
     "host and guest assemblers emit canonical base-plus-displacement move, compare and LEA encodings for 32-bit and 64-bit register widths",
     "the guest links and executes memory-using IVXO modules with exact hosted bytes, rejects malformed addressing, and reopens both saved examples after cold boot",
-    "the bundled page copy returns exact short and full-page binaries through scoped input and output grants"
+    "the bundled page copy returns exact short and full-page binaries through scoped input and output grants",
+    "host and guest assemblers support all four x86-64 index scales with a required base, including R12 as an index",
+    "QEMU executes an indexed IVX2 transform and linked IVXO modules with exact hosted bytes and rejects bad indexes, scales, and missing SIB bases",
+    "the bundled indexed sum handles up to one page of unsigned records, publishes exact 64-bit totals, and runs after cold boot"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -273,7 +276,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 99,
+    "integrated_pass_markers": 100,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -750,13 +753,13 @@
       "instruction_form_transcript": "native-assembler-forms.txt",
       "suite_marker": "native assembly matches hosted IVX1 bytes, preserves output on errors, and runs after cold boot",
       "ordinary_boot_artifacts_match_previous_checkpoint": true,
-      "native_tool_ivx2_bytes": 3949,
-      "native_tool_ivx2_sha256": "550f13921cc1c6179f86d8d8c4e597c9bed0b6376831d6be5e4270869f6abee4",
+      "native_tool_ivx2_bytes": 4200,
+      "native_tool_ivx2_sha256": "25bee1beb7335b6fd5465954d29516dd26e46c09ef56f401267f9f01caf15326",
       "native_tool_data_pages": 5
     },
     "qemu_native_linker": {
-      "native_tool_ivx1_bytes": 1999,
-      "native_tool_ivx1_sha256": "70a54286f1e6792c73a259aa85d1f07d157e8696a6d6b78e275937eaf4a8642d",
+      "native_tool_ivx1_bytes": 2062,
+      "native_tool_ivx1_sha256": "0d6e72eabec79726fd002871155747bd83ab1e196b6c130c76440a729abdcf00",
       "module_limit": 2,
       "maximum_object_bytes": 2048,
       "maximum_output_bytes": 2048,
@@ -869,6 +872,21 @@
       "transcript": "native-assembler-memory.txt",
       "copy_example_transcript": "native-memory-copy-example.txt",
       "suite_marker": "guest memory assembly and IVXO linking match hosted bytes, preserve output on rejection, and run after cold boot"
+    },
+    "qemu_native_indexed_operands": {
+      "host_clang_matched_encodings": 19200,
+      "standalone_fixture_ivx_bytes": 451,
+      "linked_fixture_ivx_bytes": 117,
+      "linked_exit_status": 73,
+      "verified_scales": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "transcript": "native-assembler-indexed.txt",
+      "sum_example_transcript": "native-indexed-sum-example.txt",
+      "suite_marker": "indexed IVX2 arrays and IVXO linking match hosted bytes, preserve output on rejection, and run after cold boot"
     }
   },
   "work_directory": "independent",

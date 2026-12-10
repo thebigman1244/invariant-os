@@ -70,8 +70,8 @@ read-only source handle and an optional scoped output handle. Native tasks
 can read source in page-contained chunks and replace output in one
 transaction. V4 accepts two slices per replacement. A native assembler
 produces standalone IVX1 or IVX2, or relocatable IVXO. It accepts
-base-plus-displacement memory operands for load, store, compare, and
-address calculation. The native linker resolves two IVXO modules. A guest compiler emits IVX1
+base registers, optional scaled indexes, and integer displacements
+for loads, stores, comparisons, and address calculation. The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4
 volume, separate 4 KiB source and output pages, and three pages for

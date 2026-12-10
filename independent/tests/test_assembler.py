@@ -86,6 +86,11 @@ finish: ud2
             "lea eax, [rbp + 0x7fffffff]": "8d 85 ff ff ff 7f",
             "lea r12, [r13]": "4d 8d 65 00",
             "lea rsi, qword ptr [rsp + 0]": "48 8d 34 24",
+            "mov eax, [rbx + rcx * 4]": "8b 04 8b",
+            "mov [r13 + r12 * 8], r10": "4f 89 54 e5 00",
+            "cmp r9d, [rsp + r12 * 2 + 128]": "46 3b 8c 64 80 00 00 00",
+            "cmp [r12 + r9 * 2 - 129], r11": "4f 39 9c 4c 7f ff ff ff",
+            "lea r8d, [rbp + rcx]": "44 8d 44 0d 00",
         }
         for statement, expected in cases.items():
             with self.subTest(statement=statement):
@@ -97,8 +102,10 @@ finish: ud2
         cases = (
             "mov rax, [eax]", "lea [rax], rbx", "lea eax, rbx",
             "mov [rax], [rbx]", "cmp [rax], 1", "mov eax, qword ptr [rax]",
-            "cmp rax, [rip + 1]", "mov rbx, [rsp + rax]", "mov rax, [123]",
+            "cmp rax, [rip + 1]", "mov rbx, [rax + rsp]", "mov rax, [123]",
             "mov rax, [rax + 0x80000000]", "mov rax, [rax - 2147483649]",
+            "mov eax, [rax + r10d]", "mov rax, [rcx * 8]", "mov rax, [rax + rbx * 3]",
+            "mov rax, [rax - rbx]", "lea rax, [rax + rbx * 8 + rcx]",
         )
         for statement in cases:
             with self.subTest(statement=statement), self.assertRaises(AssemblyError):
@@ -108,7 +115,9 @@ finish: ud2
         cases = (
             "8d c0", "8b c0", "3b c0", "8b 05 00 00 00 00",
             "8b 04", "8b 04 64", "8b 44 24", "8b 40 00",
-            "8b 80 7f 00 00 00", "8b 80 01 00", "42 8b 04 24",
+            "8b 80 7f 00 00 00", "8b 80 01 00",
+            "42 8b 00", "42 89 c0", "42 b8 00 00 00 00", "42 50",
+            "8d 04 0d 00 00 00 00", "8b 04 20", "8b 44 08 00",
         )
         for encoded in cases:
             with self.subTest(encoded=encoded), self.assertRaises(AssemblyError):
@@ -151,7 +160,7 @@ finish: ud2
             "mov rax, eax": "register widths must match",
             "cmp ecx, rax": "register widths must match",
             "add eax, 2": "expected a 32-bit or 64-bit register",
-            "mov eax, [rax + rcx]": "invalid memory operand",
+            "mov eax, [rax - rcx]": "invalid memory operand",
             "mov eax, 0x": "expected a register or integer literal",
             "mov eax, 4294967296": "literal does not fit 32 bits",
             "mov eax, -2147483649": "literal does not fit 32 bits",

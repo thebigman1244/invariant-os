@@ -131,7 +131,7 @@ fail:
 """
 
 
-def check_native_memory(configuration, scratch, image, clang, timeout, evidence):
+def build_guest_assembly_tools(scratch, clang, timeout):
     scratch.mkdir()
     tools = {}
     for name in ("assembler", "linker"):
@@ -139,46 +139,52 @@ def check_native_memory(configuration, scratch, image, clang, timeout, evidence)
         subprocess.run([sys.executable, str(ROOT / f"tools/build_native_{name}.py"), str(binary),
                         "--clang", clang], check=True, timeout=timeout)
         tools[name] = binary.read_bytes()
+    return tools
 
+
+def run_assembly_fixture(configuration, directory, image, timeout, entries, expected, generation, commands,
+                         cold_commands):
+    directory.mkdir()
+    source = directory / "source.raw"
+    exported = directory / "export.raw"
+    initial = create_volume(Snapshot(entries, 10, expanded=True), expanded=True)
+    source.write_bytes(initial)
+    qemu, firmware, variables = configuration
+    args = [sys.executable, str(ROOT / "tools/run_qemu.py"), "--qemu", str(qemu),
+            "--firmware-code", str(firmware), "--firmware-vars", str(variables), "--image", str(image),
+            "--volume", str(source), "--export-volume", str(exported)]
+    warm = installed_session(args, [(b"grant /notes", b"Write scope: /notes"), *commands], timeout)
+    saved = exported.read_bytes()
+    active, actual = recover_volume(saved)
+    if active.generation != generation or actual != Snapshot(expected, 10, expanded=True):
+        raise RuntimeError(f"{directory.name} export did not retain the exact published files")
+    if source.read_bytes() != initial:
+        raise RuntimeError(f"{directory.name} export changed the initial image")
+
+    cold_scratch = directory / "cold"
+    cold_scratch.mkdir()
+    args = command(configuration, image, cold_scratch, data_fixture=saved,
+                   data_readonly=True, no_vga=True, export_volume=True)
+    cold = installed_session(args, cold_commands, timeout, status=EXPORT_EXIT_STATUS)
+    if (cold_scratch / "data.raw").read_bytes() != saved:
+        raise RuntimeError(f"{directory.name} changed the read-only export")
+    return warm + cold
+
+
+def assemble_in_guest(name, output, status=0):
+    return f"run assembler.ivx {name} /notes/{output}".encode("ascii"), exit_status(status)
+
+
+def check_native_memory(configuration, scratch, image, clang, timeout, evidence):
+    tools = build_guest_assembly_tools(scratch, clang, timeout)
     notes = Entry(2, 1, EntryType.DIRECTORY, "notes")
     assembler = Entry(3, 1, EntryType.FILE, "assembler.ivx", tools["assembler"])
-    qemu, firmware, variables = configuration
-    launcher = [sys.executable, str(ROOT / "tools/run_qemu.py"), "--qemu", str(qemu),
-                "--firmware-code", str(firmware), "--firmware-vars", str(variables), "--image", str(image)]
-
-    def run_fixture(name, entries, expected, generation, commands, cold_commands):
-        directory = scratch / name
-        directory.mkdir()
-        source = directory / "source.raw"
-        exported = directory / "export.raw"
-        initial = create_volume(Snapshot(entries, 10, expanded=True), expanded=True)
-        source.write_bytes(initial)
-        args = launcher + ["--volume", str(source), "--export-volume", str(exported)]
-        warm = installed_session(args, [(b"grant /notes", b"Write scope: /notes"), *commands], timeout)
-        saved = exported.read_bytes()
-        active, actual = recover_volume(saved)
-        if active.generation != generation or actual != Snapshot(expected, 10, expanded=True):
-            raise RuntimeError(f"{name} export did not retain the exact published files")
-        if source.read_bytes() != initial:
-            raise RuntimeError(f"{name} export changed the initial image")
-
-        cold_scratch = directory / "cold"
-        cold_scratch.mkdir()
-        args = command(configuration, image, cold_scratch, data_fixture=saved,
-                       data_readonly=True, no_vga=True, export_volume=True)
-        cold = installed_session(args, cold_commands, timeout, status=EXPORT_EXIT_STATUS)
-        if (cold_scratch / "data.raw").read_bytes() != saved:
-            raise RuntimeError(f"{name} changed the read-only export")
-        return warm + cold
-
-    def assemble(name, output, status=0):
-        return f"run assembler.ivx {name} /notes/{output}".encode("ascii"), exit_status(status)
 
     standalone = (
         notes,
         assembler,
         Entry(4, 1, EntryType.FILE, "memory.asm", MEMORY_SOURCE.encode("ascii")),
-        Entry(5, 1, EntryType.FILE, "index.asm", b".entry start\nstart: mov eax,[r9+r10]\n"),
+        Entry(5, 1, EntryType.FILE, "subtract-index.asm", b".entry start\nstart: mov eax,[r9-r10]\n"),
         Entry(6, 1, EntryType.FILE, "width.asm", b".entry start\nstart: mov eax,qword ptr [r9]\n"),
         Entry(7, 1, EntryType.FILE, "source.bin", INPUT),
     )
@@ -187,14 +193,15 @@ def check_native_memory(configuration, scratch, image, clang, timeout, evidence)
     hosted_application = assemble_source(MEMORY_SOURCE)
     execute = b"run /notes/app.ivx source.bin"
     inspect = (b"cat /notes/result.bin", RESULT)
-    standalone_log = run_fixture("memory-assembly", standalone + (application, result),
-                                 standalone + (replace(application, data=hosted_application),
-                                               replace(result, data=RESULT)), 3, [
+    standalone_log = run_assembly_fixture(configuration, scratch / "memory-assembly", image, timeout,
+                                          standalone + (application, result),
+                                          standalone + (replace(application, data=hosted_application),
+                                                        replace(result, data=RESULT)), 3, [
         (b"run /notes/app.ivx", exit_status(17)),
-        assemble("index.asm", "app.ivx", 1),
+        assemble_in_guest("subtract-index.asm", "app.ivx", 1),
         (b"run /notes/app.ivx", exit_status(17)),
-        assemble("memory.asm", "app.ivx"),
-        assemble("width.asm", "app.ivx", 1),
+        assemble_in_guest("memory.asm", "app.ivx"),
+        assemble_in_guest("width.asm", "app.ivx", 1),
         (execute + b" /notes/result.bin", exit_status(73)),
         inspect,
     ], [(execute, exit_status(73)), inspect])
@@ -202,9 +209,9 @@ def check_native_memory(configuration, scratch, image, clang, timeout, evidence)
     main_object = assemble_object(MAIN_SOURCE)
     helper_object = assemble_object(HELPER_SOURCE)
     hosted_linked = link_objects((main_object, helper_object))
-    indexed_object = bytearray(main_object)
-    sib = indexed_object.index(bytes.fromhex("45 89 8c 24 80 00 00 00")) + 3
-    indexed_object[sib] ^= 0x08  # Change the no-index SIB to an rbp index.
+    malformed_object = bytearray(main_object)
+    sib = malformed_object.index(bytes.fromhex("45 89 8c 24 80 00 00 00")) + 3
+    malformed_object[sib] ^= 0x40  # A SIB without an index cannot carry a scale.
     modules = (
         notes,
         assembler,
@@ -212,18 +219,19 @@ def check_native_memory(configuration, scratch, image, clang, timeout, evidence)
         Entry(5, 1, EntryType.FILE, "main.asm", (".object\n" + MAIN_SOURCE).encode("ascii")),
         Entry(6, 1, EntryType.FILE, "helper.asm", (".object\n" + HELPER_SOURCE).encode("ascii")),
     )
-    main_slot = Entry(7, 2, EntryType.FILE, "main.ivo", bytes(indexed_object))
+    main_slot = Entry(7, 2, EntryType.FILE, "main.ivo", bytes(malformed_object))
     helper_slot = Entry(8, 2, EntryType.FILE, "helper.ivo", helper_object)
     linked_slot = Entry(9, 2, EntryType.FILE, "linked.ivx", OLD_EXECUTABLE)
     link = b"run linker.ivx /notes/main.ivo /notes/linked.ivx /notes/helper.ivo"
     run_linked = b"run /notes/linked.ivx"
-    linked_log = run_fixture("memory-linking", modules + (main_slot, helper_slot, linked_slot),
-                             modules + (replace(main_slot, data=main_object), helper_slot,
-                                        replace(linked_slot, data=hosted_linked)), 4, [
+    linked_log = run_assembly_fixture(configuration, scratch / "memory-linking", image, timeout,
+                                      modules + (main_slot, helper_slot, linked_slot),
+                                      modules + (replace(main_slot, data=main_object), helper_slot,
+                                                 replace(linked_slot, data=hosted_linked)), 4, [
         (link, exit_status(1)),
         (run_linked, exit_status(17)),
-        assemble("main.asm", "main.ivo"),
-        assemble("helper.asm", "helper.ivo"),
+        assemble_in_guest("main.asm", "main.ivo"),
+        assemble_in_guest("helper.asm", "helper.ivo"),
         (link, exit_status(0)),
         (run_linked, exit_status(73)),
     ], [(run_linked, exit_status(73))])
