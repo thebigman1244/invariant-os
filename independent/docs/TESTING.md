@@ -62,6 +62,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest RIP-relative assembly | Forward and backward labels, external memory references, both link orders, code-page protection, and rejection before output publication |
 | Guest named constants | Exact hosted IVX2 and IVXO bytes, checked arithmetic and grouping bounds, kernel declarations, the console's original file-close routine, preserved output on rejection, and cold boot |
 | Guest register-immediate ALU | Short and full immediates, both register widths, the console's character filter, exact IVX2 and IVXO bytes, and preserved output when assembly or linking rejects input |
+| Guest memory-immediate instructions | Dword and qword stores and ALU operations, 12-byte indexed instructions, the VFS handle-clear routine, exact IVX2 and IVXO bytes, and preserved output on rejection |
 | Guest assembler indexed operands | All four scales, SIB and REX.X restrictions, hosted parity, linked execution, and cold boot |
 | Guest assembler memory operands | Scoped binary load/store and comparison, exact hosted standalone and linked bytes, malformed SIB rejection, and cold boot |
 | Guest IVX2 assembler | Exact 8,192-byte source and output, hosted byte parity, invalid profile and output rejection, and execution from the second code page after reboot |
@@ -78,8 +79,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 126 host unit tests
-and 103 verification pass markers at code commit `99028d0`. The markers cover
+The [development tracker](development-state.json) records 128 host unit tests
+and 104 verification pass markers at code commit `9ecbe8b`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -201,6 +202,15 @@ again after cold boot. The linkers validate instruction lengths, allowed
 opcode extensions, and canonical prefixes and immediate sizes. Invalid
 sources and objects preserve the previous output. The transcript is
 `native-assembler-alu.txt`.
+
+The memory-immediate fixture runs the original VFS handle-clear instructions
+on a private record and checks the adjacent field. It compares hosted and
+guest bytes for both memory widths, including an extended base and index
+with a full displacement and immediate. Standalone and guest-linked
+executables run again after cold boot. The linker rejects unsupported
+addresses, invalid opcode extensions, and incomplete or noncanonical
+encodings while preserving the previous output. The transcript is
+`native-assembler-memory-alu.txt`.
 
 The bundled page copy separately verifies exact short and full-page binary
 copies, refusal of an oversized source, and use of the saved executable

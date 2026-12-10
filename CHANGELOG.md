@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added immediate stores, arithmetic, bitwise operations, comparisons, and tests on dword and qword memory operands. Both linkers validate the address encoding and immediate as one instruction.
+
 - Added register-immediate arithmetic, bitwise operations, comparisons, and tests to both assemblers and linkers. The copy and sum examples use immediate register updates.
 
 - Added grouped arithmetic, shifts, and bitwise operations to host and guest assembly constants. The guest regression uses expressions copied from the actual filesystem layout and keyboard flags.

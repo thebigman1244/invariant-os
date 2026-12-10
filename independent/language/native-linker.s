@@ -354,6 +354,7 @@ nl_decode:
     sub rax, r8
     bts dword ptr [NL_STARTS], eax
     mov rdi, r10
+    xor r10d, r10d  # Immediate suffix size for this instruction.
     movzx edx, byte ptr [rdi]
     xor esi, esi
     lea eax, [rdx - 0x40]
@@ -400,6 +401,8 @@ nl_decode:
     cmp dl, 0x81
     je .Ldecode_alu_immediate
     cmp dl, 0x83
+    je .Ldecode_alu_immediate
+    cmp dl, 0xc7
     je .Ldecode_alu_immediate
     cmp dl, 0xf7
     je .Ldecode_alu_immediate
@@ -453,36 +456,51 @@ nl_decode:
     add rcx, 4
     jmp .Ldecode_end
 .Ldecode_alu_immediate:
-    test esi, 6  # REX.R/X do not encode operands in these register forms.
+    test esi, 4  # The ModRM extension is an opcode field, never a register.
     jnz .Ldecode_invalid
     cmp rcx, r9
     jae .Ldecode_invalid
     movzx eax, byte ptr [rcx]
-    cmp al, 0xc0
-    jb .Ldecode_invalid
-    and eax, 0x38
-    inc rcx
+    mov edi, eax
+    and edi, 0x38
     cmp dl, 0xf7
-    je .Ldecode_test_immediate
-    cmp eax, 0x10  # Exclude ADC and SBB from the supported Group 1 forms.
+    je .Ldecode_group_zero
+    cmp dl, 0xc7
+    je .Ldecode_group_zero
+    cmp edi, 0x10  # Exclude ADC and SBB from the supported Group 1 forms.
     je .Ldecode_invalid
-    cmp eax, 0x18
+    cmp edi, 0x18
     je .Ldecode_invalid
+    jmp .Ldecode_group_layout
+.Ldecode_group_zero:
+    test edi, edi  # TEST and MOV require the /0 extension.
+    jnz .Ldecode_invalid
+.Ldecode_group_layout:
+    mov r10d, 4
     cmp dl, 0x83
-    je .Ldecode_consume_byte
-    lea rdi, [rcx + 4]
+    jne .Ldecode_group_destination
+    mov r10d, 1
+.Ldecode_group_destination:
+    cmp al, 0xc0
+    jb .Ldecode_memory
+    cmp dl, 0xc7  # Register-immediate MOV has its own opcode.
+    je .Ldecode_invalid
+    test esi, 2   # A register destination cannot use REX.X.
+    jnz .Ldecode_invalid
+    inc rcx
+    jmp .Ldecode_group_payload
+.Ldecode_group_payload:
+    lea rdi, [rcx + r10]
     cmp rdi, r9
     ja .Ldecode_invalid
+    cmp dl, 0x81
+    jne .Ldecode_group_end
     mov eax, [rcx]
     add eax, 128
     cmp eax, 255
     jbe .Ldecode_invalid  # Use 83 when the signed immediate fits one byte.
+.Ldecode_group_end:
     mov rcx, rdi
-    jmp .Ldecode_end
-.Ldecode_test_immediate:
-    test eax, eax
-    jnz .Ldecode_invalid  # Only TEST uses the supported /0 encoding.
-    add rcx, 4
     jmp .Ldecode_end
 .Ldecode_stack:
     test esi, esi
@@ -530,9 +548,9 @@ nl_decode:
     and eax, 7   # Displacement rules apply to the SIB base instead.
     test esi, 2
     jnz .Ldecode_displacement  # REX.X makes even index field 4 an actual R12.
-    mov edx, edi
-    and edx, 0x38
-    cmp edx, 0x20
+    mov esi, edi
+    and esi, 0x38
+    cmp esi, 0x20
     jne .Ldecode_displacement
     # No index means scale 1 and a base of RSP/R12, which requires a SIB.
     cmp edi, 0x24
@@ -544,8 +562,10 @@ nl_decode:
     test r11d, r11d
     jnz .Ldecode_displacement
     cmp eax, 5
-    jne .Ldecode_end
+    jne .Ldecode_memory_end
     # Direct mode 00, r/m 5 is RIP relative. There is no base to extend.
+    test r10d, r10d
+    jnz .Ldecode_invalid  # Immediate groups never have a rel32 field.
     test esi, 1
     jnz .Ldecode_invalid
     jmp .Ldecode_rel32
@@ -555,25 +575,32 @@ nl_decode:
     cmp r11d, 1
     je .Ldecode_disp8
     lea rdi, [rcx + 4]
-    cmp rdi, r9
+    lea rsi, [rdi + r10]
+    cmp rsi, r9
     ja .Ldecode_invalid
-    mov edx, [rcx]
-    add edx, 128
-    cmp edx, 255
+    mov esi, [rcx]
+    add esi, 128
+    cmp esi, 255
     jbe .Ldecode_invalid  # Must use disp8 for -128 through 127.
     mov rcx, rdi
-    jmp .Ldecode_end
+    jmp .Ldecode_memory_end
 .Ldecode_disp8:
-    cmp rcx, r9
-    jae .Ldecode_invalid
+    lea rdi, [rcx + r10 + 1]
+    cmp rdi, r9
+    ja .Ldecode_invalid
     cmp byte ptr [rcx], 0
-    jne .Ldecode_consume_byte
+    jne .Ldecode_memory_byte
     cmp eax, 5
-    je .Ldecode_consume_byte  # RBP/R13 require a displacement byte.
-    jmp .Ldecode_invalid
+    jne .Ldecode_invalid  # RBP/R13 require a displacement byte.
+.Ldecode_memory_byte:
+    inc rcx
+    jmp .Ldecode_memory_end
 .Ldecode_no_displacement:
     cmp eax, 5
     je .Ldecode_invalid  # SIB mode 00, base 5 denotes a missing base.
+.Ldecode_memory_end:
+    test r10d, r10d
+    jnz .Ldecode_group_payload
 .Ldecode_end:
     cmp rcx, r9
     mov r10, rcx

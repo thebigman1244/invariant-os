@@ -205,8 +205,49 @@ int 128
                 assemble_source(task(statement))
         for encoded in (
             "83", "83 c0", "81 c0 80 00 00", "f7 c0 01", "83 d0 00", "83 d8 00",
-            "f7 c8 01 00 00 00", "83 00 01", "44 83 c0 01", "42 f7 c0 01 00 00 00",
+            "f7 c8 01 00 00 00", "44 83 c0 01", "42 f7 c0 01 00 00 00",
             "81 c0 7f 00 00 00", "81 c0 80 ff ff ff", "40 83 c0 00",
+        ):
+            with self.subTest(encoded=encoded), self.assertRaises(AssemblyError):
+                instruction_layout(bytes.fromhex(encoded))
+
+    def test_memory_immediate_encodings_share_base_and_sib_rules(self):
+        cases = {
+            "mov dword ptr [rax], 0xffffffff": "c7 00 ff ff ff ff",
+            "mov qword ptr [r13], -1": "49 c7 45 00 ff ff ff ff",
+            "mov qword ptr [rsp], 127": "48 c7 04 24 7f 00 00 00",
+            "add dword ptr [rax], 1": "83 00 01",
+            "or dword ptr [rsp + r12 * 2 + 128], 128": "42 81 8c 64 80 00 00 00 80 00 00 00",
+            "and qword ptr [r12 + r9 * 8 - 128], -128": "4b 83 64 cc 80 80",
+            "sub qword ptr [r11 + 127], -129": "49 81 6b 7f 7f ff ff ff",
+            "xor dword ptr [rbx], 0xffffff80": "83 33 80",
+            "cmp qword ptr [r15 - 0x80000000], -2147483648": "49 81 bf 00 00 00 80 00 00 00 80",
+            "test dword ptr [r13 + rcx * 4], 0x80000000": "41 f7 44 8d 00 00 00 00 80",
+        }
+        definitions = ".equ Slot, 128\n.equ Mask, 0x80000000\n"
+        self.assertEqual(
+            assemble_object(definitions + task("test dword ptr [r12 + Slot], Mask")),
+            assemble_object(task("test dword ptr [r12 + 128], 0x80000000")),
+        )
+        for instruction, expected in cases.items():
+            with self.subTest(instruction=instruction):
+                code = assemble_source(task(instruction))[HEADER.size:]
+                self.assertEqual(code, bytes.fromhex(expected))
+                self.assertEqual(instruction_layout(code), ({0}, set()))
+
+    def test_memory_immediate_rejects_unsupported_addresses_and_payloads(self):
+        for statement in (
+            "mov [rax], 1", "mov byte ptr [rax], 1", "cmp dword ptr [rip + start], 1",
+            "mov qword ptr [rax], 0x80000000", "or dword ptr [rax], 0x100000000",
+            "test qword ptr [rax + rsp * 2], 1", "and dword ptr [rax + 1], [rbx]",
+        ):
+            with self.subTest(statement=statement), self.assertRaises(AssemblyError):
+                assemble_source(task(statement))
+        for encoded in (
+            "c7 c0 01 00 00 00", "c7 08 01 00 00 00", "f7 08 01 00 00 00",
+            "44 83 00 01", "42 83 00 01", "83 05 00 00 00 00 01",
+            "c7 04 05 00 00 00 00 01 00 00 00", "c7 00 01 00 00",
+            "83 44 24 08", "81 00 7f 00 00 00", "81 40 00 80 00 00 00",
         ):
             with self.subTest(encoded=encoded), self.assertRaises(AssemblyError):
                 instruction_layout(bytes.fromhex(encoded))

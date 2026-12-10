@@ -12,6 +12,8 @@
 .equ NAS_EXEC_CODE, NAS_OUTPUT + 16
 .equ NAS_EXT_CODE, NAS_OUTPUT + 20
 .equ NAS_OBJECT_CODE, NAS_OUTPUT + 28
+.equ NAS_INSTRUCTION_BYTES, 12  # REX, opcode, ModRM, SIB, disp32, imm32
+.equ NAS_MEM_RIP, 1 << 11
 .equ NAS_LABEL_LIMIT, 64
 .equ NAS_LABEL_STRIDE, 16
 .equ NAS_SYMBOL_BYTES, 63
@@ -325,7 +327,7 @@ native_pass:
     call native_encode
     jc .Lpass_error
     dec rax
-    cmp rax, 9
+    cmp rax, NAS_INSTRUCTION_BYTES - 1
     ja .Lpass_error
     lea r15, [r15 + rax + 1]
     cmp r15d, [r12 + NAS_OUTPUT_LIMIT]
