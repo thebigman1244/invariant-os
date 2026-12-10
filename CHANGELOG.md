@@ -2,6 +2,10 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added native IVKB packaging and multi-module kernel linking. The V6
+  guest assembles the original validator and serial routines separately,
+  creates the archive, and links a four-module IVK1 that boots in QEMU.
+
 - Added native IVKO assembly and linking for a kernel unit. The guest
   assembles the original native executable validator and links it into a
   boot probe that QEMU runs.
