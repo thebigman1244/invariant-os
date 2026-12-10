@@ -130,8 +130,9 @@ To pass one file into an IVX1 task from the console, enter
 typed volume. The child receives a read-only handle for the selected source.
 The language's `input_read` operation copies bytes into its private page.
 Add an existing absolute output path in the selected writable directory to
-grant one replacement. See the [source-file example](language/README.md#source-files)
-and the [native newline normalizer](language/README.md#output-files).
+grant one replacement. See the [source-file example](language/README.md#source-files),
+the [native newline normalizer](language/README.md#output-files), and the
+[guest assembler](language/ASSEMBLER.md#assemble-inside-invariant-os).
 
 ### Mount a typed directory volume
 

@@ -2,8 +2,10 @@
 
 The host assembler converts a small Intel-style x86-64 subset into either
 a standalone IVX1 executable or a relocatable IVXO object. The linker combines
-IVXO objects into an IVX1 executable. Both tools run on host Python and use the
-standard library. The operating system's loader and kernel still use Clang.
+IVXO objects into an IVX1 executable. Those tools run on host Python.
+The native assembler runs inside Invariant OS and emits standalone IVX1
+from a selected source file. Clang bootstraps that tool and still builds
+the operating system's loader and kernel.
 
 ## Run the example
 
@@ -32,6 +34,40 @@ start:
 
 The exit syscall reads the syscall number in RAX and the byte-sized exit
 status in RDI. The trailing `ud2` traps if the exit call returns.
+
+## Assemble inside Invariant OS
+
+From `independent/`, bootstrap the native tool and put it beside the
+assembly source on a typed volume. The target must already exist in the
+console's writable directory. This example creates an empty target.
+
+```sh
+mkdir -p build/native-assembly-tree/notes
+python3 tools/build_native_assembler.py build/native-assembly-tree/assembler.ivx
+cp language/examples/status.asm build/native-assembly-tree/status.asm
+: > build/native-assembly-tree/notes/status.ivx
+python3 tools/mkvolume.py build/native-assembly.raw --tree build/native-assembly-tree --expanded
+python3 tools/build.py --console
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/native-assembly.raw --export-volume build/native-assembly-saved.raw
+```
+
+At the prompt, enter `run assembler.ivx status.asm /notes/status.ivx`.
+Status 0 confirms a saved result. Then enter `run /notes/status.ivx`
+to run the generated image. The example exits with status 73.
+Enter `exit` to publish the volume for a later boot.
+The QEMU bundle also includes this preformatted volume at
+`independent/build/examples/native-assembly.raw`. Use it with the same
+console image and a new export path.
+
+
+The guest assembler supports the instruction table below for standalone
+IVX1. It accepts ASCII identifiers, spaces and tabs, LF and CRLF lines,
+and both comment styles. It resolves forward and backward branches in
+two passes. The source and completed IVX1 can each be up to 2,048 bytes,
+with up to 64 labels. Object directives and IVXO linking remain host-side.
+Status 1 indicates malformed, unresolved, or oversized source. A source
+error preserves the prior output. Status 2 indicates a source or output
+grant or I/O failure.
 
 ## Source and instructions
 

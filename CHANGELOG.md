@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added a native two-pass x86-64 assembler that reads a selected source and writes standalone IVX1 inside the guest.
+
 - Added replace-only native output grants, the `output_write` language operation, and a native newline normalizer.
 
 - Added scoped source files for console-launched native tasks and an Invariant Language operation to read them into the private byte page.

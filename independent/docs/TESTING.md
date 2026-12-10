@@ -54,6 +54,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Ring-3 UDP grant | Profile 30 checks ownership, length and span rejection before I/O, single use, exact payload copy, and unchanged output on checksum or capacity failure |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Surface pointer focus | Profile 31 verifies owner-only clicks and local motion, release beyond the tile, focus clearing, clipped pointer pixels and fault cleanup, and no-VGA denial |
+| Guest assembler | Exact hosted byte parity, checked source boundary, malformed-input preservation, and execution after cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -66,7 +67,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 104 host unit tests
-and 90 verification pass markers at code commit `d835a76`. The markers cover
+and 91 verification pass markers at code commit `bd5d492`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -126,6 +127,18 @@ that the deny build rejects a scoped launch while keeping console file reads
 available. A deliberately oversized early boot probe was rejected before
 entering its one-page process. Evidence includes `extended-code.txt`,
 `language-input-deny.txt`, and `early-probe-limit.txt`.
+
+The native assembler fixture reads source files inside the guest and emits
+two IVX1 images. The exported generations match the hosted assembler byte
+for byte. A duplicate label, undefined label, or 2,049-byte source
+preserves the previous executable. A source of exactly 2,048 bytes
+assembles successfully. The final sample runs after a read-only cold
+boot. The transcript is `native-assembler.txt`.
+
+Separate QEMU runs compare all register names and supported opcode forms
+with the hosted assembler and exercise the bundle's preformatted example.
+The transcripts are `native-assembler-forms.txt` and
+`native-assembler-example.txt`.
 
 The editor suite checks undo after append, replacement, and deletion. A
 failed line command and a rejected empty-file save preserve the pending
