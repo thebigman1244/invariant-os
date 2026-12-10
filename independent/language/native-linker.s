@@ -345,6 +345,9 @@ nl_symbol:
 
 # Match the host assembler's instruction_layout encodings. RDI..RDX is a
 # code span; mark instruction and rel32 operand starts in separate bitmaps.
+.equ NL_WORD_PREFIX, 0x100
+.equ NL_BYTE_GROUP, 0x200
+.equ NL_NARROW_GROUP, NL_WORD_PREFIX | NL_BYTE_GROUP
 nl_decode:
     mov r8, rdi
     mov r9, rdx
@@ -357,12 +360,20 @@ nl_decode:
     xor r10d, r10d  # Immediate suffix size for this instruction.
     movzx edx, byte ptr [rdi]
     xor esi, esi
+    cmp dl, 0x66
+    jne .Ldecode_rex
+    mov esi, NL_WORD_PREFIX
+    inc rdi
+    cmp rdi, r9
+    jae .Ldecode_invalid
+    movzx edx, byte ptr [rdi]
+.Ldecode_rex:
     lea eax, [rdx - 0x40]
     cmp eax, 15
     ja .Ldecode_opcode
     test eax, eax
     jz .Ldecode_invalid
-    mov esi, edx
+    or esi, edx
     inc rdi
     cmp rdi, r9
     jae .Ldecode_invalid
@@ -370,6 +381,8 @@ nl_decode:
 
 .Ldecode_opcode:
     lea rcx, [rdi + 1]
+    test esi, NL_WORD_PREFIX
+    jnz .Ldecode_word_opcode
     lea eax, [rdx - 0xb8]
     cmp eax, 7
     jbe .Ldecode_immediate
@@ -398,6 +411,12 @@ nl_decode:
     je .Ldecode_registers
     cmp dl, 0x85
     je .Ldecode_registers
+    cmp dl, 0x80
+    je .Ldecode_byte_opcode
+    cmp dl, 0xc6
+    je .Ldecode_byte_opcode
+    cmp dl, 0xf6
+    je .Ldecode_byte_opcode
     cmp dl, 0x81
     je .Ldecode_alu_immediate
     cmp dl, 0x83
@@ -433,6 +452,16 @@ nl_decode:
     cmp al, 3
     jbe .Ldecode_rel32
     jmp .Ldecode_invalid
+.Ldecode_word_opcode:
+    cmp dl, 0x81
+    je .Ldecode_alu_immediate
+    cmp dl, 0x83
+    je .Ldecode_alu_immediate
+    cmp dl, 0xc7
+    je .Ldecode_alu_immediate
+    cmp dl, 0xf7
+    je .Ldecode_alu_immediate
+    jmp .Ldecode_invalid
 
 .Ldecode_interrupt:
     cmp al, 0x80
@@ -455,15 +484,26 @@ nl_decode:
     jz .Ldecode_end
     add rcx, 4
     jmp .Ldecode_end
+.Ldecode_byte_opcode:
+    or esi, NL_BYTE_GROUP
 .Ldecode_alu_immediate:
     test esi, 4  # The ModRM extension is an opcode field, never a register.
     jnz .Ldecode_invalid
+    test esi, NL_NARROW_GROUP
+    jz .Ldecode_group_modrm
+    test esi, 8  # REX.W is invalid on byte/word forms.
+    jnz .Ldecode_invalid
+.Ldecode_group_modrm:
     cmp rcx, r9
     jae .Ldecode_invalid
     movzx eax, byte ptr [rcx]
     mov edi, eax
     and edi, 0x38
+    cmp dl, 0xf6
+    je .Ldecode_group_zero
     cmp dl, 0xf7
+    je .Ldecode_group_zero
+    cmp dl, 0xc6
     je .Ldecode_group_zero
     cmp dl, 0xc7
     je .Ldecode_group_zero
@@ -477,15 +517,22 @@ nl_decode:
     jnz .Ldecode_invalid
 .Ldecode_group_layout:
     mov r10d, 4
+    test esi, NL_WORD_PREFIX
+    jz .Ldecode_group_short
+    mov r10d, 2
+.Ldecode_group_short:
+    test esi, NL_BYTE_GROUP
+    jnz .Ldecode_group_imm8
     cmp dl, 0x83
     jne .Ldecode_group_destination
+.Ldecode_group_imm8:
     mov r10d, 1
 .Ldecode_group_destination:
     cmp al, 0xc0
     jb .Ldecode_memory
     cmp dl, 0xc7  # Register-immediate MOV has its own opcode.
     je .Ldecode_invalid
-    test esi, 2   # A register destination cannot use REX.X.
+    test esi, NL_NARROW_GROUP | 2  # Neither narrow forms nor REX.X allow registers.
     jnz .Ldecode_invalid
     inc rcx
     jmp .Ldecode_group_payload
@@ -495,7 +542,13 @@ nl_decode:
     ja .Ldecode_invalid
     cmp dl, 0x81
     jne .Ldecode_group_end
+    cmp r10d, 2
+    je .Ldecode_group_word_payload
     mov eax, [rcx]
+    jmp .Ldecode_group_shortest
+.Ldecode_group_word_payload:
+    movsx eax, word ptr [rcx]
+.Ldecode_group_shortest:
     add eax, 128
     cmp eax, 255
     jbe .Ldecode_invalid  # Use 83 when the signed immediate fits one byte.

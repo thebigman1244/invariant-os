@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added byte and word memory-immediate instructions to both assemblers and linkers. The guest test checks the original Virtio ring initialization stores.
+
 - Added immediate stores, arithmetic, bitwise operations, comparisons, and tests on dword and qword memory operands. Both linkers validate the address encoding and immediate as one instruction.
 
 - Added register-immediate arithmetic, bitwise operations, comparisons, and tests to both assemblers and linkers. The copy and sum examples use immediate register updates.

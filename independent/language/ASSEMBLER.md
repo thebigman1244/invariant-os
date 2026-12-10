@@ -130,12 +130,13 @@ Negative values are stored in two's complement. Arithmetic and stack use
 follow x86-64 behavior and are the assembly programmer's responsibility.
 
 For arithmetic, bitwise operations, comparisons, and `test`, an
-immediate can be a literal or an earlier constant. A 32-bit destination
-accepts a signed or unsigned 32-bit value. A 64-bit destination accepts a
-signed 32-bit value that the CPU sign-extends. The assembler emits an
-8-bit immediate when sign extension produces the same operand, and
-otherwise emits a 32-bit immediate. `test` and memory-immediate `mov`
-always use a 32-bit immediate.
+immediate can be a literal or an earlier constant. Destinations up to
+32 bits accept signed or unsigned values of their width. A 64-bit
+destination accepts a signed 32-bit value that the CPU sign-extends.
+The assembler emits an 8-bit ALU immediate when sign extension produces
+the same operand, and otherwise emits the full immediate. `test` and
+memory-immediate `mov` always use a full immediate of 8 bits for a byte,
+16 bits for a word, or 32 bits for a dword or qword.
 
 ### Named constants
 
@@ -200,9 +201,11 @@ assembler selects the shortest valid encoding and the linker checks
 instruction boundaries before resolving relocations.
 
 When the source is an immediate, qualify the memory destination with
-`dword ptr` or `qword ptr`. These instructions accept a base register,
-an optional scaled index, and a signed displacement. RIP-relative
-immediate destinations and byte or word widths are pending.
+`byte ptr`, `word ptr`, `dword ptr`, or `qword ptr`. These instructions
+accept a base register, an optional scaled index, and a signed displacement.
+Byte and word forms are available for immediate memory destinations.
+Register operands are 32 or 64 bits, and RIP-relative immediate
+destinations are pending.
 
 ```asm
 mov rax, [r13]
@@ -215,6 +218,8 @@ lea r13, [rip + status_address]
 mov qword ptr [r12 + 8], 0
 cmp dword ptr [r13 + r9 * 4], 73
 test dword ptr [r15 - 128], 0x80000000
+mov word ptr [r12 + 8], 1
+cmp byte ptr [r13], 0xff
 ```
 
 The conditional aliases `jz`, `jnz`, `jc`, and `jnc` encode the same

@@ -18,6 +18,16 @@ native_memory:
     cmp byte ptr [rdi], '['
     je .Lmemory_brackets
 
+    lea rax, [rdi + 4]
+    cmp rax, rsi
+    jae .Lmemory_bad
+    mov eax, [rdi]
+    or eax, 0x20202020
+    cmp eax, 0x65747962  # byte
+    je .Lmemory_byte
+    cmp eax, 0x64726f77  # word
+    je .Lmemory_word
+
     lea rax, [rdi + 5]
     cmp rax, rsi
     jae .Lmemory_bad
@@ -36,12 +46,22 @@ native_memory:
 .Lmemory_dword:
     mov ebp, 32
 .Lmemory_ptr:
-    cmp byte ptr [rdi + 5], ' '
+    add rdi, 5
+    jmp .Lmemory_ptr_space
+.Lmemory_byte:
+    mov ebp, 8
+    jmp .Lmemory_short_qualifier
+.Lmemory_word:
+    mov ebp, 16
+.Lmemory_short_qualifier:
+    add rdi, 4
+.Lmemory_ptr_space:
+    cmp byte ptr [rdi], ' '
     je .Lmemory_trim_ptr
-    cmp byte ptr [rdi + 5], 9
+    cmp byte ptr [rdi], 9
     jne .Lmemory_bad
 .Lmemory_trim_ptr:
-    add rdi, 6
+    inc rdi
     call native_trim
     lea rax, [rdi + 3]
     cmp rax, rsi

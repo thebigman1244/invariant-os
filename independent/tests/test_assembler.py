@@ -237,7 +237,7 @@ int 128
 
     def test_memory_immediate_rejects_unsupported_addresses_and_payloads(self):
         for statement in (
-            "mov [rax], 1", "mov byte ptr [rax], 1", "cmp dword ptr [rip + start], 1",
+            "mov [rax], 1", "mov byte ptr [rax], eax", "cmp dword ptr [rip + start], 1",
             "mov qword ptr [rax], 0x80000000", "or dword ptr [rax], 0x100000000",
             "test qword ptr [rax + rsp * 2], 1", "and dword ptr [rax + 1], [rbx]",
         ):
@@ -290,6 +290,47 @@ int 128
         for statement in cases:
             with self.subTest(statement=statement), self.assertRaises(AssemblyError):
                 assemble_source(task(statement))
+
+    def test_byte_and_word_memory_immediate_encodings(self):
+        cases = {
+            "mov byte ptr [rax], 255": "c6 00 ff",
+            "cmp byte ptr [r13], -128": "41 80 7d 00 80",
+            "test byte ptr [r12 + r9 * 8 - 128], 0x80": "43 f6 44 cc 80 80",
+            "and byte ptr [rsp + r12 * 2 + 128], 0x7f": "42 80 a4 64 80 00 00 00 7f",
+            "mov word ptr [r13], 0xffff": "66 41 c7 45 00 ff ff",
+            "add word ptr [rax], 128": "66 81 00 80 00",
+            "sub word ptr [rbp], 0xff80": "66 83 6d 00 80",
+            "cmp word ptr [r12 + r9 * 8 - 128], -129": "66 43 81 7c cc 80 7f ff",
+            "test word ptr [rsp + r12 * 2 + 128], 0x8000": "66 42 f7 84 64 80 00 00 00 00 80",
+        }
+        for instruction, expected in cases.items():
+            with self.subTest(instruction=instruction):
+                code = assemble_source(task(instruction))[HEADER.size:]
+                self.assertEqual(code, bytes.fromhex(expected))
+                self.assertEqual(instruction_layout(code), ({0}, set()))
+        prefix = ".equ Slot, 128\n.equ Flag, 1 << 15\n"
+        self.assertEqual(
+            assemble_object(prefix + task("test word ptr [r12 + Slot], Flag")),
+            assemble_object(task("test word ptr [r12 + 128], 0x8000")),
+        )
+
+    def test_narrow_memory_immediate_rejects_malformed_operands(self):
+        for statement in (
+            "mov byte ptr [rax], 256", "cmp byte ptr [rax], -129",
+            "mov word ptr [rax], 65536", "test word ptr [rax], -32769",
+            "cmp word ptr [rip + start], 1", "mov eax, word ptr [rax]",
+            "mov ax, 1", "mov al, 1",
+        ):
+            with self.subTest(statement=statement), self.assertRaises(AssemblyError):
+                assemble_source(task(statement))
+        for encoded in (
+            "66", "66 66 83 00 01", "41 66 83 00 01", "66 48 83 00 01",
+            "66 83 c0 01", "66 81 00 7f 00", "66 81 00 80", "66 90",
+            "66 c6 00 01", "66 f6 00 01", "48 80 00 01", "80 c0 01",
+            "c6 08 01", "f6 08 01", "f6 00", "42 80 00 01",
+        ):
+            with self.subTest(encoded=encoded), self.assertRaises(AssemblyError):
+                instruction_layout(bytes.fromhex(encoded))
 
     def test_memory_decoder_rejects_noncanonical_or_truncated_forms(self):
         cases = (
