@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "6d98f91f94d51723dfee7adca8aeab2ca13c700b",
+  "latest_verified_code_commit": "7916a6f7e3fe267d0ccab851d070498b0b166ffa",
   "status": "in_development",
-  "current_milestone": "native relocatable assembly and two-module linking",
+  "current_milestone": "native Invariant Language compiler for a typed task subset",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -98,7 +98,10 @@
     "separate guest runs verify all 32 register names and supported opcode forms against hosted bytes",
     "native assembler emits hosted-identical IVXO objects with exports, imports, entry offsets, and relocations",
     "native linker validates and links two objects selected through independent read grants, with both orders matching the hosted linker byte for byte",
-    "QEMU verifies previous output preservation after rejected links and runs the published executable after a read-only cold boot"
+    "QEMU verifies previous output preservation after rejected links and runs the published executable after a read-only cold boot",
+    "guest-native compilation matches the hosted compiler byte for byte for verified typed task programs",
+    "native compiler QEMU fixtures verify checked overflow, typed control flow, durable output, and preservation of previous output after rejection",
+    "the guest compiles and runs an uppercase file copy through scoped grants for the bundled sample and a full 4 KiB data page"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -255,7 +258,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 92,
+    "integrated_pass_markers": 93,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -752,6 +755,28 @@
       "auxiliary_grant_transcript": "native-linker-pair-smoke.txt",
       "object_assembly_transcript": "native-object.txt",
       "suite_marker": "guest assembly and linking match hosted bytes in both orders, preserve output on rejection, and run after cold boot",
+      "ordinary_boot_artifacts_match_previous_checkpoint": true
+    },
+    "qemu_native_compiler": {
+      "native_tool_ivx1_bytes": 3169,
+      "native_tool_ivx1_sha256": "f6c5358b3e053206802b44f3c224554ffef4c51ef894952bd130539be6c1d043",
+      "maximum_source_bytes": 2048,
+      "maximum_output_bytes": 2048,
+      "maximum_locals": 64,
+      "maximum_operands": 64,
+      "maximum_control_nesting": 12,
+      "verified_generation_sequence": [
+        3,
+        4
+      ],
+      "compiled_program_exit_statuses": [
+        255,
+        73,
+        83
+      ],
+      "transcript": "native-compiler.txt",
+      "ready_to_run_volume_transcript": "native-compiler-example.txt",
+      "suite_marker": "guest compilation matches hosted IVX1, executes checked arithmetic and typed control flow, preserves output on rejection, and runs after cold boot",
       "ordinary_boot_artifacts_match_previous_checkpoint": true
     }
   },

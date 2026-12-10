@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added a guest compiler for core Invariant Language tasks and verified a program that compiles and transforms a file inside the guest.
+
 - Added native IVXO object assembly and a two-module guest linker with separately scoped input grants.
 
 - Added a native two-pass x86-64 assembler that reads a selected source and writes standalone IVX1 inside the guest.
