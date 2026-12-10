@@ -117,9 +117,11 @@ or smaller translation units with a linker that can combine them. The
 detached V6 codec and mount support kernel-sized files with scoped,
 page-contained reads and streamed replacement. The QEMU fixture verifies
 exact publication and previous-generation recovery after interruption.
-Use this path to move source and object data between guest tools. The full
-kernel still needs translation units, cross-module relocations, and a
-guest linker that can stream the combined output.
+The guest now uses this path to assemble the original kernel native
+validator and link it into a bootable probe. The two-object linker
+resolves near calls and can stream 64 KiB on V6. Building the full
+kernel requires more translation units per link, additional relocation
+types and cross-module size expressions.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4

@@ -93,6 +93,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Detached V6 codec | Hosted 64 KiB and kernel-sized files, slot recovery, and corruption rejection |
 | Detached V6 guest reads | Every byte of 39,623- and 65,536-byte files, deep paths, page-boundary checks, corruption fallback, and read-only write denial |
 | Detached V6 publication | Exact 39,623- and 65,536-byte exports, unchanged previous slot, cold reopen, and recovery after a process stop before footer publication |
+| Kernel object and link probe | Original native validator assembly, exact compiled IVX blobs, resolved call relocations, V6 publication, and boot of the guest-linked IVK1 |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
 | Scoped native input | Exact binary and 4,096-byte reads, end of file, rejected spans and authority, and repeated handle cleanup |
 | Native language byte access | First and last bytes, unsigned loads, rejected invalid offsets and byte values, and zeroed memory on relaunch |
@@ -104,8 +105,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 199 host unit tests
-and 128 verification pass markers at code commit `22438d6`. The markers cover
+The [development tracker](development-state.json) records 203 host unit tests
+and 129 verification pass markers at code commit `d2c95b1`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -403,6 +404,14 @@ the task finish the new slot body and checksum table before stopping QEMU.
 It verifies the actual footer remains zero, the prior physical slot still
 matches the seed, and the host creates no export. The stopped backing
 reopens to the prior file. See `v6-publication.txt`.
+
+The IVKO fixture builds the original kernel native validator and its
+entry peer in a single V6 session. It checks the embedded IVX bytes,
+preserves the prior generation across denied replacements, and repeats
+the small link on V5. The full-size V6 case places a near-call relocation
+across a 4 KiB boundary. Both guest-produced IVK1 images cold-boot and
+call `native_validate` with accepted and malformed inputs. See
+`native-ivko.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It

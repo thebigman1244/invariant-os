@@ -60,14 +60,25 @@ initializing policy.
 
 ### Build and boot artifact handoff
 
-A guest tool may eventually produce the bootloader or kernel through an
-ordinary output grant. Keep those bytes as build artifacts until the
-system-update authority approves a release. For a loader built as raw
-machine code and then wrapped as a UEFI executable, record the input,
-toolchain, and final executable digests. Authenticate the final boot
-artifacts after wrapping and image assembly. The loader must separately
-authenticate the kernel bytes it transfers control to. Package approval keys
-for ordinary applications carry no authority to update the boot chain.
+The guest assembler and linker now produce an IVK1 boot probe containing
+the real native executable validator. The guest packager also prepares that
+probe for the development installer. The installer and the bootloader
+currently rely on format and integrity checks. In an enforcing profile, the
+same outputs must remain build artifacts until the system-update authority
+approves the final boot artifacts.
+
+Record source, toolchain, and final executable digests after linking and
+UEFI wrapping. Authenticate the final boot artifacts after image assembly.
+The installer must verify the authorized release before writing it. The
+bootloader must separately authenticate the kernel bytes it transfers
+control to. Ordinary application approval keys grant authority only within
+the application launch policy.
+
+Extend the guest build and cold-boot test when enforcement is available.
+Have the same authorized toolchain produce two revisions from different
+inputs. Verify that the installer and loader accept the approved release
+and reject the other revision, including after replacement at the same
+filename and after a reboot.
 
 The current installed image and writable volume export are development
 workflows. An enforcing installer must establish and persist the
