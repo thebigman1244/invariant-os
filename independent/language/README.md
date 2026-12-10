@@ -296,7 +296,7 @@ and the exit status in RDI.
 
 Volume-launched IVX2 files use magic `IVX2` and version 2. They retain
 the same total-size and entry fields and add an unsigned 32-bit data page
-count at byte 16. The count must be between one and seven. The entry must
+count at byte 16. The count must be between one and nine. The entry must
 follow the 20-byte header and fall within the file. All requested pages
 are contiguous in virtual memory from `0x40004000`. They are private,
 zeroed, writable, and non-executable. Syscall buffers must fit within one

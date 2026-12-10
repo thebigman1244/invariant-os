@@ -70,9 +70,9 @@ within a private 4 KiB page. A console launch can transfer a selected
 read-only source handle and an optional scoped output handle. Native tasks
 can read source in page-contained chunks and replace output in one
 transaction. V4 accepts two slices for up to 8 KiB of output. V5 accepts
-up to four slices, so the guest assembler can publish and run a 16 KiB
-IVX2 image. The assembler still reads up to 8 KiB of source. A native assembler
-produces standalone IVX1 or IVX2, or relocatable IVXO. It accepts
+up to four slices, so the guest assembler can read a 16 KiB source
+and publish an equally large IVX2 image. The assembler produces standalone
+IVX1 or IVX2, or relocatable IVXO. It accepts
 base registers, optional scaled indexes, and integer displacements
 for loads, stores, comparisons, and address calculation. It can also
 address a local label or an external IVXO symbol relative to RIP. Both
@@ -97,8 +97,8 @@ for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4
 volume, separate 4 KiB source and output pages, and three pages for
 compiler metadata. The compiler and linker still emit one-page images.
-The assembler uses two-slice replacement for larger IVX2 output. The native tools, loader, and kernel bootstrap through
-Clang. Self-hosting still needs enough language and toolchain support
+The native tools, loader, and kernel bootstrap through Clang.
+Self-hosting still needs enough language and toolchain support
 to build the system's own source and images.
 
 Maintain the [owner-authorized execution design](OWNER-AUTHORIZED-EXECUTION.md)

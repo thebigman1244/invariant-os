@@ -53,7 +53,7 @@ RIP_MEMORY = re.compile(
 )
 IVX2_HEADER = Struct("<4sIIII")
 IVX2_IMAGE_LIMIT = 4 * IMAGE_LIMIT
-IVX2_DATA_PAGES = 7
+IVX2_DATA_PAGES = 9
 
 REGISTERS = {
     name: (width, index)

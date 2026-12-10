@@ -43,7 +43,7 @@ volume snapshot before mapping it. Both layouts keep the same stack guard
 and data addresses.
 
 Volume-launched IVX1 tasks receive one data page at `0x40004000`. IVX2
-tasks request one to seven pages starting there. The embedded editor
+tasks request one to nine pages starting there. The embedded editor
 gets five data pages. The frames are zeroed,
 private, writable and non-executable. The task owns them until exit or
 launch rollback. Syscall input may read from code, the user stack, or

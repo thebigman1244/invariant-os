@@ -91,12 +91,12 @@ def console_table_source():
     return HEADER + "\n".join(body) + "\n"
 
 
-def clang_reference(source, clang, scratch):
+def clang_reference(source, clang, scratch, *, pages=1):
     path = scratch / "data-oracle.s"
     path.write_text(
         '.intel_syntax noprefix\n.text\nivx_image:\n    .ascii "IVX2"\n'
-        "    .long 2, ivx_end - ivx_image, start - ivx_image, 1\n"
-        + source.removeprefix(HEADER) + "ivx_end:\n",
+        f"    .long 2, ivx_end - ivx_image, start - ivx_image, {pages}\n"
+        + source.removeprefix(f".ivx2 {pages}\n" + ENTRY) + "\nivx_end:\n",
         encoding="ascii",
     )
     return assemble(path, clang, scratch)

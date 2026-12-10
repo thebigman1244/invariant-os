@@ -11,7 +11,7 @@ from task_data_qemu import DATA_ADDRESS, executable
 
 
 PAGE_BYTES = 4096
-MAX_DATA_PAGES = 7
+MAX_DATA_PAGES = 9
 V2_HEADER = struct.Struct("<4sIIII")
 EXIT_TASK = b"\xb8\x01\x00\x00\x00\xcd\x80"  # mov eax, 1; int 0x80
 
@@ -93,26 +93,26 @@ def check_task_data_v2(configuration, scratch, image, clang, timeout, evidence):
     read = b"\x0f\xb6\x3f"  # movzx edi, byte ptr [rdi]
     execute = b"\xc6\x07\xc3\xff\xd7"  # mov byte ptr [rdi], 0xc3; call rdi
     volume = volume_image({
-        "data-seven.ivx": executable_v2(probe, MAX_DATA_PAGES),
-        "nx-seven.ivx": executable_v2(at_page(MAX_DATA_PAGES - 1, execute), MAX_DATA_PAGES),
+        "data-nine.ivx": executable_v2(probe, MAX_DATA_PAGES),
+        "nx-nine.ivx": executable_v2(at_page(MAX_DATA_PAGES - 1, execute), MAX_DATA_PAGES),
         "guard-three.ivx": executable_v2(at_page(3, read), 3),
         "guard-legacy.ivx": executable(at_page(1, read)),
         "zero.ivx": executable_v2(probe, 0),
-        "eight.ivx": executable_v2(probe, MAX_DATA_PAGES + 1),
+        "ten.ivx": executable_v2(probe, MAX_DATA_PAGES + 1),
         "truncated.ivx": executable_v2(probe, 5)[:V2_HEADER.size - 1],
         "header-entry.ivx": executable_v2(probe, 5, V2_HEADER.size - 1),
     })
     args = command(configuration, image, scratch, data_fixture=volume,
                    data_readonly=True, no_vga=True, export_volume=True)
-    ready = (b"run data-seven.ivx", exit_status(73))
+    ready = (b"run data-nine.ivx", exit_status(73))
     malformed = b"Cannot run file"
     transcript = installed_session(args, [
         ready,
-        (b"run nx-seven.ivx", exit_status(0x010e)),
+        (b"run nx-nine.ivx", exit_status(0x010e)),
         (b"run guard-three.ivx", exit_status(0x010e)),
         (b"run guard-legacy.ivx", exit_status(0x010e)),
         (b"run zero.ivx", malformed),
-        (b"run eight.ivx", malformed),
+        (b"run ten.ivx", malformed),
         (b"run truncated.ivx", malformed),
         (b"run header-entry.ivx", malformed),
         ready,
@@ -128,5 +128,5 @@ def check_task_data_v2(configuration, scratch, image, clang, timeout, evidence):
         raise RuntimeError("IVX data-page tests changed the read-only fixture")
     if evidence:
         (evidence / "task-data-v2.txt").write_bytes(transcript)
-    print("PASS IVX2 header admission, seven private zeroed NX data pages, unchanged file rights, "
+    print("PASS IVX2 header admission, nine private zeroed NX data pages, unchanged file rights, "
           "and IVX1 page boundary", flush=True)
