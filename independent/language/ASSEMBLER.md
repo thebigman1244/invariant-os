@@ -105,9 +105,12 @@ Branches can refer to labels defined earlier or later in the file. Each
 direct branch uses a signed 32-bit displacement from the end of the
 instruction.
 
-Operands can use `eax`, `ecx`, `edx`, `ebx`, `esp`, `ebp`, `esi`, `edi`,
-`r8d` through `r15d`, and their 64-bit forms. Register pairs must have
-the same width.
+Operands can use the 8-, 16-, 32-, and 64-bit general-purpose registers.
+This includes the low-byte names `spl`, `bpl`, `sil`, and `dil`,
+and the extended forms `r8b` through `r15b`, `r8w` through `r15w`,
+`r8d` through `r15d`, and `r8` through `r15`. Register pairs must
+have the same width. The high bytes `ah`, `ch`, `dh`, and `bh`
+are available when no operand or address needs a REX prefix.
 
 | Instructions | Operands |
 | --- | --- |
@@ -193,8 +196,9 @@ Write a 64-bit base register in brackets. You can add a 64-bit index
 register with scale 1, 2, 4, or 8. Omit the scale for 1. A final plus or
 minus displacement can use a literal or an earlier constant and must fit
 a signed 32-bit integer. The register operand
-determines the operation's width. An explicit `dword ptr` or `qword ptr`
-must match it. R12 can be an index. RSP can serve only as a base. Every
+determines the operation's width. An explicit `byte ptr`, `word ptr`,
+`dword ptr`, or `qword ptr` must match it. R12 can be an index.
+RSP can serve only as a base. Every
 general register address needs a base. The separate `[rip + label]` form
 accepts a case-sensitive local label or a declared IVXO import. The
 assembler selects the shortest valid encoding and the linker checks
@@ -203,9 +207,7 @@ instruction boundaries before resolving relocations.
 When the source is an immediate, qualify the memory destination with
 `byte ptr`, `word ptr`, `dword ptr`, or `qword ptr`. These instructions
 accept a base register, an optional scaled index, and a signed displacement.
-Byte and word forms are available for immediate memory destinations.
-Register operands are 32 or 64 bits, and RIP-relative immediate
-destinations are pending.
+RIP-relative immediate destinations are pending.
 
 ```asm
 mov rax, [r13]

@@ -77,10 +77,11 @@ assemblers use named constants for immediate operands, syscall vectors,
 and address displacements. The expression parser covers the arithmetic,
 shifts, and bitwise operations used in storage layouts and device flags.
 Register-immediate ALU instructions cover common arithmetic, masks,
-comparisons, and flag tests. Immediate stores and ALU operations also
-work on byte, word, dword, and qword base or indexed addresses.
+comparisons, and flag tests. Byte and word register operations cover
+console byte handling. Immediate stores and ALU operations also work on
+byte, word, dword, and qword base or indexed addresses.
 Boot and kernel sources still need support for includes, data directives,
-narrow register operands, and privileged instructions.
+additional instruction forms, and privileged instructions.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4

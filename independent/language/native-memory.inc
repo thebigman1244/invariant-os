@@ -254,8 +254,10 @@ native_address_register:
 .Laddress_register_read:
     call native_register
     jc .Laddress_register_bad
-    test al, 16
-    jz .Laddress_register_bad
+    mov ecx, eax
+    and ecx, 0x30
+    cmp ecx, 0x10
+    jne .Laddress_register_bad
     and eax, 15
     mov edx, eax
     mov rdi, rsi
@@ -275,26 +277,31 @@ native_address_register:
 native_emit_memory:
     test ecx, ecx
     jz .Lmemory_width_ok
-    mov r9d, r12d
-    shr r9d, 4
-    inc r9d
-    shl r9d, 5
+    push rcx
+    mov ecx, r12d
+    call native_register_width
+    pop r9
     cmp ecx, r9d
     jne .Lmemory_emit_bad
 .Lmemory_width_ok:
+    mov ecx, r12d
+    and ecx, 0x30
+    cmp ecx, 0x30
+    jne .Lmemory_emit_address
+    dec r13b
+.Lmemory_emit_address:
     test eax, NAS_MEM_RIP
     jnz .Lmemory_emit_rip
     mov r10d, eax
     mov r11d, edx
-    mov edi, r12d
-    and edi, 16
-    and eax, 15
-    or edi, eax
+    mov edi, eax
+    and edi, 15
     mov esi, r12d
     mov edx, r10d
     shr edx, NAS_MEM_INDEX_SHIFT + 2
     and edx, 2  # High index bit becomes REX.X.
     call native_rex_indexed
+    jc .Lmemory_emit_bad
 
     mov r8d, r10d
     and r10d, 7
@@ -352,10 +359,10 @@ native_emit_memory:
     ret
 .Lmemory_emit_rip:
     mov r10d, edx
-    mov edi, r12d
-    and edi, 16  # W comes from the register width. B and X stay clear.
+    xor edi, edi  # The reg field supplies the width. B and X stay clear.
     mov esi, r12d
     call native_rex
+    jc .Lmemory_emit_bad
     mov eax, r12d
     and eax, 7
     lea eax, [rax * 8 + 5]

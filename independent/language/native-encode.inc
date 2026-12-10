@@ -1,3 +1,5 @@
+.equ NAS_REGISTER_NAMES, 68
+
 # RDI/RSI mnemonic span, RDX/RCX operand span, R8 logical destination
 # (zero in the measuring pass). Return encoded length in RAX or carry.
 native_encode:
@@ -107,13 +109,16 @@ native_encode:
     mov rsi, r15
     call native_register
     jc .Lencode_bad
-    test eax, 16
-    jz .Lencode_bad
+    mov ecx, eax
+    and ecx, 0x30
+    cmp ecx, 0x10
+    jne .Lencode_bad
     mov r12d, eax
     mov edi, eax
     and edi, 15
     xor esi, esi
     call native_rex
+    jc .Lencode_bad
     and r12d, 7
     or r12d, r13d
     mov [rbx], r12b
@@ -145,12 +150,19 @@ native_encode:
     je .Lencode_bad
     mov ecx, eax
     xor ecx, r12d
-    test ecx, 16
+    test ecx, 0x30
     jnz .Lencode_bad
+    mov ecx, r12d
+    and ecx, 0x30
+    cmp ecx, 0x30
+    jne .Lencode_register_pair
+    dec r13b
+.Lencode_register_pair:
     mov r14d, eax
     mov edi, r12d
     mov esi, eax
     call native_rex
+    jc .Lencode_bad
     mov [rbx], r13b
     and r12d, 7
     and r14d, 7
@@ -231,7 +243,11 @@ native_encode:
     call native_memory
     jc .Lencode_move_literal
     cmp r13b, 0x8d
-    je .Lencode_memory
+    jne .Lencode_memory_read
+    cmp r12d, 32
+    jae .Lencode_bad
+    jmp .Lencode_memory
+.Lencode_memory_read:
     or r13b, 2  # MOV/CMP with a register destination.
 .Lencode_memory:
     call native_emit_memory
@@ -243,6 +259,8 @@ native_encode:
 .Lencode_move_literal:
     cmp r13b, 0x89
     jne .Lencode_alu_literal
+    cmp r12d, 32
+    jae .Lencode_move_narrow_literal
     call native_operand_value
     jc .Lencode_bad
     test r12d, 16
@@ -269,6 +287,7 @@ native_encode:
     mov edi, r12d
     xor esi, esi
     call native_rex
+    jc .Lencode_bad
     mov eax, r12d
     and eax, 7
     or eax, 0xb8
@@ -284,17 +303,37 @@ native_encode:
     add rbx, 8
     jmp .Lencode_done
 
-.Lencode_alu_literal:
-    test r13d, 0xff00
-    jz .Lencode_bad
+.Lencode_move_narrow_literal:
     mov ecx, r12d
-    and ecx, 16
-    lea ecx, [rcx * 2 + 32]
+    call native_register_width
     call .Lencode_prepare_immediate
     jc .Lencode_bad
     mov edi, r12d
     xor esi, esi
     call native_rex
+    jc .Lencode_bad
+    and r12d, 7
+    mov eax, 0xb8
+    cmp r15d, 1
+    jne .Lencode_move_narrow_opcode
+    mov eax, 0xb0
+.Lencode_move_narrow_opcode:
+    or eax, r12d
+    mov [rbx], al
+    inc rbx
+    jmp .Lencode_store_immediate
+
+.Lencode_alu_literal:
+    test r13d, 0xff00
+    jz .Lencode_bad
+    mov ecx, r12d
+    call native_register_width
+    call .Lencode_prepare_immediate
+    jc .Lencode_bad
+    mov edi, r12d
+    xor esi, esi
+    call native_rex
+    jc .Lencode_bad
     mov eax, r13d
     shr eax, 8
     and r12d, 7
@@ -411,30 +450,66 @@ native_encode:
     stc
     ret
 
-# RDI is the encoded r/m operand and RSI the reg field. The indexed entry
-# takes a precomputed REX.X bit in EDX.
+# EDI and ESI encode the r/m and reg fields. Address-only r/m fields
+# have no width bits. The indexed entry also receives REX.X in EDX.
 native_rex:
     xor edx, edx
 native_rex_indexed:
-    mov eax, edi
-    and eax, 16
-    shr eax, 1
-    and edi, 8
-    shr edi, 3
-    and esi, 8
-    shr esi, 1
-    or eax, edi
-    or eax, esi
+    mov ecx, edi
+    or ecx, esi
+    and ecx, 0x30
+    cmp ecx, 0x20
+    jne .Lnative_rex_width
+    mov byte ptr [rbx], 0x66
+    inc rbx
+.Lnative_rex_width:
+    xor eax, eax
+    cmp ecx, 0x10
+    sete al
+    shl eax, 3
+    mov ecx, edi
+    and ecx, 8
+    shr ecx, 3
+    or eax, ecx
+    mov ecx, esi
+    and ecx, 8
+    shr ecx, 1
+    or eax, ecx
     or eax, edx
-    jz .Lnative_rex_done
+    jnz .Lnative_rex_required
+
+    # SPL/BPL/SIL/DIL use codes 4 through 7 only in the presence of REX.
+    lea ecx, [rdi - 52]
+    cmp ecx, 3
+    jbe .Lnative_rex_required
+    lea ecx, [rsi - 52]
+    cmp ecx, 3
+    ja .Lnative_rex_done
+.Lnative_rex_required:
+    or edi, esi
+    test edi, 0x80  # AH/CH/DH/BH cannot occur in a REX instruction.
+    jnz .Lnative_rex_bad
     or al, 0x40
     mov [rbx], al
     inc rbx
 .Lnative_rex_done:
+    clc
+    ret
+.Lnative_rex_bad:
+    stc
     ret
 
-# Return the register index, with bit four set for 64-bit registers.
-# The input pointers stay intact so a failed name can be parsed as a literal.
+# ECX carries a register ID on entry and its width in bits on return.
+native_register_width:
+    shr ecx, 4
+    and ecx, 3
+    lea r9, [rip + native_register_widths]
+    movzx ecx, byte ptr [r9 + rcx]
+    ret
+
+# Return a register with the hardware ID in the low nibble, a width
+# class in bits 4..5, and bit 7 marking a high-byte register.
+# Keep the input span intact for the literal and memory parsers.
 native_register:
     call native_word_key
     jc .Lnative_register_bad
@@ -444,13 +519,17 @@ native_register:
     cmp eax, [rdx + rcx * 4]
     je .Lnative_register_found
     inc ecx
-    cmp ecx, 32
+    cmp ecx, NAS_REGISTER_NAMES
     jb .Lnative_register_lookup
 .Lnative_register_bad:
     stc
     ret
 .Lnative_register_found:
     mov eax, ecx
+    cmp eax, 64
+    jb .Lnative_register_done
+    add eax, 0x74  # The four high-byte entries use hardware IDs 4..7.
+.Lnative_register_done:
     clc
     ret
 
@@ -906,3 +985,14 @@ native_register_names:
     .ascii "r8d\0r9d\0r10dr11dr12dr13dr14dr15d"
     .ascii "rax\0rcx\0rdx\0rbx\0rsp\0rbp\0rsi\0rdi\0"
     .ascii "r8\0\0r9\0\0r10\0r11\0r12\0r13\0r14\0r15\0"
+
+    .ascii "ax\0\0cx\0\0dx\0\0bx\0\0sp\0\0bp\0\0si\0\0di\0\0"
+    .ascii "r8w\0r9w\0r10wr11wr12wr13wr14wr15w"
+    .ascii "al\0\0cl\0\0dl\0\0bl\0\0spl\0bpl\0sil\0dil\0"
+    .ascii "r8b\0r9b\0r10br11br12br13br14br15b"
+    .ascii "ah\0\0ch\0\0dh\0\0bh\0\0"
+.if (. - native_register_names) != NAS_REGISTER_NAMES * 4
+    .error "native register table has an incorrect size"
+.endif
+native_register_widths:
+    .byte 32, 64, 16, 8
