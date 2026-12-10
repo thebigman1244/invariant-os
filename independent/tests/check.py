@@ -35,6 +35,7 @@ from linker_qemu import check_linked_console
 from local_large_volume_qemu import check_local_large_volume
 from locals_qemu import check_locals_console
 from loops_qemu import check_loops_console
+from native_active_includes_qemu import check_native_active_includes
 from native_alu_qemu import check_native_alu
 from native_assembler_qemu import check_native_assembler
 from native_assembler_v2_qemu import check_native_assembler_v2
@@ -742,6 +743,8 @@ def main():
                                  clang, args.timeout, args.evidence_dir)
             check_native_include_pack(configuration, scratch / "native-include-pack", console_image,
                                       clang, args.timeout, args.evidence_dir)
+            check_native_active_includes(configuration, scratch / "native-active-includes", console_image,
+                                         clang, args.timeout, args.evidence_dir)
             check_native_conditionals(configuration, scratch / "native-conditionals", console_image,
                                       clang, args.timeout, args.evidence_dir)
             check_native_logic(configuration, scratch / "native-logic", console_image,

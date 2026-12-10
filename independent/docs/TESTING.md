@@ -81,6 +81,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest string data | Byte parity with Clang and the original console strings, quote-aware comments, empty and escaped literals, unchanged output on rejection, and cold boot |
 | Scoped guest include | Shared labels and boot ABI constants, exact path identity, rejection of wrong grants and malformed includes, byte parity with Clang, and cold boot |
 | Guest include pack | Nested and repeated dependencies through one owned read handle, byte parity with Clang and the hosted assembler, malformed source pack rejection, preserved volume generation, and cold boot |
+| Guest conditional includes | Selected kernel include branches, constants shared across files, inactive includes without a grant, active failure rollback, Clang byte parity, and cold boot |
 | Guest conditional assembly | Kernel storage guards, signed comparisons, nested alternatives and symbol tests, malformed-input rollback, byte parity with Clang, and cold boot |
 | Guest logical expressions | Original kernel profile guards and surface definitions, signed comparison values, logical precedence, rejection without an output change, byte parity with Clang, and cold boot |
 | Scoped native output | Full-page and sliced replacements, bounds and permission checks, replay denial, and read-only cold boot |
@@ -307,6 +308,14 @@ returns status 73. The transcript is `native-assembler-include-pack.txt`.
 The bundle also records a separate deny-volume build that rejected ten scoped
 assembler launches while leaving the pack readable and the disk unchanged.
 Its transcript is `native-assembler-include-pack-denied.txt`.
+
+The conditional include fixture selects the desktop branch from the original
+kernel include block using constants loaded from the first pack member. It
+assembles the selected member chain byte-for-byte with Clang and boots the
+exported result cold. Inactive directives also assemble without an auxiliary
+grant, or with an unused malformed pack. Selected missing, mismatched, or
+cyclic includes preserve the existing output and volume generation. The
+transcript is `native-assembler-active-includes.txt`.
 
 The conditional assembly fixture uses the original filesystem handle and
 workspace guards. A one-byte reduction in the workspace limit activates the

@@ -35,7 +35,7 @@ INVALID_GROUPS = (
         "late-elseif.asm": HEADER + "start: ret\n.if 0\n.else\nnop\n.elseif 1\n.endif\n",
         "stray-endif.asm": HEADER + "start: ret\n.endif\n",
         "ifdef-operand.asm": HEADER + "start: ret\n.ifdef First Second\nnop\n.endif\n",
-        "missing-include.asm": HEADER + 'start: ret\n.if 0\n.include "missing.inc"\n.endif\n',
+        "missing-include.asm": HEADER + 'start: ret\n.if 1\n.include "missing.inc"\n.endif\n',
     },
 )
 

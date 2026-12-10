@@ -94,11 +94,12 @@ little-endian integers, quoted ASCII strings, and local address
 differences. The guest can assemble the console's usage table and
 message data. On V5, the include-enabled tool can insert one explicitly
 granted, pathname-matched file or expand multiple and nested dependencies
-from an explicitly granted source pack. Building the full boot and kernel
-sources still requires includes resolved within active branches, additional
-instruction forms, and privileged instructions. The optional guest tool
-already supports nested conditions, logical profile definitions, and
-assembly-time assertions. Several individual system sources already
+from an explicitly granted source pack. It resolves only active includes
+and carries configuration constants across their boundaries. The optional
+guest tool also supports nested conditions, logical profile definitions,
+and assembly-time assertions. Building the full boot and kernel sources
+still requires alignment and macro directives, more instruction forms,
+and support for privileged instructions. Several individual system sources
 exceed 16 KiB, so building them in the guest also requires larger or
 streamed inputs, or smaller translation units.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
