@@ -50,8 +50,18 @@ class NamedOperation:
 @dataclass(frozen=True)
 class Conditional:
     token: Token
-    true_body: tuple[Token | NamedOperation | Conditional, ...]
-    false_body: tuple[Token | NamedOperation | Conditional, ...]
+    true_body: tuple[Statement, ...]
+    false_body: tuple[Statement, ...]
+
+
+@dataclass(frozen=True)
+class Loop:
+    token: Token
+    condition: tuple[Statement, ...]
+    body: tuple[Statement, ...]
+
+
+Statement = Token | NamedOperation | Conditional | Loop
 
 
 @dataclass(frozen=True)
@@ -59,13 +69,13 @@ class Function:
     name: Token
     parameters: tuple[str, ...]
     result: str
-    body: tuple[Token | NamedOperation | Conditional, ...]
+    body: tuple[Statement, ...]
     local_count: int
 
 
 @dataclass(frozen=True)
 class Task:
-    body: tuple[Token | NamedOperation | Conditional, ...]
+    body: tuple[Statement, ...]
     local_count: int
     functions: tuple[Function, ...] = ()
 
@@ -97,8 +107,17 @@ class Instruction:
 
 @dataclass(frozen=True)
 class Branch:
-    true_body: tuple[Instruction | Branch, ...]
-    false_body: tuple[Instruction | Branch, ...]
+    true_body: tuple[LoweredOperation, ...]
+    false_body: tuple[LoweredOperation, ...]
+
+
+@dataclass(frozen=True)
+class LoweredLoop:
+    condition: tuple[LoweredOperation, ...]
+    body: tuple[LoweredOperation, ...]
+
+
+LoweredOperation = Instruction | Branch | LoweredLoop
 
 
 def lex(source):
@@ -115,10 +134,12 @@ def lex(source):
 
 
 TYPES = frozenset(("i64", "bool", "status"))
+LOCAL_DECLARATIONS = frozenset(("let", "var"))
+NAMED_OPERATIONS = LOCAL_DECLARATIONS | {"get", "set", "call"}
 
 
 def count_locals(body):
-    return sum(isinstance(part, NamedOperation) and part.token.text == "let" for part in body)
+    return sum(isinstance(part, NamedOperation) and part.token.text in LOCAL_DECLARATIONS for part in body)
 
 
 def parse(tokens):
@@ -179,7 +200,7 @@ def parse_block(tokens, index, depth):
             raise token.error("unexpected '{'")
         if token.text == "else":
             raise token.error("unexpected 'else'")
-        if token.text in ("let", "get", "call"):
+        if token.text in NAMED_OPERATIONS:
             name = tokens[index]
             kind = "function" if token.text == "call" else "local"
             if name.text in ("", "{", "}"):
@@ -189,23 +210,32 @@ def parse_block(tokens, index, depth):
             body.append(NamedOperation(token, name))
             index += 1
             continue
-        if token.text != "if":
+        if token.text not in ("if", "while"):
             body.append(token)
             continue
-        if depth == NESTING_LIMIT:
-            raise token.error(f"conditional nesting exceeds {NESTING_LIMIT} levels")
-        opening = tokens[index]
-        if opening.text != "{":
-            raise opening.error("expected '{' after 'if'")
-        true_body, index = parse_block(tokens, index + 1, depth + 1)
-        alternative = tokens[index]
-        if alternative.text != "else":
-            raise alternative.error("expected 'else' after if block")
-        opening = tokens[index + 1]
-        if opening.text != "{":
-            raise opening.error("expected '{' after 'else'")
-        false_body, index = parse_block(tokens, index + 2, depth + 1)
-        body.append(Conditional(token, true_body, false_body))
+        statement, index = parse_control(tokens, index, token, depth)
+        body.append(statement)
+
+
+def parse_control(tokens, index, token, depth):
+    conditional = token.text == "if"
+    if depth == NESTING_LIMIT:
+        kind = "conditional" if conditional else "loop"
+        raise token.error(f"{kind} nesting exceeds {NESTING_LIMIT} levels")
+
+    opening = tokens[index]
+    if opening.text != "{":
+        raise opening.error(f"expected '{{' after {token.text!r}")
+    first, index = parse_block(tokens, index + 1, depth + 1)
+    separator = "else" if conditional else "do"
+    if tokens[index].text != separator:
+        raise tokens[index].error(f"expected {separator!r} after {token.text} block")
+    opening = tokens[index + 1]
+    if opening.text != "{":
+        raise opening.error(f"expected '{{' after {separator!r}")
+    second, index = parse_block(tokens, index + 2, depth + 1)
+    control = Conditional if conditional else Loop
+    return control(token, first, second), index
 
 
 ARITHMETIC = {"add": Op.ADD_I64, "sub": Op.SUB_I64, "mul": Op.MUL_I64}
@@ -230,13 +260,20 @@ class CallSite:
     depth: int
 
 
+@dataclass(frozen=True)
+class Binding:
+    slot: int
+    value_type: str
+    mutable: bool
+
+
 @dataclass
 class Lowering:
     signatures: dict[str, tuple[int, Function]]
     function: Function | None
     operand_limit: int
     peak: int
-    bindings: dict[str, tuple[int, str]] = field(default_factory=dict)
+    bindings: dict[str, Binding] = field(default_factory=dict)
     calls: list[CallSite] = field(default_factory=list)
 
 
@@ -310,22 +347,29 @@ def push_type(stack, value_type, state, token):
 def lower_named(part, stack, state, top_level):
     token, name = part.token, part.name.text
     bindings = state.bindings
-    if token.text == "let":
+    if token.text in LOCAL_DECLARATIONS:
         if not top_level:
-            raise token.error("let is only allowed at the top level")
+            raise token.error(f"{token.text} is only allowed at the top level")
         if name in bindings:
             raise part.name.error(f"duplicate local {name!r}")
         if not stack:
-            raise token.error("let requires an operand")
+            raise token.error(f"{token.text} requires an operand")
         slot = len(bindings)
-        bindings[name] = (slot, stack.pop())
+        bindings[name] = Binding(slot, stack.pop(), mutable=token.text == "var")
         return Instruction(Op.STORE_LOCAL, slot)
-    if token.text == "get":
-        if name not in bindings:
+    if token.text in ("get", "set"):
+        binding = bindings.get(name)
+        if binding is None:
             raise part.name.error(f"undefined local {name!r}")
-        slot, value_type = bindings[name]
-        push_type(stack, value_type, state, token)
-        return Instruction(Op.LOAD_LOCAL, slot)
+        if token.text == "get":
+            push_type(stack, binding.value_type, state, token)
+            return Instruction(Op.LOAD_LOCAL, binding.slot)
+        if not binding.mutable:
+            raise part.name.error(f"cannot set immutable local {name!r}")
+        if stack[-1:] != [binding.value_type]:
+            raise token.error(f"set {name!r} requires an operand of type {binding.value_type}")
+        stack.pop()
+        return Instruction(Op.STORE_LOCAL, binding.slot)
 
     if name not in state.signatures:
         raise part.name.error(f"undefined function {name!r}")
@@ -358,6 +402,18 @@ def lower_block(body, stack, state, *, top_level=False):
             if stack != true_stack:
                 raise token.error("if and else must leave the same stack types")
             program.append(Branch(true_body, false_body))
+            continue
+
+        if isinstance(part, Loop):
+            condition_stack = stack.copy()
+            condition = lower_block(part.condition, condition_stack, state)
+            if condition_stack != stack + ["bool"]:
+                raise token.error("while condition must leave the incoming stack types followed by a bool")
+            body_stack = stack.copy()
+            loop_body = lower_block(part.body, body_stack, state)
+            if body_stack != stack:
+                raise token.error("while body must preserve the incoming stack types")
+            program.append(LoweredLoop(condition, loop_body))
             continue
 
         if isinstance(part, NamedOperation):
@@ -435,6 +491,7 @@ MACHINE_LOCAL = {
     Op.LOAD_LOCAL: bytes.fromhex("ff b5"),   # push qword ptr [rbp + disp32]
 }
 FRAME_PROLOGUE = bytes.fromhex("48 89 e5 48 81 ec")  # mov rbp, rsp; sub rsp, imm32
+POP_TEST_JUMP_IF_FALSE = bytes.fromhex("58 48 85 c0 0f 84")
 TRAP = bytes.fromhex("bf ff 00 00 00") + EXIT
 
 
@@ -453,12 +510,19 @@ def emit_block(program, code, traps, calls):
     for instruction in program:
         if isinstance(instruction, Branch):
             # Consume the condition and skip exactly one branch at runtime.
-            false_jump = jump_placeholder(code, bytes.fromhex("58 48 85 c0 0f 84"))
+            false_jump = jump_placeholder(code, POP_TEST_JUMP_IF_FALSE)
             emit_block(instruction.true_body, code, traps, calls)
             join_jump = jump_placeholder(code, b"\xe9")
             patch_jump(code, false_jump, len(code))
             emit_block(instruction.false_body, code, traps, calls)
             patch_jump(code, join_jump, len(code))
+        elif isinstance(instruction, LoweredLoop):
+            start = len(code)
+            emit_block(instruction.condition, code, traps, calls)
+            done = jump_placeholder(code, POP_TEST_JUMP_IF_FALSE)
+            emit_block(instruction.body, code, traps, calls)
+            patch_jump(code, jump_placeholder(code, b"\xe9"), start)
+            patch_jump(code, done, len(code))
         else:
             op = instruction.op
             if op is Op.PUSH_I64:

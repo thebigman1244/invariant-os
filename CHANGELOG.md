@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added mutable typed locals and stack-checked native loops to Invariant Language.
+
 - Added an opt-in typed volume with 32 KiB of file data, dual-generation recovery, and support in the native UEFI installer.
 - Extended the owner-authorized execution design to cover desktop launches, authenticated policy storage, and the trusted input and display path.
 

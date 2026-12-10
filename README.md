@@ -112,10 +112,11 @@ applications. Open two apps side by side using the
 ## Native programming language
 
 The host compiler supports status tasks with checked integer arithmetic,
-Boolean comparisons, typed branches, immutable locals, and typed functions.
-`let name` stores a value, `get name` pushes a copy with its type, and
-`call name` consumes the function's declared inputs and pushes one result.
-The compiler rejects recursive call cycles and checks total stack use.
+Boolean comparisons, typed branches, loops, and functions.
+`let name` declares an immutable local. `var name` declares a mutable
+local that `set name` can replace with a value of the same type.
+The compiler checks stack types across loop iterations and rejects recursive
+function calls. See the [language guide](independent/language/README.md).
 
 From `independent/`, compile a function call that returns 73 and put it
 on a console volume:

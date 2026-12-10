@@ -54,6 +54,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Ring-3 UDP grant | Profile 30 checks ownership, length and span rejection before I/O, single use, exact payload copy, and unchanged output on checksum or capacity failure |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Surface pointer focus | Profile 31 verifies owner-only clicks and local motion, release beyond the tile, focus clearing, clipped pointer pixels and fault cleanup, and no-VGA denial |
+| Native typed loops | Zero iterations, nested calls and state updates, timer containment, and a successful launch after timeout |
 | Installed desktop | App discovery, two independent windows, keyboard focus switching and cue pixels, pointer capture, launch quota, PID progression, live uptime, missing app, and headless exit |
 | Typed volume export | Launcher validation, byte-identical export, destination protection, and cold-reboot nested reads |
 
@@ -61,8 +62,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 83 host unit tests
-and 86 verification pass markers at code commit `fc7dc77`. The markers cover
+The [development tracker](development-state.json) records 89 host unit tests
+and 87 verification pass markers at code commit `9c2d3c2`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -81,7 +82,12 @@ the transcript as `linked-ivx1.txt`. The compiled local fixtures return
 byte comparison checked that old sources without locals emit identical IVX1.
 The typed function fixtures return 73, 50, and 255 through nested calls,
 reused functions, and an overflow path. Their transcript is
-`native-typed-functions.txt`.
+`native-typed-functions.txt`. The loop suite then runs a zero-iteration
+loop and a nested loop that calls typed functions. An endless loop reaches
+the guest task time limit and returns status 512. A subsequent task updates
+`bool` and `status` locals and exits successfully in the same session. The
+sequence is 73, 62, 512, and 41 in `native-typed-loops.txt`. Run the
+focused fixture with `python3 tests/loops_qemu.py`.
 
 The editor suite checks undo after append, replacement, and deletion. A
 failed line command and a rejected empty-file save preserve the pending
