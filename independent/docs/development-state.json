@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "47626364df5747ef18b81c7802d325382f497aae",
+  "latest_verified_code_commit": "376b0dfca642edd98c087606449af1c770def33c",
   "status": "in_development",
-  "current_milestone": "full V5 source input and nine private data pages",
+  "current_milestone": "16 KiB V5 native editing and save-to-assembly workflow",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -173,7 +173,11 @@
     "separate warm and read-only cold QEMU sessions verify exact machine bytes for 78 extracted original boot, installer and console string declarations",
     "guest IVX2 source input and output both reach 16384 bytes on V5 without changing IVX1 and IVXO's 2048-byte source ceiling",
     "the guest reads directives at three source page seams and a significant final token at EOF, then emits the exact same IVX2 as Clang and the hosted assembler",
-    "QEMU tests zeroing, NX, and page-count admission for nine private data pages, plus exact V4 compatibility and cold V5 execution"
+    "QEMU tests zeroing, NX, and page-count admission for nine private data pages, plus exact V4 compatibility and cold V5 execution",
+    "the built-in editor can open, change, undo, and atomically save an exact 16384-byte source on V5 using ten private data pages",
+    "the V5 installed-disk test preserves tabs and a CRLF seam, saves a separate empty file, and assembles and cold-runs the saved source",
+    "a full V5 volume rejects a valid 16384-byte save while preserving the editor's buffer and undo snapshot and leaving the committed disk byte-identical",
+    "the downloadable V5 editor fixture runs in the graphical console with PS/2 Tab and Backspace and reproducible cold execution"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -278,8 +282,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "d8d67bcd150015d51b2d7b6964ec8d8c7ab05202e5edcb4bb830469f4855dc06",
-      "KERNEL.BIN": "86568c554de6a593f9821ffe2e9e3d064942f3cd1b0ac4b72ea7d9be14590468",
-      "invariant-os.img": "92ed1febff50d9ba93ee4b8aa2a0177dcdeea5156db25ab69104af726ab21bd8"
+      "KERNEL.BIN": "5761457e98f0326c74891878209c453325a05624db9c2d5cb7c00175af0dddb6",
+      "invariant-os.img": "1260d36bfb4161f614b33ea5e37095905d89268372753308b62ac2f70389af8b"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.56,
@@ -330,7 +334,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 114,
+    "integrated_pass_markers": 115,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -641,7 +645,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "95ebb9306cb8a657712cc8a8eef0b7aeeba579047ebc29f3b4df8284f97aae80",
+      "installed_image_sha256": "b05b28223aeda9ef54461ff2c339c245c272f1b061670de5229f6931bde31945",
       "framebuffer_pixels": [
         1280,
         800
@@ -1164,6 +1168,28 @@
       "transcript": "native-assembler-strings.txt",
       "original_source_transcript": "original-console-boot-strings.txt",
       "suite_marker": "native string directives match Clang and the hosted assembler, execute console string reads, and preserve the committed image on malformed input."
+    },
+    "qemu_native_editor_v5": {
+      "editable_document_bytes": 16384,
+      "editor_data_pages": 10,
+      "maximum_ivx2_application_data_pages": 9,
+      "compiled_executable_bytes": 16384,
+      "source_sha256": "d4f0af287be5ae7da010c6267d4dc87be466fee09f0eb8bd5ce64c0a25482a8b",
+      "compiled_executable_sha256": "cd53ac5f7171c411a59b2ad17490902797258bd2c6d6378403913e3967670c2c",
+      "seed_volume_sha256": "64811073abee30df56af1960f980d5452de1f734b590bec21565a05e0d910858",
+      "cold_boot_exit_status": 73,
+      "exported_generation": 4,
+      "full_volume_save_preserves_buffer_undo_and_disk": true,
+      "framebuffer_dimensions": [
+        1280,
+        800
+      ],
+      "measured_text_contrast_ratio": 14.34,
+      "transcript": "v5-native-editor.txt",
+      "bundle_transcript": "v5-native-editor-bundle.txt",
+      "full_volume_transcript": "v5-native-editor-full-volume.txt",
+      "framebuffer_capture": "v5-native-editor-screen.png",
+      "suite_marker": "V5 native editor saves and reopens exact 16 KiB with CRLF and tabs, preserves undo, saves an empty file, and assembles runnable output"
     }
   },
   "work_directory": "independent",
