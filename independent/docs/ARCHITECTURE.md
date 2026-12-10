@@ -71,8 +71,9 @@ image spanning up to two pages. IVX1 retains its single code page. A development
 policy and its future authentication requirements are described in
 [owner-authorized execution](OWNER-AUTHORIZED-EXECUTION.md).
 
-The [Invariant Language compiler](../language/README.md) runs under host
-Python. It produces IVX1 for tasks with checked integer arithmetic,
+The [Invariant Language compiler](../language/README.md) runs as a native
+IVX2 tool in the guest and has a Python implementation on the host.
+Both produce IVX1 for tasks with checked integer arithmetic,
 typed branches and loops, and mutable or immutable local bindings.
 Locals and operands share one private stack page. Typed functions
 declare their inputs and one result. The compiler rejects recursive call
