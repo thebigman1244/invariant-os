@@ -58,6 +58,24 @@ write a prebuilt image to a marked target. Future enforcing installs must
 also authenticate provisioning artifacts before enrolling owner keys or
 initializing policy.
 
+### Build and boot artifact handoff
+
+A guest tool may eventually produce the bootloader or kernel through an
+ordinary output grant. Keep those bytes as build artifacts until the
+system-update authority approves a release. For a loader built as raw
+machine code and then wrapped as a UEFI executable, record the input,
+toolchain, and final executable digests. Authenticate the final boot
+artifacts after wrapping and image assembly. The loader must separately
+authenticate the kernel bytes it transfers control to. Package approval keys
+for ordinary applications carry no authority to update the boot chain.
+
+The current installed image and writable volume export are development
+workflows. An enforcing installer must establish and persist the
+installation's trust anchors before it enables policy. An enforcing updater
+must preserve the last bootable authorized system until the replacement and
+its policy state are ready to commit. Test interrupted installation and
+update in disposable virtual firmware with an independent writable target.
+
 ## Built-in catalog and roles
 
 Executable IDs are stable internal slots across builds. A profile that
@@ -246,6 +264,21 @@ replace the file through the same scoped write path and verify rejection
 through both console and desktop. Failed admission must leave no child,
 new handles, or display resources. Include a cold boot for durable policy
 and a simultaneous launch test for single-use grants once those exist.
+
+## Verification before an enforcing profile
+
+| Outcome | Required evidence |
+| --- | --- |
+| Every launch route enforces policy | Use the same candidate through startup service, console with and without scoped handles, and desktop. Check that each denied attempt leaves no runnable task or new grants and that a later valid launch can reuse the resources. Audit boot and embedded routes separately. |
+| Approval identifies the complete artifact | Change a byte on each executable page, then change a dependency or capability declaration. Exercise an identically named replacement and an approval imported from another install. Each must fail before publication. |
+| Strict approval authorizes one attempt | Try approved software without a current grant. Submit two requests using one valid decision and observe at most one child. Exercise expiry, owner logout, revocation, and reboot with a stale decision. |
+| Verified boot establishes policy integrity | In disposable virtual firmware, separately replace the loader, kernel, or durable policy. Boot must reject unauthorized state. Interrupt an update and verify the last authorized release remains recoverable without lowering the rollback floor. |
+| Isolation still applies to approved code | Run two approved instances with distinct grants. Check denied cross-instance access, reclamation on exit and denial, and persistence of only explicitly granted data. |
+
+Record the image profile, test firmware, expected decision, and observed
+resource state. The existing volume-deny profile exercises admission and
+cleanup where covered by current fixtures. The enforcing-profile results in
+this table are future verification requirements.
 
 ## Implementation sequence and verification gates
 

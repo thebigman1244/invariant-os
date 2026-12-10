@@ -99,11 +99,12 @@ and carries configuration constants across their boundaries. The optional
 guest tool also supports nested conditions, logical profile definitions,
 and bounded instruction macros. The original UEFI `checked_call` macro and
 standalone indirect calls assemble and run against a simulated method table.
-Building the full boot and kernel sources still requires alignment, more
-macro and repetition forms, extra operand forms, and privileged instructions.
-Several individual system sources
-exceed 16 KiB, so building them in the guest also requires larger or
-streamed inputs, or smaller translation units.
+The assembler can align standalone images and emit the original UEFI GUID
+and kernel catalog padding. Building the complete loader still requires
+headerless output, more constants, and additional instruction forms.
+The full kernel also needs more macro and repetition forms. Several source
+files exceed 16 KiB, so the guest toolchain needs larger or streamed inputs,
+or smaller translation units.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4
@@ -122,7 +123,10 @@ read-execute and keep the writable stack and data non-executable. Keep
 every new route and mapping in the architecture inventory. Before enabling owner approval, establish
 authenticated artifact identity, durable policy with rollback protection,
 and verified boot. Invariant Authority will also need a protected input
-and display path.
+and display path. Record guest-built loader bytes and the wrapped boot
+executable separately as the native toolchain advances. An enforcing
+installation must authenticate the final release through its system-update
+authority and verify the separately loaded kernel.
 
 Verify that every scoped launch form reaches the same kernel decision and
 releases its file handles after denial. As new execution routes are added,

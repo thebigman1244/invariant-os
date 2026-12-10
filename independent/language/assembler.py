@@ -98,6 +98,12 @@ BYTE_GROUPS = frozenset((0x80, 0xc0, 0xc6, 0xd0, 0xd2, 0xf6, 0xfe))
 WORD_GROUPS = RM_GROUP_SUFFIX_BYTES.keys() - BYTE_GROUPS
 MEMORY_WIDTHS = {"byte": 8, "word": 16, "dword": 32, "qword": 64}
 DATA_WIDTHS = {".byte": 1, ".word": 2, ".short": 2, ".long": 4, ".quad": 8}
+ALIGNMENT_DIRECTIVES = {".p2align", ".balign"}
+ALIGNMENT_LIMIT = 4096
+ALIGNMENT_NOP = tuple(bytes.fromhex(encoded) for encoded in (
+    "", "90", "6690", "0f1f00", "0f1f4000", "0f1f440000", "660f1f440000", "0f1f8000000000",
+    "0f1f840000000000", "660f1f840000000000", "662e0f1f840000000000",
+))
 MEMORY_OPS = {"mov": (0x89, 0x8b), "cmp": (0x39, 0x3b), "lea": (None, 0x8d)}
 STACK_OPS = {"push": 0x50, "pop": 0x58}
 UNARY_OPS = {"inc": 0, "dec": 1}
@@ -807,6 +813,41 @@ def emit_data(op, operands, code, constants, deltas, line):
         code.extend(value.to_bytes(width, "little", signed=value < 0))
 
 
+def alignment_padding(op, operands, constants, offset, image_limit):
+    if (not 1 <= len(operands) <= 3 or not operands[0]
+            or (len(operands) > 1 and not operands[-1])):
+        raise AssemblyError(f"{op} expects alignment and optional fill and maximum skip")
+    values = [None, 0x90, None]
+    for index, operand in enumerate(operands):
+        if operand:
+            value, cursor = constant_expression(operand, constants)
+            if cursor != len(operand):
+                raise AssemblyError("invalid alignment expression")
+            values[index] = value
+    alignment, fill, maximum = values
+    if op == ".p2align":
+        if not 0 <= alignment < ALIGNMENT_LIMIT.bit_length():
+            raise AssemblyError("alignment exponent must be between 0 and 12")
+        alignment = 1 << alignment
+    elif alignment == 0:
+        alignment = 1
+    if not 1 <= alignment <= ALIGNMENT_LIMIT or alignment & (alignment - 1):
+        raise AssemblyError("byte alignment must be a power of two from 1 to 4096")
+    if not 0 <= fill <= 255:
+        raise AssemblyError("alignment fill must fit an unsigned byte")
+    if maximum is not None and maximum < 1:
+        raise AssemblyError("maximum alignment skip must be positive")
+    count = -offset % alignment
+    if maximum is not None and count > maximum:
+        return b""
+    if count > image_limit - offset:
+        raise AssemblyError(f"{op} exceeds the {image_limit}-byte image limit")
+    if fill != 0x90:
+        return bytes((fill,)) * count
+    full, tail = divmod(count, len(ALIGNMENT_NOP) - 1)
+    return ALIGNMENT_NOP[-1] * full + ALIGNMENT_NOP[tail]
+
+
 def emit_memory(code, fixups, line, encoding, label, payload=b""):
     if label is None:
         code.extend(encoding)
@@ -1103,6 +1144,11 @@ def _assemble(source, relocatable, include_file, include_pack):
             operands = [part.strip() for part in arguments.split(",")] if arguments else []
             if op == ".equ":
                 define_constant(operands, constants)
+            elif op in ALIGNMENT_DIRECTIVES:
+                if relocatable:
+                    raise AssemblyError(f"{op} requires a standalone executable")
+                fields = [part.strip(" \t") for part in arguments.split(",")] if arguments else []
+                code.extend(alignment_padding(op, fields, constants, header_size + len(code), image_limit))
             elif op == ".zero":
                 if relocatable:
                     raise AssemblyError(".zero requires a standalone executable")

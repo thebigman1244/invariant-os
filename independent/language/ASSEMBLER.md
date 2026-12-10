@@ -440,6 +440,25 @@ Boot it with a fresh export path, enter `grant /notes`, and run
 `run /notes/boot-macro.ivx` for status 73. The example uses the original
 UEFI `checked_call` macro with simulated method tables in guest memory.
 
+### Standalone image alignment
+
+The hosted assembler and the guest tool built with `--with-include` support
+`.p2align exponent[, fill[, max_skip]]` and `.balign bytes[, fill[, max_skip]]`
+in IVX1 and IVX2. Offsets include the executable header. The exponent can
+be 0–12, and the byte alignment can be a power of two through 4096. A zero
+byte alignment leaves the offset unchanged.
+
+The optional fill is an unsigned byte. Omitted fill and `0x90` use x86 NOP
+sequences. A positive maximum skip suppresses padding when the required
+bytes exceed it. Use `,, max_skip` to keep the default fill. Operands may
+use earlier constants and arithmetic. Padding shares the executable's
+output budget.
+
+The bundle's `build/examples/native-assembler-alignment-seed.raw` contains
+the original boot-table directives. Boot with a fresh export path, enter
+`grant /notes`, then run `run assembler.ivx alignment.asm /notes/aligned.ivx`
+and `run /notes/aligned.ivx` for status 73.
+
 ### Memory operands
 
 Write a 64-bit base register in brackets. You can add a 64-bit index
