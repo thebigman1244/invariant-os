@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "a4792f49d4d3d5573fced7fe647bc257b5ff9549",
+  "latest_verified_code_commit": "47626364df5747ef18b81c7802d325382f497aae",
   "status": "in_development",
-  "current_milestone": "quoted ASCII data and native console string reads",
+  "current_milestone": "full V5 source input and nine private data pages",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -170,7 +170,10 @@
     "QEMU exercises all eight table rows, mixed forward and backward offsets, width bounds, and rejection without publication before a successful cold boot",
     "both standalone assemblers support quoted ASCII lists, known escapes and per-string termination while preserving literal comment punctuation",
     "QEMU assembles and checks original console strings from a 1455-byte source in an exact 514-byte IVX2 matching Clang and the hosted assembler",
-    "separate warm and read-only cold QEMU sessions verify exact machine bytes for 78 extracted original boot, installer and console string declarations"
+    "separate warm and read-only cold QEMU sessions verify exact machine bytes for 78 extracted original boot, installer and console string declarations",
+    "guest IVX2 source input and output both reach 16384 bytes on V5 without changing IVX1 and IVXO's 2048-byte source ceiling",
+    "the guest reads directives at three source page seams and a significant final token at EOF, then emits the exact same IVX2 as Clang and the hosted assembler",
+    "QEMU tests zeroing, NX, and page-count admission for nine private data pages, plus exact V4 compatibility and cold V5 execution"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -275,8 +278,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "d8d67bcd150015d51b2d7b6964ec8d8c7ab05202e5edcb4bb830469f4855dc06",
-      "KERNEL.BIN": "6568555d78e85343dd8c90333bc56ee7d2637c8ffcf1025db2073338bd1ac706",
-      "invariant-os.img": "ac7fddfe8f9ca177dcb0544d9cc121a83590c324f7c5c86435d35e70b8ce4ad0"
+      "KERNEL.BIN": "86568c554de6a593f9821ffe2e9e3d064942f3cd1b0ac4b72ea7d9be14590468",
+      "invariant-os.img": "92ed1febff50d9ba93ee4b8aa2a0177dcdeea5156db25ab69104af726ab21bd8"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.56,
@@ -638,7 +641,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "ae15323a4b0ea58ec5ad45091a72226fbe7564d63e0a848884399bcc2a96a4a9",
+      "installed_image_sha256": "95ebb9306cb8a657712cc8a8eef0b7aeeba579047ebc29f3b4df8284f97aae80",
       "framebuffer_pixels": [
         1280,
         800
@@ -803,10 +806,10 @@
       "ready_to_run_volume_transcript": "native-assembler-example.txt",
       "instruction_form_transcript": "native-assembler-forms.txt",
       "suite_marker": "native assembly matches hosted IVX1 bytes, preserves output on errors, and runs after cold boot",
-      "ordinary_boot_artifacts_match_previous_checkpoint": true,
-      "native_tool_ivx2_bytes": 8074,
-      "native_tool_ivx2_sha256": "53b61b12441b11923e4611e21f304c91c7cf6c7cc6c6bfeb0f9971b68738ed41",
-      "native_tool_data_pages": 7
+      "ordinary_boot_artifacts_match_previous_checkpoint": false,
+      "native_tool_ivx2_bytes": 8053,
+      "native_tool_ivx2_sha256": "6da67856fdd133415b2f0e4c12c605cc44a5c754652a518b166c9146028057d5",
+      "native_tool_data_pages": 9
     },
     "qemu_native_linker": {
       "native_tool_ivx1_bytes": 3501,
@@ -851,17 +854,17 @@
       "native_tool_data_pages": 5
     },
     "qemu_ivx2_data_pages": {
-      "maximum_volume_data_pages": 7,
+      "maximum_volume_data_pages": 9,
       "verified_requested_counts": [
         2,
         3,
-        7
+        9
       ],
       "legacy_data_pages": 1,
       "transcript": "task-data-v2.txt",
       "desktop_transcript": "desktop-ivx2.txt",
       "build_denial_transcript": "native-compiler-denied.txt",
-      "suite_marker": "IVX2 header admission, seven private zeroed NX data pages, unchanged file rights, and IVX1 page boundary"
+      "suite_marker": "IVX2 header admission, nine private zeroed NX data pages, unchanged file rights, and IVX1 page boundary"
     },
     "qemu_wide_volume": {
       "maximum_v4_file_bytes": 8192,
@@ -1108,15 +1111,21 @@
       "suite_marker": "V5 copies exact 16 KiB binary files, runs four-page IVX2, installs, and recovers from corruption"
     },
     "qemu_native_assembler_v5": {
-      "maximum_guest_source_bytes": 8192,
+      "maximum_guest_source_bytes": 16384,
       "maximum_guest_image_bytes": 16384,
       "verified_entry_offset": 12288,
       "verified_native_exit_status": 73,
-      "guest_output_sha256": "afba14903a6d7c323db4ae26c99a84a9c52bf3feb7af289cca166e36414dccdd",
-      "seed_volume_sha256": "ecf25b063afd20d1be2a5e5d7529c8f32043b9199f542e393fead077316bccca",
+      "guest_output_sha256": "f84327e47eb9c1608db5a9d23fd591946e8c187fe2da76910ad2c966a5f46d6b",
+      "seed_volume_sha256": "65b9109dc185a90f0d48481de35db9561f6f981aca513b12432152f10e36db98",
       "transcript": "native-assembler-v5.txt",
       "deny_transcript": "native-assembler-v5-denied.txt",
-      "suite_marker": "guest assembly publishes an exact 16 KiB IVX2 on V5, preserves output on overflow, and runs from page four after cold boot"
+      "suite_marker": "guest assembly consumes an exact 16 KiB source and matches Clang and hosted output, preserves the 16 KiB IVX2 on rejection, and runs after cold boot",
+      "source_page_seams": 3,
+      "last_source_token_has_no_newline": true,
+      "whole_image_matches_clang": true,
+      "dense_source_instructions": 1390,
+      "dense_clang_matched_output_bytes": 13585,
+      "dense_source_transcript": "native-assembler-dense-source.txt"
     },
     "qemu_v5_sliced_output": {
       "syscall": 43,
