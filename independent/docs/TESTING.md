@@ -39,6 +39,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | State rename and remove | Read-only and protected-name denial, existing destination preservation, authorized rename and removal, and committed state after reboot |
 | Typed directory volume | Latest valid generation, fallback from invalid typed metadata, duplicate-generation rejection, legacy root-file visibility, empty file EOF, and denied writes |
 | Multi-sector typed files | Full read and launch, scoped copy, replace, rename and remove, contiguous capacity, cold boot, and fallback from invalid extents |
+| Expanded V4 volume | Full 64-sector data budget, detached and installed export, native installation, and upper-sector corruption fallback |
 | Typed paths | Root and nested directory listings, absolute reads, read-only editor open, malformed path errors, and paths beyond the legacy flat-name limit |
 | Typed directory creation | Root and nested creation, missing or non-directory parent, sibling collisions, read-only denial, export and cold reboot, and interruption without export |
 | Volume export | Console writes and editor saves survive a fresh read-only guest boot. The test also checks read-only denial, interruption without publication, and destination collisions. |
@@ -60,8 +61,8 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 
 ## Verified checkpoint
 
-The [development tracker](development-state.json) records 82 host unit tests
-and 85 verification pass markers at code commit `9a0b091`. The markers cover
+The [development tracker](development-state.json) records 83 host unit tests
+and 86 verification pass markers at code commit `fc7dc77`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -178,6 +179,14 @@ CRC falls back to the previous valid
 generation. Evidence includes `large-typed-volume.txt` and
 `large-typed-volume.raw`. A separate QEMU probe confirmed that
 `--deny-volume-exec` rejects the full 4,096-byte IVX1 before execution.
+
+The expanded-volume fixture fills all 64 V4 data sectors, launches
+an IVX1 stored above logical sector 32, and exports a detached
+volume. It provisions the result with `native_install.py` and compares
+the installed disk with the host reference. Later sessions check an
+installed save, cold-boot persistence, and fallback after damaging an
+upper-sector CRC or a logical file CRC in the newer slot. Evidence includes `expanded-volume.txt`,
+`expanded-volume-full.raw`, and `expanded-volume-saved.raw`.
 
 Profile 32 admits a cataloged init and rejects shortened, shifted, or
 wrong-slot images. It also rejects absent and unknown slots, and verifies

@@ -4,8 +4,9 @@ The guest mounts a root volume from the disposable secondary
 Virtio block disk. The primary GPT/FAT32 UEFI image serves the bootloader.
 Every volume sector is 512 bytes. This document covers the flat formats.
 The guest also mounts [typed directory volumes](DIRECTORY-VOLUME.md).
-Format 3 adds absolute file paths, typed directory enumeration, and
-directory creation and scoped regular-file writes on a writable volume.
+Typed volumes add absolute file paths, directory enumeration, directory
+creation, and scoped regular-file writes. V3 and V4 share the same syscall
+interface.
 
 | Sector | Format |
 | --- | --- |
@@ -35,14 +36,14 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 9, read byte | RDI handle, RSI offset | Byte, or a negative error |
 | 10, open bootstrap object | RDI object ID 1 for `hello.txt` | Opaque handle, or a negative error |
 | 11, close | RDI handle | Zero, or a negative error |
-| 12, open file path | RDI path pointer, RSI byte count. Use 1–31 bytes for a flat name or up to 256 bytes for a format-3 absolute path. | Owned read handle, or a negative error |
+| 12, open file path | RDI path pointer, RSI byte count. Use 1–31 bytes for a flat name or up to 256 bytes for a typed absolute path. | Owned read handle, or a negative error |
 | 13, bulk read | RDI handle, RSI offset, RDX output pointer, R10 capacity | Bytes copied through EOF, or a negative error |
 | 14, root entry | RDI zero-based index, RSI writable buffer for a 32-byte name | One for an entry, zero at end, or a negative error |
 | 15, launch | RDI executable file handle | Child PID or a negative error. The console uses PID 5. The desktop assigns consecutive PIDs starting at 5 and returns `-28` when both launch slots are reserved. The volume-deny build returns `-13` for a readable executable snapshot. |
 | 16, open for replacement | RDI name or path pointer, RSI byte count | Write-only handle for an allowed flat state file or a direct regular-file child of the selected typed directory, or a negative error |
 | 17, replace | RDI write handle, RSI source pointer, RDX byte count from 1 to 512 on flat volumes or 0 to 4,096 on typed volumes | Bytes committed, or a negative error |
 | 18, create state file | RDI source pointer, RSI byte count from 1 to 512 | Bytes committed to a new `state.txt`, or a negative error |
-| 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for read-only format 2, 3 for writable format 2, 4 for read-only format 3, or 5 for format 3 with directory creation and scoped regular-file writes enabled. Other callers receive a negative error. |
+| 22, console volume status | None | Console init receives 0 for no mounted root, 1 for format 1, 2 for read-only format 2, 3 for writable format 2, 4 for a read-only typed volume, or 5 for a typed volume with directory creation and scoped regular-file writes enabled. Other callers receive a negative error. |
 | 23, launch console editor | RDI path pointer, RSI byte count, as in syscall 12 | Child PID for console init to wait on, or a negative error |
 | 24, rename file | RDI source name or path pointer, RSI source byte count, RDX destination name or path pointer, R10 destination byte count | Zero or a negative error |
 | 25, remove file | RDI name or path pointer, RSI byte count | Zero or a negative error |
@@ -65,20 +66,20 @@ the optional replacement handle for its selected file.
 
 On format 2, `cp <source> state.txt` reads the source before passing its
 exact byte count to syscall 18. The destination remains fixed and must be
-absent. On format 3, `cp` passes the owned read handle to syscall 30.
+absent. On a typed volume, `cp` passes the owned read handle to syscall 30.
 Console init can copy any readable typed regular file to a new canonical
 path directly under the selected writable directory.
 The commit allocates a distinct object ID and preserves the source bytes.
 Empty copies have no data extent. Typed replacement and copy return `-28`
 when no contiguous run can hold the data.
 
-Syscall 12 keeps flat filenames scoped to regular root files. On format 3,
+Syscall 12 keeps flat filenames scoped to regular root files. On a typed volume,
 a leading slash selects the typed resolver. It returns -2 for a missing
 component, -20 for a regular file used as an intermediate directory, -21
 for a directory as the final target, -22 for an invalid absolute path, and
 -14 for an unreadable user path buffer.
 
-Syscall 26 enumerates the immediate children of a format-3 directory in
+Syscall 26 enumerates the immediate children of a typed directory in
 record order. For an entry, it copies a 32-byte NUL-padded name followed by
 a type byte (1 for directory and 2 for regular file). It returns -2 for an
 unmounted volume or missing component, -20 for a regular file as an
@@ -143,17 +144,17 @@ files to obtain handles for the current directory.
 
 Rename and removal require init authority and a writable generation volume.
 Format 2 confines both names to `state.txt` and `state-backup.txt`. On
-format 3, console init supplies canonical absolute paths and can rename
+a typed volume, console init supplies canonical absolute paths and can rename
 or remove direct regular-file children of the writable directory. A
 rename must keep both paths within that directory.
 
 Rename rejects an existing destination and preserves the source file's
-contents. On format 3 it also preserves the object ID, parent ID, and
+contents. On a typed volume it also preserves the object ID, parent ID, and
 extent. Removal compacts the directory and zeros any released data sector
-in the new generation. On format 3, the object-ID high-water mark stays
+in the new generation. On a typed volume, the object-ID high-water mark stays
 the same. The previous generation can retain the removed file.
 
-Syscall 27 is reserved for console init on writable, flush-capable format-3
+Syscall 27 is reserved for console init on writable, flush-capable typed
 volumes. It accepts a canonical absolute path other than `/`. The parent
 must exist and be a directory. An existing sibling of either type produces
 `-17`, a missing parent or unmounted root produces `-2`, and a file in the
@@ -164,10 +165,10 @@ Unauthorized callers receive `-13`. Commit or generation exhaustion errors
 return `-5`.
 
 Ordinary QEMU attachments are read-only. The [console export workflow](../README.md#save-console-changes)
-attaches a writable temporary copy of a format-2 or format-3 generation volume.
+attaches a writable temporary copy of a V2, V3, or V4 generation volume.
 The launcher checks the slot footer, payload checksums, and inner volume
-before selecting a valid generation. Format 3 uses the typed decoder,
-and a writable typed guest can create directories. After a clean exit, the launcher
+before selecting a valid generation. V3 and V4 use the typed decoder.
+Console init can create directories on a writable typed volume. After a clean exit, the launcher
 checks the result again, enforces format preservation, and publishes to a new
 destination while preserving the source. It permits the same generation only
 for a byte-identical copy. The checks reopen exports in a fresh read-only VM.

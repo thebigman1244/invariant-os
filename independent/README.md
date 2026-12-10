@@ -149,6 +149,20 @@ listed directory back to a command. Bare `ls` and `cat hello.txt` still address
 regular files at the root. Ordinary attachments are read-only. See the
 [typed volume spec](docs/DIRECTORY-VOLUME.md).
 
+`--tree` creates a V3 volume by default. To opt into V4, add `--expanded`.
+V4 provides 32 KiB of shared file data across up to eight records, including
+directories. Each regular file can hold up to 4,096 bytes. Existing V1–V3
+volumes remain supported.
+
+```sh
+python3 tools/mkvolume.py build/expanded.raw --tree build/tree --expanded
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/expanded.raw
+```
+
+Use `--export-volume build/expanded-copy.raw` with this last command for
+a writable private copy and export. A clean exit preserves the V4 layout and
+publishes to the new destination.
+
 ### Create a directory on a typed volume
 
 Start a writable private copy of the typed volume created above. Choose a
@@ -169,9 +183,9 @@ its current writable directory on a writable typed copy. The default is
 `/notes`. For example, enter `mv /notes/draft.txt /notes/revised.txt` to rename
 when the destination is absent. Enter `rm /notes/revised.txt` to remove it.
 This scope excludes directories and files in nested folders. Typed
-regular files can use up to eight contiguous sectors within the shared
-4,096-byte data area. `cat` streams supported text beyond the first
-sector. The `write` command is limited by the console's command-line
+regular files can each use up to eight contiguous sectors. The shared
+data area contains eight sectors in V3 or 64 in V4. `cat` streams
+supported text beyond the first sector. The `write` command is limited by the console's command-line
 length. The editor opens and saves typed text files up to 4,096 bytes.
 A save still needs enough contiguous space in the volume. If it fails,
 the editor keeps the text available to print, undo, or discard.
