@@ -15,9 +15,20 @@
 .equ SURFACE_EDGE_VISIBLE, 16
 .equ SURFACE_MARGIN, 16
 .equ SURFACE_TILE_STEP, 48
+.if INVARIANT_DESKTOP
+.equ SURFACE_SCALE_SHIFT, 2
+.equ SURFACE_DESKTOP_X, 24
+.equ SURFACE_APP_X, 176
+.equ SURFACE_DESKTOP_Y, 24
+.equ SURFACE_MIN_WIDTH, SURFACE_APP_X + (SURFACE_LIMIT << SURFACE_SCALE_SHIFT)
+.equ SURFACE_MIN_HEIGHT, SURFACE_DESKTOP_Y + (SURFACE_LIMIT << SURFACE_SCALE_SHIFT)
+.equ SURFACE_BACKGROUND, 0x0017202b
+.else
+.equ SURFACE_SCALE_SHIFT, 0
 .equ SURFACE_MIN_WIDTH, SURFACE_MARGIN + 2 * SURFACE_TILE_STEP + SURFACE_LIMIT + SURFACE_EDGE_VISIBLE
 .equ SURFACE_MIN_HEIGHT, SURFACE_MARGIN + SURFACE_LIMIT + SURFACE_EDGE_VISIBLE
 .equ SURFACE_BACKGROUND, 0x00101922
+.endif
 .if SURFACE_SCENE_ACTIVE + 8 > TASKS_BASE
 .error "surface scene state exceeds the space below task state"
 .endif
@@ -28,8 +39,8 @@
 .error "maximum surface must fit exactly one frame"
 .endif
 
-# The test scene is an opaque surface-only display. The normal framebuffer
-# console and its pointer keep their own rendering path.
+# The desktop owns this framebuffer until shutdown. Where no desktop is
+# built, the boot profiles use an independent scene for exercising surfaces.
 surface_scene_init:
     mov byte ptr [rbx + SURFACE_SCENE_ACTIVE], 0
     cmp qword ptr [rbx + FB_VIRTUAL_ADDRESS], 0
@@ -65,6 +76,10 @@ surface_scene_init:
 surface_create:
     cmp byte ptr [rbx + SURFACE_SCENE_ACTIVE], 1
     jne .Lsurface_unavailable
+.if INVARIANT_DESKTOP
+    cmp byte ptr [r13 + TASK_DISPLAY_GRANTED], 1
+    jne .Lsurface_call_denied
+.endif
     lea rax, [rdi - 1]
     cmp rax, SURFACE_LIMIT - 1
     ja .Lsurface_bounds
@@ -107,6 +122,13 @@ surface_create:
     mov [rbp + SURFACE_HANDLE], r15
     mov [rbx + SURFACE_SEQUENCE], r15
 
+.if INVARIANT_DESKTOP
+    mov eax, SURFACE_DESKTOP_X
+    mov edx, SURFACE_APP_X
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_DESKTOP
+    cmovne eax, edx
+    mov edx, SURFACE_DESKTOP_Y
+.else
     # Three fixed top tiles and one edge tile, clipped by the renderer.
     lea rdx, [rbx + SURFACE_TABLE]
     mov rax, rbp
@@ -128,6 +150,7 @@ surface_create:
     mov edx, [r12 + CTX_FB_HEIGHT]
     sub edx, SURFACE_EDGE_VISIBLE
 .Lsurface_store_tile:
+.endif
     mov [rbp + SURFACE_X], eax
     mov [rbp + SURFACE_Y], edx
     mov dword ptr [rbp + SURFACE_VISIBLE], 0
@@ -217,6 +240,12 @@ surface_present:
     test rax, rax
     jz .Lsurface_call_denied
     mov rdi, rax
+.if INVARIANT_DESKTOP
+    cmp dword ptr [rdi + SURFACE_VISIBLE], 0
+    jne .Lsurface_present_visible
+    call surface_change_focus
+.Lsurface_present_visible:
+.endif
     mov dword ptr [rdi + SURFACE_VISIBLE], 1
     mov esi, 1
     call surface_render_tile
@@ -271,10 +300,19 @@ surface_destroy:
     sub rsp, 8
     mov rbp, rdi
     mov r15, [rdi + SURFACE_FRAME]
-.if INVARIANT_TEST == 31
+.if INVARIANT_SURFACE_INPUT
     cmp [rbx + SURFACE_INPUT_FOCUS], rdi
     jne .Lsurface_destroy_unfocused
     xor edi, edi
+.if INVARIANT_DESKTOP
+    # The launcher creates the first surface before it can start an app.
+    lea rax, [rbx + SURFACE_TABLE]
+    cmp rax, rbp
+    je .Lsurface_restore_focus
+    cmp dword ptr [rax + SURFACE_VISIBLE], 1
+    cmove rdi, rax
+.Lsurface_restore_focus:
+.endif
     call surface_change_focus
     mov rdi, rbp
 .Lsurface_destroy_unfocused:
@@ -303,7 +341,7 @@ surface_render_tile:
     push r13
     push r14
     push r15
-.if INVARIANT_TEST == 31
+.if INVARIANT_SURFACE_INPUT
     sub rsp, 16
     mov [rsp], rdi
     mov [rsp + 8], esi
@@ -323,10 +361,12 @@ surface_render_tile:
     sub ebp, edx
     jbe .Lsurface_render_done
     mov ecx, [r11 + SURFACE_WIDTH]
+    lea r15, [rcx * 4]
+    shl ecx, SURFACE_SCALE_SHIFT
     cmp r8d, ecx
     cmova r8d, ecx
-    lea r15, [rcx * 4]
     mov ecx, [r11 + SURFACE_HEIGHT]
+    shl ecx, SURFACE_SCALE_SHIFT
     cmp ebp, ecx
     cmova ebp, ecx
     mov r14d, [r12 + CTX_FB_STRIDE]
@@ -351,8 +391,10 @@ surface_render_tile:
     bswap eax
     shr eax, 8
 .Lsurface_render_store:
+    .rept (1 << SURFACE_SCALE_SHIFT)
     stosd
-    dec ecx
+    .endr
+    sub ecx, 1 << SURFACE_SCALE_SHIFT
     jnz .Lsurface_render_pixel
     jmp .Lsurface_render_next
 .Lsurface_render_background:
@@ -365,12 +407,18 @@ surface_render_tile:
     rep stosd
 .Lsurface_render_next:
     add rbx, r14
-    add r13, r15
     dec ebp
+.if INVARIANT_DESKTOP
+    # Desktop geometry is fully on screen, so each source row has four copies.
+    test ebp, (1 << SURFACE_SCALE_SHIFT) - 1
+    jnz .Lsurface_render_row
+.endif
+    add r13, r15
+    test ebp, ebp
     jnz .Lsurface_render_row
     sfence
 .Lsurface_render_done:
-.if INVARIANT_TEST == 31
+.if INVARIANT_SURFACE_INPUT
     call console_pointer_repaint
 .endif
     pop r15

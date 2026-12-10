@@ -45,7 +45,8 @@
 .equ TASK_NET_GRANT, TASK_WAKE_TICK + 8
 .equ TASK_ROLE, TASK_NET_GRANT + 8
 .equ TASK_IMAGE_ID, TASK_ROLE + 4
-.if TASK_IMAGE_ID + 4 > TASK_STRIDE
+.equ TASK_DISPLAY_GRANTED, TASK_IMAGE_ID + 4
+.if TASK_DISPLAY_GRANTED + 4 > TASK_STRIDE
 .error "task fields exceed the record stride"
 .endif
 
@@ -270,6 +271,10 @@ tasks_spawn_volume:
     mov r14d, 1
     cmp ecx, IMAGE_VOLUME_IVX
     je .Ltask_alloc_data
+.if INVARIANT_DESKTOP
+    cmp ecx, IMAGE_DESKTOP
+    je .Ltask_alloc_data
+.endif
     mov r14d, VM_USER_DATA_MAX_PAGES
     cmp ecx, IMAGE_EDITOR
     jne .Ltask_prepare_context
@@ -306,6 +311,10 @@ tasks_spawn_volume:
     mov [rbp + TASK_PID], r15
     mov ecx, [rsp + 8]
     mov [rbp + TASK_IMAGE_ID], ecx
+.if INVARIANT_DESKTOP
+    cmp ecx, IMAGE_DESKTOP
+    sete byte ptr [rbp + TASK_DISPLAY_GRANTED]
+.endif
     mov ecx, [rsp + 12]
     mov [rbp + TASK_ROLE], ecx
     mov qword ptr [rbp + TASK_STATE], TASK_RUNNABLE
@@ -469,7 +478,7 @@ tasks_schedule:
     sti
     hlt
     cli
-.if INVARIANT_TEST == 31
+.if INVARIANT_SURFACE_INPUT
     call surface_input_tick
 .endif
     call tasks_wake_sleepers
@@ -514,7 +523,7 @@ tasks_schedule:
 .if INVARIANT_TEST == 30
     mov qword ptr [r13 + TASK_NET_GRANT], 0
 .endif
-.if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
+.if INVARIANT_SURFACES
     mov rdi, r13
     call surface_release_owner
     adc qword ptr [rbx + TASKS_FAILURE], 0
@@ -579,10 +588,14 @@ task_timer_interrupt:
     mov al, 0x20
     out 0x20, al
     inc qword ptr [rbx + TASKS_TICKS]
-.if INVARIANT_TEST == 31
+.if INVARIANT_SURFACE_INPUT
     call surface_input_tick
 .endif
     call tasks_wake_sleepers
+.if INVARIANT_DESKTOP
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_DESKTOP
+    je .Ltask_timer_reschedule
+.endif
 .if INVARIANT_CONSOLE
     cmp byte ptr [rbx + CONSOLE_ACTIVE], 1
     jne .Ltask_charge_tick
@@ -644,6 +657,13 @@ task_syscall:
     jz .Ltask_bad_argument
     cmp rdi, TASK_SLEEP_LIMIT
     ja .Ltask_bad_argument
+.if INVARIANT_DESKTOP
+    # An app which yields for at least one tick renews its CPU budget.
+    cmp byte ptr [r13 + TASK_DISPLAY_GRANTED], 1
+    jne .Ltask_sleep_deadline
+    mov qword ptr [r13 + TASK_TICKS_LEFT], TASK_BUDGET_TICKS
+.Ltask_sleep_deadline:
+.endif
     add rdi, [rbx + TASKS_TICKS]
     mov [r13 + TASK_WAKE_TICK], rdi
     mov qword ptr [r14 + TASK_SAVE_RAX], 0
@@ -746,7 +766,7 @@ task_terminate:
 .if INVARIANT_TEST == 30
     mov qword ptr [r13 + TASK_NET_GRANT], 0
 .endif
-.if INVARIANT_TEST == 25 || INVARIANT_TEST == 31
+.if INVARIANT_SURFACES
     mov rdi, r13
     call surface_release_owner
     adc qword ptr [rbx + TASKS_FAILURE], 0

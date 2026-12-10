@@ -163,7 +163,7 @@ keyboard_poll:
     in al, KBD_STATUS
     test al, KBD_OUTPUT_FULL
     jz .Lkbd_no_key
-.if INVARIANT_TEST == 24 || INVARIANT_TEST == 31 || INVARIANT_CONSOLE
+.if INVARIANT_TEST == 24 || INVARIANT_SURFACE_INPUT || INVARIANT_CONSOLE
     # Leave auxiliary bytes for the active mouse poll.
     cmp byte ptr [r8 + MOUSE_READY], 1
     jne .Lkbd_poll_read
@@ -230,8 +230,14 @@ keyboard_poll:
     and byte ptr [r8 + KBD_SHIFT], 0xfd
     jmp .Lkbd_poll_continue
 
+.if INVARIANT_DESKTOP
+.equ KBD_ESCAPE, 27
+.else
+.equ KBD_ESCAPE, 0
+.endif
+
 keyboard_unshifted:
-    .byte 0, 0, '1', '2', '3', '4', '5', '6'
+    .byte 0, KBD_ESCAPE, '1', '2', '3', '4', '5', '6'
     .byte '7', '8', '9', '0', '-', '=', 8, 9
     .byte 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i'
     .byte 'o', 'p', '[', ']', 13, 0, 'a', 's'
@@ -241,7 +247,7 @@ keyboard_unshifted:
     .byte 0, ' '
 
 keyboard_shifted:
-    .byte 0, 0, '!', '@', '#', '$', '%', '^'
+    .byte 0, KBD_ESCAPE, '!', '@', '#', '$', '%', '^'
     .byte '&', '*', '(', ')', '_', '+', 8, 9
     .byte 'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I'
     .byte 'O', 'P', '{', '}', 13, 0, 'A', 'S'

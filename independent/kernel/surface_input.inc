@@ -9,6 +9,7 @@
 .equ SURFACE_INPUT_PRESS, 36
 .equ SURFACE_INPUT_RELEASE, 37
 .equ SURFACE_INPUT_VALID, 38
+.equ SURFACE_INPUT_KEYBOARD, 39
 .if SURFACE_INPUT_RING + SURFACE_INPUT_LIMIT * 8 > TASKS_BASE + TASKS_WORKSPACE_BYTES
 .error "surface input ring exceeds task workspace"
 .endif
@@ -54,8 +55,8 @@ surface_change_focus:
 .Lsurface_focus_done:
     ret
 
-# One bounded input pass per PIT tick. The shared keyboard port may have
-# bytes ahead of a mouse packet. This scene has no keyboard event delivery.
+# Poll each device once per tick. Keyboard characters go to the focused
+# desktop surface. The pointer fixtures continue to exercise mouse events.
 surface_input_tick:
     cmp byte ptr [rbx + SURFACE_SCENE_ACTIVE], 1
     jne .Lsurface_tick_done
@@ -63,6 +64,17 @@ surface_input_tick:
     jne .Lsurface_tick_done
     sub rsp, 24
     call keyboard_poll
+.if INVARIANT_DESKTOP
+    test eax, eax
+    jz .Lsurface_tick_mouse
+    cmp qword ptr [rbx + SURFACE_INPUT_FOCUS], 0
+    je .Lsurface_tick_mouse
+    mov r8, rax
+    bts r8, SURFACE_INPUT_VALID
+    bts r8, SURFACE_INPUT_KEYBOARD
+    call surface_queue_event
+.Lsurface_tick_mouse:
+.endif
     call mouse_poll
     test rax, rax
     jz .Lsurface_tick_return
@@ -111,6 +123,11 @@ surface_input_tick:
     jc .Lsurface_tick_release_owner
     bt r8, SURFACE_INPUT_PRESS
     jnc .Lsurface_tick_deliver
+.if INVARIANT_DESKTOP
+    # Clicking the background keeps the keyboard available to the active tile.
+    test rax, rax
+    jz .Lsurface_tick_return
+.endif
     mov rdi, rax
     call surface_change_focus
     jmp .Lsurface_tick_deliver
@@ -135,8 +152,14 @@ surface_input_tick:
     shl edx, 16
     or edx, esi
     or r8, rdx
+    call surface_queue_event
+.Lsurface_tick_return:
+    add rsp, 24
+.Lsurface_tick_done:
+    ret
 
-    # Keep the newest four events, evicting the oldest on overflow.
+# Keep the newest four events, evicting the oldest on overflow.
+surface_queue_event:
     mov ecx, [rbx + SURFACE_INPUT_HEAD]
     mov eax, [rbx + SURFACE_INPUT_COUNT]
     cmp eax, SURFACE_INPUT_LIMIT
@@ -151,9 +174,6 @@ surface_input_tick:
     and ecx, SURFACE_INPUT_MASK
 .Lsurface_tick_store:
     mov [rbx + SURFACE_INPUT_RING + rcx * 8], r8
-.Lsurface_tick_return:
-    add rsp, 24
-.Lsurface_tick_done:
     ret
 
 # The clamped hotspot is ESI/EDX. Return the visible record and local
@@ -166,10 +186,12 @@ surface_hit_test:
     jne .Lsurface_hit_advance
     mov r10d, esi
     sub r10d, [rax + SURFACE_X]
+    shr r10d, SURFACE_SCALE_SHIFT
     cmp r10d, [rax + SURFACE_WIDTH]
     jae .Lsurface_hit_advance
     mov r11d, edx
     sub r11d, [rax + SURFACE_Y]
+    shr r11d, SURFACE_SCALE_SHIFT
     cmp r11d, [rax + SURFACE_HEIGHT]
     jae .Lsurface_hit_advance
     mov esi, r10d
@@ -187,12 +209,14 @@ surface_clamp_local:
     xor r10d, r10d
     sub esi, [rax + SURFACE_X]
     cmovb esi, r10d
+    shr esi, SURFACE_SCALE_SHIFT
     mov ecx, [rax + SURFACE_WIDTH]
     dec ecx
     cmp esi, ecx
     cmova esi, ecx
     sub edx, [rax + SURFACE_Y]
     cmovb edx, r10d
+    shr edx, SURFACE_SCALE_SHIFT
     mov ecx, [rax + SURFACE_HEIGHT]
     dec ecx
     cmp edx, ecx

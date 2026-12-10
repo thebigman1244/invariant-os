@@ -53,6 +53,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Ring-3 UDP grant | Profile 30 checks ownership, length and span rejection before I/O, single use, exact payload copy, and unchanged output on checksum or capacity failure |
 | Owned application surfaces | Profile 25 checks two owners, row bounds, foreign-handle denial, QMP RGB samples and clipping, fault and release cleanup, and headless denial |
 | Surface pointer focus | Profile 31 verifies owner-only clicks and local motion, release beyond the tile, focus clearing, clipped pointer pixels and fault cleanup, and no-VGA denial |
+| Installed desktop | Launcher and counter in QMP pixel captures, pointer and keyboard focus, counter relaunch and cleanup, missing app, and headless exit |
 | Typed volume export | Launcher validation, byte-identical export, destination protection, and cold-reboot nested reads |
 
 For a manual graphical smoke test, build with `python3 tools/build.py --console`, then run `python3 tools/run_qemu.py --display --image build/console/invariant-os.img`. At the `invariant>` prompt, enter `help`, `version`, and `exit`. To exercise volume commands, follow the [console build and sample program](../README.md#native-console).
@@ -60,7 +61,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 82 host unit tests
-and 81 verification pass markers at code commit `15c804b`. The markers cover
+and 84 verification pass markers at code commit `a2000e3`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -105,6 +106,17 @@ Profile 31 adds real PS/2 pointer input through QMP. The regression covers
 the previously missed release beyond the pressed tile, delivery to the
 press owner, and focus clearing after an outside click. The graphical and
 headless cases save `surface-input-native.txt` and `surface-input-headless.txt`.
+
+The desktop fixture provisions a standalone installed disk. QMP input
+opens the counter, activates **Add**, checks focus isolation, closes and
+reopens the app, and checks that the count resets. Keyboard input exits
+the launcher after the child closes. Other runs check a missing
+`/counter.ivx` and a guest without GOP. Evidence includes
+`desktop-installed.txt`, `desktop-missing-counter.txt`,
+`desktop-headless.txt`, and the captured desktop frames. A separate QEMU
+probe verifies the present app is denied under `--deny-volume-exec`
+while the launcher remains usable. An additional QEMU run checks Enter
+on the focused counter and pointer activation of **Quit**.
 
 A separate VFS probe confirmed that accepted directory selections revoke
 existing read and replacement handles, while rejected requests preserve them.

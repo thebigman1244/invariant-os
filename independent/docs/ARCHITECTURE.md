@@ -142,9 +142,9 @@ Profile 24 enables the i8042 auxiliary port, resets a standard PS/2 mouse, and
 enables streaming with bounded waits and retries. The driver decodes
 three-byte packets. The keyboard and mouse polls leave bytes for the other
 device in the shared controller queue. The profile's init polls both before
-sleeping. The graphical console and profile 31 also initialize the mouse
-when GOP and the PS/2 keyboard are ready. Non-console builds outside
-profiles 24 and 31 keep the auxiliary port disabled.
+sleeping. The graphical console, desktop, and profile 31 also initialize
+the mouse when GOP and the PS/2 keyboard are ready. Other boot modes keep
+the auxiliary port disabled.
 
 In profile 24, syscall 29 takes no arguments. Trusted init receives zero for no event,
 `-19` when the mouse is unavailable, or a packed event in RAX. Ordinary
@@ -166,7 +166,7 @@ edges. Text output restores the underlying pixels before drawing and
 repaints the pointer afterward. The ordinary console uses keyboard commands
 and keeps pointer display separate from the application test scene.
 
-## Owned surfaces test scene
+## Owned surfaces and desktop
 
 QEMU test profile 25 runs two native application tasks in a separate GOP
 scene. Each task can allocate one surface of up to 32×32 pixels. The kernel
@@ -176,7 +176,7 @@ present draws the surface into a fixed clipped tile. Release or task exit
 clears the tile and frees the frame. The ordinary graphical console keeps
 its own text and pointer path.
 
-Profiles 25 and 31 expose these surface calls through `int 0x80`.
+Profiles 25 and 31 and the desktop expose these surface calls through `int 0x80`.
 Negative results are errors.
 
 | RAX | Operation | Arguments | Success |
@@ -197,7 +197,7 @@ Outside motion is withheld. Focus changes discard unread events and the
 queue retains at most four. Releasing the handle or ending its task clears
 focus and pending input.
 
-Syscall 37 is available only in profile 31. RDI is the owned surface
+Syscall 37 is available in profile 31 and the desktop. RDI is the owned surface
 handle. A successful poll returns a packed RAX event, or zero when the
 surface has no pending event. A foreign or stale handle returns `-13`.
 An unavailable input scene returns `-19`.
@@ -210,8 +210,21 @@ An unavailable input scene returns `-19`.
 | 35–37 | Motion, left press, and left release flags |
 | 38 | Event valid |
 
-The test scene uses fixed tiles. General window placement and desktop
-interaction remain pending.
+The separate desktop boot mode starts a cataloged launcher with a display
+grant. It opens `/counter.ivx` and invokes the normal volume launch gate.
+An admitted child receives its own display grant for that task instance.
+It starts without a trusted built-in role or inherited VFS or IPC grants.
+The kernel assigns fixed tiles to the launcher and one child and keeps the
+GOP aperture supervisor-only. Releasing a surface or ending its owner
+clears the tile and reclaims its frame.
+
+The desktop routes PS/2 pointer events in surface-local coordinates and
+ASCII key events to the focused owner. For a keyboard event, bit 39 tags
+it as a key, bit 38 marks validity, and bits 0–7 carry the character.
+An initial present focuses the new surface. A click on a visible surface
+gives that surface focus. Closing a focused child restores launcher focus.
+The desktop requires GOP and PS/2 devices and exits cleanly if it cannot
+start them. See the [desktop setup and controls](DESKTOP.md).
 
 ## Isolated Ethernet, ARP, IPv4, and UDP tests
 
