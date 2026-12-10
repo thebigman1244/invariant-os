@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "21e0d12cef274210a19eba68209606d6e7fd8941",
+  "latest_verified_code_commit": "d5ed1e06c2b015c7cf52a2a7f32a07a10061e0f1",
   "status": "in_development",
-  "current_milestone": "typed functions and stack-bounded calls in the guest compiler",
+  "current_milestone": "atomic paired output and full-size guest assembly",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -110,7 +110,10 @@
     "QEMU verifies exact two-page V4 reads and scoped copy across cold boot, with oversized editor refusal and stock volume-policy denial",
     "guest compilation supports typed functions with forward calls, local frames, zero-argument routines, optional file grants, and byte-identical hosted output",
     "QEMU verifies exact 512-slot and 64-routine limits, rejection of cycles and oversized call graphs, and cold-boot execution without changing previous output after errors",
-    "the two-page compiler compiles and runs a function-based uppercase copy over all 4096 bytes of a private data page"
+    "the two-page compiler compiles and runs a function-based uppercase copy over all 4096 bytes of a private data page",
+    "V4 two-buffer replacement validates both ranges before publishing one generation and preserves the file and handle after a preflight error",
+    "QEMU verifies paired replacement ownership, count and page boundaries, and replay denial, with exact bytes after cold boot",
+    "guest assembler matches an exact 8192-byte hosted IVX2 artifact from 8192 source bytes and runs it from code page two after cold boot"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -147,7 +150,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 108,
+    "host_unit_tests": 111,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -215,8 +218,8 @@
     ],
     "clean_build_artifact_sha256": {
       "BOOTX64.EFI": "6baf565fd8f74bef82262b6fbe91918aa399d91a286fbc988bc4d311f372c59a",
-      "KERNEL.BIN": "f6f7bc0815908e6b77eec651a6488f0eaefe8d05083cf384d068b4d64b742dab",
-      "invariant-os.img": "97fbcef27c88217da90dbf69f72806756ced8741a8c9ee590824ba8e4449f073"
+      "KERNEL.BIN": "4d9384808e89e92d324867f0573254e1d66c44d82a1105662f311d0ff72887fc",
+      "invariant-os.img": "00475f77f2adf08280fa65cc02e997efd47ce8c9e126620ed01f05a1c846f704"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.56,
@@ -267,7 +270,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 96,
+    "integrated_pass_markers": 98,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -578,7 +581,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "9d27d977422915592ed42040ea2f809dae6c4edf3c4abd44acacdae422db7efb",
+      "installed_image_sha256": "c45c1ac6e6d2e7d99423e84a44beb13e133c2f2f3897df3b77d4a6a29bac5623",
       "framebuffer_pixels": [
         1280,
         800
@@ -731,8 +734,6 @@
       "maximum_source_bytes": 2048,
       "maximum_output_bytes": 2048,
       "maximum_labels": 64,
-      "native_tool_ivx1_bytes": 3057,
-      "native_tool_ivx1_sha256": "edc5eb73cd924387d0fbd7b28ed7cae5f4d8fbe4646397cdcde378a278bb6a72",
       "verified_generation_sequence": [
         2,
         3
@@ -745,7 +746,10 @@
       "ready_to_run_volume_transcript": "native-assembler-example.txt",
       "instruction_form_transcript": "native-assembler-forms.txt",
       "suite_marker": "native assembly matches hosted IVX1 bytes, preserves output on errors, and runs after cold boot",
-      "ordinary_boot_artifacts_match_previous_checkpoint": true
+      "ordinary_boot_artifacts_match_previous_checkpoint": false,
+      "native_tool_ivx2_bytes": 3299,
+      "native_tool_ivx2_sha256": "a956aa4a2e9b57b7366336b655a0c082b13d7aad6327492621e2771b6709b279",
+      "native_tool_data_pages": 5
     },
     "qemu_native_linker": {
       "native_tool_ivx1_bytes": 1779,
@@ -836,6 +840,23 @@
       "transcript": "native-compiler-functions.txt",
       "function_example_transcript": "native-compiler-example.txt",
       "suite_marker": "guest typed functions match hosted IVX1, enforce the exact stack and routine limits, preserve output on invalid calls, and run after cold boot"
+    },
+    "qemu_atomic_output_pair": {
+      "syscall": 42,
+      "maximum_v4_replacement_bytes": 8192,
+      "maximum_slice_bytes": 4096,
+      "expected_published_generations": 1,
+      "transcript": "atomic-output.txt",
+      "suite_marker": "V4 atomic 8192-byte output, span and ownership checks, replay denial, V3 and cold boot"
+    },
+    "qemu_native_assembler_ivx2": {
+      "maximum_guest_source_bytes": 8192,
+      "maximum_guest_image_bytes": 8192,
+      "verified_entry_offset": 4096,
+      "verified_native_exit_status": 73,
+      "transcript": "native-assembler-ivx2.txt",
+      "ready_to_run_transcript": "native-wide-assembly-example.txt",
+      "suite_marker": "guest assembly matches hosted IVX2 at 8192 bytes, rejects invalid profiles, and runs from page two after cold boot"
     }
   },
   "work_directory": "independent",

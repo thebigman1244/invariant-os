@@ -55,6 +55,7 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 39, launch with source | RDI owned read handle for an executable, RSI distinct owned read handle for the source | Child PID or a negative error. Available to console init. |
 | 40, launch with source and output | RDI owned read handle for an executable, RSI distinct owned read handle for the source, RDX distinct owned typed replacement handle for the output | Child PID or a negative error. Available to console init. |
 | 41, launch with two sources and output | RDI owned read handle for an executable, RSI owned read handle for first source, RDX owned typed replacement handle, R10 owned read handle for second source | Child PID or a negative error. Available to console init. The four handles must be distinct. |
+| 42, replace from two buffers | RDI owned typed replacement handle, RSI first buffer, RDX first count, R10 second buffer, R8 second count | Bytes committed on V4, or a negative error. Each count is 1–4,096 and each span fits one readable user page. |
 
 On a successful syscall 39, the child starts with the source handle in
 RDI. The kernel transfers that handle to the child. Console init retains
@@ -66,7 +67,8 @@ A normal syscall 15 launch starts without file grants.
 
 Syscall 40 also transfers the selected output handle and passes its ID
 in the child's RSI. The output handle permits syscall 17 to replace the
-whole file using a buffer owned by the task. The launcher opens the
+whole file using a buffer owned by the task. On V4 the same handle
+also permits syscall 42 to replace it using two buffers. The launcher opens the
 handle through syscall 16, which applies the selected directory scope
 and requires an existing regular file. An invalid grant or failed
 spawn leaves ownership with the console. The normal replacement
@@ -85,6 +87,15 @@ a direct regular-file child of the current scope. Syscall 17
 accepts 0–4,096 bytes with that typed handle and continues to require 1–512 bytes
 for legacy handles. The foreground editor receives only the read handle and
 the optional replacement handle for its selected file.
+
+Syscall 42 concatenates its two slices in argument order. It validates
+the format, slice sizes, handle ownership and rights, and both user
+spans before revoking handles or writing to disk. If either slice is
+invalid, the previous file and the handle remain usable. A valid
+replacement uses the same generation commit and handle revocation as
+syscall 17. An unsupported format or invalid count returns `-22`. A
+missing or wrong-kind handle returns `-13`, and an unreadable span
+returns `-14`.
 
 On format 2, `cp <source> state.txt` reads the source before passing its
 exact byte count to syscall 18. The destination remains fixed and must be
@@ -120,7 +131,8 @@ bulk-read output must fit entirely within the writable stack page or one
 owned data page. Read larger files with successive offsets. A failed span
 check copies no bytes. File data is verified against its CRC before read or
 launch. Whole-file copy can preserve an existing 8 KiB V4 file. Typed
-replacement from a user buffer still accepts up to 4 KiB.
+replacement from a single user buffer accepts up to 4 KiB. V4 supports
+up to 8 KiB when the caller supplies two valid slices.
 
 Init looks for the optional `service.ivx` and waits for its child. To try the
 same program used by the VM test, run these from `independent/` after building:

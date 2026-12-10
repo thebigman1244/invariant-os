@@ -1,9 +1,9 @@
-# Invariant IVX1 assembler
+# Invariant assembler
 
 The host assembler converts a small Intel-style x86-64 subset into either
-a standalone IVX1 executable or a relocatable IVXO object. The linker combines
-IVXO objects into an IVX1 executable. Those tools run on host Python.
-The guest assembler emits standalone IVX1 or IVXO. The guest linker
+a standalone IVX1 or IVX2 executable or a relocatable IVXO object. The linker
+combines IVXO objects into an IVX1 executable. Those tools run on host Python.
+The guest assembler supports the same three output formats. The guest linker
 combines two selected IVXO modules in the guest. Clang bootstraps both
 native tools and still builds the operating system's loader and kernel.
 
@@ -61,14 +61,32 @@ console image and a new export path.
 
 
 The guest assembler supports the instruction table below for standalone
-IVX1. It accepts ASCII identifiers, spaces and tabs, LF and CRLF lines,
+IVX1 and IVX2. It accepts ASCII identifiers, spaces and tabs, LF and CRLF lines,
 and both comment styles. It resolves forward and backward branches in
 two passes. The source and completed IVX1 can each be up to 2,048 bytes,
 with up to 64 labels. Start the source with `.object` to emit IVXO
-instead of a standalone executable.
+instead of a standalone executable. Start with `.ivx2 3` to emit IVX2
+with three private data pages. The count must be a single digit from
+1 to 5. Include `.entry` as for IVX1. IVX2 source and output can each
+reach 8,192 bytes in the guest. Output larger than 4,096 bytes requires
+a writable V4 volume and uses a single two-buffer replacement.
 Status 1 indicates malformed, unresolved, or oversized source. A source
 error preserves the prior output. Status 2 indicates a source or output
 grant or I/O failure.
+
+### Run the two-page example
+
+From `independent/` in the QEMU bundle, start the console with the
+preformatted V4 volume and a new export path.
+
+```sh
+python3 tools/run_qemu.py --image build/console/invariant-os.img --volume build/examples/native-wide-assembly.raw --export-volume build/native-wide-assembly-saved.raw
+```
+
+Enter `run assembler.ivx wide.asm /notes/wide.ivx`. The assembler writes
+the complete 8,192-byte image in one commit. Enter
+`run /notes/wide.ivx` to call from the second code page into the first.
+It exits with status 73. Enter `exit` to publish the volume.
 
 ## Source and instructions
 
@@ -204,13 +222,14 @@ up to 64 objects.
 ## Image limits
 
 Each source is limited to 65,536 characters. The IVX1 header and code fit
-in one 4,096-byte page. The header records the selected entry's byte offset
-from the start of the file. A typed volume can hold the full 4,096-byte
-image. Flat volumes hold files up to 512 bytes. Failed assembly or linking
+in one 4,096-byte page. The IVX2 header and code fit within 8,192 bytes.
+Both headers record the selected entry's byte offset from the start of
+the file. The IVX2 header also records the requested private data page
+count. V4 typed volumes can hold the full 8,192-byte image. Flat volumes hold files up to 512 bytes. Failed assembly or linking
 leaves an existing output file intact. The guest loader and syscall checks
 enforce the usual IVX1 process and capability boundaries.
 
-Programs launched from a volume have a zeroed 4,096-byte data page at
-`0x40004000`. Assembly can use it for writable storage. Its mapping is
-private and non-executable. Compiler-generated operand stacks and locals
+Volume IVX1 programs have one zeroed 4,096-byte data page at
+`0x40004000`. IVX2 programs receive the declared number starting at
+the same address. The pages are private, writable, and non-executable. Compiler-generated operand stacks and locals
 continue to use the separate stack page.

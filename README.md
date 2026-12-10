@@ -51,7 +51,7 @@ verified code commit and test evidence.
 | Processes and IPC | Native init supervises ring-3 tasks. Each task has a private address space, and kernel checks enforce endpoint and handle permissions. |
 | Storage | A separate Virtio disk or the root partition on a provisioned Virtio boot disk holds the Invariant volume. Its two-generation layout preserves a previous valid snapshot across an interrupted commit. |
 | Executables | The loader validates IVX1 and IVX2 headers and maps native x86-64 code and a private writable stack. IVX2 declares a bounded number of private data pages. |
-| Tools | The host compiler emits IVX1 from typed status tasks. The host assembler emits IVX1 or relocatable IVXO objects, and the host linker combines those objects into IVX1. |
+| Tools | The host compiler emits IVX1 from typed status tasks. The host and guest assemblers emit IVX1, IVX2, or relocatable IVXO. The linkers combine IVXO objects into IVX1. |
 
 See the [architecture and threat model](independent/docs/ARCHITECTURE.md) and
 [volume format and system calls](independent/docs/VOLUME.md). The

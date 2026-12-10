@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added scoped atomic replacement from two page-contained buffers on V4. The host and guest assemblers accept `.ivx2` and can emit standalone executables up to 8 KiB.
+
 - Added typed functions to the guest compiler. Guest compilation handles forward calls, typed arguments and results, local frames, and bounded call graphs.
 
 - Expanded V4 files and volume-launched IVX2 executables to 8 KiB. The console copies and reads large V4 files while the editor rejects documents beyond its 4 KiB editing limit.

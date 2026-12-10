@@ -67,14 +67,15 @@ and asynchronous operation before offering a general guest networking API.
 The compiler emits native typed loops and checked byte loads and stores
 within a private 4 KiB page. A console launch can transfer a selected
 read-only source handle and an optional scoped output handle. Native tasks
-can read the source and replace the output within one page. A native
-assembler produces standalone IVX1 or IVXO inside the guest, and a
+can read source in page-contained chunks and replace output in one
+transaction. V4 accepts two slices per replacement. A native assembler
+produces standalone IVX1 or IVX2, or relocatable IVXO, and a
 native linker resolves two IVXO modules. A guest compiler emits IVX1
 for the core Invariant task grammar, including typed functions, forward
 calls, and scoped file I/O. The compiler uses two code pages from a V4
 volume, separate 4 KiB source and output pages, and three pages for
-compiler metadata. Guest-generated output still uses one-page
-replacement. The native tools, loader, and kernel bootstrap through
+compiler metadata. The compiler and linker still emit one-page images.
+The assembler uses two-slice replacement for larger IVX2 output. The native tools, loader, and kernel bootstrap through
 Clang. Self-hosting still needs enough language and toolchain support
 to build the system's own source and images.
 
