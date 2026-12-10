@@ -235,6 +235,49 @@ cmp byte ptr [rip + .Lfinish], 0xc3
             with self.subTest(encoded=encoded), self.assertRaises(AssemblyError):
                 instruction_layout(bytes.fromhex(encoded))
 
+    def test_shifts_and_extending_moves_have_canonical_encodings(self):
+        cases = {
+            "shl al, 1": "d0 e0",
+            "sal ah, CL": "d2 e4",
+            "sar r13w, cl": "66 41 d3 fd",
+            "shr rax, 64": "48 c1 e8 40",
+            "shl byte ptr [rsp + r12 * 2 + 128], 255": "42 c0 a4 64 80 00 00 00 ff",
+            "sar word ptr [r13], 0": "66 41 c1 7d 00 00",
+            "movzx ax, ah": "66 0f b6 c4",
+            "movsx eax, dil": "40 0f be c7",
+            "movzx r14d, word ptr [r12 + r9 * 2 - 128]": "47 0f b7 74 4c 80",
+            "movsx r11, word ptr [r9]": "4d 0f bf 19",
+            "movsxd rsi, [rdx + r12 * 4]": "4a 63 34 a2",
+            "movsxd r8, ecx": "4c 63 c1",
+        }
+        for statement, expected in cases.items():
+            with self.subTest(statement=statement):
+                code = assemble_source(task(statement))[HEADER.size:]
+                self.assertEqual(code, bytes.fromhex(expected))
+                self.assertEqual(instruction_layout(code), ({0}, set()))
+        code = assemble_source(task("""shr word ptr [rip + .Lend], 9
+movzx ax, byte ptr [rip + .Lend]
+.Lend: ret
+"""))[HEADER.size:]
+        self.assertEqual(code, bytes.fromhex("66 c1 2d 08 00 00 00 09 66 0f b6 05 00 00 00 00 c3"))
+        self.assertEqual(instruction_boundaries(code), ({0, 8, 16}, {3: 8, 12: 16}))
+
+    def test_shift_and_extending_move_rejections(self):
+        for statement in (
+            "shr eax, -1", "shr eax, 256", "sar eax, al", "shl [rax], cl",
+            "movzx al, bl", "movzx ax, bx", "movsx rax, eax",
+            "movsx rax, ah", "movzx r8d, ch", "movzx eax, [rax]",
+            "movsxd eax, ecx", "movsxd rax, word ptr [rax]", "movsxd rax, rcx",
+        ):
+            with self.subTest(statement=statement), self.assertRaises(AssemblyError):
+                assemble_source(task(statement))
+        for encoded in (
+            "c1 e0 01", "48 d0 e0", "66 c0 e0 02", "d1 c0", "d3 f0", "c1 e0",
+            "0f b6", "66 0f b7 c0", "63 c0", "40 0f b6 c0", "42 0f b6 c4",
+        ):
+            with self.subTest(encoded=encoded), self.assertRaises(AssemblyError):
+                instruction_layout(bytes.fromhex(encoded))
+
     def test_register_immediate_alu_encodings(self):
         cases = {
             "add eax, 127": "83 c0 7f",

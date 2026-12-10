@@ -66,6 +66,7 @@ The runner looks for bundled firmware near QEMU and for the common 4 MiB OVMF pa
 | Guest byte and word memory immediates | Virtio ring initialization stores, neighboring bytes, 16-bit prefix order, short and full word immediates, linked execution, and rejection preserving output |
 | Guest byte and word registers | All 36 added names, the console byte classifier, high-byte and REX rules, width-matched memory, RIP-relative relocations, and cold boot |
 | Guest local labels and unary operations | Original console labels and edits, register and memory widths, carry preservation, sign and parity branches, linked cold boot, and preserved output on rejection |
+| Guest shifts and extending moves | Shift count forms and flags, sign and zero extension, original console instructions, RIP-relative relocation, and cold boot |
 | Guest RIP-relative memory immediates | All four operand widths, instruction-end relocation in both module orders, protected code pages, and unchanged output on rejection |
 | Guest assembler indexed operands | All four scales, SIB and REX.X restrictions, hosted parity, linked execution, and cold boot |
 | Guest assembler memory operands | Scoped binary load/store and comparison, exact hosted standalone and linked bytes, malformed SIB rejection, and cold boot |
@@ -249,6 +250,14 @@ read-execute address. Module-local labels work in both link orders, and
 the exported programs match hosted bytes and run after cold boot.
 Malformed sources and objects preserve the previous output. The
 transcript is `native-assembler-local-labels.txt`.
+
+The shift and extension fixture executes the original console byte-read,
+digit-conversion, and jump-table offset instructions. It checks masked
+shift counts, signed and unsigned results, and the adjacent memory
+bytes. A guest-linked pair verifies an immediate RIP-relative shift
+whose count byte follows the displacement. Invalid operands and objects
+preserve the prior output. The transcript is
+`native-assembler-shift-extend.txt`.
 
 The bundled page copy separately verifies exact short and full-page binary
 copies, refusal of an oversized source, and use of the saved executable

@@ -392,6 +392,8 @@ nl_decode:
 
 .Ldecode_opcode:
     lea rcx, [rdi + 1]
+    cmp dl, 0x0f
+    je .Ldecode_escape
     test esi, NL_WORD_PREFIX
     jnz .Ldecode_word_opcode
     lea eax, [rdx - 0xb0]
@@ -425,6 +427,12 @@ nl_decode:
     je .Ldecode_byte_group
     cmp dl, 0xfe
     je .Ldecode_byte_unary
+    cmp dl, 0xc0
+    je .Ldecode_byte_shift
+    cmp dl, 0xd0
+    je .Ldecode_byte_shift
+    cmp dl, 0xd2
+    je .Ldecode_byte_shift
     cmp esi, 0x40
     je .Ldecode_invalid
     lea eax, [rdx - 0xb8]
@@ -434,6 +442,8 @@ nl_decode:
     cmp eax, 15
     jbe .Ldecode_stack
 .Ldecode_data_opcode:
+    cmp dl, 0x63
+    je .Ldecode_movsxd
     cmp dl, 0x89
     je .Ldecode_memory_or_registers
     cmp dl, 0x39
@@ -466,6 +476,12 @@ nl_decode:
     je .Ldecode_alu_immediate
     cmp dl, 0xff
     je .Ldecode_unary
+    cmp dl, 0xc1
+    je .Ldecode_shift
+    cmp dl, 0xd1
+    je .Ldecode_shift
+    cmp dl, 0xd3
+    je .Ldecode_shift
     test esi, esi
     jnz .Ldecode_invalid
     cmp dl, 0x90
@@ -476,20 +492,62 @@ nl_decode:
     and al, 0xfe
     cmp al, 0xe8
     je .Ldecode_rel32
+    cmp dl, 0xcd
+    jne .Ldecode_invalid
     cmp rcx, r9
     jae .Ldecode_invalid
     mov al, [rcx]
     inc rcx
-    cmp dl, 0xcd
-    je .Ldecode_interrupt
-    cmp dl, 0x0f
-    jne .Ldecode_invalid
-    cmp al, 0x0b
+    jmp .Ldecode_interrupt
+.Ldecode_escape:
+    cmp rcx, r9
+    jae .Ldecode_invalid
+    movzx edx, byte ptr [rcx]
+    inc rcx
+    cmp dl, 0xb6
+    je .Ldecode_extend_byte
+    cmp dl, 0xbe
+    je .Ldecode_extend_byte
+    cmp dl, 0xb7
+    je .Ldecode_extend_word
+    cmp dl, 0xbf
+    je .Ldecode_extend_word
+    test esi, esi
+    jnz .Ldecode_invalid
+    cmp dl, 0x0b
     je .Ldecode_end
-    sub al, 0x80
-    cmp al, 15
+    sub dl, 0x80
+    cmp dl, 15
     jbe .Ldecode_rel32
     jmp .Ldecode_invalid
+.Ldecode_extend_byte:
+    test esi, NL_WORD_PREFIX
+    jz .Ldecode_extend_byte_rex
+    test esi, 8
+    jnz .Ldecode_invalid
+.Ldecode_extend_byte_rex:
+    cmp sil, 0x40
+    jne .Ldecode_memory_or_registers
+    cmp rcx, r9
+    jae .Ldecode_invalid
+    mov al, [rcx]
+    cmp al, 0xc0
+    jb .Ldecode_invalid
+    test al, 4  # Only the byte source can need a bare REX.
+    jnz .Ldecode_consume_byte
+    jmp .Ldecode_invalid
+.Ldecode_extend_word:
+    test esi, NL_WORD_PREFIX
+    jnz .Ldecode_invalid
+    cmp esi, 0x40
+    je .Ldecode_invalid
+    jmp .Ldecode_memory_or_registers
+.Ldecode_movsxd:
+    mov eax, esi
+    and eax, NL_WORD_PREFIX | 8
+    cmp eax, 8
+    jne .Ldecode_invalid
+    jmp .Ldecode_memory_or_registers
 .Ldecode_word_opcode:
     test esi, 8
     jnz .Ldecode_invalid
@@ -618,7 +676,11 @@ nl_decode:
     mov r10d, 1
 .Ldecode_group_destination:
     cmp al, 0xc0
-    jb .Ldecode_memory
+    jae .Ldecode_group_reg_prefix
+    cmp esi, NL_BYTE_FORM | 0x40
+    je .Ldecode_invalid
+    jmp .Ldecode_memory
+.Ldecode_group_reg_prefix:
     cmp dl, 0xc6
     je .Ldecode_invalid
     cmp dl, 0xc7  # Register-immediate MOV has its own opcode.
@@ -636,6 +698,13 @@ nl_decode:
     lea rdi, [rcx + r10]
     cmp rdi, r9
     ja .Ldecode_invalid
+    lea eax, [rdx - 0xc0]
+    cmp eax, 1
+    ja .Ldecode_group_alu_payload
+    cmp byte ptr [rcx], 1  # Count one uses the opcode with an implicit count.
+    je .Ldecode_invalid
+    jmp .Ldecode_group_end
+.Ldecode_group_alu_payload:
     cmp dl, 0x81
     jne .Ldecode_group_end
     cmp r10d, 2
@@ -651,6 +720,25 @@ nl_decode:
 .Ldecode_group_end:
     mov rcx, rdi
     jmp .Ldecode_end
+.Ldecode_byte_shift:
+    test esi, 8
+    jnz .Ldecode_invalid
+    or esi, NL_BYTE_FORM
+.Ldecode_shift:
+    test esi, 4
+    jnz .Ldecode_invalid
+    cmp rcx, r9
+    jae .Ldecode_invalid
+    movzx eax, byte ptr [rcx]
+    mov edi, eax
+    and edi, 0x38
+    cmp edi, 0x20  # SHL, SHR and SAR use /4, /5 and /7.
+    jb .Ldecode_invalid
+    cmp edi, 0x30
+    je .Ldecode_invalid
+    cmp dl, 0xc1
+    setbe r10b
+    jmp .Ldecode_group_destination
 .Ldecode_stack:
     test esi, esi
     jz .Ldecode_end
@@ -692,8 +780,6 @@ nl_decode:
 .Ldecode_memory:
     cmp esi, NL_BYTE_FORM | 0x40
     jne .Ldecode_memory_base
-    test r10d, r10d  # A byte immediate group has no register to select.
-    jnz .Ldecode_invalid
     test al, 0x20
     jz .Ldecode_invalid
 .Ldecode_memory_base:

@@ -61,13 +61,20 @@ REGISTER_OPS = {
 }
 ALU_IMMEDIATE_GROUPS = {"add": 0, "or": 1, "and": 4, "sub": 5, "xor": 6, "cmp": 7}
 ALU_IMMEDIATE_EXTENSIONS = frozenset(ALU_IMMEDIATE_GROUPS.values())
-RM_GROUP_SUFFIX_BYTES = {0x80: 1, 0x81: 4, 0x83: 1, 0xc6: 1, 0xc7: 4, 0xf6: 1, 0xf7: 4, 0xfe: 0, 0xff: 0}
-BYTE_GROUPS = frozenset((0x80, 0xc6, 0xf6, 0xfe))
+RM_GROUP_SUFFIX_BYTES = {
+    0x80: 1, 0x81: 4, 0x83: 1, 0xc0: 1, 0xc1: 1, 0xc6: 1, 0xc7: 4,
+    0xd0: 0, 0xd1: 0, 0xd2: 0, 0xd3: 0, 0xf6: 1, 0xf7: 4, 0xfe: 0, 0xff: 0,
+}
+BYTE_GROUPS = frozenset((0x80, 0xc0, 0xc6, 0xd0, 0xd2, 0xf6, 0xfe))
 WORD_GROUPS = RM_GROUP_SUFFIX_BYTES.keys() - BYTE_GROUPS
 MEMORY_WIDTHS = {"byte": 8, "word": 16, "dword": 32, "qword": 64}
 MEMORY_OPS = {"mov": (0x89, 0x8b), "cmp": (0x39, 0x3b), "lea": (None, 0x8d)}
 STACK_OPS = {"push": 0x50, "pop": 0x58}
 UNARY_OPS = {"inc": 0, "dec": 1}
+SHIFT_OPS = {"shl": 4, "sal": 4, "shr": 5, "sar": 7}
+SHIFT_EXTENSIONS = frozenset(SHIFT_OPS.values())
+SHIFT_GROUPS = frozenset((0xc0, 0xc1, 0xd0, 0xd1, 0xd2, 0xd3))
+EXTEND_OPS = {"movzx": 0xb6, "movsx": 0xbe, "movsxd": 0x63}
 FIXED_OPS = {"nop": b"\x90", "ret": b"\xc3", "ud2": b"\x0f\x0b"}
 BRANCH_OPS = {
     "jmp": b"\xe9",
@@ -336,29 +343,79 @@ def memory_immediate_instruction(op, memory, source, constants):
 
 def unary_instruction(op, operand, constants):
     extension = UNARY_OPS[op]
+    return single_operand_group(operand, extension, 0xfe, 0xff, constants)
+
+
+def shift_instruction(op, operand, count, constants):
+    if count.lower() == "cl":
+        byte_opcode, payload = 0xd2, b""
+    else:
+        value = operand_value(count, 8, constants)
+        if value < 0:
+            raise AssemblyError("shift count must be between 0 and 255")
+        if value == 1:
+            byte_opcode, payload = 0xd0, b""
+        else:
+            byte_opcode, payload = 0xc0, bytes((value,))
+    encoding, label = single_operand_group(operand, SHIFT_OPS[op], byte_opcode, byte_opcode + 1, constants)
+    return encoding, label, payload
+
+
+def single_operand_group(operand, extension, byte_opcode, wide_opcode, constants):
     if "[" in operand:
         address, relative, width = qualified_memory(operand)
-        opcode = 0xfe if width == 8 else 0xff
+        opcode = byte_opcode if width == 8 else wide_opcode
         if relative:
             return rip_memory_encoding(width, extension, opcode, address[2])
         return base_memory_encoding(address, operand, width, extension, opcode, constants), None
     width, index = register(operand)
-    opcode = 0xfe if width == 8 else 0xff
+    opcode = byte_opcode if width == 8 else wide_opcode
     prefix = operand_prefix(width, 0, index, byte_registers=(index,) if width == 8 else ())
     modrm = 0xc0 | (extension << 3) | (register_index(index) & 7)
     return prefix + bytes((opcode, modrm)), None
 
 
-def rip_memory_encoding(width, reg_field, opcode, label, *, byte_registers=()):
+def extend_instruction(op, destination, source, constants):
+    width, dest = register(destination)
+    from_memory = "[" in source
+    if from_memory:
+        relative = RIP_MEMORY.fullmatch(source)
+        address = relative or MEMORY.fullmatch(source)
+        if address is None or (address[1] is None and op != "movsxd"):
+            raise AssemblyError("extending memory source requires a matching size")
+        source_width = MEMORY_WIDTHS[address[1].lower()] if address[1] else 32
+    else:
+        source_width, src = register(source)
+
+    if op == "movsxd":
+        if width != 64 or source_width != 32:
+            raise AssemblyError("movsxd requires a 64-bit destination and a 32-bit source")
+        escape, opcode = b"", 0x63
+    else:
+        if source_width not in (8, 16) or width <= source_width:
+            raise AssemblyError(f"{op} requires a wider destination and an 8-bit or 16-bit source")
+        escape, opcode = b"\x0f", EXTEND_OPS[op] + (source_width == 16)
+
+    if from_memory:
+        if relative:
+            return rip_memory_encoding(width, dest, opcode, address[2], escape=escape)
+        return base_memory_encoding(address, source, width, dest, opcode, constants, escape=escape), None
+    byte_registers = (src,) if source_width == 8 else ()
+    prefix = operand_prefix(width, dest, src, byte_registers=byte_registers)
+    modrm = 0xc0 | ((dest & 7) << 3) | (register_index(src) & 7)
+    return prefix + escape + bytes((opcode, modrm)), None
+
+
+def rip_memory_encoding(width, reg_field, opcode, label, *, byte_registers=(), escape=b""):
     label_name(label)
     if label.lower() in REGISTERS:
         raise AssemblyError("RIP-relative memory requires an instruction label or import")
     modrm = ((register_index(reg_field) & 7) << 3) | 5
     prefix = operand_prefix(width, reg_field, 0, byte_registers=byte_registers)
-    return prefix + bytes((opcode, modrm)), label
+    return prefix + escape + bytes((opcode, modrm)), label
 
 
-def base_memory_encoding(address, memory, width, reg_field, opcode, constants, *, byte_registers=()):
+def base_memory_encoding(address, memory, width, reg_field, opcode, constants, *, byte_registers=(), escape=b""):
     _, base_text, index_text, scale_text, sign, term = address.groups()
     # An unscaled name after the base can be an index or a displacement.
     if index_text in constants and scale_text is None and term is None:
@@ -401,7 +458,7 @@ def base_memory_encoding(address, memory, width, reg_field, opcode, constants, *
     rm = 4 if sib else base_field
     modrm = (mode << 6) | ((register_index(reg_field) & 7) << 3) | rm
     prefix = operand_prefix(width, reg_field, base, sib_index, byte_registers=byte_registers)
-    return prefix + bytes((opcode, modrm)) + sib + displacement_bytes
+    return prefix + escape + bytes((opcode, modrm)) + sib + displacement_bytes
 
 
 def label_name(text):
@@ -440,6 +497,12 @@ def emit(op, operands, code, fixups, line, constants):
     elif op in UNARY_OPS:
         require_operands(op, operands, 1)
         emit_memory(code, fixups, line, *unary_instruction(op, operands[0], constants))
+    elif op in SHIFT_OPS:
+        require_operands(op, operands, 2)
+        emit_memory(code, fixups, line, *shift_instruction(op, *operands, constants))
+    elif op in EXTEND_OPS:
+        require_operands(op, operands, 2)
+        emit_memory(code, fixups, line, *extend_instruction(op, *operands, constants))
     elif op in STACK_OPS:
         require_operands(op, operands, 1)
         width, index = register(operands[0])
@@ -471,6 +534,8 @@ MEMORY_ENCODINGS = WORD_MEMORY_ENCODINGS | BYTE_MEMORY_ENCODINGS | {0x8d}
 MEMORY_OPERAND_ENCODINGS = MEMORY_ENCODINGS | RM_GROUP_SUFFIX_BYTES.keys()
 BYTE_ENCODINGS = BYTE_REGISTER_ENCODINGS | BYTE_MEMORY_ENCODINGS | BYTE_GROUPS | set(range(0xb0, 0xb8))
 WORD_ENCODINGS = WIDE_REGISTER_ENCODINGS | WORD_MEMORY_ENCODINGS | WORD_GROUPS | set(range(0xb8, 0xc0))
+BYTE_EXTEND_ENCODINGS = frozenset((b"\x0f\xb6", b"\x0f\xbe"))
+EXTEND_ENCODINGS = BYTE_EXTEND_ENCODINGS | {b"\x0f\xb7", b"\x0f\xbf"}
 BRANCH_ENCODINGS = frozenset(BRANCH_OPS.values())
 FIXED_ENCODINGS = frozenset(FIXED_OPS.values()) | {b"\xcd\x80"}
 
@@ -520,6 +585,8 @@ def rm_group_end(code, opcode, start, prefix, word):
     register_operand = modrm >= 0xc0
     if first in (0xfe, 0xff):
         allowed = {0, 1}
+    elif first in SHIFT_GROUPS:
+        allowed = SHIFT_EXTENSIONS
     elif first in (0xc6, 0xc7, 0xf6, 0xf7):
         allowed = {0}
     else:
@@ -535,6 +602,8 @@ def rm_group_end(code, opcode, start, prefix, word):
         raise AssemblyError(f"truncated instruction at code offset {start}")
     if first == 0x81 and -128 <= int.from_bytes(code[immediate_start:end], "little", signed=True) <= 127:
         raise AssemblyError(f"noncanonical immediate at code offset {start}")
+    if first in (0xc0, 0xc1) and code[immediate_start] == 1:
+        raise AssemblyError(f"noncanonical shift count at code offset {start}")
     return end, relocation
 
 
@@ -543,6 +612,8 @@ def bare_rex_has_byte_register(opcode, instruction):
         return (opcode & 7) >= 4
     if len(instruction) < 2:
         return False
+    if instruction[:2] in BYTE_EXTEND_ENCODINGS:
+        return len(instruction) == 3 and instruction[2] >= 0xc0 and (instruction[2] & 7) >= 4
     modrm = instruction[1]
     if opcode in BYTE_GROUPS:
         return modrm >= 0xc0 and (modrm & 7) >= 4
@@ -580,15 +651,28 @@ def instruction_boundaries(code):
         displacement = None
         one = code[opcode:opcode + 1]
         two = code[opcode:opcode + 2]
-        if word and first not in WORD_ENCODINGS:
+        two_byte_extend = two in EXTEND_ENCODINGS
+        extending = two_byte_extend or first == 0x63
+        modrm_start = opcode + (2 if two_byte_extend else 1)
+        if word and first not in WORD_ENCODINGS and two not in BYTE_EXTEND_ENCODINGS:
             raise AssemblyError(f"invalid word prefix at code offset {start}")
         if prefix & 8 and (word or first in BYTE_ENCODINGS):
             raise AssemblyError(f"invalid REX.W on narrow operand at code offset {start}")
-        if prefix == 0x40 and not bare_rex_has_byte_register(first, two):
+        if prefix == 0x40 and not bare_rex_has_byte_register(first, code[opcode:opcode + 3]):
             raise AssemblyError(f"redundant REX prefix at code offset {start}")
-        if prefix & 2 and (first not in MEMORY_OPERAND_ENCODINGS or len(two) != 2 or two[1] >= 0xc0):
+        if prefix & 2 and (not (extending or first in MEMORY_OPERAND_ENCODINGS)
+                           or modrm_start >= len(code) or code[modrm_start] >= 0xc0):
             raise AssemblyError(f"invalid index extension at code offset {start}")
-        if first in REGISTER_ENCODINGS and len(two) == 2 and two[1] >= 0xc0:
+        if extending:
+            if first == 0x63 and not (prefix & 8):
+                raise AssemblyError(f"movsxd requires a 64-bit destination at code offset {start}")
+            if modrm_start >= len(code):
+                raise AssemblyError(f"truncated instruction at code offset {start}")
+            if code[modrm_start] >= 0xc0:
+                end = modrm_start + 1
+            else:
+                end, displacement = memory_instruction_end(code, modrm_start - 1, start, prefix)
+        elif first in REGISTER_ENCODINGS and len(two) == 2 and two[1] >= 0xc0:
             end = opcode + 2
         elif first in MEMORY_ENCODINGS and len(two) == 2:
             end, displacement = memory_instruction_end(code, opcode, start, prefix)

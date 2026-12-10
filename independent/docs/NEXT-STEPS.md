@@ -82,6 +82,8 @@ console byte handling. Immediate stores and ALU operations also work on
 byte, word, dword, and qword base, indexed, or RIP-relative addresses.
 The assemblers can use the source tree's `.L` labels directly, including
 in the console's byte classifier and buffer updates.
+Register or memory shifts and extending moves cover console byte reads
+and parts of the filesystem record parser.
 Boot and kernel sources still need support for includes, data directives,
 additional instruction forms, and privileged instructions.
 The native linker resolves two IVXO modules. A guest compiler emits IVX1
