@@ -4,11 +4,11 @@
 .equ SECTOR, 512
 .equ PAGE, 4096
 .equ DATA_PAGES, 9
-.equ KERNEL_LIMIT, 2 * PAGE
-.equ EFI_INPUT, 0x40004000
-.equ KERNEL_INPUT, EFI_INPUT + PAGE
-.equ OUTPUT, KERNEL_INPUT + KERNEL_LIMIT
-.equ DATA_END, EFI_INPUT + DATA_PAGES * PAGE
+# The output buffer holds 17 fixed records and up to 44 file sectors.
+.equ KERNEL_LIMIT, 36 * SECTOR
+.equ ARTIFACT_INPUT, 0x40004000
+.equ OUTPUT, ARTIFACT_INPUT + PAGE
+.equ DATA_END, ARTIFACT_INPUT + DATA_PAGES * PAGE
 # The output may use part of the final page. Its last two sectors are
 # private scratch for sector construction and transaction metadata.
 .equ TEMP, DATA_END - 2 * SECTOR
@@ -17,6 +17,12 @@
 .equ ZERO_SECTOR_CRC, GPT_TABLE_CRC + 4
 .equ V5_HEADER_CRC, ZERO_SECTOR_CRC + 4
 .equ EFI_HANDLE, TEMP + SECTOR + 16
+.equ KERNEL_HANDLE, EFI_HANDLE + 8
+.equ KERNEL_HEADER, KERNEL_HANDLE + 8
+.equ KERNEL_HEADER_BYTES, 16
+.if KERNEL_HEADER + KERNEL_HEADER_BYTES > DATA_END
+    .error "kernel header exceeds packager scratch"
+.endif
 .equ HEADER_BYTES, 24
 .equ RECORD_BYTES, SECTOR + 8
 .equ FIXED_RECORDS, 17
@@ -31,7 +37,7 @@
 .equ SYS_STREAM_APPEND, 46
 .equ SYS_STREAM_COMMIT, 47
 .equ SYS_STREAM_ABORT, 48
-.if FILE_SECTORS < (PAGE + KERNEL_LIMIT) / SECTOR || FILE_SECTORS + 5 > SECTOR / 4
+.if FILE_SECTORS != (PAGE + KERNEL_LIMIT) / SECTOR || FILE_SECTORS + 5 > SECTOR / 4
     .error "installer payload and single-sector FAT chain bounds disagree"
 .endif
 .equ LAST_LBA, 131071
@@ -64,19 +70,24 @@ entry:
     mov r12, rsi
     mov [EFI_HANDLE], rdi
     push rdx
-    mov edx, EFI_INPUT
+    mov edx, ARTIFACT_INPUT
     mov r8d, PAGE
     call read_artifact
     pop rdi
     test rax, rax
     js .Lio
     mov r13d, eax
-    mov edx, KERNEL_INPUT
-    mov r8d, KERNEL_LIMIT
-    call read_artifact
+    mov [KERNEL_HANDLE], rdi
+    xor esi, esi
+    mov edx, KERNEL_HEADER
+    mov r10d, KERNEL_HEADER_BYTES
+    mov eax, SYS_READ
+    int 0x80
     test rax, rax
     js .Lio
-    mov r14d, eax
+    cmp eax, KERNEL_HEADER_BYTES
+    jne .Linvalid
+    mov r14d, [KERNEL_HEADER + 8]
 
     # These artifacts use the fixed EFI wrapper and IVK1 loader ABI.
     cmp r13d, 3 * SECTOR
@@ -85,34 +96,32 @@ entry:
     ja .Linvalid
     test r13d, SECTOR - 1
     jnz .Linvalid
-    cmp word ptr [EFI_INPUT], 0x5a4d
+    cmp word ptr [ARTIFACT_INPUT], 0x5a4d
     jne .Linvalid
-    cmp dword ptr [EFI_INPUT + 0x3c], 0x80
+    cmp dword ptr [ARTIFACT_INPUT + 0x3c], 0x80
     jne .Linvalid
-    cmp dword ptr [EFI_INPUT + 0x80], 0x00004550
+    cmp dword ptr [ARTIFACT_INPUT + 0x80], 0x00004550
     jne .Linvalid
-    cmp dword ptr [EFI_INPUT + 0x84], 0x00028664
+    cmp dword ptr [ARTIFACT_INPUT + 0x84], 0x00028664
     jne .Linvalid
-    cmp word ptr [EFI_INPUT + 0x98], 0x020b
+    cmp word ptr [ARTIFACT_INPUT + 0x98], 0x020b
     jne .Linvalid
-    cmp word ptr [EFI_INPUT + 0xdc], 10
+    cmp word ptr [ARTIFACT_INPUT + 0xdc], 10
     jne .Linvalid
     lea eax, [r13 - 2 * SECTOR]
-    cmp [EFI_INPUT + 0x9c], eax
+    cmp [ARTIFACT_INPUT + 0x9c], eax
     jne .Linvalid
 
-    cmp r14d, 16
+    cmp r14d, KERNEL_HEADER_BYTES
     jbe .Linvalid
     cmp r14d, KERNEL_LIMIT
     ja .Linvalid
-    cmp dword ptr [KERNEL_INPUT], 0x314b5649
+    cmp dword ptr [KERNEL_HEADER], 0x314b5649
     jne .Linvalid
-    cmp dword ptr [KERNEL_INPUT + 4], 1
+    cmp dword ptr [KERNEL_HEADER + 4], 1
     jne .Linvalid
-    cmp [KERNEL_INPUT + 8], r14d
-    jne .Linvalid
-    mov eax, [KERNEL_INPUT + 12]
-    cmp eax, 16
+    mov eax, [KERNEL_HEADER + 12]
+    cmp eax, KERNEL_HEADER_BYTES
     jb .Linvalid
     cmp eax, r14d
     jae .Linvalid
@@ -200,13 +209,61 @@ entry:
     mov eax, DATA_FIRST + 2
     call emit_temp
     mov eax, FILE_FIRST
-    mov esi, EFI_INPUT
+    mov esi, ARTIFACT_INPUT
     mov edx, ebx
     call emit_extent
-    lea eax, [rbx + FILE_FIRST]
-    mov esi, KERNEL_INPUT
-    mov edx, ebp
+    # EFI bytes are already staged. Reuse the one aligned input page
+    # for the kernel, padding the final sector with zeroes before emission.
+    xor r11d, r11d
+.Lkernel_page:
+    mov edi, ARTIFACT_INPUT
+    xor eax, eax
+    mov ecx, PAGE / 8
+    rep stosq
+    mov r9d, r14d
+    sub r9d, r11d
+    mov eax, PAGE
+    cmp r9d, eax
+    cmova r9d, eax
+    mov rdi, [KERNEL_HANDLE]
+    mov esi, r11d
+    mov edx, ARTIFACT_INPUT
+    mov r10d, r9d
+    mov eax, SYS_READ
+    int 0x80
+    test rax, rax
+    js .Lio
+    cmp eax, r9d
+    jne .Linvalid
+    test r11d, r11d
+    jnz .Lemit_kernel_page
+    mov rax, [KERNEL_HEADER]
+    cmp rax, [ARTIFACT_INPUT]
+    jne .Linvalid
+    mov rax, [KERNEL_HEADER + 8]
+    cmp rax, [ARTIFACT_INPUT + 8]
+    jne .Linvalid
+.Lemit_kernel_page:
+    mov eax, r11d
+    shr eax, 9
+    lea eax, [rax + rbx + FILE_FIRST]
+    lea edx, [r9 + SECTOR - 1]
+    shr edx, 9
+    mov esi, ARTIFACT_INPUT
     call emit_extent
+    add r11d, r9d
+    cmp r11d, r14d
+    jb .Lkernel_page
+
+    mov rdi, [KERNEL_HANDLE]
+    mov esi, r14d
+    mov edx, ARTIFACT_INPUT
+    mov r10d, 1
+    mov eax, SYS_READ
+    int 0x80
+    test rax, rax
+    js .Lio
+    jnz .Linvalid
 
     # A fresh V5 root has one committed empty generation.
     call clear_sector
@@ -453,6 +510,8 @@ clear_sector:
 emit_temp:
     mov esi, TEMP
 emit_sector:
+    cmp r15, TEMP - RECORD_BYTES
+    ja .Linvalid
     mov [r15], rax
     lea rdi, [r15 + 8]
     mov ecx, SECTOR / 8

@@ -528,7 +528,9 @@ sources. The seed uses a catalog containing the early process template.
 Run `python3 tests/check.py --evidence-dir build/evidence` from
 `independent/` to replay the guest build and four direct boots. The
 [process fixture](../tests/native_process_qemu.py) specifies the console
-commands, exact frame checks, and expected outcomes.
+commands, exact frame checks, and expected outcomes. The
+[installer workflow](../docs/INSTALLATION.md#install-the-guest-built-process-probe)
+boots the fault profile from the disk written by the native installer.
 
 ### Run the two-page example
 

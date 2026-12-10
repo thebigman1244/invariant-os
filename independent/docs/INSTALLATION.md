@@ -42,7 +42,7 @@ exclusive with `--image`, `--volume`, and `--export-volume`.
 
 The native disk packager takes scoped read grants for the EFI application
 and IVK1 kernel and publishes one `INSTALL.BIN`. On V6 it accepts up to
-4 KiB of EFI and 8 KiB of kernel data in the same request. On V5 each input
+4 KiB of EFI and 18 KiB of kernel data in the same request. On V5 each input
 is limited to 4 KiB and both files together may occupy at most 14 sectors.
 The packager generates both GPT copies, the FAT32 boot files, and an empty
 V5 root. `--payload-volume` can recover the committed payload from V5 or V6.
@@ -100,6 +100,23 @@ python3 tools/run_qemu.py --installed-disk build/privileged-installed.raw
 The archive also includes `build/installed/native-privileged.raw`. This
 probe displays its serial checks and halts at
 `INV kernel: idle (CLI/HLT)`. Exit QEMU once those checks complete.
+
+### Install the guest-built process probe
+
+The guest builds an IVK1 kernel with the original scheduler and early
+process code, then writes `/notes/INSTALL.BIN` to its V6 export. From
+`independent/` in the QEMU bundle, install that exact payload and boot
+the resulting disk.
+
+```sh
+python3 tools/native_install.py --payload-volume build/evidence/native-process-export.raw /notes/INSTALL.BIN build/process-installed.raw
+python3 tools/run_qemu.py --installed-disk build/process-installed.raw
+```
+
+The bundle includes an installed copy at `build/installed/native-process.raw`.
+This probe intentionally triggers a user-mode page fault. It exits after
+reporting that the original process fault path, IPC, and frame reclamation
+passed.
 
 ### Host-only fallback
 

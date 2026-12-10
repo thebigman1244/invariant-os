@@ -106,7 +106,7 @@ For a manual graphical smoke test, build with `python3 tools/build.py --console`
 ## Verified checkpoint
 
 The [development tracker](development-state.json) records 215 host unit tests
-and 138 verification pass markers at code commit `c1ad350`. The markers cover
+and 138 verification pass markers at code commit `755b69c`. The markers cover
 deterministic builds, disk structure, and the QEMU regression suite. The native
 serial and headless console fixtures ran a nested conditional that returned
 `0x0049` while skipping an overflow branch. Eight additional IVX1 runs verified
@@ -489,9 +489,10 @@ See `native-privileged-trace.txt` and `native-privileged-display.ppm`.
 
 The same build session publishes an exact 16 KiB IVKO v2 object. The
 16,385-byte attempt preserves that result. A separate V6 test uses a
-4 KiB EFI input and an 8 KiB kernel to produce the exact dense
-21,344-byte installer payload, then verifies that invalid lengths,
-bad headers and aliased output leave the previous generation intact.
+4 KiB EFI input and an 18 KiB kernel to fill the 31,744-byte payload
+buffer with 61 records. The test verifies shorter page-aligned inputs
+and checks that truncated, oversized, and appended input, bad headers,
+and aliases leave the committed outputs intact.
 See `native-disk-v6-max.txt`.
 
 The CPU fixture uses the V6 guest assembler and linker to build the
@@ -518,9 +519,12 @@ timeout through the real PIT handler. Each run verifies that the second
 process finishes, private frames are reclaimed, and the original ring-0
 syscall gate is restored. The guest rejects malformed port, imported
 absolute offset, and forward layout constants without replacing the
-committed runtime object. The 9,988–10,000-byte kernels use direct QEMU
-boot, since the native disk packager accepts kernels up to 8 KiB.
-See `native-process-trace.txt` and `native-process-profile*.txt`.
+committed runtime object. It packs the exact 10,000-byte supervisor-page
+fault image into a 22,384-byte payload in the same V6 session. The native
+installer writes the independently reproduced disk. With installer media
+removed, that disk boots read-only and verifies the same user-mode fault,
+gate restoration, and frame cleanup. See `native-process-trace.txt`,
+`native-process-profile*.txt`, and `native-process-cold.txt`.
 
 The guest compiler fixture checks signed integer limits, checked overflow,
 nested loops and conditionals, and mutable and immutable locals. It
