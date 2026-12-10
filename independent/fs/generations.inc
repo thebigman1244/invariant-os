@@ -8,6 +8,11 @@
 .equ VOLUME_EXPANDED_FOOTER_MAGIC, 0x34304d4f43564e49  # INVCOM04
 .equ VOLUME_EXPANDED_SLOT_SECTORS, 66
 .equ VOLUME_EXPANDED_DISK_SECTORS, 1 + 2 * (VOLUME_EXPANDED_SLOT_SECTORS + 1)
+.equ VOLUME_V5_SLOT_MAGIC, 0x3530304c53564e49  # INVSL005
+.equ VOLUME_V5_FOOTER_MAGIC, 0x35304d4f43564e49  # INVCOM05
+.equ VOLUME_V5_SLOT_SECTORS, 122
+.equ VOLUME_V5_DISK_SECTORS, 1 + 2 * (VOLUME_V5_SLOT_SECTORS + 1)
+.equ VOLUME_OCCUPANCY_BYTES, 16
 .equ VOLUME_FOOTER_GENERATION, 8
 .equ VOLUME_FOOTER_SECTOR_CRCS, 16
 .equ VOLUME_FOOTER_CRC, 56
@@ -16,16 +21,31 @@
 .equ VOLUME_TYPED_DATA_SECTORS, VOLUME_SLOT_SECTORS - VOLUME_TYPED_DATA_FIRST
 .equ VOLUME_TYPED_FILE_BYTES, VOLUME_TYPED_DATA_SECTORS * VOLUME_SECTOR_BYTES
 .equ VOLUME_TYPED_V4_FILE_BYTES, 2 * PAGE_SIZE
+.equ VOLUME_TYPED_V5_FILE_BYTES, 4 * PAGE_SIZE
+.if VOLUME_V5_SLOT_SECTORS > VOLUME_OCCUPANCY_BYTES * 8
+.error "typed slot exceeds its occupancy map"
+.endif
+.if VOLUME_FOOTER_SECTOR_CRCS + VOLUME_V5_SLOT_SECTORS * 4 + 4 > VOLUME_SECTOR_BYTES
+.error "typed slot CRC table exceeds its footer"
+.endif
+.if VOLUME_TYPED_V5_FILE_BYTES > (VOLUME_V5_SLOT_SECTORS - VOLUME_TYPED_DATA_FIRST) * VOLUME_SECTOR_BYTES
+.error "V5 typed file limit exceeds its slot data area"
+.endif
 .if VOLUME_TYPED_V4_FILE_BYTES > (VOLUME_EXPANDED_SLOT_SECTORS - VOLUME_TYPED_DATA_FIRST) * VOLUME_SECTOR_BYTES
 .error "expanded typed file limit exceeds its slot data area"
 .endif
 
 # RAX is the slot size in sectors. Return its typed-file ceiling in EAX.
 volume_typed_file_limit:
+    cmp rax, VOLUME_V5_SLOT_SECTORS
+    je .Ltyped_v5_file_limit
     cmp rax, VOLUME_EXPANDED_SLOT_SECTORS
     mov eax, VOLUME_TYPED_FILE_BYTES
     mov ecx, VOLUME_TYPED_V4_FILE_BYTES
     cmove eax, ecx
+    ret
+.Ltyped_v5_file_limit:
+    mov eax, VOLUME_TYPED_V5_FILE_BYTES
     ret
 
 # Validate both slots before ranking them. Fully valid duplicate generations
@@ -98,6 +118,7 @@ volume_probe_generation:
     mov rsi, rsp
     call volume_read_sector
     jc .Lprobe_failed
+    mov rax, [rbx + VOLUME_SLOT_PAYLOAD]
     call volume_footer_magic
     cmp [rsp], rax
     jne .Lprobe_failed
@@ -152,12 +173,17 @@ volume_probe_generation:
     pop rbx
     ret
 
-# RAX is the footer magic for the marker-selected geometry.
+# Translate the marker-selected sector count in RAX to its footer magic.
 volume_footer_magic:
+    cmp rax, VOLUME_V5_SLOT_SECTORS
+    je .Lfooter_v5
+    cmp rax, VOLUME_EXPANDED_SLOT_SECTORS
     movabs rax, VOLUME_FOOTER_MAGIC
     movabs rdx, VOLUME_EXPANDED_FOOTER_MAGIC
-    cmp qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_EXPANDED_SLOT_SECTORS
     cmove rax, rdx
+    ret
+.Lfooter_v5:
+    movabs rax, VOLUME_V5_FOOTER_MAGIC
     ret
 
 # The outer marker fixes the payload format of both candidates.

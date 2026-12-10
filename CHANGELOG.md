@@ -2,6 +2,10 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added opt-in V5 directory volumes with 16 KiB files, 60 KiB of shared storage, and native installation. The kernel runs four-page IVX2 programs from V5 using the existing launch gate.
+
+- Updated the planned owner-authorized execution design for multi-page images and single-use launch authorization.
+
 - Added shifts with immediate or CL counts and sign- and zero-extending moves to both assemblers and linkers.
 
 - Added module-local `.L` labels, register and memory `inc` and `dec`, and near sign and parity branches to the hosted and guest toolchains.

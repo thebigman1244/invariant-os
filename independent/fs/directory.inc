@@ -1,5 +1,6 @@
 .equ VOLUME_TYPED_SLOT_MAGIC, 0x3330304c53564e49  # INVSL003
 .equ VOLUME_EXPANDED_MAGIC, 0x3430305346564e49  # INVFS004
+.equ VOLUME_V5_MAGIC, 0x3530305346564e49  # INVFS005
 .equ VOLUME_TYPED_MAGIC, 0x3330305346564e49       # INVFS003
 .equ VOLUME_TYPED_HEADER, 24
 .equ VOLUME_TYPED_NEXT_ID, 20
@@ -21,6 +22,7 @@ volume_mount_typed:
     push r13
     push r14
     push r15
+    sub rsp, VOLUME_OCCUPANCY_BYTES
     cld
     mov rbx, [r12 + CTX_WORKSPACE]
     call volume_unpublish
@@ -34,7 +36,13 @@ volume_mount_typed:
     movabs rax, VOLUME_TYPED_MAGIC
     mov ecx, VOLUME_TYPED
     cmp qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_EXPANDED_SLOT_SECTORS
+    je .Ltyped_v4_header
+    cmp qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_V5_SLOT_SECTORS
     jne .Ltyped_check_header
+    movabs rax, VOLUME_V5_MAGIC
+    mov ecx, 5
+    jmp .Ltyped_check_header
+.Ltyped_v4_header:
     movabs rax, VOLUME_EXPANDED_MAGIC
     mov ecx, 4
 .Ltyped_check_header:
@@ -72,7 +80,8 @@ volume_mount_typed:
     mov rax, [rbx + VOLUME_SLOT_PAYLOAD]
     call volume_typed_file_limit
     mov r8d, eax
-    xor r15d, r15d  # One bit per allocated LBA.
+    mov qword ptr [rsp], 0
+    mov qword ptr [rsp + 8], 0
     mov r11d, r14d
 .Ltyped_record:
     test r11d, r11d
@@ -111,15 +120,14 @@ volume_mount_typed:
     lea rdx, [rax + rcx]
     cmp rdx, [rbx + VOLUME_SLOT_PAYLOAD]
     ja .Ltyped_bad
-    # Bit zero is the first data sector, excluding header and directory.
-    mov edx, 1
-    shl rdx, cl
-    dec rdx
-    lea ecx, [rax - VOLUME_TYPED_DATA_FIRST]
-    shl rdx, cl
-    test r15, rdx
-    jnz .Ltyped_bad
-    or r15, rdx
+    # The checked extent lies inside the map. The memory form indexes
+    # both qwords, so sectors above 63 remain distinct.
+.Ltyped_mark_extent:
+    bts qword ptr [rsp], rax
+    jc .Ltyped_bad
+    inc rax
+    cmp rax, rdx
+    jb .Ltyped_mark_extent
     jmp .Ltyped_unique
 .Ltyped_no_extent:
     mov rax, [r13 + VOLUME_LBA_FIELD]
@@ -201,6 +209,7 @@ volume_mount_typed:
     call volume_unpublish
     stc
 .Ltyped_return:
+    lea rsp, [rsp + VOLUME_OCCUPANCY_BYTES]
     pop r15
     pop r14
     pop r13

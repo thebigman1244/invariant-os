@@ -5,7 +5,7 @@ Virtio block disk. The primary GPT/FAT32 UEFI image serves the bootloader.
 Every volume sector is 512 bytes. This document covers the flat formats.
 The guest also mounts [typed directory volumes](DIRECTORY-VOLUME.md).
 Typed volumes add absolute file paths, directory enumeration, directory
-creation, and scoped regular-file writes. V3 and V4 share the same syscall
+creation, and scoped regular-file writes. V3 through V5 share the same syscall
 interface.
 
 | Sector | Format |
@@ -50,12 +50,12 @@ opaque handles owned by the calling task. Task exit releases remaining handles.
 | 26, typed directory entry | RDI absolute directory path pointer, RSI byte count from 1 to 256, RDX zero-based child index, R10 output pointer for 33 bytes | One for an entry, zero at end, or a negative error |
 | 27, create typed directory | RDI absolute path pointer, RSI byte count from 2 to 256 | Zero or a negative error |
 | 28, create empty typed file | RDI canonical absolute path pointer, RSI byte count | Zero for a new direct regular-file child of the writable directory, or a negative error |
-| 30, copy typed file | RDI owned source read handle, RSI destination path pointer, RDX destination byte count | Bytes committed (0–4,096 on V3 or 0–8,192 on V4), or a negative error |
+| 30, copy typed file | RDI owned source read handle, RSI destination path pointer, RDX destination byte count | Bytes committed (up to 4 KiB on V3, 8 KiB on V4, or 16 KiB on V5), or a negative error |
 | 35, select typed writable directory | RDI canonical absolute directory path pointer, RSI byte count | Zero or a negative error |
 | 39, launch with source | RDI owned read handle for an executable, RSI distinct owned read handle for the source | Child PID or a negative error. Available to console init. |
 | 40, launch with source and output | RDI owned read handle for an executable, RSI distinct owned read handle for the source, RDX distinct owned typed replacement handle for the output | Child PID or a negative error. Available to console init. |
 | 41, launch with two sources and output | RDI owned read handle for an executable, RSI owned read handle for first source, RDX owned typed replacement handle, R10 owned read handle for second source | Child PID or a negative error. Available to console init. The four handles must be distinct. |
-| 42, replace from two buffers | RDI owned typed replacement handle, RSI first buffer, RDX first count, R10 second buffer, R8 second count | Bytes committed on V4, or a negative error. Each count is 1–4,096 and each span fits one readable user page. |
+| 42, replace from two buffers | RDI owned typed replacement handle, RSI first buffer, RDX first count, R10 second buffer, R8 second count | Bytes committed on V4 or V5, or a negative error. Each count is 1–4,096 and each span fits one readable user page. |
 
 On a successful syscall 39, the child starts with the source handle in
 RDI. The kernel transfers that handle to the child. Console init retains
@@ -67,7 +67,7 @@ A normal syscall 15 launch starts without file grants.
 
 Syscall 40 also transfers the selected output handle and passes its ID
 in the child's RSI. The output handle permits syscall 17 to replace the
-whole file using a buffer owned by the task. On V4 the same handle
+whole file using a buffer owned by the task. On V4 and V5 the same handle
 also permits syscall 42 to replace it using two buffers. The launcher opens the
 handle through syscall 16, which applies the selected directory scope
 and requires an existing regular file. An invalid grant or failed
@@ -130,8 +130,8 @@ Path reads can use the task's code, stack, or data pages. Directory and
 bulk-read output must fit entirely within the writable stack page or one
 owned data page. Read larger files with successive offsets. A failed span
 check copies no bytes. File data is verified against its CRC before read or
-launch. Whole-file copy can preserve an existing 8 KiB V4 file. Typed
-replacement from a single user buffer accepts up to 4 KiB. V4 supports
+launch. Whole-file copy can preserve an existing 16 KiB V5 file. Typed
+replacement from a single user buffer accepts up to 4 KiB. V4 and V5 support
 up to 8 KiB when the caller supplies two valid slices.
 
 Init looks for the optional `service.ivx` and waits for its child. To try the
@@ -145,8 +145,9 @@ python3 tools/run_qemu.py --volume build/root.img
 
 The program exits with status 73, recorded as hex `49` in the serial log.
 Flat volumes hold executables up to 512 bytes. V3 files and IVX1
-executables are limited to 4,096 bytes. A V4 volume can hold an IVX2
-executable of up to 8,192 bytes, including its header. The scheduler
+executables are limited to 4,096 bytes. V4 and V5 volumes can hold IVX2
+executables of up to 8,192 and 16,384 bytes respectively, including
+the header. The scheduler
 maps private code, a guarded stack, and writable non-executable data
 pages for the child. It starts without VFS or IPC capability. The driver
 supports sector writes and flushes. Standalone format-1 volumes support
@@ -202,9 +203,9 @@ Unauthorized callers receive `-13`. Commit or generation exhaustion errors
 return `-5`.
 
 Ordinary QEMU attachments are read-only. The [console export workflow](../README.md#save-console-changes)
-attaches a writable temporary copy of a V2, V3, or V4 generation volume.
+attaches a writable temporary copy of a V2 through V5 generation volume.
 The launcher checks the slot footer, payload checksums, and inner volume
-before selecting a valid generation. V3 and V4 use the typed decoder.
+before selecting a valid generation. V3 through V5 use the typed decoder.
 Console init can create directories on a writable typed volume. After a clean exit, the launcher
 checks the result again, enforces format preservation, and publishes to a new
 destination while preserving the source. It permits the same generation only

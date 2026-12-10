@@ -46,7 +46,7 @@ hardware or hypervisor integrity.
 | Guest-native build tools | The compiler, assembler, and linker are volume programs. They can publish executable bytes through the console's scoped file-output grant. The console can subsequently request launch through the usual volume route. | An output grant authorizes replacement of a file. Look up approval for the exact bytes at launch, even when an earlier revision used the same filename. The builder's approval must never extend to its output. |
 | Built-in init, services, and editor | `tasks_spawn` checks the exact pointer and length for the kernel-selected catalog slot, then uses its role before allocating or publishing the task. The editor receives scoped terminal and file handles through separate grants. | Bind the embedded catalog and its role definitions to a verified boot chain. Keep test code scoped to development configurations. |
 | Bootstrap process probes | `native_exec` and the early process smoke test use catalog checks before the separate early-process mapper. The smoke test patches a fixed field in the admitted template's private copy using a kernel-selected value. | Account for sealed image contents and generated probe variations before an enforcing build uses either early route. |
-| Executable page creation | `vm_create_user` maps private code user read/execute, and the stack and any data frames user read/write with NX. The kernel populates code and zeroes writable frames before activation. | Keep executable pages immutable after admission, including through writable aliases and DMA. Keep data and writable memory NX. Treat any future new executable mapping as an explicit policy boundary. |
+| Executable page creation | `vm_create_user` and `vm_create_user_code_pages` map private code user read/execute and map the stack and data user read/write with NX. The kernel copies the admitted bytes and zeroes unused frame contents before activation. | Bind admission to the complete image across all code pages. Keep executable pages immutable after admission, including through writable aliases and DMA. Keep data and writable memory NX. Treat any future new executable mapping as an explicit policy boundary. |
 
 Review the [bootloader](../boot/uefi.s), [service dispatcher](../kernel/services.inc),
 [console](../kernel/console.inc), [native loader](../kernel/native.inc),
@@ -109,8 +109,10 @@ policy and revocation state. The kernel or a protected policy service must
 bind any fresh decision to the requesting principal and session, artifact
 identity, chosen capabilities, boot epoch, purpose, and expiry. Strict launch
 authorization should be opaque to ordinary apps and consumed atomically once
-before a task can run. Duplicate submissions, reboot, policy changes, and
-failed launches require explicit invalidation rules. An enforcing install fails
+before publishing a runnable task. Release partially reserved task resources
+on failure. A retry after a decision has been consumed requires a fresh
+launch authorization. Clear transient grants when the owner session ends,
+the active policy changes, or the system boots. An enforcing install fails
 closed if policy or required trust state cannot be read. It cannot silently
 fall back to the development loader.
 
@@ -201,9 +203,12 @@ artifacts, and requests that overlap or outlive the approval session.
 Dual-generation volume recovery makes interrupted writes recoverable.
 Both generations stay on writable storage. A usable policy store needs
 authenticated records, an update and revocation transaction, and a version
-anchor outside the same rollback domain. V4 raises the per-file limit from
-4,096 to 8,192 bytes and retains the eight-record limit. It can hold
-development fixtures but carries no policy authority.
+anchor outside the same rollback domain. V5 can hold a 16 KiB IVX2 image
+without changing the eight-record limit. Its CRCs and generation selection
+continue to serve storage recovery. The development loader checks structure
+and maps the snapshot read from storage. Cryptographic identity and launch
+authorization belong at the same admission boundary before task allocation
+or capability transfer.
 
 Route new process and executable-memory requests through a common kernel
 admission decision before exposing them to user programs. Keep the current
@@ -234,9 +239,10 @@ and a simultaneous launch test for single-use grants once those exist.
    owner-scoped capabilities, and identify every path to a runnable task or
    executable mapping as the kernel, networking, desktop, and toolchain evolve.
 2. **Execution policy foundation.** Scheduled and early execution routes now
-   use catalog admission. Volume launches map the snapshot checked by the
-   gate. Extend the isolated allow and deny cases across every route, failed
-   allocation, and cleanup. Define how an enforcing build seals and verifies
+   share the kernel admission interface. Volume launches map the same
+   snapshot checked by the gate. Exercise images spanning all executable
+   pages, both guard boundaries, and rollback of partial allocation.
+   Define how an enforcing build seals and verifies
    embedded contents, including any retained early probes.
 3. **Cryptographic approval.** After installer entropy, durable policy storage,
    and a reliable loader and toolchain are available, provision per-install

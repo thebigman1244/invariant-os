@@ -1,9 +1,9 @@
 # Typed directory volume format
 
-Formats 3 and 4 store typed file and directory records with stable object
-IDs. V3 is the default. Opt-in V4 expands the shared data area from 4 KiB
-to 32 KiB. Both formats hold up to eight records. V3 allows regular files
-up to 4 KiB, and V4 allows up to 8 KiB.
+Formats 3 through 5 store typed file and directory records with stable
+object IDs. All three hold up to eight records. V3 is the default with
+4 KiB of shared data and a 4 KiB file limit. Opt-in V4 raises these limits
+to 32 KiB and 8 KiB. Opt-in V5 raises them to 60 KiB and 16 KiB.
 The guest validates these volumes before init enumerates directories or
 opens regular files by absolute path, including empty files. Ordinary
 attachments are read-only. Console init can create directories when an
@@ -18,18 +18,20 @@ All sectors are 512 bytes. The outer marker sets the geometry of both
 slots. V3 shares its geometry and footer with the
 [flat V2 generation format](VOLUME.md#recoverable-generation-volume).
 
-| Record | V3 physical LBA | V4 physical LBA |
-| --- | --- | --- |
-| Outer marker, zero-padded | 0, `INVSL003` | 0, `INVSL004` |
-| First slot payload | 1–10 | 1–66 |
-| First commit footer | 11, `INVCOM02` | 67, `INVCOM04` |
-| Second slot payload | 12–21 | 68–133 |
-| Second commit footer | 22, `INVCOM02` | 134, `INVCOM04` |
+| Record | V3 physical LBA | V4 physical LBA | V5 physical LBA |
+| --- | --- | --- | --- |
+| Outer marker, zero-padded | 0, `INVSL003` | 0, `INVSL004` | 0, `INVSL005` |
+| First slot payload | 1–10 | 1–66 | 1–122 |
+| First commit footer | 11, `INVCOM02` | 67, `INVCOM04` | 123, `INVCOM05` |
+| Second slot payload | 12–21 | 68–133 | 124–245 |
+| Second commit footer | 22, `INVCOM02` | 134, `INVCOM04` | 246, `INVCOM05` |
 
 The V4 footer contains an eight-byte magic, a u64 generation, and 66 u32
 sector CRCs covering every payload sector in order. At byte offset 280,
 a u32 CRC covers all preceding footer fields. Bytes 284–511 are zero.
-Both formats use little-endian integers and IEEE CRC32.
+The V5 footer uses the same field order with 122 sector CRCs, followed
+by the footer CRC at offset 504 and four zero bytes. All three formats
+use little-endian integers and IEEE CRC32.
 
 Validate the footer, all sector CRCs, and the entire typed payload before
 ranking a slot. Choose the highest valid generation from 1 through
@@ -52,8 +54,8 @@ LBA 0 contains the header. Integers use little-endian encoding.
 
 | Byte offset | Field |
 | --- | --- |
-| 0 | Eight-byte magic `INVFS003` for V3 or `INVFS004` for V4 |
-| 8 | u32 format version, 3 or 4 |
+| 0 | Eight-byte magic `INVFS003`, `INVFS004`, or `INVFS005` |
+| 8 | u32 format version, 3, 4, or 5 |
 | 12 | u32 populated record count, from 0 to 8 |
 | 16 | u32 IEEE CRC32 of all 512 bytes of logical LBA 1 |
 | 20 | u32 next object ID, from 2 to 65,536 |
@@ -75,10 +77,11 @@ object ID. Placement within the table never determines object identity.
 | 53–63 | Zero |
 
 Directories and zero-length files have zeroes in the LBA, length, and CRC
-fields. A nonempty file holds up to 4,096 bytes in V3 or 8,192 bytes in
-V4. It occupies `ceil(length / 512)` contiguous sectors. Data may occupy logical LBAs 2–9 in V3 or 2–65 in V4.
-Extents may not overlap. The total budget is eight or 64 sectors
-respectively, including each file's last-sector padding. The file CRC
+fields. A nonempty file holds up to 4,096 bytes in V3, 8,192 bytes in
+V4, or 16,384 bytes in V5. It occupies `ceil(length / 512)` contiguous
+sectors. Data may occupy logical LBAs 2–9, 2–65, or 2–121 respectively.
+Extents may not overlap. The total budget includes each file's last-sector
+padding. The file CRC
 covers exactly its logical bytes, and the remaining
 bytes of its final sector and all unused sectors must be zero. Empty files
 and directories are distinguished by type. Existing one-sector records use
@@ -123,16 +126,17 @@ printf 'Stored below the root.\n' > build/tree/examples/nested.txt
 python3 tools/mkvolume.py build/directory-v3.raw --tree build/tree
 ```
 
-Use the following command to create an expanded V4 volume from the same tree.
+Use one of these commands to create a higher-capacity volume from the same tree.
 
 ```sh
 python3 tools/mkvolume.py build/directory-v4.raw --tree build/tree --expanded
+python3 tools/mkvolume.py build/directory-v5.raw --tree build/tree --large
 ```
 
 The tool includes empty directories and empty regular files. The whole tree
-has room for eight records in either format. Symbolic links and other
+has room for eight records in each format. Symbolic links and other
 special files are rejected. Keep the disk image outside its input tree.
-Boot with `--volume build/directory-v3.raw` or the V4 image and enter
+Boot with `--volume build/directory-v3.raw` or one of the larger images and enter
 `ls /` to list the root. Directory labels include a trailing slash. Use `ls /examples`,
 `cat /examples/nested.txt`, or `edit /examples/nested.txt` to browse and view
 the sample. The editor opens the example read-only. Append
@@ -176,7 +180,9 @@ PY
 
 `encode_payload` and `decode_payload` work with a single slot payload.
 To construct V4 explicitly, use `Snapshot(..., expanded=True)` and pass
-`expanded=True` to `encode_payload` or `create_volume`. `create_volume`
+`expanded=True` to `encode_payload` or `create_volume`. For V5, use
+`version=5` when constructing the snapshot and encoding the image.
+`create_volume`
 emits the initial full image, `recover_volume`
 returns its highest valid commit and decoded snapshot, and
 `replacement_writes` returns the two ordered writes for an inactive slot.

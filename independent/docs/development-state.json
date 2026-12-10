@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "4109cb1eff8a71ff3de4bfb21154d5736f41edd5",
+  "latest_verified_code_commit": "9258daa67a124a561e9bc168b74377707dcddf7e",
   "status": "in_development",
-  "current_milestone": "native shifts and extending moves",
+  "current_milestone": "V5 typed storage and four-page volume executables",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -155,7 +155,11 @@
     "QEMU runs original console classifier, append, overflow, and erase fragments and verifies preserved carry, correct branches, protected code, and cold execution",
     "hosted and guest toolchains assemble and link immediate and CL shifts plus MOVZX, MOVSX, and MOVSXD",
     "598 checked shift and extending-move encodings match across Clang, hosted assembly, and guest disk exports",
-    "QEMU runs the original console byte, hexadecimal digit, and jump-table read instructions, tests sign and zero extension, and verifies RIP-relative shift relocation in both link orders"
+    "QEMU runs the original console byte, hexadecimal digit, and jump-table read instructions, tests sign and zero extension, and verifies RIP-relative shift relocation in both link orders",
+    "V5 packs 120 data sectors into each dual-generation slot and accepts regular files of up to 16384 bytes",
+    "QEMU runs a V5 IVX2 image from its fourth code page through all three page seams with immutable user code and NX data",
+    "V5 copies exact full-size binaries, supports native UEFI installation, and boots the preceding generation after damage to the latest slot",
+    "the development deny build rejects four-page IVX2 for every console launch form and exports an unchanged V5 volume"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -192,7 +196,7 @@
   ],
   "verification": {
     "host": "macOS 26.5.2 arm64, Apple Clang 17.0.0, Python 3.14.4, QEMU 11.1.2 with x64 EDK II",
-    "host_unit_tests": 140,
+    "host_unit_tests": 143,
     "compiler_unit_tests": 12,
     "language_control": {
       "unchanged_straight_line_ivx1_programs": 150,
@@ -259,9 +263,9 @@
       "volume-user-write"
     ],
     "clean_build_artifact_sha256": {
-      "BOOTX64.EFI": "6baf565fd8f74bef82262b6fbe91918aa399d91a286fbc988bc4d311f372c59a",
-      "KERNEL.BIN": "4d9384808e89e92d324867f0573254e1d66c44d82a1105662f311d0ff72887fc",
-      "invariant-os.img": "00475f77f2adf08280fa65cc02e997efd47ce8c9e126620ed01f05a1c846f704"
+      "BOOTX64.EFI": "d8d67bcd150015d51b2d7b6964ec8d8c7ab05202e5edcb4bb830469f4855dc06",
+      "KERNEL.BIN": "e9da8adb48719f8be16e2912f160d89f0f028c1089b2c6b8e3ce162576542d0c",
+      "invariant-os.img": "69377ce53b8abc275169ff9996a70a27c41170eaeb0903a6cad397c1d3d17dee"
     },
     "qemu_launch_to_idle_seconds": {
       "boot-256": 2.56,
@@ -312,7 +316,7 @@
       "interrupted console session preserves the input and publishes nothing"
     ],
     "prior_runtime_measurements_code_commit": "4134aefcd1ff5a59adfeb504d7fc4636f1318ff5",
-    "integrated_pass_markers": 109,
+    "integrated_pass_markers": 110,
     "qemu_copy_sessions": [
       "read-only guest denies the copy",
       "writable guest validates arguments, creates an exact binary copy, and denies overwriting state.txt",
@@ -623,7 +627,7 @@
       "out_of_space_preserves_disk_and_undo": true
     },
     "qemu_installed_desktop": {
-      "installed_image_sha256": "c45c1ac6e6d2e7d99423e84a44beb13e133c2f2f3897df3b77d4a6a29bac5623",
+      "installed_image_sha256": "fe7d57c9c22975f7fb5533e0f0583520d004c63a7386329d19c732aab022f40e",
       "framebuffer_pixels": [
         1280,
         800
@@ -1073,6 +1077,24 @@
       "transcript": "native-assembler-shift-extend.txt",
       "clang_comparison_transcript": "assembler-clang-shift-extend.txt",
       "suite_marker": "shifts and extending moves match hosted bytes, preserve RX and prior output, and run after cold boot"
+    },
+    "qemu_v5_typed_volume": {
+      "root_partition_lbas_inclusive": [
+        129024,
+        129270
+      ],
+      "volume_bytes": 126464,
+      "data_sectors": 120,
+      "maximum_file_bytes": 16384,
+      "maximum_ivx2_code_pages": 4,
+      "native_install_matches_reference": true,
+      "clean_installed_export_generation": 4,
+      "damaged_installed_recovery_generation": 3,
+      "console_deny_forms": 4,
+      "transcript": "v5-volume.txt",
+      "deny_transcript": "v5-launch-denied.txt",
+      "detached_volume_sha256": "3de343c2eaa6533e70dece1ae1669b4ef58b09d58f2fd6387b9d41bd68a94a0c",
+      "suite_marker": "V5 copies exact 16 KiB binary files, runs four-page IVX2, installs, and recovers from corruption"
     }
   },
   "work_directory": "independent",

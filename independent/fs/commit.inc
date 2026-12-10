@@ -1,7 +1,6 @@
 .equ COMMIT_SECTOR, 512
 .equ COMMIT_FIRST_SLOT, 1
 .equ COMMIT_FIRST_DATA_SECTOR, 2
-.equ COMMIT_MAGIC, 0x32304d4f43564e49  # INVCOM02
 .equ COMMIT_DIRECTORY, COMMIT_SECTOR
 .equ COMMIT_FOOTER, 2 * COMMIT_SECTOR
 .equ COMMIT_OLD_BASE, 0
@@ -13,9 +12,11 @@
 .equ COMMIT_OPERATION, 48
 .equ COMMIT_TYPED_PARENT, 56
 .equ COMMIT_TYPED_KIND, 60
-.equ COMMIT_WRITE_MASK, 64
-.equ COMMIT_RELEASE_MASK, 72
-.equ COMMIT_LOCALS, 80
+.equ COMMIT_USED_SECTORS, 64
+.equ COMMIT_RELEASE_START, COMMIT_USED_SECTORS + VOLUME_OCCUPANCY_BYTES
+.equ COMMIT_RELEASE_END, COMMIT_RELEASE_START + 4
+.equ COMMIT_WRITE_END, COMMIT_RELEASE_END + 4
+.equ COMMIT_LOCALS, COMMIT_WRITE_END + 8
 .equ COMMIT_REPLACE, 0
 .equ COMMIT_CREATE, 1
 .equ COMMIT_RENAME, 2
@@ -148,8 +149,10 @@ volume_commit_typed_rename:
     mov [rsp + COMMIT_NAME], rcx
     mov [rsp + COMMIT_OPERATION], r8
     mov qword ptr [rsp + COMMIT_FILE_SECTOR], 0
-    mov qword ptr [rsp + COMMIT_WRITE_MASK], 0
-    mov qword ptr [rsp + COMMIT_RELEASE_MASK], 0
+    mov qword ptr [rsp + COMMIT_USED_SECTORS], 0
+    mov qword ptr [rsp + COMMIT_USED_SECTORS + 8], 0
+    mov qword ptr [rsp + COMMIT_RELEASE_START], 0
+    mov dword ptr [rsp + COMMIT_WRITE_END], 0
     cld
     mov rbp, rdx
     mov r15, rsi
@@ -239,8 +242,9 @@ volume_commit_typed_rename:
 .Lcommit_typed_extent:
     mov edx, [rdi + VOLUME_LBA_FIELD]
     mov eax, [rdi + VOLUME_LENGTH_FIELD]
-    call .Lcommit_extent_mask
-    mov [rsp + COMMIT_RELEASE_MASK], rax
+    call .Lcommit_extent_end
+    mov [rsp + COMMIT_RELEASE_START], edx
+    mov [rsp + COMMIT_RELEASE_END], ecx
     mov [rsp + COMMIT_FILE_SECTOR], rdx
     test rbp, rbp
     jnz .Lcommit_allocate_extent
@@ -256,16 +260,21 @@ volume_commit_typed_rename:
     dec rax
     shl rax, 6
     lea r9, [r8 + rax]
-    xor r10d, r10d
 .Lcommit_used_sectors:
     cmp r8, r9
     je .Lcommit_prefer_old_extent
     cmp r8, rdi
     je .Lcommit_next_extent
-    mov edx, [r8 + VOLUME_LBA_FIELD]
     mov eax, [r8 + VOLUME_LENGTH_FIELD]
-    call .Lcommit_extent_mask
-    or r10, rax
+    test eax, eax
+    jz .Lcommit_next_extent
+    mov edx, [r8 + VOLUME_LBA_FIELD]
+    call .Lcommit_extent_end
+.Lcommit_mark_used:
+    bts qword ptr [rsp + COMMIT_USED_SECTORS], rdx
+    inc edx
+    cmp edx, ecx
+    jb .Lcommit_mark_used
 .Lcommit_next_extent:
     add r8, VOLUME_ENTRY_BYTES
     jmp .Lcommit_used_sectors
@@ -279,26 +288,22 @@ volume_commit_typed_rename:
     jz .Lcommit_first_extent
     cmp edx, r11d
     ja .Lcommit_first_extent
-    mov eax, ebp
-    call .Lcommit_extent_mask
-    test rax, r10
-    jz .Lcommit_extent_ready
+    call .Lcommit_extent_available
+    jnc .Lcommit_extent_ready
 .Lcommit_first_extent:
     mov edx, COMMIT_FIRST_DATA_SECTOR
-    mov eax, ebp
-    call .Lcommit_extent_mask
 .Lcommit_find_extent:
     cmp edx, r11d
     ja .Lcommit_no_space
-    test rax, r10
-    jz .Lcommit_extent_ready
+    call .Lcommit_extent_available
+    jnc .Lcommit_extent_ready
     inc edx
-    shl rax, 1
     jmp .Lcommit_find_extent
 .Lcommit_extent_ready:
     mov [rdi + VOLUME_LBA_FIELD], rdx
     mov [rsp + COMMIT_FILE_SECTOR], rdx
-    mov [rsp + COMMIT_WRITE_MASK], rax
+    lea ecx, [rdx + rax]
+    mov [rsp + COMMIT_WRITE_END], ecx
     cmp dword ptr [rsp + COMMIT_OPERATION], COMMIT_CREATE
     jne .Lcommit_file_metadata
     mov rsi, [rsp + COMMIT_NAME]
@@ -309,9 +314,9 @@ volume_commit_typed_rename:
 .Lcommit_legacy_replace:
     mov edx, [rdi + VOLUME_LBA_FIELD]
     mov eax, ebp
-    call .Lcommit_extent_mask
+    call .Lcommit_extent_end
     mov [rsp + COMMIT_FILE_SECTOR], rdx
-    mov [rsp + COMMIT_WRITE_MASK], rax
+    mov [rsp + COMMIT_WRITE_END], ecx
 .Lcommit_file_metadata:
     mov [rdi + VOLUME_LENGTH_FIELD], ebp
     mov rdi, r15
@@ -340,8 +345,9 @@ volume_commit_typed_rename:
 .Lcommit_remove_entry:
     mov edx, [rdi + VOLUME_LBA_FIELD]
     mov eax, [rdi + VOLUME_LENGTH_FIELD]
-    call .Lcommit_extent_mask
-    mov [rsp + COMMIT_RELEASE_MASK], rax
+    call .Lcommit_extent_end
+    mov [rsp + COMMIT_RELEASE_START], edx
+    mov [rsp + COMMIT_RELEASE_END], ecx
     # Shift the remaining entries forward and zero the final vacant entry.
     lea rsi, [rdi + VOLUME_ENTRY_BYTES]
     mov rcx, [r14 + VOLUME_STATE]
@@ -357,10 +363,8 @@ volume_commit_typed_rename:
     mov esi, COMMIT_SECTOR
     call volume_crc32
     mov [rsp + COMMIT_DIRECTORY_CRC], eax
-    movabs rax, COMMIT_MAGIC
-    movabs rdx, VOLUME_EXPANDED_FOOTER_MAGIC
-    cmp qword ptr [r14 + VOLUME_SLOT_PAYLOAD], VOLUME_EXPANDED_SLOT_SECTORS
-    cmove rax, rdx
+    mov rax, [r14 + VOLUME_SLOT_PAYLOAD]
+    call volume_footer_magic
     mov [r13 + COMMIT_FOOTER], rax
     mov rax, [r14 + VOLUME_GENERATION]
     inc rax
@@ -372,11 +376,15 @@ volume_commit_typed_rename:
     je .Lcommit_directory
     test ebx, ebx
     jz .Lcommit_read_old
-    mov rax, [rsp + COMMIT_WRITE_MASK]
-    or rax, [rsp + COMMIT_RELEASE_MASK]
-    lea ecx, [rbx - COMMIT_FIRST_DATA_SECTOR]
-    bt rax, rcx
-    jc .Lcommit_file
+    cmp ebx, [rsp + COMMIT_FILE_SECTOR]
+    jb .Lcommit_check_release
+    cmp ebx, [rsp + COMMIT_WRITE_END]
+    jb .Lcommit_file
+.Lcommit_check_release:
+    cmp ebx, [rsp + COMMIT_RELEASE_START]
+    jb .Lcommit_read_old
+    cmp ebx, [rsp + COMMIT_RELEASE_END]
+    jb .Lcommit_file
 .Lcommit_read_old:
     mov rdi, [rsp + COMMIT_OLD_BASE]
     add rdi, rbx
@@ -411,9 +419,10 @@ volume_commit_typed_rename:
     mov ecx, COMMIT_SECTOR / 8
     xor eax, eax
     rep stosq
-    lea ecx, [rbx - COMMIT_FIRST_DATA_SECTOR]
-    bt qword ptr [rsp + COMMIT_WRITE_MASK], rcx
-    jnc .Lcommit_buffer
+    cmp ebx, [rsp + COMMIT_FILE_SECTOR]
+    jb .Lcommit_buffer
+    cmp ebx, [rsp + COMMIT_WRITE_END]
+    jae .Lcommit_buffer
     mov eax, ebx
     sub eax, [rsp + COMMIT_FILE_SECTOR]
     shl eax, 9
@@ -486,16 +495,26 @@ volume_commit_typed_rename:
     stc
     ret
 
-# EAX is the byte length and EDX is the first LBA. Bit zero describes
-# the first data sector. Empty files yield a zero mask.
-.Lcommit_extent_mask:
+# EAX is the byte length and EDX is the first sector. Return the
+# exclusive end of the rounded extent in ECX.
+.Lcommit_extent_end:
     lea ecx, [rax + COMMIT_SECTOR - 1]
     shr ecx, 9
-    mov eax, 1
-    shl rax, cl
-    dec rax
-    lea ecx, [rdx - COMMIT_FIRST_DATA_SECTOR]
-    shl rax, cl
+    add ecx, edx
+    ret
+
+# EAX is a nonempty sector count, EDX a bounded candidate start.
+# Test both qwords of the occupancy map while preserving the candidate.
+.Lcommit_extent_available:
+    mov ecx, edx
+    lea r10d, [rdx + rax]
+.Lcommit_test_sector:
+    bt qword ptr [rsp + 8 + COMMIT_USED_SECTORS], rcx
+    jc .Lcommit_extent_result
+    inc ecx
+    cmp ecx, r10d
+    jb .Lcommit_test_sector
+.Lcommit_extent_result:
     ret
 
 # RDI is a 32-byte padded name. Carry is clear only for a canonical,

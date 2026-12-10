@@ -8,7 +8,10 @@ import subprocess
 import tempfile
 
 from directory_volume import (
-    EXPANDED_VOLUME_MARKER, VOLUME_MARKER as DIRECTORY_VOLUME_MARKER, recover_volume,
+    EXPANDED_VOLUME_MARKER,
+    LARGE_VOLUME_MARKER,
+    VOLUME_MARKER as DIRECTORY_VOLUME_MARKER,
+    recover_volume,
 )
 from disk import (
     DISK_SECTORS, INSTALLED_VOLUME_FIRST_LBA, SECTOR_SIZE, open_regular_image,
@@ -102,7 +105,7 @@ def add_options(parser):
 
 
 def export_generation(image):
-    if image[:SECTOR] in (DIRECTORY_VOLUME_MARKER, EXPANDED_VOLUME_MARKER):
+    if image[:SECTOR] in (DIRECTORY_VOLUME_MARKER, EXPANDED_VOLUME_MARKER, LARGE_VOLUME_MARKER):
         active, _ = recover_volume(image)
         return active.generation
     slots = committed_slots(image, validate_payloads=True)

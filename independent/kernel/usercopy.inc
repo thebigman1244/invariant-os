@@ -14,12 +14,14 @@ copy_from_user:
     jmp .Lusercopy_bounds
 .Lusercopy_extended_code:
     sub rax, VM_USER_CODE_EXT
-    cmp rax, 2 * PAGE_SIZE
+    cmp rax, VM_USER_CODE_MAX_PAGES * PAGE_SIZE
     jae .Lusercopy_stack
     mov rcx, rax
     shr rcx, 12
     and eax, PAGE_SIZE - 1
     mov rsi, [r13 + TASK_CODE + rcx * 8]
+    test rsi, rsi
+    jz .Lusercopy_invalid
     jmp .Lusercopy_bounds
 .Lusercopy_stack:
     mov rax, rsi

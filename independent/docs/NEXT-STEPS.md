@@ -37,10 +37,11 @@ rules before untrusted applications can receive write access.
 Preserve flat-volume reads and writes. Verify authorization, bounds,
 rollback, and cold-reboot persistence with each new mutation.
 
-Expanded typed volumes provide 64 data sectors for up to 32 KiB of file
-contents and up to 8 KiB in a single file. Both typed layouts allow up to
-eight entries. The original 4 KiB typed layout remains the default. General file permissions
-and expanded process memory management remain future work.
+V4 provides 32 KiB of file storage and allows up to 8 KiB per file.
+V5 provides 60 KiB of file storage and allows up to 16 KiB per file.
+All typed layouts hold up to eight entries, and the original 4 KiB layout
+remains the default. General file permissions and expanded process memory
+management remain future work.
 
 The native UEFI installer writes a prepared system image to a fresh 64 MiB
 QEMU disk. Installation on physical devices, existing-disk partitioning,
@@ -68,7 +69,10 @@ The compiler emits native typed loops and checked byte loads and stores
 within a private 4 KiB page. A console launch can transfer a selected
 read-only source handle and an optional scoped output handle. Native tasks
 can read source in page-contained chunks and replace output in one
-transaction. V4 accepts two slices per replacement. A native assembler
+transaction. V4 and V5 accept two slices per replacement, for up to
+8 KiB of tool output. The V5 loader can run IVX2 images up to 16 KiB.
+Extending the replacement path and native tools to publish those larger
+images is the next dependency. A native assembler
 produces standalone IVX1 or IVX2, or relocatable IVXO. It accepts
 base registers, optional scaled indexes, and integer displacements
 for loads, stores, comparisons, and address calculation. It can also
@@ -99,8 +103,9 @@ Maintain the [owner-authorized execution design](OWNER-AUTHORIZED-EXECUTION.md)
 when adding process or executable-memory entry points. The current kernel
 gate resolves embedded spans to stable internal catalog slots and roles.
 Volume programs start without a trusted role through the same admission
-path in the console and desktop. Keep every new route and mapping in the
-architecture inventory. Before enabling owner approval, establish
+path in the console and desktop. Map the full admitted image as
+read-execute and keep the writable stack and data non-executable. Keep
+every new route and mapping in the architecture inventory. Before enabling owner approval, establish
 authenticated artifact identity, durable policy with rollback protection,
 and verified boot. Invariant Authority will also need a protected input
 and display path.

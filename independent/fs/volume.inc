@@ -90,10 +90,18 @@ volume_mount:
     je .Lvolume_discover_typed
     movabs rax, VOLUME_EXPANDED_SLOT_MAGIC
     cmp qword ptr [rbx + VOLUME_BUFFER], rax
-    jne .Lvolume_discover_v1
+    jne .Lvolume_check_v5_marker
     cmp rbp, VOLUME_EXPANDED_DISK_SECTORS
     jne .Lvolume_discover_bad
     mov qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_EXPANDED_SLOT_SECTORS
+    jmp .Lvolume_discover_typed_format
+.Lvolume_check_v5_marker:
+    movabs rax, VOLUME_V5_SLOT_MAGIC
+    cmp qword ptr [rbx + VOLUME_BUFFER], rax
+    jne .Lvolume_discover_v1
+    cmp rbp, VOLUME_V5_DISK_SECTORS
+    jne .Lvolume_discover_bad
+    mov qword ptr [rbx + VOLUME_SLOT_PAYLOAD], VOLUME_V5_SLOT_SECTORS
     jmp .Lvolume_discover_typed_format
 .Lvolume_discover_typed:
     cmp rbp, VOLUME_DISK_SECTORS
@@ -417,7 +425,7 @@ volume_read_index:
 volume_read_sector_run:
     test rdx, rdx
     jz .Lvolume_run_bad
-    cmp rdx, VOLUME_TYPED_V4_FILE_BYTES / VOLUME_SECTOR_BYTES
+    cmp rdx, VOLUME_TYPED_V5_FILE_BYTES / VOLUME_SECTOR_BYTES
     ja .Lvolume_run_bad
     push r13
     push r14
