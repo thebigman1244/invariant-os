@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added RIP-relative labels for native loads, comparisons, stores, and address calculation. Both linkers resolve external references through the IVXO rel32 table.
+
 - Added optional scaled indexes to the host and guest assemblers and checked their encodings in both linkers. The bundled record-summing program uses indexed loads over scoped binary input.
 
 - Added base-plus-displacement loads, stores, comparisons, and address calculation to the host and guest assemblers. Both linkers validate the new object encodings.

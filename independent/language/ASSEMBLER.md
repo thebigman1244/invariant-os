@@ -140,9 +140,10 @@ register with scale 1, 2, 4, or 8. Omit the scale for 1. A final plus or
 minus displacement must fit a signed 32-bit integer. The register operand
 determines the operation's width. An explicit `dword ptr` or `qword ptr`
 must match it. R12 can be an index. RSP can serve only as a base. Every
-address needs a base register. RIP-relative addresses remain outside the
-supported subset. The assembler selects the shortest valid encoding and
-the linker checks instruction boundaries before resolving relocations.
+general register address needs a base. The separate `[rip + label]` form
+accepts a case-sensitive local label or a declared IVXO import. The
+assembler selects the shortest valid encoding and the linker checks
+instruction boundaries before resolving relocations.
 
 ```asm
 mov rax, [r13]
@@ -151,6 +152,7 @@ cmp eax, dword ptr [r12 + 128]
 lea rsi, [r12 + 4096]
 mov edx, dword ptr [r13 + rcx * 4]
 lea r8, [rbp + r12 * 8 - 128]
+lea r13, [rip + status_address]
 ```
 
 The conditional aliases `jz`, `jnz`, `jc`, and `jnc` encode the same
@@ -222,6 +224,23 @@ or I/O failure. Invalid input preserves the previous output. The sample
 executable exits with status 73. The QEMU bundle includes the
 preformatted example at `independent/build/examples/native-link.raw`.
 
+### Link the RIP-relative example
+
+The [entry module](examples/rip-main.asm) locates and calls an imported
+routine. The [second module](examples/rip-status.asm) returns its own
+address. The program compares the two addresses and exits with status 73
+when they agree. The QEMU bundle includes
+`build/examples/native-rip-link.raw`. Attach it as a writable V4 volume
+and enter these commands.
+
+```text
+run assembler.ivx main.asm /notes/main.ivo
+run assembler.ivx status.asm /notes/status.ivo
+run linker.ivx /notes/main.ivo /notes/linked.ivx /notes/status.ivo
+run /notes/linked.ivx
+exit
+```
+
 ## Assemble and link multiple modules on the host
 
 Use `--object` for modules. Declare a defined label with `.global name` to
@@ -261,10 +280,12 @@ relocation count. The header is followed by the blocks below.
 | Imports | Name length as a u8 and the ASCII name bytes |
 | Relocations | Offset of the four-byte displacement and zero-based import index, each a u32 |
 
-Offsets are relative to the module's code. Local branches are resolved
-during assembly. The linker validates instruction boundaries, requires
-each external displacement to have one relocation and a zero placeholder,
-and patches it relative to the end of the branch. An object can contain
+Offsets are relative to the module's code. Assembly resolves local
+branches and RIP-relative memory references to instruction labels. External
+references in both forms use the same rel32 records. The linker checks
+instruction boundaries, requires one relocation and a zero placeholder
+for each external displacement, and patches it relative to the end of the
+instruction. An object can contain
 up to 256 exports, 256 imports and 816 relocations. Export and import names
 contain 1–63 bytes. An object is limited to 65,536 bytes, and a link accepts
 up to 64 objects.
