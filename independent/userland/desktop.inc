@@ -14,14 +14,19 @@
 .equ LAUNCHER_DENIED, 1
 .equ LAUNCHER_BUSY, 2
 .equ LAUNCHER_STOPPED, 3
+.equ LAUNCHER_FULL, 4
+.equ LAUNCHER_CHILD_LIMIT, 2
+.if LAUNCHER_CHILD_LIMIT != TASK_DESKTOP_APP_LIMIT
+.error "launcher child tracking must match the desktop app quota"
+.endif
 
 .equ LAUNCHER_COUNT, 0
 .equ LAUNCHER_INDEX, 4
 .equ LAUNCHER_ACTION, 8
 .equ LAUNCHER_PRESSED, 12
-.equ LAUNCHER_CHILD, 16
-.equ LAUNCHER_FEEDBACK, 24
-.equ LAUNCHER_NAMES, 32
+.equ LAUNCHER_CHILDREN, 16
+.equ LAUNCHER_FEEDBACK, LAUNCHER_CHILDREN + LAUNCHER_CHILD_LIMIT * 8
+.equ LAUNCHER_NAMES, LAUNCHER_FEEDBACK + 8
 .equ LAUNCHER_ENTRY_LENGTH, VOLUME_NAME_BYTES
 .equ LAUNCHER_ENTRY_BYTES, VOLUME_NAME_BYTES + 8
 .equ LAUNCHER_SCAN_NAME, LAUNCHER_NAMES + VOLUME_ENTRIES * LAUNCHER_ENTRY_BYTES
@@ -31,7 +36,7 @@
 .equ LAUNCHER_MUTED, 0x59636a
 
 # The framebuffer is private to this task. The directory catalog, selection,
-# and saved wait PID live on the stack and never overlap the uploaded canvas.
+# and live child PIDs are on the stack, separate from the uploaded canvas.
 desktop_start:
     mov r15d, DESKTOP_DATA
     sub rsp, LAUNCHER_STACK_BYTES
@@ -40,7 +45,8 @@ desktop_start:
     mov [rbx + LAUNCHER_COUNT], rax
     mov [rbx + LAUNCHER_ACTION], eax
     mov dword ptr [rbx + LAUNCHER_PRESSED], LAUNCHER_NO_ACTION
-    mov [rbx + LAUNCHER_CHILD], rax
+    mov [rbx + LAUNCHER_CHILDREN], rax
+    mov [rbx + LAUNCHER_CHILDREN + 8], rax
     mov [rbx + LAUNCHER_FEEDBACK], eax
     call .Ldesktop_scan
     cmp dword ptr [rbx + LAUNCHER_COUNT], 0
@@ -57,20 +63,32 @@ desktop_start:
     call .Ldesktop_draw_launcher
 
 .Ldesktop_event_loop:
-    mov rdi, [rbx + LAUNCHER_CHILD]
+    xor r13d, r13d
+    xor r14d, r14d
+    xor r8d, r8d
+.Ldesktop_poll_child:
+    mov rdi, [rbx + LAUNCHER_CHILDREN + r13 * 8]
     test rdi, rdi
-    jz .Ldesktop_poll
+    jz .Ldesktop_next_child
     mov esi, 1                    # Poll without blocking the launcher.
     mov eax, DESKTOP_WAIT_CALL
     int 0x80
     cmp rax, -11
-    je .Ldesktop_poll
-    mov qword ptr [rbx + LAUNCHER_CHILD], 0
-    mov dword ptr [rbx + LAUNCHER_FEEDBACK], 0
-    test rax, rax
-    jz .Ldesktop_child_finished
-    mov dword ptr [rbx + LAUNCHER_FEEDBACK], LAUNCHER_STOPPED
-.Ldesktop_child_finished:
+    je .Ldesktop_next_child
+    mov qword ptr [rbx + LAUNCHER_CHILDREN + r13 * 8], 0
+    or r14, rax
+    mov r8d, 1
+.Ldesktop_next_child:
+    inc r13d
+    cmp r13d, LAUNCHER_CHILD_LIMIT
+    jb .Ldesktop_poll_child
+    test r8d, r8d
+    jz .Ldesktop_poll
+    xor eax, eax
+    mov ecx, LAUNCHER_STOPPED
+    test r14, r14
+    cmovnz eax, ecx
+    mov [rbx + LAUNCHER_FEEDBACK], eax
     call .Ldesktop_draw_launcher
 
 .Ldesktop_poll:
@@ -104,35 +122,46 @@ desktop_start:
     jmp .Ldesktop_event_loop
 
 .Ldesktop_key:
+    mov ecx, LAUNCHER_PREVIOUS
     cmp al, 0x80                  # Left arrow from the desktop keyboard ABI.
-    je .Ldesktop_previous
+    je .Ldesktop_key_activate
     cmp al, '['
-    je .Ldesktop_previous
+    je .Ldesktop_key_activate
+    mov ecx, LAUNCHER_NEXT
     cmp al, 0x81                  # Right arrow from the desktop keyboard ABI.
-    je .Ldesktop_next
+    je .Ldesktop_key_activate
     cmp al, ']'
-    je .Ldesktop_next
+    je .Ldesktop_key_activate
     cmp al, 9
-    jne .Ldesktop_enter
+    je .Ldesktop_key_tab
+    cmp al, 13
+    jne .Ldesktop_event_loop
+    mov ecx, [rbx + LAUNCHER_ACTION]
+.Ldesktop_key_activate:
+    mov dword ptr [rbx + LAUNCHER_PRESSED], LAUNCHER_NO_ACTION
+    mov eax, ecx
+    jmp .Ldesktop_activate
+.Ldesktop_key_tab:
     cmp dword ptr [rbx + LAUNCHER_COUNT], 0
     je .Ldesktop_event_loop
+    mov dword ptr [rbx + LAUNCHER_PRESSED], LAUNCHER_NO_ACTION
     xor dword ptr [rbx + LAUNCHER_ACTION], 1
     call .Ldesktop_draw_launcher
     jmp .Ldesktop_event_loop
-.Ldesktop_enter:
-    cmp al, 13
-    jne .Ldesktop_event_loop
-    mov eax, [rbx + LAUNCHER_ACTION]
 
 .Ldesktop_activate:
     cmp eax, LAUNCHER_PREVIOUS
     je .Ldesktop_previous
     cmp eax, LAUNCHER_NEXT
     je .Ldesktop_next
-    cmp qword ptr [rbx + LAUNCHER_CHILD], 0
-    jne .Ldesktop_in_use
     cmp eax, LAUNCHER_QUIT
-    je .Ldesktop_exit_success
+    jne .Ldesktop_open
+    mov rax, [rbx + LAUNCHER_CHILDREN]
+    or rax, [rbx + LAUNCHER_CHILDREN + 8]
+    jnz .Ldesktop_in_use
+    jmp .Ldesktop_exit_success
+
+.Ldesktop_open:
     cmp dword ptr [rbx + LAUNCHER_COUNT], 0
     je .Ldesktop_event_loop
 
@@ -150,9 +179,20 @@ desktop_start:
     mov rdi, r9
     mov eax, DESKTOP_CLOSE_CALL
     int 0x80
+    cmp r10, -28
+    je .Ldesktop_full
     test r10, r10
-    js .Ldesktop_denied
-    mov [rbx + LAUNCHER_CHILD], r10
+    jle .Ldesktop_denied
+
+    cmp qword ptr [rbx + LAUNCHER_CHILDREN], 0
+    je .Ldesktop_save_first
+    cmp qword ptr [rbx + LAUNCHER_CHILDREN + 8], 0
+    jne .Ldesktop_exit_failure
+    mov [rbx + LAUNCHER_CHILDREN + 8], r10
+    jmp .Ldesktop_launched
+.Ldesktop_save_first:
+    mov [rbx + LAUNCHER_CHILDREN], r10
+.Ldesktop_launched:
     mov dword ptr [rbx + LAUNCHER_FEEDBACK], 0
     jmp .Ldesktop_feedback
 
@@ -183,6 +223,9 @@ desktop_start:
 
 .Ldesktop_denied:
     mov dword ptr [rbx + LAUNCHER_FEEDBACK], LAUNCHER_DENIED
+    jmp .Ldesktop_feedback
+.Ldesktop_full:
+    mov dword ptr [rbx + LAUNCHER_FEEDBACK], LAUNCHER_FULL
     jmp .Ldesktop_feedback
 .Ldesktop_in_use:
     mov dword ptr [rbx + LAUNCHER_FEEDBACK], LAUNCHER_BUSY
@@ -304,6 +347,8 @@ desktop_start:
     je .Ldesktop_draw_busy
     cmp eax, LAUNCHER_STOPPED
     je .Ldesktop_draw_stopped
+    cmp eax, LAUNCHER_FULL
+    je .Ldesktop_draw_full
     call .Ldesktop_draw_name
     jmp .Ldesktop_draw_open
 .Ldesktop_draw_denied:
@@ -314,6 +359,9 @@ desktop_start:
     jmp .Ldesktop_draw_open
 .Ldesktop_draw_stopped:
     desktop_label .Ldesktop_stopped_label, 1, 7, DESKTOP_INK
+    jmp .Ldesktop_draw_open
+.Ldesktop_draw_full:
+    desktop_label .Ldesktop_full_label, 1, 7, DESKTOP_INK
     jmp .Ldesktop_draw_open
 .Ldesktop_draw_empty:
     desktop_label .Ldesktop_no_app, 1, 7, DESKTOP_INK
@@ -384,6 +432,7 @@ desktop_start:
 .Ldesktop_denied_label: .asciz "Denied"
 .Ldesktop_busy_label: .asciz "App open"
 .Ldesktop_stopped_label: .asciz "Stopped"
+.Ldesktop_full_label: .asciz "Full"
 
 desktop_drawing_functions
 desktop_end:

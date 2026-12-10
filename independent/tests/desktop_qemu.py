@@ -1,4 +1,4 @@
-"""Boot the installed desktop and exercise both native windows through QMP."""
+"""Boot the installed desktop and exercise independent native windows through QMP."""
 
 import json
 from pathlib import Path
@@ -24,6 +24,7 @@ IDLE = b"INV kernel: idle (CLI/HLT)"
 
 LAUNCHER = (24, 24)
 COUNTER = (176, 24)
+SECOND_WINDOW = (328, 24)
 PARKED = (152, 162)
 SCALE = 4
 SIDE = 32 * SCALE
@@ -40,8 +41,8 @@ CUSTOM_APP = "A1-b_c.2-Long.App_Name-27_Z.ivx"
 # Expected 3 by 5 bitmap masks for the launcher names and status text.
 GLYPHS = {
     ' ': 0x0000, '-': 0x01c0, '.': 0x2000, '1': 0x749a, '2': 0x72a3, '7': 0x24a7, 'A': 0x5bea,
-    'L': 0x7249, 'N': 0x5bfd, 'S': 0x388e, 'Z': 0x72a7, '_': 0x7000, 'a': 0x6b70, 'b': 0x3b59,
-    'c': 0x6270, 'e': 0x63f0, 'g': 0x4f70, 'm': 0x5be8, 'n': 0x5b58, 'o': 0x2b50, 'p': 0x1758,
+    'F': 0x12cf, 'L': 0x7249, 'N': 0x5bfd, 'S': 0x388e, 'Z': 0x72a7, '_': 0x7000, 'a': 0x6b70, 'b': 0x3b59,
+    'c': 0x6270, 'e': 0x63f0, 'g': 0x4f70, 'l': 0x4493, 'm': 0x5be8, 'n': 0x5b58, 'o': 0x2b50, 'p': 0x1758,
     'r': 0x1358, 's': 0x38b0, 't': 0x64ba, 'u': 0x6b68,
 }
 
@@ -64,8 +65,8 @@ def region(frame, x, y, width, height):
     return b"".join(raster[row * stride + start:row * stride + end] for row in range(y, y + height))
 
 
-def counter_region(frame):
-    return region(frame, *COUNTER, SIDE, SIDE)
+def counter_region(frame, origin=COUNTER):
+    return region(frame, *origin, SIDE, SIDE)
 
 
 def glyph_at(frame, origin, x, y, foreground):
@@ -77,8 +78,8 @@ def glyph_at(frame, origin, x, y, foreground):
     return mask
 
 
-def counter_digit(frame, foreground):
-    return glyph_at(frame, COUNTER, 26, 12, foreground)
+def counter_digit(frame, foreground, origin=COUNTER):
+    return glyph_at(frame, origin, 26, 12, foreground)
 
 
 def visible_text(frame, origin, x, y, text, foreground):
@@ -104,8 +105,14 @@ def status_value(frame, y):
     return int("".join(digits)) if digits else None
 
 
-def counter_color(frame):
-    return pixel(frame, *screen_point(COUNTER, 3, 11))
+def counter_color(frame, origin=COUNTER):
+    return pixel(frame, *screen_point(origin, 3, 11))
+
+
+def counter_has_value(frame, value, origin=COUNTER):
+    background, foreground = (ORANGE, INK) if value % 2 else (BLUE, PAPER)
+    return (counter_color(frame, origin) == background
+            and counter_digit(frame, foreground, origin) == DIGITS[value])
 
 
 def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False, custom=False):
@@ -115,7 +122,7 @@ def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False,
         deadline = monotonic() + timeout
         while True:
             frame = capture_frame(monitor, screenshot)
-            if frame[0] >= 320 and frame[1] >= 200 and predicate(frame):
+            if frame[0] >= SECOND_WINDOW[0] + SIDE and frame[1] >= 200 and predicate(frame):
                 if evidence is not None and save:
                     shutil.copyfile(screenshot, evidence / f"desktop-{stage}.ppm")
                 return frame
@@ -131,7 +138,8 @@ def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False,
         return visible_text(frame, LAUNCHER, 8, 1, "Apps", PAPER)
 
     def child_absent(frame):
-        return launcher_visible(frame) and counter_region(frame) == blank_counter
+        return (launcher_visible(frame) and counter_region(frame) == blank_counter
+                and counter_region(frame, SECOND_WINDOW) == blank_counter)
 
     open_focus = screen_point(LAUNCHER, 0, 27)
     quit_focus = screen_point(LAUNCHER, 16, 27)
@@ -249,17 +257,74 @@ def check_desktop_actions(monitor, scratch, timeout, evidence, *, missing=False,
     press(LAUNCHER, 28, 3)
     await_frame("status-selected-again", lambda frame: child_absent(frame) and app_name_visible(frame, "status"))
     key("ret")
+    # The earlier Counter launches used PIDs 5 and 6. Status gets PID 7
+    # in the first slot and stays open while the next Counter is launched.
     status = await_frame("status-open", lambda frame: visible_text(frame, COUNTER, 1, 3, "Status", PAPER)
-                         and status_value(frame, 15) == 5 and status_value(frame, 26) is not None, save=True)
+                         and status_value(frame, 15) == 7 and status_value(frame, 26) is not None, save=True)
     before = status_value(status, 26)
+
+    press(LAUNCHER, 3, 3)
+    await_frame("counter-selection-with-status", lambda frame: app_name_visible(frame, "counter")
+                and status_value(frame, 15) == 7)
+    press(LAUNCHER, 4, 29)
+    both = await_frame("two-app-windows", lambda frame: status_value(frame, 15) == 7
+                       and counter_has_value(frame, 0, SECOND_WINDOW) and launcher_visible(frame),
+                       save=True)
+    if pixel(both, SECOND_WINDOW[0] - 1, SECOND_WINDOW[1] + 20) != BACKGROUND:
+        raise RuntimeError("the second window drew outside its assigned bounds")
+    key("spc")
+    await_frame("second-window-keyboard", lambda frame: status_value(frame, 15) == 7
+                and counter_has_value(frame, 1, SECOND_WINDOW))
+
+    # Moving keyboard focus to Status stops Space reaching Counter.
+    press(COUNTER, 3, 5)
+    key("spc")
 
     def status_advanced(frame):
         seconds = status_value(frame, 26)
-        return status_value(frame, 15) == 5 and seconds is not None and seconds > before
+        return (status_value(frame, 15) == 7 and seconds is not None and seconds > before
+                and counter_has_value(frame, 1, SECOND_WINDOW))
 
     await_frame("status-advanced", status_advanced, save=True)
+
+    # Opening a third app or quitting with live children preserves both.
+    press(LAUNCHER, 4, 29)
+    await_frame("two-app-limit", lambda frame: visible_text(frame, LAUNCHER, 1, 7, "Full", INK)
+                and status_value(frame, 15) == 7 and counter_has_value(frame, 1, SECOND_WINDOW),
+                save=True)
+    press(LAUNCHER, 20, 29)
+    await_frame("quit-with-children", lambda frame: visible_text(frame, LAUNCHER, 1, 7, "App open", INK)
+                and status_value(frame, 15) == 7 and counter_has_value(frame, 1, SECOND_WINDOW))
+
+    # Releasing the first slot leaves the second app and its state intact.
+    press(COUNTER, 28, 5)
+    await_frame("first-slot-cleared", lambda frame: counter_region(frame) == blank_counter
+                and counter_has_value(frame, 1, SECOND_WINDOW))
+    press(LAUNCHER, 28, 3)
+    await_frame("status-relaunch-selection", lambda frame: app_name_visible(frame, "status"))
+    press(LAUNCHER, 4, 29)
+    await_frame("status-relaunched", lambda frame: status_value(frame, 15) == 9
+                and counter_has_value(frame, 1, SECOND_WINDOW), save=True)
     key("esc")
-    await_frame("status-closed", lambda frame: child_absent(frame) and app_name_visible(frame, "status"))
+    await_frame("status-relaunch-closed", lambda frame: counter_region(frame) == blank_counter
+                and counter_has_value(frame, 1, SECOND_WINDOW))
+
+    # A second instance of the same executable starts at zero and only
+    # changes when its own window receives input.
+    press(LAUNCHER, 3, 3)
+    await_frame("counter-pair-selection", lambda frame: app_name_visible(frame, "counter"))
+    press(LAUNCHER, 4, 29)
+    await_frame("independent-counter-start", lambda frame: counter_has_value(frame, 0)
+                and counter_has_value(frame, 1, SECOND_WINDOW))
+    key("spc")
+    key("spc")
+    await_frame("independent-counter-pair", lambda frame: counter_has_value(frame, 2)
+                and counter_has_value(frame, 1, SECOND_WINDOW), save=True)
+    press(SECOND_WINDOW, 28, 5)
+    await_frame("second-slot-cleared", lambda frame: counter_has_value(frame, 2)
+                and counter_region(frame, SECOND_WINDOW) == blank_counter)
+    press(COUNTER, 28, 5)
+    await_frame("both-slots-cleared", child_absent)
 
     quit_with_keyboard()
     return initial[:2]
@@ -329,7 +394,7 @@ def desktop_session(configuration, image, scratch, timeout, evidence, *, headles
         print("PASS installed desktop wraps and launches a custom root app, skipping directories and unrelated files",
               flush=True)
     else:
-        print(f"PASS installed desktop discovers Counter and Status, routes input, measures uptime and reclaims windows "
+        print(f"PASS installed desktop runs two independent apps, enforces quota, preserves focus and reclaims windows "
               f"({width}x{height})",
               flush=True)
 

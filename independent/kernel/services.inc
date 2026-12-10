@@ -181,15 +181,31 @@ task_service_dispatch:
 .Lservice_wait:
     cmp dword ptr [r13 + TASK_ROLE], TASK_ROLE_INIT
     jne .Lservice_denied
+.if INVARIANT_DESKTOP
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_DESKTOP
+    jne .Lservice_wait_legacy
+    cmp rdi, SERVICE_VOLUME_PID
+    jb .Lservice_no_child
+    jmp .Lservice_wait_find
+.Lservice_wait_legacy:
+.endif
     cmp rdi, SERVICE_RECEIVER_PID
     jb .Lservice_no_child
     cmp rdi, SERVICE_VOLUME_PID
     ja .Lservice_no_child
+.Lservice_wait_find:
     sub rsp, 8
     call tasks_find
     add rsp, 8
     test rax, rax
     jz .Lservice_no_child
+.if INVARIANT_DESKTOP
+    cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_DESKTOP
+    jne .Lservice_wait_state
+    cmp dword ptr [rax + TASK_DESKTOP_SLOT], 0
+    je .Lservice_no_child
+.Lservice_wait_state:
+.endif
     cmp qword ptr [rax + TASK_STATE], TASK_TERMINATED
     jne .Lservice_wait_running
     mov rdi, rax
@@ -224,8 +240,17 @@ task_service_dispatch:
 .if INVARIANT_DESKTOP
     cmp dword ptr [r13 + TASK_IMAGE_ID], IMAGE_DESKTOP
     jne .Lservice_denied
-.endif
+    sub rsp, 24
+    mov [rsp], rdi
+    call desktop_next_app
+    test rax, rax
+    js .Lservice_volume_done
+    mov [rsp + 8], rax
+    mov [rsp + 16], ecx
+    mov rdi, [rsp]
+.else
     sub rsp, 8
+.endif
     lea rsi, [rbx + VFS_IO_BUFFER]
     mov edx, PAGE_SIZE
     call vfs_load_handle
@@ -233,12 +258,20 @@ task_service_dispatch:
     js .Lservice_volume_done
     lea rdi, [rbx + VFS_IO_BUFFER]
     mov rsi, rax
+.if INVARIANT_DESKTOP
+    mov rdx, [rsp + 8]
+.else
     mov edx, SERVICE_VOLUME_PID
+.endif
     call tasks_spawn_volume
 .if INVARIANT_DESKTOP
     test rax, rax
     js .Lservice_check_launch_error
+    mov ecx, [rsp + 16]
+    mov [rdx + TASK_DESKTOP_SLOT], ecx
     mov byte ptr [rdx + TASK_DISPLAY_GRANTED], 1
+    lea rcx, [rax + 1]
+    mov [rbx + TASKS_DESKTOP_NEXT_PID], rcx
     jmp .Lservice_volume_done
 .Lservice_check_launch_error:
 .endif
@@ -259,7 +292,11 @@ task_service_dispatch:
     call serial_string
     mov rax, [rsp]
 .Lservice_volume_done:
+.if INVARIANT_DESKTOP
+    add rsp, 24
+.else
     add rsp, 8
+.endif
     ret
 
 service_bad_image_message: .asciz "INV kernel: rejected invalid volume executable\r\n"
