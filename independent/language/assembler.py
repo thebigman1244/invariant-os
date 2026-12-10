@@ -51,7 +51,13 @@ REGISTERS = {
     )
     for index, name in enumerate(names.split())
 }
-REGISTER_OPS = {"mov": 0x89, "add": 0x01, "sub": 0x29, "xor": 0x31, "cmp": 0x39, "test": 0x85}
+REGISTER_OPS = {
+    "mov": 0x89, "add": 0x01, "or": 0x09, "and": 0x21, "sub": 0x29,
+    "xor": 0x31, "cmp": 0x39, "test": 0x85,
+}
+ALU_IMMEDIATE_GROUPS = {"add": 0, "or": 1, "and": 4, "sub": 5, "xor": 6, "cmp": 7}
+ALU_IMMEDIATE_EXTENSIONS = frozenset(ALU_IMMEDIATE_GROUPS.values())
+ALU_IMMEDIATE_BYTES = {0x81: 4, 0x83: 1, 0xf7: 4}
 MEMORY_OPS = {"mov": (0x89, 0x8b), "cmp": (0x39, 0x3b), "lea": (None, 0x8d)}
 STACK_OPS = {"push": 0x50, "pop": 0x58}
 FIXED_OPS = {"nop": b"\x90", "ret": b"\xc3", "ud2": b"\x0f\x0b"}
@@ -204,9 +210,11 @@ def rex(width, reg, rm, sib_index=0):
 
 def register_instruction(op, destination, source, constants):
     width, dest = register(destination)
-    if op == "mov" and (INTEGER.fullmatch(source) or source in constants):
-        value = operand_value(source, width, constants) & ((1 << width) - 1)
-        return rex(width, 0, dest) + bytes((0xb8 | (dest & 7),)) + value.to_bytes(width // 8, "little")
+    if INTEGER.fullmatch(source) or source in constants:
+        if op == "mov":
+            value = operand_value(source, width, constants) & ((1 << width) - 1)
+            return rex(width, 0, dest) + bytes((0xb8 | (dest & 7),)) + value.to_bytes(width // 8, "little")
+        return alu_immediate_instruction(op, width, dest, source, constants)
     if op == "mov" and source.lower() not in REGISTERS:
         raise AssemblyError(f"expected a register or integer literal, got {source!r}")
     source_width, src = register(source)
@@ -214,6 +222,22 @@ def register_instruction(op, destination, source, constants):
         raise AssemblyError("register widths must match")
     modrm = 0xc0 | ((src & 7) << 3) | (dest & 7)
     return rex(width, src, dest) + bytes((REGISTER_OPS[op], modrm))
+
+
+def alu_immediate_instruction(op, width, reg, source, constants):
+    value = operand_value(source, 32, constants)
+    if value >= 1 << 31:
+        if width == 64:
+            raise AssemblyError("64-bit register requires a signed 32-bit immediate")
+        value -= 1 << 32
+    modrm = 0xc0 | (reg & 7)
+    if op == "test":
+        opcode = 0xf7
+    else:
+        modrm |= ALU_IMMEDIATE_GROUPS[op] << 3
+        opcode = 0x83 if -128 <= value <= 127 else 0x81
+    payload = value.to_bytes(ALU_IMMEDIATE_BYTES[opcode], "little", signed=True)
+    return rex(width, 0, reg) + bytes((opcode, modrm)) + payload
 
 
 def operand_value(text, width, constants):
@@ -378,6 +402,21 @@ def memory_instruction_end(code, opcode, start, prefix):
     return end, None
 
 
+def alu_immediate_end(code, opcode, start, prefix):
+    first = code[opcode]
+    end = opcode + 2 + ALU_IMMEDIATE_BYTES[first]
+    if end > len(code):
+        raise AssemblyError(f"truncated instruction at code offset {start}")
+    modrm = code[opcode + 1]
+    extension = (modrm >> 3) & 7
+    allowed = {0} if first == 0xf7 else ALU_IMMEDIATE_EXTENSIONS
+    if prefix & 6 or modrm < 0xc0 or extension not in allowed:
+        raise AssemblyError(f"invalid register immediate encoding at code offset {start}")
+    if first == 0x81 and -128 <= int.from_bytes(code[opcode + 2:end], "little", signed=True) <= 127:
+        raise AssemblyError(f"noncanonical register immediate at code offset {start}")
+    return end
+
+
 def instruction_layout(code):
     """Return instruction starts and rel32 offsets for this assembler's encodings."""
     starts = set()
@@ -403,6 +442,8 @@ def instruction_layout(code):
             end, displacement = memory_instruction_end(code, opcode, start, prefix)
             if displacement is not None:
                 displacements.add(displacement)
+        elif first in ALU_IMMEDIATE_BYTES:
+            end = alu_immediate_end(code, opcode, start, prefix)
         elif 0xb8 <= first <= 0xbf and not (prefix & 4):
             end = opcode + 1 + (8 if prefix & 8 else 4)
         elif 0x50 <= first <= 0x5f and prefix in (0, 0x41):

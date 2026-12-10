@@ -2,6 +2,8 @@
 
 ## Invariant OS 0.2.0 development
 
+- Added register-immediate arithmetic, bitwise operations, comparisons, and tests to both assemblers and linkers. The copy and sum examples use immediate register updates.
+
 - Added grouped arithmetic, shifts, and bitwise operations to host and guest assembly constants. The guest regression uses expressions copied from the actual filesystem layout and keyboard flags.
 
 - Added named assembly constants with checked signed expressions to both assemblers. The page-copy and indexed-sum examples use them for file syscalls, buffer addresses, and sizes.

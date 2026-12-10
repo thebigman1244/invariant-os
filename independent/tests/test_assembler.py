@@ -173,6 +173,44 @@ int 128
                 self.assertEqual(assemble_source(task(f"{direction} start"))[HEADER.size:],
                                  bytes((0x0f, opcode, 0xfa, 0xff, 0xff, 0xff)))
 
+    def test_register_immediate_alu_encodings(self):
+        cases = {
+            "add eax, 127": "83 c0 7f",
+            "add eax, 128": "81 c0 80 00 00 00",
+            "or r9, -128": "49 83 c9 80",
+            "and r9, -129": "49 81 e1 7f ff ff ff",
+            "sub r12d, 0xffffffff": "41 83 ec ff",
+            "xor r15d, 0xffffff80": "41 83 f7 80",
+            "cmp r13, -2147483648": "49 81 fd 00 00 00 80",
+            "cmp rsp, 2147483647": "48 81 fc ff ff ff 7f",
+            "test eax, 0xffffffff": "f7 c0 ff ff ff ff",
+            "test r8, 1": "49 f7 c0 01 00 00 00",
+            "or r13, r10": "4d 09 d5",
+            "and r8d, r15d": "45 21 f8",
+        }
+        for instruction, expected in cases.items():
+            with self.subTest(instruction=instruction):
+                code = assemble_source(task(instruction))[HEADER.size:]
+                self.assertEqual(code, bytes.fromhex(expected))
+                self.assertEqual(instruction_layout(code), ({0}, set()))
+        definition = ".equ Mask, (1 << 31) | 0xff\n"
+        source = task("and r8d, Mask\ntest r8d, Mask")
+        literal = task("and r8d, 0x800000ff\ntest r8d, 0x800000ff")
+        self.assertEqual(assemble_object(definition + source), assemble_object(literal))
+
+    def test_register_immediate_rejects_out_of_range_and_bad_encodings(self):
+        for statement in ("add rax, 0x80000000", "test r9, 0xffffffff", "cmp rdx, -2147483649",
+                          "test eax, 4294967296", "or [rax], 1", "test rax, [rbx]"):
+            with self.subTest(statement=statement), self.assertRaises(AssemblyError):
+                assemble_source(task(statement))
+        for encoded in (
+            "83", "83 c0", "81 c0 80 00 00", "f7 c0 01", "83 d0 00", "83 d8 00",
+            "f7 c8 01 00 00 00", "83 00 01", "44 83 c0 01", "42 f7 c0 01 00 00 00",
+            "81 c0 7f 00 00 00", "81 c0 80 ff ff ff", "40 83 c0 00",
+        ):
+            with self.subTest(encoded=encoded), self.assertRaises(AssemblyError):
+                instruction_layout(bytes.fromhex(encoded))
+
     def test_memory_encodings_cover_base_and_displacement_boundaries(self):
         cases = {
             "mov eax, [rax]": "8b 00",
@@ -282,7 +320,7 @@ late: ret
             "mov bl, 1": "expected a 32-bit or 64-bit register",
             "mov rax, eax": "register widths must match",
             "cmp ecx, rax": "register widths must match",
-            "add eax, 2": "expected a 32-bit or 64-bit register",
+            "add eax, 4294967296": "literal does not fit 32 bits",
             "mov eax, [rax - rcx]": "invalid memory operand",
             "mov eax, 0x": "expected a register or integer literal",
             "mov eax, 4294967296": "literal does not fit 32 bits",

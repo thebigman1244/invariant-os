@@ -33,6 +33,7 @@ from large_volume_qemu import check_large_volume
 from linker_qemu import check_linked_console
 from locals_qemu import check_locals_console
 from loops_qemu import check_loops_console
+from native_alu_qemu import check_native_alu
 from native_assembler_qemu import check_native_assembler
 from native_assembler_v2_qemu import check_native_assembler_v2
 from native_compiler_qemu import check_native_compiler
@@ -723,6 +724,8 @@ def main():
                              clang, args.timeout, args.evidence_dir)
             check_native_constants(configuration, scratch / "native-constants", console_image,
                                    clang, args.timeout, args.evidence_dir)
+            check_native_alu(configuration, scratch / "native-alu", console_image,
+                             clang, args.timeout, args.evidence_dir)
             check_native_compiler(configuration, scratch / "native-compiler", console_image,
                                   clang, args.timeout, args.evidence_dir)
             check_native_functions(configuration, scratch / "native-compiler-functions", console_image,
