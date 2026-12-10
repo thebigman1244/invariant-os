@@ -2,9 +2,9 @@
   "schema_version": 1,
   "repository": "https://github.com/thebigman1244/invariant-os",
   "branch": "independent/migration",
-  "latest_verified_code_commit": "9cc7c17078362b0620010550ef6639dfe9ae58b5",
+  "latest_verified_code_commit": "dc0071fab2212e1027f3f65587426a16d584b597",
   "status": "in_development",
-  "current_milestone": "native RIP-relative symbol assembly and relocation",
+  "current_milestone": "scoped console launch-denial coverage and execution architecture review",
   "verified": [
     "UEFI boot and deterministic GPT/FAT32 image",
     "kernel memory protection, owned page tables, exceptions, timer, and frame reclamation",
@@ -122,7 +122,8 @@
     "the bundled indexed sum handles up to one page of unsigned records, publishes exact 64-bit totals, and runs after cold boot",
     "host and guest assemble RIP-relative loads, comparison, stores and address calculation for local and external symbols",
     "both guest link orders match hosted bytes with exact rel32 fields, reject malformed targets and relocations, and execute saved output after cold boot",
-    "QEMU confirms RIP-relative stores still fault on read-execute code pages"
+    "QEMU confirms RIP-relative stores still fault on read-execute code pages",
+    "the kernel denies all three scoped console launch variants nine times each without a child exit, handle exhaustion, or any byte change to the exported V4 volume"
   ],
   "next_dependencies": [
     "asynchronous bounded network exchanges, neighbor state and address configuration",
@@ -154,7 +155,7 @@
     "editor undo holds only one buffered edit and is available for writable documents",
     "volume denial is a kernel build policy; owner approvals, cryptographic verification, and fresh launch grants remain planned",
     "native installer writes a prebuilt image to a fresh marked QEMU disk; physical hardware, repartitioning existing disks, and Secure Boot are pending",
-    "typed volumes hold eight records and contiguous files up to 4096 bytes, with eight shared data sectors in V3 and 64 in opt-in V4",
+    "typed volumes hold eight records and contiguous files up to 4096 bytes in V3 or 8192 bytes in V4, with eight shared data sectors in V3 and 64 in V4",
     "catalog IDs designate internal executable spans; authenticated artifact identities, signed approvals, and boot verification are pending"
   ],
   "verification": {
@@ -855,6 +856,9 @@
       "maximum_v4_replacement_bytes": 8192,
       "maximum_slice_bytes": 4096,
       "expected_published_generations": 1,
+      "scoped_launch_denial_syscalls": [39, 40, 41],
+      "denials_per_scoped_launch_variant": 9,
+      "denied_v4_export_byte_identical": true,
       "transcript": "atomic-output.txt",
       "suite_marker": "V4 atomic 8192-byte output, span and ownership checks, replay denial, V3 and cold boot"
     },
